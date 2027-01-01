@@ -10,6 +10,7 @@ mod automations;
 mod caller_events;
 mod client_switch;
 mod client_test;
+mod config_warnings;
 mod custom_certificate;
 #[cfg(test)]
 mod debug_budget;
@@ -26,10 +27,8 @@ mod folders;
 mod followed_lists;
 #[cfg(test)]
 mod form_order;
-mod frequency_rewrite;
 #[cfg(test)]
 mod fresh_metadata;
-mod gone_settings;
 mod http_server;
 mod http_settings;
 mod https;
@@ -45,7 +44,6 @@ mod metadata_live;
 mod naming_save;
 #[cfg(test)]
 mod new_want_profile;
-mod older_state;
 #[cfg(test)]
 mod onboarding_steps;
 mod password_sign_in;
@@ -61,7 +59,6 @@ mod relay_source;
 mod repeats;
 mod save_path_overlap;
 mod schedule_work;
-mod scoring_rewrite;
 #[cfg(test)]
 mod search_by_id;
 mod secret_command;
@@ -74,8 +71,7 @@ mod settings_homes;
 mod settings_needed;
 #[cfg(test)]
 mod settings_save;
-mod setup_mode;
-mod setup_profiles;
+mod start;
 mod state_lock;
 mod system;
 #[cfg(test)]
@@ -86,7 +82,6 @@ mod testing;
 mod token_scopes;
 #[cfg(test)]
 mod tool_classes;
-mod tracker_rename;
 mod tuning_save;
 #[cfg(test)]
 mod tvdb_source;
@@ -117,6 +112,7 @@ use bowerbird_indexers::CrossSeedMatch;
 use bowerbird_indexers::script::ScriptHost;
 use bowerbird_profiles::Profiles;
 use bowerbird_secrets::Secrets;
+use bowerbird_settings::config::ConfigFiles;
 use bowerbird_settings::{Live, Settings};
 use bowerbird_wants::Retention;
 
@@ -158,6 +154,7 @@ struct App {
     save_path_overlap: save_path_overlap::SavePathOverlap,
     password_sign_in: password_sign_in::PasswordSignIn,
     settings_needed: settings_needed::SettingsNeeded,
+    config_warnings: config_warnings::ConfigWarnings,
     custom_certificate: custom_certificate::CustomCertificate,
     webhooks: webhooks::Webhooks,
 }
@@ -165,6 +162,7 @@ struct App {
 /// Every crate with operations exposes `register`; add one line here per crate.
 fn app(
     mut settings: Settings,
+    files: ConfigFiles,
     folders: &Folders,
     secrets: Secrets,
     mut sources: SourceConstants,
@@ -178,8 +176,7 @@ fn app(
     let mut script_host = ScriptHost::new(bowerbird_indexers::script::ScriptLimits::default());
     bowerbird_indexers::register_host_functions(script_host.engine_mut());
     let scripts = Arc::new(script_host);
-    let database = folders.state.join("bowerbird.db");
-    let config_dir = folders.state.join("config");
+    let database = folders.state.join(start::DATABASE);
     let own_folders = bowerbird_library::OwnFolders::state(&folders.state)
         .with("the cache folder", folders.cache.clone())
         .with("the secrets folder", folders.secrets.clone())
@@ -188,9 +185,9 @@ fn app(
     let caches = bowerbird_http::cache::Caches::new(folders.cache.clone());
     // Built once: clones share the connection pool and the Rate limits. Plugin
     // crates take a clone at registration.
-    let timeout = http_settings::request_timeout(settings.section()?);
+    let timeout = http_settings::request_timeout(settings.section());
     let http = HttpClient::new()?.timing_out_after(timeout.clone());
-    let download_settings = settings.section::<bowerbird_engine::DownloadSettings>()?;
+    let download_settings = settings.section::<bowerbird_engine::DownloadSettings>();
     let (download_client, former_client) =
         download_client::chosen(&mut settings, download_settings.clone(), &http, &secrets)?;
     let bus = EventBus::default();
@@ -198,17 +195,12 @@ fn app(
     http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
         store.clone(),
     )));
+    let schedule_settings = settings.section::<bowerbird_engine::ScheduleSettings>();
     http.follow_feed_paces(Arc::new(bowerbird_engine::StoredFeedPaces::new(
         store.clone(),
+        schedule_settings.clone(),
     )));
     let install = install_id::kept(&folders.state)?;
-    // `app` also runs in plain tests, outside any runtime.
-    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-        runtime.spawn(install_id::renew_monthly(
-            folders.state.clone(),
-            install.clone(),
-        ));
-    }
     let list_addresses = sources.lists.take().unwrap_or_default();
     let (metadata_source, relay, routing) = metadata_source(
         &mut settings,
@@ -224,70 +216,24 @@ fn app(
         &mut registry,
         &store,
         &bus,
-        settings.section()?,
+        settings.section(),
         Arc::clone(&relay),
     )?;
     registry.register(bowerbird_metadata::RelayAbout { relay })?;
-    let auth_settings: Live<bowerbird_auth::AuthSettings> = settings.section()?;
+    let auth_settings: Live<bowerbird_auth::AuthSettings> = settings.section();
     let custom_certificate =
         custom_certificate::CustomCertificate::new(server.clone(), store.clone(), bus.clone());
-    let retention = Retention::new(store.clone(), bus.clone(), settings.section()?);
-    let engine_settings = settings.section::<bowerbird_engine::EngineSettings>()?;
-    let scoring_settings = settings.section::<bowerbird_engine::ScoringSettings>()?;
-    let matching = settings.section::<bowerbird_engine::MatchingSettings>()?;
-    let security = settings.section::<bowerbird_engine::SecuritySettings>()?;
-    let cleanup_settings = settings.section::<bowerbird_engine::CleanupSettings>()?;
-    let storage_settings = settings.section::<bowerbird_engine::StorageSettings>()?;
-    let own_folders = own_folders.with("the config folder", config_dir.clone());
-    if bowerbird_settings::config::rewrite_before_load::<bowerbird_core::Library>(
-        &config_dir,
-        bowerbird_core::Library::ID,
-        bowerbird_library::old_library::rewrite,
-    )? {
-        tracing::info!("library.yaml: holds and default_media_path rewritten as an ordered list");
-    }
-    let profiles = bowerbird_settings::config::rewrite_each_before_load::<bowerbird_core::Profile>(
-        &config_dir,
-        bowerbird_core::profile::rewrite_older,
-    )?;
-    if !profiles.is_empty() {
-        tracing::info!(?profiles, "Profiles rewritten: they held older keys");
-    }
-    setup_profiles::run(&config_dir, &store)?;
-    bowerbird_settings::config::rewrite_each_before_load::<bowerbird_indexers::Adapter>(
-        &config_dir,
-        bowerbird_indexers::rewrite_older,
-    )?;
-    let adapters = bowerbird_settings::config::place_once::<bowerbird_indexers::Adapter>(
-        &config_dir,
-        bowerbird_indexers::SHIPPED,
-        |id| {
-            let id = bowerbird_core::id::AdapterId::new(id);
-            store.call_at_start(|connection| bowerbird_indexers::place_fixtures(connection, &id))
-        },
-    )?;
-    if !adapters.is_empty() {
-        tracing::info!(
-            ?adapters,
-            "Adapters placed: each is yours to edit and remove"
-        );
-    }
-    let automations_placed = bowerbird_settings::config::place_once::<
-        bowerbird_automations::Automation,
-    >(&config_dir, bowerbird_automations::SHIPPED, |_| Ok(()))?;
-    if !automations_placed.is_empty() {
-        tracing::info!(
-            ?automations_placed,
-            "Automations placed: each is yours to edit and remove"
-        );
-    }
+    let retention = Retention::new(store.clone(), bus.clone(), settings.section());
+    let engine_settings = settings.section::<bowerbird_engine::EngineSettings>();
+    let scoring_settings = settings.section::<bowerbird_engine::ScoringSettings>();
+    let matching = settings.section::<bowerbird_engine::MatchingSettings>();
+    let security = settings.section::<bowerbird_engine::SecuritySettings>();
+    let cleanup_settings = settings.section::<bowerbird_engine::CleanupSettings>();
+    let storage_settings = settings.section::<bowerbird_engine::StorageSettings>();
+    let own_folders = own_folders.with("the config folder", files.dir().to_owned());
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
-    let mut config = bowerbird_settings::config::Config::new(
-        config_dir,
-        store.clone(),
-        bus.clone(),
-        secrets.clone(),
-    );
+    let mut config =
+        bowerbird_settings::config::Config::new(files, store.clone(), bus.clone(), secrets.clone());
     let profiles = Profiles::new(config.kind()?)
         .with_scoring(bowerbird_engine::scoring_of(scoring_settings.clone()));
     let libraries = config.kind_checked(
@@ -298,7 +244,7 @@ fn app(
     let files = config.clone();
     let library_config = bowerbird_library::LibraryConfig::new(libraries.clone())
         .with_own_folders(own_folders)
-        .with_naming(settings.section()?)
+        .with_naming(settings.section())
         .with_on_disk(move || {
             // A folder that cannot be read does not say that no Library was set up.
             (files.ids_on_disk::<bowerbird_core::Library>()).map_or(true, |ids| !ids.is_empty())
@@ -326,10 +272,9 @@ fn app(
         let from = bowerbird_core::id::ProfileId::new(from.as_str());
         let to = bowerbird_core::id::ProfileId::new(to.as_str());
         // Still the Profiles from before the save.
-        setup_profiles::rename(connection, &from, &to, listed.default_profile() == from)
+        rename_profile(connection, &from, &to, listed.default_profile() == from)
     });
     let languages_of = bowerbird_engine::languages_of(engine_settings.clone());
-    let schedule_settings = settings.section::<bowerbird_engine::ScheduleSettings>()?;
     let importer = bowerbird_compare::import::Importer::new(
         &http,
         &store,
@@ -343,7 +288,7 @@ fn app(
         client: Arc::clone(&download_client),
         store: store.clone(),
     })?;
-    let compare = settings.section::<bowerbird_compare::CompareSettings>()?;
+    let compare = settings.section::<bowerbird_compare::CompareSettings>();
     let compare_saved = compare.clone();
     let adapters = bowerbird_indexers::Adapters::new(config.kind_checked(
         bowerbird_indexers::validate_adapter(&scripts),
@@ -355,11 +300,11 @@ fn app(
             &bowerbird_core::id::AdapterId::new(id.as_str()),
         )
     });
-    config.save_with::<bowerbird_indexers::Adapter>(|connection, id, item| {
-        bowerbird_indexers::place_fixtures_with(
+    config.save_with::<bowerbird_indexers::Adapter>(|connection, id, saved| {
+        bowerbird_indexers::restore_fixtures(
             connection,
             &bowerbird_core::id::AdapterId::new(id.as_str()),
-            item,
+            saved,
         )
     });
     let indexers = config.kind_checked::<bowerbird_indexers::Tracker>(
@@ -461,7 +406,7 @@ fn app(
         security,
         storage_settings,
         download_settings,
-        schedule_settings,
+        schedule_settings.clone(),
         cleanup_settings,
         store.clone(),
         bus.clone(),
@@ -517,6 +462,7 @@ fn app(
         &bowerbird_library::media_file::adopt_kept_of(library_config.clone()),
         &engine.pick_of(),
         &profile_remove_refused_of(config.clone()),
+        config.files(),
     )?;
     bowerbird_library::register(
         &mut registry,
@@ -534,7 +480,7 @@ fn app(
     let list_items = config.kind_validated(bowerbird_lists::validate_list(profiles.clone()))?;
     bowerbird::onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
     bowerbird_settings::config::register(&mut registry, &config)?;
-    bowerbird_engine::register(&mut registry, &engine, &store)?;
+    bowerbird_engine::register(&mut registry, &engine, &store, &config)?;
     // Every cache holds metadata answers.
     let titles = engine.clone();
     let cleared = std::sync::Arc::new(move || -> futures::future::BoxFuture<'static, _> {
@@ -545,7 +491,7 @@ fn app(
     let syncing = (jellyfin_sinks.clone(), plex_servers.clone());
     // After every kind is claimed: its saves look over them all.
     let prowlarr = bowerbird_indexers::prowlarr::Prowlarr::new(
-        settings.section()?,
+        settings.section(),
         http.clone(),
         secrets.clone(),
         config.clone(),
@@ -593,10 +539,29 @@ fn app(
         http.clone(),
         secrets.clone(),
     );
+    // Only the pages read it.
+    settings.section::<appearance::AppearanceSettings>();
+    let webhook_settings = settings.section::<webhooks::WebhookSettings>();
+    // Every kind and section is claimed, and nothing runs yet.
+    let checked = start::check(&config, &settings, &store)?;
+    let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()));
+    checked.store(&config, &saved.fields(), &store)?;
+    checked.write_files(config.files())?;
+    automations::started(&store)?;
+    // `app` also runs in plain tests, outside any runtime.
+    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
+        runtime.spawn(install_id::renew_monthly(
+            folders.state.clone(),
+            install.clone(),
+        ));
+        runtime.spawn(routing.clone().follow(store.clone(), bus.clone()));
+    }
     let trackers_on = Arc::clone(&indexers);
     let schedules = Schedules::new(
         store.clone(),
         bus.clone(),
+        schedule_settings,
+        Arc::clone(&saved),
         schedule_work::works(
             engine.clone(),
             retention,
@@ -649,12 +614,6 @@ fn app(
         &folders.state,
         custom_certificate.clone(),
     )?;
-    // Only the pages read it.
-    settings.section::<appearance::AppearanceSettings>()?;
-    let webhook_settings = settings.section::<webhooks::WebhookSettings>()?;
-    // Last: it rejects any section no crate claimed above.
-    let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()?));
-    config.refuse_unknown_keys()?;
     automations::register(&mut registry, &store)?;
     webhooks::make_key(&secrets)?;
     webhooks::register(&mut registry, &secrets)?;
@@ -700,6 +659,11 @@ fn app(
     let secrets_left_out = secrets_left_out::SecretsLeftOut {
         saved: Arc::clone(&saved),
         store: store.clone(),
+        bus: bus.clone(),
+    };
+    let config_warnings = config_warnings::ConfigWarnings {
+        config,
+        store: store.clone(),
         bus,
     };
     Ok(App {
@@ -719,9 +683,27 @@ fn app(
         save_path_overlap,
         password_sign_in,
         settings_needed,
+        config_warnings,
         custom_certificate,
         webhooks,
     })
+}
+
+/// Moves every stored record that names Profile `from` to `to`. With `is_default`, a user who
+/// never chose a New Want Profile follows it too.
+fn rename_profile(
+    connection: &rusqlite::Connection,
+    from: &bowerbird_core::id::ProfileId,
+    to: &bowerbird_core::id::ProfileId,
+    is_default: bool,
+) -> Result<(), bowerbird_core::store::StoreError> {
+    bowerbird_wants::want::rename_profile(connection, from, to)?;
+    bowerbird_engine::rename_profile(connection, from, to)?;
+    bowerbird_compare::import::rename_profile(connection, from, to)?;
+    if is_default {
+        bowerbird_auth::new_want_profile::set_where_none(connection, to)?;
+    }
+    bowerbird_auth::new_want_profile::rename(connection, from, to)
 }
 
 /// [`bowerbird_settings::config::Config::delete_refused`] for Profiles, as `profile_list` asks it.
@@ -792,19 +774,15 @@ fn metadata_source(
         lists: _,
     } = sources;
     let tmdb = Arc::new(bowerbird_metadata::tmdb::Tmdb::new(
-        settings.section()?,
+        settings.section(),
         tmdb_url.as_deref().unwrap_or(bowerbird_metadata::tmdb::API),
         http.clone(),
         caches,
         secrets.clone(),
     )?);
-    let tvdb_settings: Live<bowerbird_metadata::tvdb::TvdbSettings> = settings.section()?;
-    let metadata_settings: Live<bowerbird_metadata::MetadataSettings> = settings.section()?;
+    let tvdb_settings: Live<bowerbird_metadata::tvdb::TvdbSettings> = settings.section();
+    let metadata_settings: Live<bowerbird_metadata::MetadataSettings> = settings.section();
     let routing = Routing::new(metadata_settings.clone());
-    // `app` also runs in plain tests, outside any runtime.
-    if let Ok(runtime) = tokio::runtime::Handle::try_current() {
-        runtime.spawn(routing.clone().follow(store.clone(), bus.clone()));
-    }
     let watched = |name, source: Arc<dyn MetadataSource>| -> Arc<dyn MetadataSource> {
         let routing = routing.clone();
         Arc::new(Watched::new(
@@ -915,11 +893,11 @@ pub(crate) struct Loaded {
 }
 
 impl Loaded {
-    pub(crate) fn new(mut settings: Settings) -> anyhow::Result<Self> {
-        Ok(Self {
-            server: settings.section()?,
+    pub(crate) fn new(mut settings: Settings) -> Self {
+        Self {
+            server: settings.section(),
             settings,
-        })
+        }
     }
 }
 
@@ -940,34 +918,29 @@ async fn run() -> anyhow::Result<Exit> {
     let _state_lock = state_lock::StateLock::take(&folders.state)?;
     // Before any Secret is in memory.
     bowerbird_secrets::forbid_core_dumps().context("turning core dumps off")?;
-    let older = folders.clone();
-    let rewritten = tokio::task::spawn_blocking(move || {
-        setup_mode::run(&older)?;
-        older_state::rewrite(&older)
-    })
-    .await??;
+    let files = start::config_files(&folders.state);
+    let (state, new) = (folders.state.clone(), files.clone());
+    tokio::task::spawn_blocking(move || start::write_new(&state, &new)).await??;
     let opening = folders.clone();
     let secrets =
         tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))
             .await??;
-    let reading_from = folders.clone();
-    let reading = secrets.clone();
+    let (reading_from, reading) = (files.clone(), secrets.clone());
     let Loaded { server, settings } = tokio::task::spawn_blocking(move || {
-        let mut settings = gone_settings::load(&reading_from, reading)?;
+        let mut settings = Settings::load(&reading_from).with_secrets(reading);
         if let Some(level) = log_level {
             let flag = format!("--{LOG_LEVEL}");
             settings.set_by_flag(&flag, "server.log_level", level);
         }
         Loaded::new(settings)
     })
-    .await??;
+    .await?;
     let observability =
         Observability::init(server.clone(), bowerbird_core::build::commit(), started_at)?;
     secrets.log_opened();
     for why in not_written {
         tracing::warn!("{why}");
     }
-    rewritten.log();
     let with = secrets.clone();
     // After logging is up: the Config load warns of each item it leaves out.
     let App {
@@ -987,6 +960,7 @@ async fn run() -> anyhow::Result<Exit> {
         save_path_overlap,
         password_sign_in,
         settings_needed,
+        config_warnings,
         custom_certificate,
         webhooks,
     } = tokio::task::spawn_blocking({
@@ -994,6 +968,7 @@ async fn run() -> anyhow::Result<Exit> {
         move || {
             app(
                 settings,
+                files,
                 &folders,
                 with,
                 SourceConstants::default(),
@@ -1008,6 +983,7 @@ async fn run() -> anyhow::Result<Exit> {
     save_path_overlap.start();
     password_sign_in.start().await;
     settings_needed.start().await;
+    config_warnings.start();
     // Before Shadow's poller, which leaves it alone.
     if let Err(error) = importer.resume().await {
         tracing::error!(%error, "the import a restart stopped cannot go on");
@@ -1071,8 +1047,15 @@ pub(crate) fn app_offline(dir: &std::path::Path) -> App {
 
 /// [`app_with_sources`], or why the start refused.
 #[cfg(test)]
-pub(crate) fn try_app_in(
+pub(crate) fn try_app_in(dir: &std::path::Path, sources: SourceConstants) -> anyhow::Result<App> {
+    try_app_on(dir, start::config_files(&dir.join("state")), sources)
+}
+
+/// [`try_app_in`] with config `files` of a Bowerbird that ships other ones.
+#[cfg(test)]
+pub(crate) fn try_app_on(
     dir: &std::path::Path,
+    files: ConfigFiles,
     mut sources: SourceConstants,
 ) -> anyhow::Result<App> {
     // The discard port: nothing listens, so a call is refused at once.
@@ -1088,9 +1071,13 @@ pub(crate) fn try_app_in(
     logs::install();
     let folders = Folders::under(dir);
     let secrets = Secrets::open(&folders.key, &folders.secrets)?;
-    let loaded = Loaded::new(gone_settings::load(&folders, secrets.clone())?)?;
+    if !folders.state.join(start::DATABASE).exists() {
+        testing::new_install(dir);
+    }
+    let loaded = Loaded::new(Settings::load(&files).with_secrets(secrets.clone()));
     let app = app(
         loaded.settings,
+        files,
         &folders,
         secrets,
         sources,
@@ -1112,8 +1099,12 @@ pub(crate) async fn ended(app: &App, started: &serde_json::Value) -> serde_json:
     serde_json::to_value(run).expect("a run serializes")
 }
 
-/// Each Secret the environment tried to set, by key alone: it may hold a value.
+/// Each Secret the environment tried to set and each key no section has, by key alone: it may
+/// hold a value.
 fn warn_left_out(settings: &bowerbird_settings::Effective) {
+    for (unknown, origin) in &settings.unknown {
+        tracing::warn!(%origin, "{unknown}; left out");
+    }
     for (key, origin) in &settings.secrets_in_environment {
         tracing::warn!(key, %origin, "the environment sets no secret; left out");
     }
@@ -1166,12 +1157,9 @@ mod tests {
     fn the_compare_poller_runs_only_in_shadow() {
         let polled = |mode: &str| {
             let dir = tempfile::tempdir().expect("a temporary directory");
-            let state = Folders::under(dir.path()).state;
-            std::fs::create_dir_all(&state).expect("state folder");
             let compare = "compare:\n  sonarr:\n    url: http://127.0.0.1:1\n    \
                            api_key: compare.sonarr.api_key\n";
-            let settings = format!("server:\n  mode: {mode}\n{compare}");
-            std::fs::write(state.join("settings.yaml"), settings).expect("settings.yaml");
+            testing::write_settings(dir.path(), &format!("server:\n  mode: {mode}\n{compare}"));
             app_in(dir.path()).compare.is_some()
         };
         assert_eq!((polled("active"), polled("shadow")), (false, true));

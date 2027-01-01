@@ -39,7 +39,10 @@ import { useClientName } from "../settings";
 import { type Names, TrackerName, useNames } from "../tracker-names";
 import { homeOf } from "./SettingsBlocks";
 import { trackerPage, useConfigList } from "./Trackers";
-import type { Warning, WarningAnswer, WarningDetail, WarningKind, WarningListOutput } from "../types";
+import { fieldDiff } from "../diff";
+import { Diff } from "../diff-view";
+import { adapterPage } from "./AdapterPage";
+import type { SystemInfoOutput, Warning, WarningAnswer, WarningDetail, WarningItem as AboutItem, WarningKind, WarningListOutput } from "../types";
 import {
   FILES_COPIED,
   CLIENT_SET_UP,
@@ -50,6 +53,7 @@ import {
   RELEASE_CHOICE_LABEL,
   WARNING_ANSWER_LABEL,
   capitalized,
+  configItemWords,
   episodesLabel,
   nameAndYear,
   neededWords,
@@ -151,8 +155,8 @@ export function Warnings() {
         title="Warnings"
         actions={
           !dismissed &&
-          shown.length > 0 && (
-            <button type="button" onClick={() => send(shown.map((w) => w.id), {})}>
+          shown.some(dismissable) && (
+            <button type="button" onClick={() => send(shown.filter(dismissable).map((w) => w.id), {})}>
               Dismiss all
             </button>
           )
@@ -196,7 +200,7 @@ export function Warnings() {
                         <button type="button" aria-label={`Restore ${words}`} onClick={() => send([one.id], { warning_id: one.id, undo: true })}>
                           Restore
                         </button>
-                      ) : (
+                      ) : dismissable(one) && (
                         <button type="button" aria-label={`Dismiss ${words}`} onClick={() => send([one.id], { warning_id: one.id })}>
                           Dismiss
                         </button>
@@ -221,7 +225,7 @@ function WarningLine({ warning, control }: { warning: WarningDetail; control: Re
   const episodes = episodesLabel(partNumbers(warning.parts));
   return (
     <>
-      <TableRow rowStyle="plain" opens={warning.kind !== "unknown_key"}>
+      <TableRow rowStyle="plain" opens={!["unknown_key", "newer_file"].includes(warning.kind)}>
         <td className="row-name" title={warning.paths.join("\n") || undefined}>
           <WarningSubject warning={warning} />
           {episodes && <span className="muted"> {episodes}</span>}
@@ -243,17 +247,29 @@ function WarningLine({ warning, control }: { warning: WarningDetail; control: Re
           </div>
         </td>
       </TableRow>
-      {answers && (answers.panel || answers.error) && (
+      {(warning.item?.field || answers?.panel || answers?.error) && (
         <TableRow rowStyle="more">
           <td colSpan={5}>
-            {answers.panel}
-            {answers.error}
+            <ConflictDiff warning={warning} />
+            {answers?.panel}
+            {answers?.error}
           </td>
         </TableRow>
       )}
     </>
   );
 }
+
+/** What an `update_conflict` asks about: your value gone and the shipped one come, as Use ours would do. */
+function ConflictDiff({ warning: { item, yours, ours } }: { warning: WarningDetail }) {
+  const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}));
+  if (!item?.field) return null;
+  const version = info.status === "ready" ? ` ${info.value.version}` : "";
+  return <Diff blocks={fieldDiff(item.field, yours, ours)} sides={{ "−": "Yours, in use now", "+": `Ours, from Bowerbird${version}` }} />;
+}
+
+/** Keep yours is what sets an `update_conflict` aside. */
+const dismissable = (warning: Warning) => warning.kind !== "update_conflict";
 
 /** Files or folders named in Found; the About column and the Warning's own page give the rest. */
 const NAMES_SHOWN = 3;
@@ -324,6 +340,8 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
   if (isAutomations(warning.kind)) return <Link to={automationPage(warning.reason ?? "")}>{failedAutomation(warning.message).name}</Link>;
   if (warning.kind === "unknown_key") return <code>{warning.reason}</code>;
+  if (warning.item) return <Link to={itemPage(warning.item)}>{itemWords(warning.item)}</Link>;
+  if (warning.kind === "newer_file") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/storage">{unplacedWords(warning)}</Link>;
   if (warning.kind === "metadata_expired") return <Link to="/settings/metadata">{EXPIRED_SUBJECT}</Link>;
   if (warning.kind === "password_sign_in") {
@@ -338,6 +356,16 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.kind === "not_imported") return <Link to={IMPORT_TAB}>{notImportedWords(warning)}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
+
+/** Where a Config item is edited. */
+function itemPage({ kind, id }: AboutItem): string {
+  if (kind === "adapter") return adapterPage(id);
+  if (kind === "tracker") return trackerPage(id);
+  if (kind === "automation") return automationPage(id);
+  return kind === "profile" ? "/settings/tuner" : "/settings/connections";
+}
+
+const itemWords = ({ kind, id, name }: AboutItem) => capitalized(configItemWords(kind, id, name));
 
 /** The page `key` is set on, at that setting. */
 const settingPage = (key: string) => `/settings/${homeOf(key) ?? "advanced"}?key=${key}`;
@@ -463,7 +491,7 @@ export function WarningItem({ warning }: { warning: WarningDetail }) {
         )}
         {hasReason(warning) && (
           <>
-            <dt>{warning.kind === "no_match" ? "Tried" : ["file_incomplete", "file_longer"].includes(warning.kind) ? "Found" : "Reason"}</dt>
+            <dt>{warning.kind === "no_match" ? "Tried" : ["file_incomplete", "file_longer", "update_conflict", "item_off"].includes(warning.kind) ? "Found" : "Reason"}</dt>
             <dd>
               <ReasonValue warning={warning} />
             </dd>
@@ -474,18 +502,25 @@ export function WarningItem({ warning }: { warning: WarningDetail }) {
           <When at={warning.raised_at} />
         </dd>
       </dl>
+      <ConflictDiff warning={warning} />
       {answers?.panel}
       {answers?.error}
     </li>
   );
 }
 
+/** The Bowerbird a `newer_file` is from, as its message ends. The pill says it all when that one is not known. */
+const writtenBy = (warning: Warning) => warning.message.split(" is from ")[1]?.replace("a newer Bowerbird", "");
+
 // The pill of a client that is off, or of one that refused the password, says it whole.
-const hasReason = (warning: Warning) => !!warning.reason && !["no_media_path", "unknown_key", "setting_needed"].includes(warning.kind) && warning.client !== "off" && warningReason(warning) !== warningWord(warning);
+const hasReason = (warning: Warning) => (warning.kind === "newer_file" ? !!writtenBy(warning) : !!warning.reason) && !["no_media_path", "unknown_key", "setting_needed"].includes(warning.kind) && warning.client !== "off" && warningReason(warning) !== warningWord(warning);
 
 function ReasonValue({ warning }: { warning: Warning }) {
   const reason = warning.reason ?? "";
   if (warning.kind === "scan_refused" && warning.media_path_id) return <RefusalReason mediaPathId={warning.media_path_id} reason={reason} />;
+  // A file's name and a field's key stay as they are.
+  if (warning.kind === "newer_file") return <>{writtenBy(warning)}</>;
+  if (warning.kind === "item_off") return <>{warningReason(warning)}</>;
   return <>{warning.kind === "relay_too_old" ? withCode(capitalized(reason)) : capitalized(sizesFound(warningReason(warning)))}</>;
 }
 
@@ -503,6 +538,8 @@ function nextStep(warning: Warning): { label: string; to: string } | undefined {
   if (warning.kind === "setting_needed") return { label: "Set", to: settingPage(warning.reason ?? "") };
   return undefined;
 }
+
+const NEWEST_RELEASE = "https://github.com/DelicateMatter/bowerbird/releases/latest";
 
 /**
  * A Warning's answers, the same wherever it shows: its buttons, or in their place the panel an
@@ -534,7 +571,8 @@ function useAnswers(warning: WarningDetail) {
   const answered = action.error || !sent || !warning.answers.includes(sent) ? undefined : sent;
   const unmatched = warning.kind === "no_match" ? warning.title?.id : undefined;
   const next = nextStep(warning);
-  if (warning.answers.length === 0 && !refusedPath && !pickable && !unmatched && !next) return undefined;
+  const newerFile = warning.kind === "newer_file";
+  if (warning.answers.length === 0 && !refusedPath && !pickable && !unmatched && !next && !newerFile) return undefined;
   const episodes = episodesLabel(partNumbers(warning.parts));
   const film = warning.title?.kind === "film" ? warning.title : undefined;
   const panel = answered ? (
@@ -586,6 +624,11 @@ function useAnswers(warning: WarningDetail) {
           <Link className="button" to={next.to}>
             {next.label}
           </Link>
+        )}
+        {newerFile && (
+          <a className="button" href={NEWEST_RELEASE} target="_blank" rel="noreferrer">
+            Upgrade
+          </a>
         )}
       </div>
     ),
@@ -696,7 +739,8 @@ function aboutWords(warning: Warning, names: Names, clientName: string): string 
   if (["client_unavailable", "hardlink_refused"].includes(warning.kind)) return clientName;
   if (warning.kind === "history_unreadable") return historySource(warning);
   if (isAutomations(warning.kind)) return failedAutomation(warning.message).name;
-  if (warning.kind === "unknown_key") return warning.reason ?? "";
+  if (warning.kind === "unknown_key" || warning.kind === "newer_file") return warning.reason ?? "";
+  if (warning.item) return itemWords(warning.item);
   if (isCertificates(warning.kind)) return CUSTOM_CERTIFICATE;
   if (warning.kind === "setting_needed") return neededWords(warning);
   if (warning.kind === "no_media_path") return unplacedWords(warning);

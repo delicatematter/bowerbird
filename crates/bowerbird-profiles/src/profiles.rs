@@ -5,7 +5,7 @@ use bowerbird_core::id::ProfileId;
 use bowerbird_core::{ErrorKind, KindReceiver, OperationError, Profile, Scoring};
 
 use crate::compiled_profile::CompiledProfile;
-use crate::shipped_profiles::{DEFAULTS, older_profiles, shipped_profiles};
+use crate::shipped_profiles::{DEFAULT, shipped_profiles};
 
 /// Every Profile by id. Read at every lookup, so an applied Profile change reaches the next
 /// one. Cheap to clone.
@@ -38,12 +38,6 @@ impl Profiles {
         Self::new(config)
     }
 
-    /// Those of an install set up by an older build.
-    pub fn older() -> Self {
-        let (_, config) = tokio::sync::watch::channel(Arc::new(older_profiles()));
-        Self::new(config)
-    }
-
     /// `not_found` names the known ids in its hint.
     pub fn get(&self, id: &ProfileId) -> Result<Profile, OperationError> {
         if let Some(profile) = self.config.borrow().get(id) {
@@ -58,13 +52,14 @@ impl Profiles {
         )
     }
 
-    /// The first of [`DEFAULTS`] that exists, else the first by name.
+    /// [`DEFAULT`] while it exists, else the first by name.
     pub fn default_profile(&self) -> ProfileId {
         let config = self.config.borrow();
-        let mut defaults = DEFAULTS.into_iter().map(ProfileId::new);
-        (defaults.find(|id| config.contains_key(id)))
-            .or_else(|| config.keys().next().cloned())
-            .unwrap_or_else(|| ProfileId::new(DEFAULTS[0]))
+        let default = ProfileId::new(DEFAULT);
+        match config.keys().next() {
+            Some(first) if !config.contains_key(&default) => first.clone(),
+            _ => default,
+        }
     }
 
     /// The Profiles and the scoring as saved now: equal while every judging gives the same.
@@ -110,7 +105,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_default_is_2160p_compressed_else_an_older_installs_4k_web_else_the_first_by_name() {
+    fn the_default_is_2160p_compressed_else_the_first_by_name() {
         let default = |ids: &[&str]| {
             let any = shipped_profiles()[&ProfileId::new("any")].clone();
             let saved = (ids.iter()).map(|id| (ProfileId::new(*id), any.clone()));
@@ -118,8 +113,7 @@ mod tests {
             let default = Profiles::new(config).default_profile();
             default.as_str().to_owned()
         };
-        assert_eq!(default(&["4k-web", "2160p-compressed"]), "2160p-compressed");
-        assert_eq!(default(&["1080p-web", "4k-web", "any"]), "4k-web");
+        assert_eq!(default(&["1080p", "2160p-compressed"]), "2160p-compressed");
         assert_eq!(default(&["any", "big"]), "any");
     }
 }

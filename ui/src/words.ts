@@ -1343,8 +1343,8 @@ export function bitrateLabel(bitsPerSecond: number): string {
   return `${Number((bitsPerSecond / 1e6).toPrecision(3))} Mb/s`;
 }
 
-/** qBittorrent keeps its small q, and a function its name: `webhook_send()`. */
-export const capitalized = (words: string) => (words.startsWith(CLIENT_NAMES.qbittorrent) || /^\w+\(/.test(words) ? words : words.charAt(0).toUpperCase() + words.slice(1));
+/** qBittorrent keeps its small q, and a function and a file their names: `webhook_send()`, `config/lists.yaml`. */
+export const capitalized = (words: string) => (words.startsWith(CLIENT_NAMES.qbittorrent) || /^\w+[(/]/.test(words) ? words : words.charAt(0).toUpperCase() + words.slice(1));
 
 /**
  * An episode's name in the case its neighbors use: a name the source gave all in capitals ("THE LONG NIGHT") reads
@@ -1839,16 +1839,6 @@ export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
 /** Activity's words before the hosts a save added to an Adapter. */
 export const HOSTS_ADDED_LABEL = "hosts added";
 
-/** A stored Span with its units, nothing rounded: `1h30m` reads "1 hr 30 mins". Undefined for any other text. */
-function spanWords(text: string): string | undefined {
-  const match = SPAN.exec(text);
-  if (!match || !/\d/.test(text)) return undefined;
-  return ["w", "d", "h", "m", "s"]
-    .map((letter, index) => (Number(match[index + 1] ?? 0) > 0 ? timeAmount(Number(match[index + 1]), letter) : ""))
-    .filter(Boolean)
-    .join(" ") || timeAmount(0, "s");
-}
-
 /** A stored Frequency, Size or Rate with its unit: `10/m` reads "10 per min", `40GB` "40 GB". Undefined for any other text. */
 function writtenWords(text: string): string | undefined {
   if (isFrequency(text)) return frequencyWords(text);
@@ -1857,25 +1847,6 @@ function writtenWords(text: string): string | undefined {
   const per = sizePerBytes(text);
   if (per !== null) return `${sizeText(per)} per ${timeWord(text.slice(-1), 1)}`;
   return size !== null ? sizeText(size) : rate !== null ? rateLabel(rate) : undefined;
-}
-
-/**
- * A changed setting's or Config field's value as Activity tells it: "on", "Not set", "english, german".
- * Undefined for a group or a list of groups, which a line names by key alone.
- * Not `shownValue` (fields.tsx): Activity has no schema, so a choice reads raw and unset is one word.
- * A URL's `user:password@` is dropped: it is not a Secret field.
- */
-export function changedValueWords(value: unknown): string | undefined {
-  if (value === null || value === undefined || value === "") return NOT_SET;
-  if (typeof value === "boolean") return value ? "on" : "off";
-  if (typeof value === "number") return String(value);
-  // A whole source or a long text says only that it changed.
-  if (typeof value === "string" && value.length > 80) return undefined;
-  if (typeof value === "string") return spanWords(value) ?? writtenWords(value) ?? value.replace(/^([a-z][a-z0-9+.-]*:\/\/)[^/@\s]*@/i, "$1");
-  if (!Array.isArray(value)) return undefined;
-  if (value.length === 0) return NOT_SET;
-  const items = value.map(changedValueWords);
-  return items.every((item, index) => item !== undefined && !Array.isArray(value[index])) ? items.join(", ") : undefined;
 }
 
 /** A Feed with a gap open (`feed_list` `gap_open`), after its Tracker's name. */
@@ -2013,6 +1984,9 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   hardlink_refused: "Refused",
   automation_failed: "Failed",
   webhook_failed: "Webhook failed",
+  update_conflict: "Yours and ours differ",
+  item_off: "Off",
+  newer_file: "From a newer Bowerbird",
 };
 
 /** What was found, for a Warning that names no reason, Title, Release or file. */
@@ -2080,6 +2054,9 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   hardlink_refused: "closed",
   automation_failed: "closed",
   webhook_failed: "sent",
+  update_conflict: "closed",
+  item_off: "no longer off",
+  newer_file: "closed",
 };
 
 /** A `setting_needed`'s subject: each key `SettingsSection::needs` names, in words. */
@@ -2408,6 +2385,8 @@ export const WARNING_ANSWER_LABEL: Record<WarningAnswer, string> = {
   cancel: "Stop looking",
   want: "Want it again",
   remove: "Remove",
+  yours: "Keep yours",
+  ours: "Use ours",
 };
 
 /** `keep` means "keep looking" only for `still_wanted`; on the others it leaves the files or the Media path be. */

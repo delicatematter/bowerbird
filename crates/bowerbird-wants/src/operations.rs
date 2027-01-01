@@ -10,6 +10,7 @@ use bowerbird_core::{
     Warning, WarningDetail, date,
 };
 use bowerbird_profiles::{LanguagesOf, ProfileSummary, Profiles};
+use bowerbird_settings::config::ConfigFiles;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,7 @@ pub fn register(
     adopt_kept_of: &want::AdoptKeptOf,
     pick_of: &want::PickOf,
     remove_refused_of: &bowerbird_core::RemoveRefusedOf<ProfileId>,
+    config: &ConfigFiles,
 ) -> Result<(), RegistryError> {
     registry
         .register(TitleCreate {
@@ -71,10 +73,12 @@ pub fn register(
         })?
         .register(WarningList {
             store: store.clone(),
+            config: config.clone(),
             served: served.clone(),
         })?
         .register(WarningGet {
             store: store.clone(),
+            config: config.clone(),
             served: served.clone(),
         })?
         .register(WarningDismiss {
@@ -835,6 +839,7 @@ pub struct WarningListOutput {
 
 pub struct WarningList {
     store: Store,
+    config: ConfigFiles,
     served: want::Served,
 }
 
@@ -853,7 +858,7 @@ impl Operation for WarningList {
         _: CallContext,
         input: WarningListInput,
     ) -> Result<WarningListOutput, OperationError> {
-        let served = self.served.clone();
+        let (served, config) = (self.served.clone(), self.config.clone());
         let (warnings, total) = self
             .store
             .read(move |connection| {
@@ -867,7 +872,7 @@ impl Operation for WarningList {
                 let wants = title_wants(connection, &served, &warnings)?;
                 let warnings = warnings
                     .into_iter()
-                    .map(|warning| detail(warning, &wants))
+                    .map(|warning| detail(warning, &wants, &config))
                     .collect();
                 Ok((warnings, total))
             })
@@ -898,6 +903,7 @@ pub struct WarningDismissInput {
 
 pub struct WarningGet {
     store: Store,
+    config: ConfigFiles,
     served: want::Served,
 }
 
@@ -913,13 +919,13 @@ impl Operation for WarningGet {
         _: CallContext,
         input: WarningGetInput,
     ) -> Result<WarningDetail, OperationError> {
-        let served = self.served.clone();
+        let (served, config) = (self.served.clone(), self.config.clone());
         Ok(self
             .store
             .read(move |connection| {
                 let warning = warning::get(connection, &input.warning_id)?;
                 let wants = title_wants(connection, &served, std::slice::from_ref(&warning))?;
-                Ok(detail(warning, &wants))
+                Ok(detail(warning, &wants, &config))
             })
             .await?)
     }
@@ -941,16 +947,25 @@ fn title_wants(
     want::wants_of_titles(connection, served, &title_ids)
 }
 
-fn detail(warning: Warning, title_wants: &HashMap<TitleId, WantDetail>) -> WarningDetail {
+fn detail(
+    warning: Warning,
+    title_wants: &HashMap<TitleId, WantDetail>,
+    config: &ConfigFiles,
+) -> WarningDetail {
     let title_want = match &warning.title {
         Some(title) if warning.kind.links_title_want() => {
             title_wants.get(&title.id).map(|detail| detail.want.clone())
         }
         _ => None,
     };
+    let differing = (warning.item.as_ref())
+        .and_then(|item| config.differing(&item.kind, &item.id, item.field.as_deref()?));
+    let (yours, ours) = (differing.map(|differing| (differing.yours, differing.ours))).unzip();
     WarningDetail {
         warning,
         title_want,
+        yours,
+        ours,
     }
 }
 
@@ -1104,6 +1119,7 @@ mod tests {
         let listed = WarningList {
             store: store.clone(),
             served: testing::served(),
+            config: bowerbird_settings::testing::no_files(),
         }
         .call(
             context(),
@@ -1138,6 +1154,7 @@ mod tests {
         let got = WarningGet {
             store,
             served: testing::served(),
+            config: bowerbird_settings::testing::no_files(),
         }
         .call(
             context(),

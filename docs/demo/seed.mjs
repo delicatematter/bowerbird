@@ -1,6 +1,6 @@
 // Writes the demo library into a fresh store: rows in the form the app itself stores.
 import { createHash } from "node:crypto";
-import { closeSync, ftruncateSync, mkdirSync, openSync, writeFileSync } from "node:fs";
+import { closeSync, ftruncateSync, mkdirSync, openSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { EPISODES, MEDIA_PATHS, TITLES, posterFile } from "./library.mjs";
@@ -124,19 +124,14 @@ export function seed(database, library, lacking = {}) {
   db.prepare("INSERT INTO event VALUES (?, 0, ?, 'user.added', ?)").run(id("event", now - 120 * DAY), iso(now - 120 * DAY), JSON.stringify({ name: "user.added", by: "setup", user_id: id("user", now - 120 * DAY), user: "Robin", user_name: "Robin" }));
   // Compared since before the stand-ins' grabs: an earlier grab is no row in Compare.
   for (const source of ["radarr", "sonarr"]) insert("compare_from", source, iso(now - DAY));
-  // No Schedule of its own runs while the pictures are taken.
-  db.prepare("UPDATE schedule SET body = json_set(body, '$.next_run_at', ?) WHERE json_extract(body, '$.next_run_at') IS NOT NULL").run(iso(now + 5 * 3_600_000));
+  // No Schedule of its own runs while the pictures are taken: each ran just now.
+  for (const { id: scheduleId } of db.prepare("SELECT id FROM schedule").all()) {
+    const runId = id("schedule_run", now);
+    insert("schedule_run", runId, scheduleId, { id: runId, schedule_id: scheduleId, started_at: iso(now), finished_at: iso(now), failed: false, outcome: null, by: null, cause: null });
+  }
   db.exec("INSERT OR IGNORE INTO onboarding_skipped VALUES (1)");
   db.exec("COMMIT");
   db.close();
   return seeded;
 }
 
-export function writeConfig(state, library, trackers) {
-  const put = (path, value) => {
-    mkdirSync(dirname(join(state, path)), { recursive: true });
-    writeFileSync(join(state, path), JSON.stringify(value, null, 2));
-  };
-  put("config/library/library.yaml", configOf(library));
-  for (const [name, tracker] of Object.entries(trackers)) put(`config/trackers/${name}.yaml`, tracker);
-}

@@ -10,6 +10,7 @@ autotests = false
 
 [dependencies]
 bowerbird-core.workspace = true
+bowerbird-settings.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
@@ -24,4 +25,9 @@ path = "tests/main.rs"
 [lints]
 workspace = true
 
+[features]
+# The Profiles other crates' tests judge by.
+testing = []
+
 [dev-dependencies]
+bowerbird-profiles = { path = ".", features = ["testing"] }

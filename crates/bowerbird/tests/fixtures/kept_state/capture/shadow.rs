@@ -77,9 +77,9 @@ async fn capture() {
     // Lantern Harbor: a 1080p pick, then a 2160p one in its place. Quiet Meadow: a 1080p pick
     // that waits beside its 720p file. Ember Road: a pick whose file Radarr then places.
     for (name, year, profile) in [
-        ("Lantern Harbor", 2022, "4k-preferred"),
-        ("Quiet Meadow", 2019, "1080p"),
-        ("Ember Road", 2018, "1080p"),
+        ("Lantern Harbor", 2022, "2160p-compressed"),
+        ("Quiet Meadow", 2019, "1080p-compressed"),
+        ("Ember Road", 2018, "1080p-compressed"),
     ] {
         world
             .matched_film(name, year, profile, PartState::Missing, Some(120))

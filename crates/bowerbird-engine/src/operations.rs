@@ -25,6 +25,7 @@ use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
 use bowerbird_profiles::Profiles;
+use bowerbird_settings::config::{Change, Config};
 use bowerbird_wants::cleanup::{self, CleanupState};
 use bowerbird_wants::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
 use bowerbird_wants::{DatedPart, PartGroup, by_season, want, warning};
@@ -52,6 +53,7 @@ pub fn register(
     registry: &mut Registry,
     engine: &Engine,
     store: &Store,
+    config: &Config,
 ) -> Result<(), RegistryError> {
     registry
         .register(TitleSearch {
@@ -79,6 +81,7 @@ pub fn register(
             engine: engine.clone(),
         })?
         .register(WarningAnswerOp {
+            config: config.clone(),
             engine: engine.clone(),
         })?
         .register(TitleList {
@@ -1081,7 +1084,28 @@ pub struct WarningAnswerOutput {
 }
 
 pub struct WarningAnswerOp {
+    config: Config,
     engine: Engine,
+}
+
+impl WarningAnswerOp {
+    /// The save `ours` on this Warning is.
+    async fn ours(&self, id: &WarningId) -> Result<(Warning, Change), OperationError> {
+        let (config, id) = (self.config.clone(), id.clone());
+        let store = &self.engine.inner.store;
+        let warning = store
+            .read(move |connection| warning::get(connection, &id))
+            .await?;
+        let Some((item, field)) = (warning.item.clone())
+            .and_then(|item| Some((item.clone(), item.field?)))
+            .filter(|_| warning.answers.contains(&WarningAnswer::Ours))
+        else {
+            let message = format!("a {} warning does not take ours", warning.kind);
+            return Err(OperationError::new(ErrorKind::Conflict, message));
+        };
+        let change = bowerbird_core::blocking(move || config.ours(&item.kind, &item.id, &field));
+        Ok((warning, change.await??))
+    }
 }
 
 impl Operation for WarningAnswerOp {
@@ -1094,6 +1118,20 @@ impl Operation for WarningAnswerOp {
     type Input = WarningAnswerInput;
     type Output = WarningAnswerOutput;
 
+    /// As `settings_save` does.
+    async fn also_needs(
+        &self,
+        input: &WarningAnswerInput,
+    ) -> Result<Vec<TokenScope>, OperationError> {
+        if input.answer != WarningAnswer::Ours {
+            return Ok(Vec::new());
+        }
+        let (config, (_, change)) = (self.config.clone(), self.ours(&input.warning_id).await?);
+        let deletes =
+            bowerbird_core::blocking(move || config.deletes_files(vec![change])).await??;
+        Ok(deletes.then_some(TokenScope::Delete).into_iter().collect())
+    }
+
     async fn call(
         &self,
         context: CallContext,
@@ -1103,6 +1141,22 @@ impl Operation for WarningAnswerOp {
         if let Some(profile_id) = &input.profile_id {
             bowerbird_wants::check_profile(&inner.plugins.profiles, profile_id)?;
         }
+        let saved = match input.answer {
+            WarningAnswer::Ours => {
+                let (warning, change) = self.ours(&input.warning_id).await?;
+                (self.config)
+                    .save(
+                        vec![change],
+                        None,
+                        BTreeMap::new(),
+                        BTreeSet::new(),
+                        &context.caller,
+                    )
+                    .await?;
+                Some(warning)
+            }
+            _ => None,
+        };
         let bus = inner.bus.clone();
         let by = context.caller.to_string();
         let unplaceable_of = unplaceable_of(inner.library_config.clone(), inner.mode);
@@ -1116,7 +1170,7 @@ impl Operation for WarningAnswerOp {
                     bowerbird_wants::recheck_profile(&profiles, profile_id)?;
                 }
                 let fallback = want::new_want_profile(connection, &profiles, &caller)?;
-                warning::answer(
+                let answered = warning::answer(
                     connection,
                     &bus,
                     &input.warning_id,
@@ -1126,7 +1180,16 @@ impl Operation for WarningAnswerOp {
                     &unplaceable_of,
                     &media_path_storage::keep_read_only(),
                     &by,
-                )
+                );
+                match (answered, saved) {
+                    // The check after the save closed it first.
+                    (Err(StoreError::NotFound(_)), Some(warning)) => Ok(warning::Answered {
+                        warning,
+                        want_id: None,
+                        title_removed: false,
+                    }),
+                    (answered, _) => answered,
+                }
             })
             .await?;
         let wanted = match (&answered.warning.title, answer) {

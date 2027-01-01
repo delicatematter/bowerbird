@@ -1,2 +1,0 @@
-secret: webhook_sink.hook.secret
-url: http://127.0.0.1:9/hook

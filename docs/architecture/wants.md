@@ -232,7 +232,7 @@ What goes, daily unless said. A setting of `0s` keeps for ever.
 
 ### Removed kinds are rewritten in SQL at open
 **Chose:** each open turns a title of the removed kind `daily_show` or `anime` into `show` with the tag `daily` or `anime` as `added` (over `removed` too), and the same kinds in `match_attempt`'s candidates into `show`.
-**Over:** an alias on `Kind`; the rule in config.md, [A removed key or a renamed kind is rewritten once, before load](config.md#a-removed-key-or-a-renamed-kind-is-rewritten-once-before-load).
+**Over:** an alias on `Kind`.
 **Because:** `refreshed_shows`, `title_list`'s `kinds`, the gauges and `match_attempt` read `$.kind` in SQL, which an alias never reaches. An alias would also let every input take the old words again. The tag is `added` because no shipped automation gives it from the kind.
 **Revisit if:** no kept store can still hold the removed kinds.
 

@@ -108,11 +108,12 @@ mod tests {
     fn a_file_with_a_request_timeout_outside_its_bounds_stops_the_start() {
         for (length, taken) in [("9s", false), ("10s", true), ("301s", false)] {
             let dir = tempfile::tempdir().unwrap();
-            let file = dir.path().join(bowerbird_settings::SETTINGS_FILE);
-            std::fs::write(file, format!("http:\n  request_timeout: {length}\n")).unwrap();
-            let mut settings = bowerbird_settings::Settings::load(dir.path()).unwrap();
-            let section = settings.section::<super::HttpSettings>();
-            assert_eq!(section.is_ok(), taken, "{length}");
+            let text = format!("http:\n  request_timeout: {length}\n");
+            bowerbird_settings::testing::write_settings(dir.path(), &text);
+            let files = bowerbird_settings::testing::settings_files(dir.path());
+            let mut settings = bowerbird_settings::Settings::load(&files);
+            settings.section::<super::HttpSettings>();
+            assert_eq!(settings.errors().is_empty(), taken, "{length}");
         }
     }
 }

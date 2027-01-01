@@ -6,11 +6,11 @@ use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
+use serde_json::json;
 
 use bowerbird_core::{PlacementRule, SeedingRule};
 
-/// A tracker, defined in `config/trackers/<id>.yaml`. Its own keys are flat; the page groups them.
+/// A tracker, defined in `config/trackers.yaml`. Its own keys are flat; the page groups them.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[schemars(extend("x-order" = OWN_KEYS))]
 #[schemars(extend("additionalProperties" = json!({
@@ -241,25 +241,9 @@ pub(crate) fn default_pages_per_search() -> u32 {
 
 impl ConfigKind for Tracker {
     const KEY: &'static str = "tracker";
-    const FOLDER: &'static str = "trackers";
+    const FILE: &'static str = "trackers";
     type Id = IndexerId;
     const SECRETS_FIRST: bool = true;
-
-    /// `on` became `enabled`, `must_finish_at` `hit_and_run_threshold`, `seeding`
-    /// `remove_seeded`, and its `managed` `enabled`.
-    /// `cross_seeding.max_download` is dropped: it is one setting for all Trackers now, and a
-    /// key no field names would stop the start.
-    fn rename_old_keys(item: &mut Value) {
-        rename_key(item, "on", "enabled");
-        rename_key(item, "must_finish_at", "hit_and_run_threshold");
-        rename_key(item, "seeding", "remove_seeded");
-        if let Some(rule) = item.get_mut("remove_seeded") {
-            rename_key(rule, "managed", "enabled");
-        }
-        if let Some(Value::Object(cross_seeding)) = item.get_mut("cross_seeding") {
-            cross_seeding.remove("max_download");
-        }
-    }
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
@@ -286,20 +270,8 @@ impl ConfigKind for Tracker {
     }
 }
 
-/// Gives `item`'s value under the key `old` the key `new`, unless it has one.
-pub(crate) fn rename_key(item: &mut Value, old: &str, new: &str) {
-    let Some(item) = item.as_object_mut() else {
-        return;
-    };
-    if let Some(value) = item.remove(old) {
-        item.entry(new).or_insert(value);
-    }
-}
-
-/// A new Tracker has a name, and one that has a name keeps one. One
-/// saved without, by an older build, stays as it is.
-fn needs_name(tracker: &Tracker, was: Option<&Tracker>) -> Vec<ValidationError> {
-    if tracker.name.is_some() || was.is_some_and(|was| was.name.is_none()) {
+fn needs_name(tracker: &Tracker) -> Vec<ValidationError> {
+    if tracker.name.is_some() {
         return Vec::new();
     }
     vec![ValidationError::new(
@@ -310,7 +282,7 @@ fn needs_name(tracker: &Tracker, was: Option<&Tracker>) -> Vec<ValidationError> 
 
 /// For `Config::kind_checked`: [`needs_name`] and [`RateLimit::check_saved`].
 pub fn check_saved_tracker(tracker: &Tracker, was: Option<&Tracker>) -> Vec<ValidationError> {
-    let mut errors = needs_name(tracker, was);
+    let mut errors = needs_name(tracker);
     errors.extend(RateLimit::check_saved(
         "rate_limit",
         tracker.rate_limit,
@@ -354,38 +326,10 @@ mod tests {
         assert_eq!((saved.points(Kind::Film), saved.points(Kind::Show)), (0, 0));
     }
 
-    /// What an older build wrote reads as today's key, and today's key wins.
     #[test]
-    fn a_trackers_old_keys_read_as_the_new() {
-        let read = |mut item: Value| {
-            Tracker::rename_old_keys(&mut item);
-            item
-        };
-        assert_eq!(
-            read(json!({"on": false, "must_finish_at": "10%", "seeding": {"managed": true}})),
-            json!({"enabled": false, "hit_and_run_threshold": "10%", "remove_seeded": {"enabled": true}}),
-        );
-        assert_eq!(
-            read(json!({"seeding": {"enabled": true, "ratio": 2}})),
-            json!({"remove_seeded": {"enabled": true, "ratio": 2}}),
-        );
-        assert_eq!(
-            read(json!({"on": true, "enabled": false})),
-            json!({"enabled": false})
-        );
-    }
-
-    #[test]
-    fn a_new_tracker_needs_a_name_and_an_old_one_without_stays() {
-        let (named, bare) = (tracker(json!({"name": "Harbor"})), tracker(json!({})));
-        for (now, was, refused) in [
-            (&bare, None, true),
-            (&bare, Some(&named), true),
-            (&bare, Some(&bare), false),
-            (&named, None, false),
-        ] {
-            assert_eq!(!needs_name(now, was).is_empty(), refused, "{was:?}");
-        }
+    fn a_tracker_needs_a_name() {
+        assert_eq!(needs_name(&tracker(json!({"name": "Harbor"}))), []);
+        assert_eq!(needs_name(&tracker(json!({}))).len(), 1);
     }
 
     /// A Tracker saved before `match` is Strict.

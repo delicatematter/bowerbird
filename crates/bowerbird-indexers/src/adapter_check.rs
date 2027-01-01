@@ -14,7 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::adapter::{Adapter, missing_functions};
-use crate::adapter_fixture::{AdapterFixture, FixtureExpect, FixtureName, fixtures, with_shipped};
+use crate::adapter_fixture::{AdapterFixture, FixtureExpect, FixtureName, fixtures_of};
 use crate::indexers::Indexers;
 use crate::listing::{ListingDrop, mostly_dropped};
 use crate::recorded::{
@@ -439,10 +439,10 @@ impl Operation for AdapterCheck {
             }
             (None, Some(adapter)) => (adapter, Vec::new()),
             (Some(id), adapter) => {
-                let kept = fixtures(&self.indexers, &id).await?;
                 let adapter = adapter.or_else(|| self.indexers.adapters().get(&id));
                 let adapter = adapter.ok_or_else(|| not_found(&id))?;
-                (adapter, kept.unwrap_or_default())
+                let fixtures = fixtures_of(&self.indexers, &id).await?;
+                (adapter, fixtures)
             }
         };
         let on = RunOn {
@@ -484,12 +484,11 @@ impl Indexers {
         &self,
         id: &AdapterId,
     ) -> Result<Option<(Vec<FixtureName>, AdapterCheckOutput)>, OperationError> {
-        let (Some(adapter), Some(kept)) = (self.adapters().get(id), fixtures(self, id).await?)
-        else {
+        let Some(adapter) = self.adapters().get(id) else {
             return Ok(None);
         };
-        let mut names: Vec<FixtureName> = kept.iter().map(|fixture| fixture.name.clone()).collect();
-        names.sort();
+        let kept = fixtures_of(self, id).await?;
+        let names: Vec<FixtureName> = kept.iter().map(|fixture| fixture.name.clone()).collect();
         let found = self.run_check(adapter, on_fixtures(kept)).await?;
         Ok(Some((names, AdapterCheckOutput::new(found))))
     }
@@ -568,10 +567,7 @@ impl Indexers {
 
     /// `adapter` run on the fixtures its save leaves `id` with.
     async fn check_kept(&self, id: &AdapterId, adapter: Adapter) -> Result<Found, OperationError> {
-        let mut kept = fixtures(self, id).await?.unwrap_or_default();
-        if adapter.is_shipped(id) {
-            kept = with_shipped(id, kept);
-        }
+        let kept = fixtures_of(self, id).await?;
         self.run_check(adapter, on_fixtures(kept)).await
     }
 

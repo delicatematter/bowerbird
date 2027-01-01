@@ -1,9 +1,7 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::fmt;
-use std::fs;
-use std::io;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::ValidationError;
@@ -16,15 +14,15 @@ use tokio::sync::watch;
 
 use bowerbird_secrets::{SecretName, Secrets};
 
+use crate::config::{ConfigFiles, FileError, SETTINGS};
 use crate::deserialize_error::message_without_value;
 use crate::field::{
     Field, Own, Shape, UnknownKey, closest, drop_secret_values, drop_unknown, fields_of,
     own_in_group, text_errors,
 };
-use crate::older_names::OlderNames;
 
 /// In the state folder: the one settings file, read at start and rewritten by `settings_save`.
-pub const SETTINGS_FILE: &str = "settings.yaml";
+pub const SETTINGS_FILE: &str = "config/settings.yaml";
 const ENV_PREFIX: &str = "BOWERBIRD_";
 const ENV_SEPARATOR: &str = "__";
 
@@ -76,6 +74,9 @@ pub trait SettingsSection:
 {
     /// snake_case; the environment form is its upper case, e.g. `BOWERBIRD_SERVER__LISTEN`.
     const KEY: &'static str;
+
+    /// Keys under this section a start needs a value for: one it guesses wrong does harm.
+    const REQUIRED: &'static [&'static str] = &[];
 
     /// Keys under this section that no operation may change, each with why: the file and
     /// the environment still set them.
@@ -208,19 +209,25 @@ impl Serialize for Origin {
 
 #[derive(Debug, thiserror::Error)]
 pub enum SettingsError {
-    #[error("reading {}: {error}", path.display())]
-    Read { path: PathBuf, error: io::Error },
-    #[error("{}: {message}", path.display())]
-    Syntax { path: PathBuf, message: String },
-    #[error("{key} (from {origin}): {message}")]
+    #[error(transparent)]
+    File(#[from] FileError),
+    #[error("{}: {key}: {message}", origin.place())]
     Invalid {
         key: String,
         origin: Origin,
         message: String,
     },
-    /// Refuses the start: a misspelled `server.mode` read as unset would start Active.
-    #[error("{}", (.0.iter()).map(|(unknown, origin)| format!("{origin}: {unknown}")).collect::<Vec<_>>().join("; "))]
-    Unknown(Vec<(UnknownKey, Origin)>),
+}
+
+impl Origin {
+    /// Where to fix a value from here, as a refused start names it.
+    fn place(&self) -> String {
+        match self {
+            Self::Default => "default".to_owned(),
+            Self::File(_) => SETTINGS_FILE.to_owned(),
+            Self::Environment(name) | Self::Flag(name) => name.clone(),
+        }
+    }
 }
 
 /// An environment variable or a flag, kept raw until its section's schema gives it a type.
@@ -237,6 +244,7 @@ pub struct Settings {
     sources: Sources,
     generator: SchemaGenerator,
     claimed: BTreeMap<&'static str, Claimed>,
+    errors: Vec<SettingsError>,
     unknown: Vec<(UnknownKey, Origin)>,
     /// Every key a claimed section has, dotted, but a list's or a map's inner ones.
     known: Vec<(String, Shape)>,
@@ -245,11 +253,11 @@ pub struct Settings {
 }
 
 /// What a section is built from, kept so a save can build every section again.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 struct Sources {
+    /// The sections as the file has them.
     file: Map<String, Value>,
-    /// The state folder: [`SETTINGS_FILE`] is in it.
-    state: PathBuf,
+    files: ConfigFiles,
     overrides: Vec<Override>,
     /// Variables with the prefix and no `__`: a setting's name with one `_` is refused.
     unseparated: Vec<String>,
@@ -261,7 +269,7 @@ struct Sources {
 
 impl Sources {
     fn path(&self) -> PathBuf {
-        self.state.join(SETTINGS_FILE)
+        self.files.path(SETTINGS)
     }
 }
 
@@ -277,43 +285,27 @@ struct Claimed {
     built: Built,
 }
 
-/// [`SETTINGS_FILE`] in `state` as a map of sections; none when it does not exist. Blocks.
-pub(crate) fn read_file(state: &Path) -> Result<Map<String, Value>, SettingsError> {
-    let path = state.join(SETTINGS_FILE);
-    match fs::read_to_string(&path) {
-        Ok(text) => parse_map(&path, &text),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Map::new()),
-        Err(error) => Err(SettingsError::Read { path, error }),
-    }
+/// The sections of [`SETTINGS_FILE`]. Blocks.
+pub(crate) fn read_sections(files: &ConfigFiles) -> Result<Map<String, Value>, FileError> {
+    let content = files.read(SETTINGS)?;
+    Ok((content.items.get(SETTINGS).and_then(Value::as_object)).map_or_else(Map::new, Map::clone))
 }
 
 impl Settings {
-    /// Reads [`SETTINGS_FILE`] in `state` if present, and the process environment. Blocks
-    /// on file I/O.
-    pub fn load(state: &Path) -> Result<Self, SettingsError> {
+    /// Reads [`SETTINGS_FILE`] and the process environment. One that cannot be read holds nothing
+    /// here: [`ConfigFiles::upgrades`] says why. Blocks on file I/O.
+    pub fn load(files: &ConfigFiles) -> Self {
         // Non-UTF-8 variables are skipped: `vars()` would panic on them, and none can name a setting.
         let environment = std::env::vars_os().filter_map(|(name, value)| {
             Some((name.into_string().ok()?, value.into_string().ok()?))
         });
-        Ok(Self::new(state, read_file(state)?, environment))
+        let sections = read_sections(files).unwrap_or_default();
+        Self::from_sources(files, sections, environment)
     }
 
-    /// [`Self::load`] from given sources: `file` is the text of [`SETTINGS_FILE`].
-    #[cfg(any(test, feature = "testing"))]
+    /// [`Self::load`] from given sources: `file` holds the sections of [`SETTINGS_FILE`].
     pub(crate) fn from_sources(
-        state: &Path,
-        file: Option<&str>,
-        environment: impl IntoIterator<Item = (String, String)>,
-    ) -> Result<Self, SettingsError> {
-        let file = match file {
-            Some(text) => parse_map(&state.join(SETTINGS_FILE), text)?,
-            None => Map::new(),
-        };
-        Ok(Self::new(state, file, environment))
-    }
-
-    fn new(
-        state: &Path,
+        files: &ConfigFiles,
         file: Map<String, Value>,
         environment: impl IntoIterator<Item = (String, String)>,
     ) -> Self {
@@ -334,7 +326,7 @@ impl Settings {
             .collect();
         Self::of(Sources {
             file,
-            state: state.to_owned(),
+            files: files.clone(),
             overrides,
             unseparated: unseparated.into_iter().map(|(name, _)| name).collect(),
             claims: Vec::new(),
@@ -351,34 +343,12 @@ impl Settings {
         self
     }
 
-    /// A variable under an older name sets today's, unless that is set too, and one of a setting
-    /// no longer there is left out. Call before [`Self::set_by_flag`] and claiming any section.
-    #[must_use]
-    pub fn with_older_names(mut self, names: &OlderNames) -> Self {
-        let mut renamed = Vec::new();
-        let mut kept = Vec::new();
-        for mut item in std::mem::take(&mut self.sources.overrides) {
-            let key = item.path.join(".");
-            match names.today(&key) {
-                Some(today) if today == key => kept.push(item),
-                Some(today) => {
-                    item.path = today.split('.').map(str::to_owned).collect();
-                    renamed.push(item);
-                }
-                None => {}
-            }
-        }
-        // The later one wins.
-        renamed.append(&mut kept);
-        self.sources.overrides = renamed;
-        self
-    }
-
     fn of(sources: Sources) -> Self {
         Self {
             sources,
             generator: SchemaGenerator::default(),
             claimed: BTreeMap::new(),
+            errors: Vec::new(),
             unknown: Vec::new(),
             known: Vec::new(),
             secrets_in_environment: BTreeMap::new(),
@@ -396,13 +366,22 @@ impl Settings {
         });
     }
 
-    /// Claims section `S`: its merged, typed value, and each save's that applies at once.
-    /// Call once per section, before [`Settings::finish`].
-    pub fn section<S: SettingsSection>(&mut self) -> Result<Live<S>, SettingsError> {
-        let section = self.build::<S>().map_err(|mut errors| errors.remove(0))?;
+    /// Claims section `S`: its merged, typed value, and each save's that applies at once. One
+    /// that is refused adds to [`Self::errors`] and holds the defaults. Call once per section,
+    /// before [`Settings::finish`].
+    pub fn section<S: SettingsSection>(&mut self) -> Live<S> {
+        let section = self.build::<S>().unwrap_or_else(|errors| {
+            self.errors.extend(errors);
+            Arc::new(S::default())
+        });
         let (sender, receiver) = watch::channel(section);
         self.sources.claims.push(Claim::of(sender));
-        Ok(Live(receiver))
+        Live(receiver)
+    }
+
+    /// Why no start may run with these settings.
+    pub fn errors(&self) -> &[SettingsError] {
+        &self.errors
     }
 
     /// `S` from the sources, with every error, never none.
@@ -473,6 +452,19 @@ impl Settings {
             fill_parents(&mut tree, &default, path);
             set(&mut tree, path, value);
         }
+        let mut missing: Vec<SettingsError> = (S::REQUIRED.iter())
+            .filter(|key| tree.get(**key).is_none())
+            .map(|key| {
+                let key = format!("{}.{key}", S::KEY);
+                let field = fields.iter().find(|field| field.key == key);
+                let expects = field.map(|field| format!(", expects {}", field.expects));
+                SettingsError::Invalid {
+                    key,
+                    origin: file.clone(),
+                    message: format!("missing{}", expects.unwrap_or_default()),
+                }
+            })
+            .collect();
         let own = format!("{}.", S::KEY);
         let is_name = |raw: &str| raw.starts_with(&own) && SecretName::try_new(raw).is_ok();
         let not_names = drop_secret_values(&fields, S::KEY, &mut tree, &is_name);
@@ -509,6 +501,7 @@ impl Settings {
                 message: message_without_value(error, &tree),
                 key,
             });
+            errors.append(&mut missing);
             errors
         })?;
         let mut refused = text_errors(&fields, S::KEY, &tree);
@@ -521,6 +514,7 @@ impl Settings {
                 key: error.field,
                 message: error.message,
             })
+            .chain(missing)
             .collect();
         if !invalid.is_empty() {
             return Err(invalid);
@@ -553,9 +547,9 @@ impl Settings {
         Ok(section)
     }
 
-    /// Fails on every key no claimed section has, wherever it is set, then fixes the settings.
-    pub fn finish(mut self) -> Result<Effective, SettingsError> {
-        self.refuse_unknown()?;
+    /// Fixes the settings once every section is claimed.
+    pub fn finish(mut self) -> Effective {
+        let unknown = self.unknown_keys();
         let mut origins = self.origins();
         origins.retain(|key, _| {
             !under_any(key, &self.secrets_in_environment) && !under_any(key, &self.not_secret_names)
@@ -597,7 +591,7 @@ impl Settings {
         if !definitions.is_empty() {
             schema.insert("$defs".to_owned(), Value::Object(definitions));
         }
-        Ok(Effective {
+        Effective {
             origins,
             schema,
             configured,
@@ -606,13 +600,15 @@ impl Settings {
             restarts,
             secrets_in_environment: self.secrets_in_environment,
             not_secret_names: self.not_secret_names,
+            unknown,
             needs,
             sections,
             sources: self.sources,
-        })
+        }
     }
 
-    fn refuse_unknown(&mut self) -> Result<(), SettingsError> {
+    /// Every key no claimed section has, wherever it is set.
+    fn unknown_keys(&mut self) -> Vec<(UnknownKey, Origin)> {
         let mut unknown = std::mem::take(&mut self.unknown);
         let mut add = |key: String, origin: Origin| {
             unknown.push((UnknownKey { key, like: None }, origin));
@@ -644,11 +640,7 @@ impl Settings {
             let like = like.or_else(|| closest(&unknown.key, known).map(str::to_owned));
             unknown.like = like.map(|key| if environment { env_name(&key) } else { key });
         }
-        if unknown.is_empty() {
-            Ok(())
-        } else {
-            Err(SettingsError::Unknown(unknown))
-        }
+        unknown
     }
 
     /// Dotted key to where its value came from; keys not listed are defaults.
@@ -710,19 +702,6 @@ pub(crate) fn read_yaml(text: &str) -> Result<Value, serde_saphyr::Error> {
     serde_saphyr::from_str_with_options(text, options)
 }
 
-fn parse_map(path: &Path, text: &str) -> Result<Map<String, Value>, SettingsError> {
-    let syntax = |message: String| SettingsError::Syntax {
-        path: path.to_owned(),
-        message,
-    };
-    match read_yaml(text) {
-        Ok(Value::Object(map)) => Ok(map),
-        Ok(Value::Null) => Ok(Map::new()),
-        Ok(_) => Err(syntax("expected a mapping of sections".to_owned())),
-        Err(error) => Err(syntax(error.to_string())),
-    }
-}
-
 /// Each mapping above `path` that `tree` lacks, copied from `default`.
 fn fill_parents(tree: &mut Value, default: &Value, path: &[String]) {
     for end in 1..path.len() {
@@ -757,6 +736,8 @@ pub struct Effective {
     /// in (invariant 6). Logged at start by key alone and left out; the next save writes the
     /// file without them.
     pub not_secret_names: BTreeMap<String, Origin>,
+    /// Keys no section has: logged at start, and a save leaves them in the file.
+    pub unknown: Vec<(UnknownKey, Origin)>,
     /// What each section's features that are on lack.
     pub needs: Vec<Need>,
     /// Each section built, paths resolved: what [`Self::publish`] sends.
@@ -772,6 +753,10 @@ impl Effective {
 
     pub fn path(&self) -> PathBuf {
         self.sources.path()
+    }
+
+    pub(crate) fn files(&self) -> &ConfigFiles {
+        &self.sources.files
     }
 
     /// Every section built again from `file` under the same environment: what the next
@@ -791,7 +776,7 @@ impl Effective {
         if !errors.is_empty() {
             return Err(errors);
         }
-        settings.finish().map_err(|error| vec![error])
+        Ok(settings.finish())
     }
 
     /// [`Settings::with_secrets`]'s rule for one value a save sets at `key`, before it is
@@ -912,6 +897,7 @@ mod tests {
     use serde::Deserialize;
 
     use super::*;
+    use crate::config::KindFile;
 
     #[derive(Debug, Serialize, Deserialize, JsonSchema, PartialEq)]
     #[serde(default, deny_unknown_fields)]
@@ -935,11 +921,17 @@ mod tests {
         const KEY: &'static str = "server";
     }
 
-    const FILE: &str = "/state/settings.yaml";
+    const FILE: &str = "/state/config/settings.yaml";
 
     fn settings(file: &str, env: &[(&str, &str)]) -> Settings {
         let env = env.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
-        Settings::from_sources(Path::new("/state"), Some(file), env).unwrap()
+        let files = KindFile::settings(&[], json!({}));
+        let files = ConfigFiles::new("/state/config".into(), vec![files]);
+        let file = match read_yaml(file).unwrap() {
+            Value::Object(sections) => sections,
+            _ => Map::new(),
+        };
+        Settings::from_sources(&files, file, env)
     }
 
     #[test]
@@ -952,11 +944,11 @@ mod tests {
                 ("BOWERBIRD_SETTINGS", "not a setting"),
             ],
         );
-        let server = s.section::<ServerSettings>().unwrap().get();
+        let server = s.section::<ServerSettings>().get();
         assert_eq!(server.listen, SocketAddr::from(([0, 0, 0, 0], 1)));
         assert_eq!(server.name, "123", "string fields stay strings");
         assert_eq!(server.workers, 3);
-        let effective = s.finish().unwrap();
+        let effective = s.finish();
         assert_eq!(
             effective.origins["server.name"],
             Origin::Environment("BOWERBIRD_SERVER__NAME".to_owned())
@@ -975,22 +967,35 @@ mod tests {
     }
 
     #[test]
-    fn a_variable_under_an_older_name_sets_todays_and_a_gone_one_is_left_out() {
-        const NAMES: OlderNames = OlderNames {
-            renamed: &[("serve.listen", "server.listen")],
-            gone: &[("server", "email")],
+    fn a_required_key_is_set_by_the_file_or_a_variable_or_refuses_the_start() {
+        #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+        #[serde(default, deny_unknown_fields)]
+        struct Run {
+            mode: String,
+        }
+        impl SettingsSection for Run {
+            const KEY: &'static str = "run";
+            const REQUIRED: &'static [&'static str] = &["mode"];
+        }
+        let start = |file: &str, env: &[(&str, &str)]| {
+            let mut settings = settings(file, env);
+            let run = settings.section::<Run>().get();
+            match settings.errors() {
+                [] => Ok(run.mode.clone()),
+                errors => Err(errors[0].to_string()),
+            }
         };
-        const OLD: (&str, &str) = ("BOWERBIRD_SERVE__LISTEN", "0.0.0.0:1");
-        const NEW: (&str, &str) = ("BOWERBIRD_SERVER__LISTEN", "0.0.0.0:2");
-        const GONE: (&str, &str) = ("BOWERBIRD_SERVER__EMAIL", "you@example.com");
-        for (set, port, from) in [(vec![OLD, GONE], 1, OLD.0), (vec![OLD, NEW], 2, NEW.0)] {
-            let mut s = settings("", &set).with_older_names(&NAMES);
-            let server = s.section::<ServerSettings>().unwrap().get();
-            assert_eq!(server.listen, SocketAddr::from(([0, 0, 0, 0], port)));
-            let effective = s.finish().unwrap();
+        assert_eq!(start("run:\n  mode: a\n", &[]), Ok("a".to_owned()));
+        assert_eq!(
+            start("", &[("BOWERBIRD_RUN__MODE", "b")]),
+            Ok("b".to_owned())
+        );
+        for file in ["", "run: {}\n", "run:\n  moed: a\n"] {
+            let refused = start(file, &[]);
             assert_eq!(
-                effective.origins["server.listen"],
-                Origin::Environment(from.to_owned())
+                refused,
+                Err("config/settings.yaml: run.mode: missing, expects text".to_owned()),
+                "{file}"
             );
         }
     }
@@ -1002,27 +1007,26 @@ mod tests {
             &[("BOWERBIRD_SERVER__NAME", "environment")],
         );
         s.set_by_flag("--name", "server.name", "flag".to_owned());
-        assert_eq!(s.section::<ServerSettings>().unwrap().get().name, "flag");
-        let effective = s.finish().unwrap();
+        assert_eq!(s.section::<ServerSettings>().get().name, "flag");
+        let effective = s.finish();
         assert_eq!(effective.pinned["server.name"], "set by flag --name");
     }
 
     #[test]
     fn errors_name_key_and_origin() {
         let error = |file: &str, env: &[(&str, &str)]| {
-            settings(file, env)
-                .section::<ServerSettings>()
-                .unwrap_err()
-                .to_string()
+            let mut settings = settings(file, env);
+            settings.section::<ServerSettings>();
+            settings.errors()[0].to_string()
         };
         let message = error("server:\n  workers: x\n", &[]);
         assert!(
-            message.starts_with(&format!("server.workers (from file {FILE})")),
+            message.starts_with("config/settings.yaml: server.workers: "),
             "{message}"
         );
         let message = error("", &[("BOWERBIRD_SERVER__LISTEN", "nope")]);
         assert!(
-            message.starts_with("server.listen (from environment BOWERBIRD_SERVER__LISTEN)"),
+            message.starts_with("BOWERBIRD_SERVER__LISTEN: server.listen: "),
             "{message}"
         );
     }
@@ -1048,7 +1052,11 @@ mod tests {
         }
         const VALUE: &str = "hunter2-token";
         let refused = |file: &str, env: &[(&str, &str)]| {
-            let error = settings(file, env).section::<LogSettings>().unwrap_err();
+            let mut settings = settings(file, env);
+            settings.section::<LogSettings>();
+            let [error] = settings.errors() else {
+                panic!("{:?}", settings.errors());
+            };
             let shown = format!("{error} {error:?}");
             assert!(!shown.contains(VALUE), "{shown}");
             error.to_string()
@@ -1056,40 +1064,43 @@ mod tests {
         let from_file = format!("log:\n  level: {VALUE}\n");
         assert_eq!(
             refused(&from_file, &[]),
-            format!("log.level (from file {FILE}): expected one of `info`, `debug`, `warn`")
+            "config/settings.yaml: log.level: expected one of `info`, `debug`, `warn`"
         );
         let from_file = format!("log:\n  lines: {VALUE}\n");
         assert_eq!(
             refused(&from_file, &[]),
-            format!("log.lines (from file {FILE}): expected u32")
+            "config/settings.yaml: log.lines: expected u32"
         );
         assert_eq!(
             refused("", &[("BOWERBIRD_LOG__LEVEL", VALUE)]),
-            "log.level (from environment BOWERBIRD_LOG__LEVEL): expected one of `info`, `debug`, `warn`"
+            "BOWERBIRD_LOG__LEVEL: log.level: expected one of `info`, `debug`, `warn`"
         );
         assert_eq!(
             refused("", &[("BOWERBIRD_LOG__LINES", VALUE)]),
-            "log.lines (from environment BOWERBIRD_LOG__LINES): expected u32"
+            "BOWERBIRD_LOG__LINES: log.lines: expected u32"
         );
         let mut s = settings("", &[]);
         s.set_by_flag("--log-level", "log.level", VALUE.to_owned());
-        let error = s.section::<LogSettings>().unwrap_err();
+        s.section::<LogSettings>();
+        let error = &s.errors()[0];
         assert_eq!(
             error.to_string(),
-            "log.level (from flag --log-level): expected one of `info`, `debug`, `warn`"
+            "--log-level: log.level: expected one of `info`, `debug`, `warn`"
         );
         assert!(!format!("{error:?}").contains(VALUE));
     }
 
-    fn refused(file: &str, env: &[(&str, &str)]) -> String {
+    fn unknown(file: &str, env: &[(&str, &str)]) -> Vec<String> {
         let mut s = settings(file, env);
-        s.section::<ServerSettings>().unwrap();
-        s.finish().unwrap_err().to_string()
+        s.section::<ServerSettings>();
+        (s.finish().unknown.iter())
+            .map(|(unknown, origin)| format!("{origin}: {unknown}"))
+            .collect()
     }
 
     #[test]
-    fn a_known_file_and_environment_start() {
-        let mut s = settings(
+    fn a_known_file_and_environment_hold_nothing_unknown() {
+        let found = unknown(
             "server:\n  name: file\n",
             &[
                 ("BOWERBIRD_SERVER__WORKERS", "3"),
@@ -1099,44 +1110,38 @@ mod tests {
                 ("BOWERBIRD_PORT", "tcp://192.0.2.1:7979"),
             ],
         );
-        s.section::<ServerSettings>().unwrap();
-        assert!(s.finish().is_ok());
+        assert_eq!(found, Vec::<String>::new());
     }
 
     #[test]
-    fn an_unknown_key_in_the_file_refuses_naming_file_key_and_the_closest() {
+    fn an_unknown_key_in_the_file_is_told_by_file_key_and_the_closest() {
         assert_eq!(
-            refused("server:\n  nmae: x\n  zzzzzz: 1\nstore: {}\n", &[]),
-            format!(
-                "file {FILE}: unknown key `server.nmae`, did you mean `server.name`?; \
-                 file {FILE}: unknown key `server.zzzzzz`; \
-                 file {FILE}: unknown key `store`"
-            )
-        );
-        assert_eq!(
-            refused("serve:\n  listen: 0.0.0.0:1\n", &[]),
-            format!("file {FILE}: unknown key `serve.listen`, did you mean `server.listen`?")
+            unknown("server:\n  nmae: x\n  zzzzzz: 1\nstore: {}\n", &[]),
+            [
+                format!("file {FILE}: unknown key `server.nmae`, did you mean `server.name`?"),
+                format!("file {FILE}: unknown key `server.zzzzzz`"),
+                format!("file {FILE}: unknown key `store`"),
+            ]
         );
     }
 
     #[test]
     fn a_text_of_more_than_one_line_refuses_the_start_from_file_and_environment() {
         let start = |file: &str, env: &[(&str, &str)]| {
-            settings(file, env)
-                .section::<ServerSettings>()
-                .map(|_| ())
-                .map_err(|error| error.to_string())
+            let mut settings = settings(file, env);
+            settings.section::<ServerSettings>();
+            settings.errors().first().map(ToString::to_string)
         };
-        let from_file = start("server:\n  name: \"a\\nb\"\n", &[]).unwrap_err();
-        assert!(from_file.contains("server.name") && from_file.contains(FILE));
+        let from_file = start("server:\n  name: \"a\\nb\"\n", &[]).unwrap();
+        assert!(from_file.contains("server.name") && from_file.contains(SETTINGS_FILE));
         let long = "a".repeat(1_001);
-        let from_env = start("", &[("BOWERBIRD_SERVER__NAME", &long)]).unwrap_err();
+        let from_env = start("", &[("BOWERBIRD_SERVER__NAME", &long)]).unwrap();
         assert!(from_env.contains("server.name") && !from_env.contains(&long));
-        assert_eq!(start("", &[("BOWERBIRD_SERVER__NAME", &long[1..])]), Ok(()));
+        assert_eq!(start("", &[("BOWERBIRD_SERVER__NAME", &long[1..])]), None);
     }
 
     #[test]
-    fn an_unknown_variable_refuses_naming_it_and_the_closest() {
+    fn an_unknown_variable_is_told_by_its_name_and_the_closest() {
         for (name, key) in [
             ("BOWERBIRD_SERV__LISTEN", "serv.listen"),
             ("BOWERBIRD_SERVER__LISTNE", "server.listne"),
@@ -1144,16 +1149,16 @@ mod tests {
             ("BOWERBIRD_SERVER_LISTEN", "server_listen"),
         ] {
             assert_eq!(
-                refused("", &[(name, "0.0.0.0:1")]),
-                format!(
+                unknown("", &[(name, "0.0.0.0:1")]),
+                [format!(
                     "environment {name}: unknown key `{key}`, did you mean \
                      `BOWERBIRD_SERVER__LISTEN`?"
-                )
+                )]
             );
         }
         assert_eq!(
-            refused("", &[("BOWERBIRD_STORE__PATH", "x")]),
-            "environment BOWERBIRD_STORE__PATH: unknown key `store.path`"
+            unknown("", &[("BOWERBIRD_STORE__PATH", "x")]),
+            ["environment BOWERBIRD_STORE__PATH: unknown key `store.path`"]
         );
     }
 
@@ -1164,7 +1169,7 @@ mod tests {
             "tmdb: \"hunter2\n",
             "tmdb: {api_key: hunter2, api_key: hunter2",
         ] {
-            let error = parse_map(Path::new("settings.yaml"), text).unwrap_err();
+            let error = read_yaml(text).unwrap_err();
             assert!(!error.to_string().contains("hunter2"), "{error}");
         }
     }

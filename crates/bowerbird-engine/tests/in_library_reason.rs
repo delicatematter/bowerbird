@@ -26,7 +26,7 @@ async fn reads(quality: &str, gb: u64, mark: &str) -> (Value, Value, bool) {
         ],
         ..world.settings()
     };
-    // `4k-web`'s 2160p, then 1080p.
+    // `uhd-web`'s 2160p, then 1080p.
     let profiles = json!({ "two": { "levels": [
         { "resolution": "2160p", "max": "45GB/h", "target": "10GB/h" },
         { "resolution": "1080p" },

@@ -62,7 +62,9 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
         project_relay: Some("http://127.0.0.1:9".to_owned()),
         ..Default::default()
     };
-    let mut settings = Settings::load(&folders.state).unwrap();
+    bowerbird_settings::testing::write_settings(&folders.state, "");
+    let files = bowerbird_settings::testing::settings_files(&folders.state);
+    let mut settings = Settings::load(&files);
     let http = HttpClient::new().unwrap();
     let (source, _, _) = crate::metadata_source(
         &mut settings,
@@ -75,7 +77,7 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
         bowerbird_http::InstallId::parse("made-up-install").unwrap(),
     )
     .unwrap();
-    let saved = SavedSettings::new(settings.finish().unwrap());
+    let saved = SavedSettings::new(settings.finish());
 
     save(
         &saved,

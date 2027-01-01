@@ -1,9 +1,9 @@
-//! Automations past Config itself: the stored copy the steps read, when each last ran, and the
-//! test of one.
+//! Automations past Config itself: what a save does to their webhooks, when each last ran, and
+//! the test of one.
 
 use bowerbird_automations::{Automation, FUNCTIONS, SampleOutcome, Webhook, samples, test};
 use bowerbird_core::id::{AutomationId, TitleId};
-use bowerbird_core::store::Store;
+use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
     CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, blocking,
 };
@@ -13,24 +13,28 @@ use bowerbird_wants::automation::{self, LastRun};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// Claims the kind and keeps the store's copy of its items the same as Config's.
+/// Claims the kind and gives the steps its items.
 pub(crate) fn claim(config: &mut Config, store: &Store) -> anyhow::Result<()> {
     let automations = config.kind::<Automation>()?;
-    let loaded = automations.borrow().clone();
-    store.call_at_start(|connection| {
-        automation::replace_all(connection, &loaded)?;
-        bowerbird_engine::cancel_dropped_webhooks(connection)
-    })?;
+    automation::read_from(store, automations);
     config.save_with::<Automation>(|connection, id, item| {
         let saved: Automation = serde_json::from_value(item.clone())?;
-        automation::write(connection, &AutomationId::new(id.as_str()), &saved)?;
+        automation::saved(connection, &AutomationId::new(id.as_str()), &saved)?;
         bowerbird_engine::cancel_dropped_webhooks(connection)
     });
     config.delete_with::<Automation>(|connection, id, _| {
-        automation::delete(connection, &AutomationId::new(id.as_str()))?;
+        automation::deleted(connection, &AutomationId::new(id.as_str()))?;
         bowerbird_engine::cancel_dropped_webhooks(connection)
     });
     Ok(())
+}
+
+/// Forgets what nobody sends since an edit by hand. Once no check refuses the start.
+pub(crate) fn started(store: &Store) -> Result<(), StoreError> {
+    store.call_at_start(|connection| {
+        automation::started(connection)?;
+        bowerbird_engine::cancel_dropped_webhooks(connection)
+    })
 }
 
 pub(crate) fn register(registry: &mut Registry, store: &Store) -> Result<(), RegistryError> {

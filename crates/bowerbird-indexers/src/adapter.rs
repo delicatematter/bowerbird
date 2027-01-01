@@ -2,7 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::{Arc, LazyLock};
 
 use crate::script::{ScriptFunction, ScriptHost};
-use crate::tracker::{Tracker, check_threshold, rename_key};
+use crate::tracker::{Tracker, check_threshold};
 use crate::variable::{self, Variable};
 use bowerbird_core::id::AdapterId;
 use bowerbird_core::{
@@ -10,6 +10,7 @@ use bowerbird_core::{
     ValidationError, url_field,
 };
 use bowerbird_http::RateLimit;
+use bowerbird_settings::config::ConfigPatch;
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde::{Deserialize, Serialize};
@@ -29,7 +30,7 @@ bowerbird_core::text_enum! {
 }
 
 /// An adapter for a site's software or protocol, or for one site: a header of data and the
-/// Rhai functions of the adapter protocol, in `config/adapters/<id>.yaml`. The header is
+/// Rhai functions of the adapter protocol, in `config/adapters.yaml`. The header is
 /// data so it can be checked before anything runs.
 // Its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -168,13 +169,8 @@ impl Adapter {
 
 impl ConfigKind for Adapter {
     const KEY: &'static str = "adapter";
-    const FOLDER: &'static str = "adapters";
+    const FILE: &'static str = "adapters";
     type Id = AdapterId;
-
-    /// `must_finish_at` became `hit_and_run_threshold`.
-    fn rename_old_keys(item: &mut serde_json::Value) {
-        rename_key(item, "must_finish_at", "hit_and_run_threshold");
-    }
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
@@ -389,8 +385,11 @@ pub fn validate_adapter(
     move |adapter, _: &SaveItems| check_source(&scripts, adapter)
 }
 
-/// Starting content, each `adapters/<id>/adapter.yaml`. A start places each once as a Config
-/// item, and from then on it is one like any other.
+/// How `adapters.yaml` changed since version 1. To change a shipped Adapter, copy its file to
+/// `adapters/before/<version>/<id>.yaml` and edit the shipped one.
+pub const PATCHES: &[ConfigPatch] = &[];
+
+/// What a new install has in `adapters.yaml`, each `adapters/<id>/adapter.yaml`.
 pub const SHIPPED: &[(&str, &str)] = &[
     (
         "animebytes",
@@ -433,14 +432,6 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ("torznab", include_str!("../adapters/torznab/adapter.yaml")),
     ("unit3d", include_str!("../adapters/unit3d/adapter.yaml")),
 ];
-
-/// An Adapter without `based_on`, which an older build wrote into a copy; `None` when it has
-/// none.
-pub fn rewrite_older(item: &serde_json::Value) -> Option<serde_json::Value> {
-    let mut item = item.clone();
-    item.as_object_mut()?.remove("based_on")?;
-    Some(item)
-}
 
 /// The Adapters shipped in the binary, as they read. One that fails to is left out and
 /// logged; a test holds them all.

@@ -1,12 +1,12 @@
 # Settings
 
-Settings are the keys that exist once per install, like `server.mode`, and they are kept in one file, `settings.yaml`. Read this before you add, rename or remove a key, change how a value is written, or touch what a save does. A key that is misread can delete files or start in the wrong mode, so most rules here refuse rather than guess.
+Settings are the keys that exist once per install, like `server.mode`, and they are kept in one file, `config/settings.yaml`. Read this before you add, rename or remove a key, change how a value is written, or touch what a save does. A key that is misread can delete files or start in the wrong mode, so a wrong value refuses the start.
 
-A tracker, a profile and the library are not settings: each is a config item in its own file ([config.md](config.md)). Two things here hold for both: how a value is written, and the one operation that saves, `settings_save`.
+A tracker, a profile and the library are not settings: each is a config item ([config.md](config.md)). `settings.yaml` is updated like the files of those, by patches. Two things here hold for both: how a value is written, and the one operation that saves, `settings_save`.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/settings-dark.svg">
-  <img src="../diagrams/settings-light.svg" alt="At start a flag wins over an environment variable, which wins over settings.yaml, which wins over the default. The result is checked: a key no field names or a wrong value refuses the start. A save builds the same check from the changed file. An error writes nothing. A save that passes is written, then applies at once, or restarts Bowerbird in place after 3 seconds when a changed key needs it.">
+  <img src="../diagrams/settings-light.svg" alt="At start a flag wins over an environment variable, which wins over settings.yaml, which wins over the default. The result is checked: a wrong value refuses the start, and a key no field names is left out and named in the log. A save builds the same check from the changed file. An error writes nothing. A save that passes is written, then applies at once, or restarts Bowerbird in place after 3 seconds when a changed key needs it.">
 </picture>
 
 A start merges the sources and builds each crate's section from them. A save does the same with the changed file, so a save can never write what the next start would refuse. Most keys then apply at once. The few that need a restart are [in a table below](#a-save-applies-live-a-restart-is-declared-per-key).
@@ -14,31 +14,36 @@ A start merges the sources and builds each crate's section from them. A save doe
 ## Where a value comes from
 
 ### Each crate claims its own section
-**Chose:** a crate defines `<Area>Settings: SettingsSection`, and the binary claims it with `settings.section()?`. `Settings::finish` puts the schema together and refuses a key no section has.
+**Chose:** a crate defines `<Area>Settings: SettingsSection`, and the binary claims it with `settings.section()?`. `Settings::finish` puts the schema together and names each key no section has.
 **Over:** one `Settings` struct with a field per crate.
 **Because:** the same reasons as [explicit registration](operations.md#explicit-registration-one-line-per-crate). The cost: a file that fails to load must be repaired from its error alone, since `settings_get` answers only once Bowerbird runs.
 
 ### One settings file, which Bowerbird rewrites
-**Chose:** `settings.yaml` in the state folder is the only file. `settings_save` rewrites it whole. A reset removes the key, so it takes its default. The file is read at a start only. A save builds on what the last save wrote, held in memory, and refuses (`conflict`) if another save came after it was checked.
-**Over:** a second file of saved values on top of `settings.yaml`; a `--set` flag; a table in the store; reading the file again at each save, to keep a hand edit.
-**Because:** one file gives one answer to "where is this set". With two, a reset had to save the default over the file's value, and one such reset turned the download client off. Broken YAML in the file cannot stop a save. The cost: comments are lost at the first save, and so is an edit made to the file since the start. A read-only `settings.yaml` (a ConfigMap) makes every save fail, so such an install sets its keys by environment.
+**Chose:** `config/settings.yaml` in the state folder is the only file. A save reads it, changes its own keys, checks the result and writes the file whole. A reset removes the key, so it takes its default. The running settings come from the last start or save, so a hand edit made while Bowerbird runs takes effect at the next of either. A save is refused (`conflict`) if another came after it was checked, and refused while the file cannot be read.
+**Over:** a second file of saved values on top of it; a `--set` flag; a table in the store; writing the file from memory, which loses a hand edit.
+**Because:** one file gives one answer to "where is this set". With two, a reset had to save the default over the file's value, and one such reset turned the download client off. The cost: comments are lost at the first save. A read-only file (a ConfigMap) makes every save fail, so such an install sets its keys by environment.
 **Revisit if:** an install needs `settings.yaml` read-only and saves from the page.
+
+### A value is in the file only after a person set it
+**Chose:** `settings.yaml` holds what was saved, and no default. A new install has only `server.mode: shadow`. A new default applies at the next start. Its patch has only a note, which Activity shows.
+**Over:** writing every default into the file; a table of old defaults.
+**Because:** a file that holds only choices says which are the person's, so an update never has to guess.
 
 ### Environment keys nest with `__`
 **Chose:** `BOWERBIRD_<SECTION>__<KEY>` sets a key, wins over the file and pins the key. The section's schema gives the value its type, so a string field keeps `"5"`. `--log-level` is the one setting with a flag, and wins over both.
 **Over:** a single `_`.
 **Because:** keys contain `_` themselves.
 
-### A key no field names refuses the start
-**Chose:** a field is one key as `settings_get` and `config_schema` serve it. These stop the start:
+### A key no field names is left out and named in the log
+**Chose:** a field is one key as `settings_get` and `config_schema` serve it. A start goes on without these, one WARN line each, with the file or variable and the known key it resembles: the nearest by letters changed, at most a third of them.
 
-- a key in `settings.yaml` or in a config item's file that no field names;
+- a key in a config file that no field names;
 - a `BOWERBIRD_*` variable with `__` that sets no key;
 - a setting's name typed with one `_` where `__` belongs.
 
-The error lists every one, with its file or variable and the known key it resembles: the nearest by letters changed, at most a third of them. `settings_save` refuses such a key in its input. One that gets into a file while Bowerbird runs has no effect, and the next save of that file drops it.
-**Over:** leaving the key out with a warning; a table of old names; refusing every `BOWERBIRD_*` name, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
-**Because:** a key left out reads as unset, and that can act on the library. An old `serve.mode: shadow` read as unset started active. A warning is seen only after. The cost: an install that saved a key does not start once a build renames it, or removes it without [a step that drops it](../conventions/rust.md#settings).
+`settings_save` refuses such a key in its input. One in `settings.yaml` stays there through a save. One in a config item goes when that item is saved.
+**Over:** refusing the start; naming every `BOWERBIRD_*` variable, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
+**Because:** a file from a newer Bowerbird holds keys this one does not know, and a release never stops a working install. A key a release renames or removes is carried by [its patch](config.md#a-release-changes-a-file-by-a-patch).
 
 ### A setting that is only missing never stops the start
 **Chose:** `SettingsSection::needs` lists what each feature that is on lacks. A start goes on with the feature off, and a `setting_needed` warning names each key. A save that adds a need is refused; one there before refuses no save about something else. `validate` holds only what a value may be, and still stops a start.
@@ -106,15 +111,10 @@ The error lists every one, with its file or variable and the known key it resemb
 **Because:** a person who learned one switch knows them all.
 
 ### A renamed key has no alias
-**Chose:** a key has one name, and a start gives a renamed one its new name ([where a rename goes](../conventions/rust.md#settings)). Older spellings are read or rewritten in these places only:
-
-- `RENAMED` in `gone_settings.rs`: `settings.yaml`, rewritten at a start, and environment variables, when read.
-- `older_state::rewrite` and the `rewrite_before_load` calls in `main.rs`: files, once at a start.
-- `ConfigKind::rename_old_keys`: a config item, in memory at each load.
-- `was` in `text_enum!`, `#[serde(alias)]` and `schedule::read_when`: stored records, when read.
-
-**Over:** aliases; a start that stops on the old name, which an install that updates by itself would not survive.
-**Because:** an alias is a second name everyone must know forever. A rewrite at start keeps the values a person set.
+**Chose:** a key has one name. A release that renames one gives the file a patch whose `shape` moves the value ([config.md](config.md#a-release-changes-a-file-by-a-patch)). Stored records are read by `was` in `text_enum!` and `#[serde(alias)]`.
+**Over:** aliases in config; a table of old names.
+**Because:** an alias is a second name everyone must know forever. A patch runs once and keeps the values a person set.
+**Revisit if:** a release renames a setting that the environment sets. No patch reaches a variable.
 
 ### Fields come from the JSON Schema, on the server
 **Chose:** a `Field` is read from the schemars schema, with defaults from the section's `Default`. `settings_get` and `config_schema` serve them. What cannot be told as a field (one of several objects) is `any`, edited as JSON.
@@ -180,8 +180,8 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 
 1. Check every change: a setting against the last save, a config item against its file as it is now. Any error, and nothing is written.
 2. Set the secrets, before the items that name them.
-3. Write the config items, each by rename, with `config.updated` in one store transaction.
-4. Write `settings.yaml`.
+3. Write each config file that changes, by rename, with `config.updated` in one store transaction.
+4. Write `settings.yaml`, then its `config.updated`.
 5. Remove the secrets nothing names any more.
 
 **Over:** a plan and an apply operation beside it, with a hash of the files read; a separate operation to set a secret; a staging folder swapped in whole.

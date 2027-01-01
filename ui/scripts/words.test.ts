@@ -676,18 +676,6 @@ test("an episode name all in capitals reads word by word; a mixed or one-word na
   assert.equal(undated("June 5, 2025"), "June 5, 2025");
 });
 
-test("a changed value hides a URL's password and reads an empty string as not set", async () => {
-  const { changedValueWords, NOT_SET } = await import("../src/words.ts");
-  assert.equal(changedValueWords("http://user:pw@host:8080/x"), "http://host:8080/x");
-  assert.equal(changedValueWords("see a@example.org"), "see a@example.org");
-  assert.equal(changedValueWords(""), NOT_SET);
-  assert.equal(changedValueWords("6h"), "6 hrs");
-  assert.equal(changedValueWords("1/m"), "1 per min");
-  assert.equal(changedValueWords("40GB"), "40 GB");
-  assert.equal(changedValueWords("2.5GB/h"), "2.5 GB/h");
-  assert.equal(changedValueWords("films/2160p"), "films/2160p");
-});
-
 /** The server's words as a page reads them: a size or rate as number, space, unit (design rule 43). */
 const read = (server: string) => server.replace(/(\d)(B|KB|MB|GB|TB)\b/g, "$1 $2");
 

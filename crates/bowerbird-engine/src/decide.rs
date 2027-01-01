@@ -1702,7 +1702,7 @@ mod tests {
 
     fn older(id: &str) -> CompiledProfile {
         let id = ProfileId::new(id);
-        let older = bowerbird_profiles::older_profiles().remove(&id).unwrap();
+        let older = bowerbird_profiles::testing::examples().remove(&id).unwrap();
         CompiledProfile::new(&id, &older).unwrap()
     }
 
@@ -3120,7 +3120,7 @@ mod tests {
     /// The best near miss says what it lacked, with the numbers for the film.
     #[test]
     fn a_miss_says_what_the_best_release_lacked() {
-        let profile = older("4k-bluray");
+        let profile = older("uhd-bluray");
         let releases = vec![
             sized("Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A", 100),
             sized("Dune.2021.1080p.WEB-DL-B", 30),
@@ -3163,7 +3163,7 @@ mod tests {
     /// name the Import stored, whatever the file is called now.
     #[test]
     fn the_closest_release_says_a_held_file_came_from_it() {
-        let profile = older("4k-bluray");
+        let profile = older("uhd-bluray");
         let name = "Dune.2021.1080p.WEB-DL-B";
         let (judged, _) = run_film(
             &profile,
@@ -3193,7 +3193,7 @@ mod tests {
     /// as in what it lacked.
     #[test]
     fn a_judged_step_over_a_level_reads_its_per_hour_as_lacked_does() {
-        let profile = older("4k-bluray");
+        let profile = older("uhd-bluray");
         let over = Release {
             bytes: Some(90_080_000_000),
             ..release("Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A")
@@ -3211,7 +3211,7 @@ mod tests {
     /// Compare sets a choice beside their Release by the facts the Job kept of each.
     #[test]
     fn a_judged_step_keeps_the_facts_of_a_release_that_meets_a_level() {
-        let profile = older("4k-bluray");
+        let profile = older("uhd-bluray");
         let good = sized("Dune.2021.2160p.BluRay.REMUX.HEVC.HDR10.TrueHD-A", 50);
         let none = sized("Dune.2021.1080p.WEB-DL-B", 30);
         let (judged, _) = run_film(&profile, &HashMap::new(), &HashMap::new(), vec![good, none]);
@@ -3230,7 +3230,7 @@ mod tests {
     /// When every Indexer asked failed, the miss names them, not "Nothing found".
     #[test]
     fn a_miss_with_no_indexer_answering_names_them() {
-        let profile = older("4k-bluray");
+        let profile = older("uhd-bluray");
         let unsearched = vec![IndexerId::new("x")];
         let miss = missed(
             &[],
@@ -3247,7 +3247,7 @@ mod tests {
     /// A search that found nothing says what each Tracker was asked.
     #[test]
     fn nothing_on_offer_says_what_each_tracker_was_asked() {
-        let profile = older("4k-bluray");
+        let profile = older("uhd-bluray");
         let terms = |indexer: &str| SearchTerms {
             indexer_id: IndexerId::new(indexer),
             terms: Some("Made Up Show S01E07".to_owned()),

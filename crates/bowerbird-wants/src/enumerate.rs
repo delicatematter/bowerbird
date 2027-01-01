@@ -261,7 +261,7 @@ mod tests {
     fn save(c: &Connection, id: &str, triggers: &[&str], code: &str) {
         let one = json!({"name": id, "triggers": triggers, "code": code});
         let one = serde_json::from_value(one).unwrap();
-        automation::write(c, &AutomationId::new(id), &one).unwrap();
+        crate::testing::save_automation(c, &AutomationId::new(id), &one).unwrap();
     }
 
     /// One whole pass: the Titles marked by it, and the Events logged.
@@ -477,7 +477,7 @@ mod tests {
             let one = json!({"name": "Big", "form": form,
                 "triggers": ["title.enumerated", "season.enumerated"]});
             let one = serde_json::from_value(one).unwrap();
-            automation::write(c, &AutomationId::new("big"), &one).unwrap();
+            crate::testing::save_automation(c, &AutomationId::new("big"), &one).unwrap();
             pass(c);
             let marrow = |season| ("Marrow".to_owned(), season);
             assert_eq!(marks(c), [marrow(None), marrow(Some(1))]);

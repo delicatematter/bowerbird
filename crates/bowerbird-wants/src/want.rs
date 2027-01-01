@@ -9620,7 +9620,7 @@ mod tests {
                 "name": "Genres", "triggers": ["title.metadata_refreshed"], "form": {"add_facts": ["genre"]}
             });
             let genres = serde_json::from_value(genres).unwrap();
-            automation::write(connection, &AutomationId::new("genres"), &genres)?;
+            crate::testing::save_automation(connection, &AutomationId::new("genres"), &genres)?;
             let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.facts.genres = vec!["drama".into(), "mystery".into()];
@@ -9686,7 +9686,7 @@ mod tests {
                     }
                 }))
                 .unwrap();
-                automation::write(connection, &AutomationId::new("mine"), &one)
+                crate::testing::save_automation(connection, &AutomationId::new("mine"), &one)
             };
             let read = |connection: &Connection, title_id: &TitleId| {
                 let tags = read_title(connection, title_id).unwrap().tags;
@@ -9748,7 +9748,7 @@ mod tests {
                 ["Mine: tagged noir"],
                 "once"
             );
-            automation::delete(connection, &AutomationId::new("mine"))?;
+            crate::testing::delete_automation(connection, &AutomationId::new("mine"))?;
             refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
             assert_eq!(read(connection, &title_id), changed, "deleted");
             metadata.ids = ExternalIds {
@@ -9802,7 +9802,7 @@ mod tests {
                 "{tested:?}"
             );
 
-            automation::write(connection, &AutomationId::new("one"), &one)?;
+            crate::testing::save_automation(connection, &AutomationId::new("one"), &one)?;
             automation::fire(connection, Trigger::TitlePlaced, id, None)?;
             let tags = read_title(connection, id)?.tags;
             let given: Vec<_> = (tags.into_iter())

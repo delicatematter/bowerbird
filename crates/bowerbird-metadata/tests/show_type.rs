@@ -62,6 +62,7 @@ async fn surface() -> Surface {
         &bowerbird_wants::want::adopts_nothing(),
         &bowerbird_wants::testing::no_picks(),
         &bowerbird_wants::testing::no_remove_refused(),
+        &bowerbird_settings::testing::no_files(),
     )
     .unwrap();
     let source: Arc<dyn MetadataSource> =

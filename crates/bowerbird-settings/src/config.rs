@@ -1,9 +1,11 @@
-//! Config: the declarative files agents manage, one folder per [`ConfigKind`], one YAML
-//! file per item, written only by `settings_save`. A crate owns its kind; the binary
-//! claims it with [`Config::kind`] and gets a receiver that sees every save.
+//! Config: the declarative files agents manage, one YAML file per [`ConfigKind`] with its items
+//! by id, and one of the settings. A crate owns its kind; the binary claims it with
+//! [`Config::kind`] and gets a receiver that sees every save. A release brings its changes to a
+//! file as its [`ConfigPatch`]es.
 //!
 //! [`ConfigKind`]: bowerbird_core::ConfigKind
 
+mod file;
 mod given_secret;
 mod items;
 pub(crate) mod merge;
@@ -12,17 +14,20 @@ mod schema_walk;
 mod secret_address;
 mod secret_fields;
 mod secret_operations;
+mod upgrade;
 
+pub(crate) use file::SETTINGS;
+pub use file::{ConfigFiles, Content, Differing, FileError, FileProblem, KindFile, Upgrade};
 pub use given_secret::{
     GivenSecret, InProwlarr, NO_KEY_THERE, SecretSource, SiteKeys, no_source, read_given,
 };
 pub use items::{
-    Change, Config, ConfigError, Item, ItemError, ItemSecret, KindItems, KindReceiver, Saved,
-    Written, ids_before_load, is_set_up, mark_set_up, move_before_load, place_once,
-    rename_before_load, rewrite_before_load, rewrite_each_before_load, write_before_load,
+    Change, Config, ConfigError, FailedItem, Item, ItemError, ItemSecret, KindItems, KindReceiver,
+    Saved, Written,
 };
 pub use operations::{
     ClientTest, ItemNote, Joint, JointCheck, JointSave, LikelyReplacement, ReplacementFile,
     SaveFieldError, SaveNote, register, register_save,
 };
 pub use secret_operations::{SecretEntry, SecretListOutput};
+pub use upgrade::{ConfigPatch, Conflict, Items};

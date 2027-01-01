@@ -35,6 +35,6 @@ FROM scratch
 COPY --from=build /out/bowerbird /bowerbird
 COPY --from=build --chown=65534:65534 /folders/ /
 USER 65534:65534
-ENV BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979
+ENV BOWERBIRD_SERVER__LISTEN=0.0.0.0:7979
 VOLUME ["/state", "/secrets", "/cache", "/key"]
 ENTRYPOINT ["/bowerbird"]

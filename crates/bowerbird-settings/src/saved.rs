@@ -1,12 +1,9 @@
 use std::collections::BTreeMap;
-use std::fs;
-use std::io::{self, Write as _};
-use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use bowerbird_core::config::{ChangedValue, changed_fields, changed_values};
-use bowerbird_core::{ValidationError, confined, disk};
+use bowerbird_core::{ValidationError, date};
 use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::{Map, Value};
@@ -14,8 +11,9 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::config::merge::{CHANGED_SINCE, merge};
+use crate::config::{FileError, SETTINGS};
 use crate::field::{Field, Shape, fields_of};
-use crate::settings::{Effective, Origin, SETTINGS_FILE, SettingsError};
+use crate::settings::{Effective, Origin, SettingsError, read_sections};
 
 /// The refusal of a key no setting has.
 pub const NO_SUCH_SETTING: &str = "no such setting";
@@ -30,10 +28,10 @@ pub fn seconds_until(at: Instant) -> u32 {
     u32::try_from(left.as_millis().div_ceil(1000)).unwrap_or(u32::MAX)
 }
 
-/// The settings this process runs with, and those the file holds since its last save: what
-/// the next start reads.
+/// The settings this process runs with, and those the file holds: what the next start reads.
 pub struct SavedSettings {
     running: Effective,
+    /// The file as it was read last, when it was one a start takes.
     next: Mutex<Effective>,
     /// Every section as published last, before paths resolve: the start's, then each save
     /// that applied at once. Pinned after `next`.
@@ -48,24 +46,20 @@ pub enum SaveError {
     #[error("another save changed the settings since this one was checked")]
     Conflict,
     #[error(transparent)]
-    File(#[from] SettingsError),
-    #[error("{}: {source}", path.display())]
-    Io { path: PathBuf, source: io::Error },
-    #[error("cannot write the settings as YAML: {0}")]
-    Serialize(String),
+    Settings(#[from] SettingsError),
     #[error("an earlier save panicked")]
     Poisoned,
-    #[error("{} sets both {old} and {new}: keep {new}", path.display())]
-    BothSections {
-        path: PathBuf,
-        old: String,
-        new: String,
-    },
+}
+
+impl From<FileError> for SaveError {
+    fn from(error: FileError) -> Self {
+        Self::Settings(error.into())
+    }
 }
 
 /// A save checked against every section and ready to write.
 pub struct Prepared {
-    /// The file's content the save was checked over: the last save's.
+    /// The file's sections the save was checked over.
     base: Map<String, Value>,
     next: Effective,
     /// Only those whose value in the file changes.
@@ -102,8 +96,6 @@ pub struct SettingsView {
     pub restarting: bool,
 }
 
-const HEADER: &str = "# Bowerbird rewrites this file on every settings save and keeps no comments.\n# BOWERBIRD_<SECTION>__<KEY> environment variables win over it.\n";
-
 impl SavedSettings {
     pub fn new(running: Effective) -> Self {
         Self {
@@ -132,18 +124,41 @@ impl SavedSettings {
         self.restarting().then(|| seconds_until(at))
     }
 
+    /// Every setting.
+    pub fn fields(&self) -> Vec<Field> {
+        fields(&self.running)
+    }
+
     pub fn running(&self) -> &Effective {
         &self.running
     }
 
-    /// The settings as the last save left them: what the next start reads.
+    /// `next` brought to what the file holds now: a person may have edited it by hand.
+    fn current(&self) -> Result<MutexGuard<'_, Effective>, Vec<SaveError>> {
+        let mut next = (self.next.lock()).map_err(|_| vec![SaveError::Poisoned])?;
+        let file = read_sections(next.files()).map_err(|error| vec![error.into()])?;
+        if file != *next.file() {
+            let errors = |errors: Vec<SettingsError>| -> Vec<SaveError> {
+                errors.into_iter().map(SaveError::from).collect()
+            };
+            *next = next.with_file(file).map_err(errors)?;
+        }
+        Ok(next)
+    }
+
+    /// The settings as the file holds them, or held them when it last read as a start takes it.
+    /// Blocks on file I/O.
     pub fn next(&self) -> Result<Effective, SaveError> {
+        if let Ok(next) = self.current() {
+            return Ok(next.clone());
+        }
         let next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
         Ok(next.clone())
     }
 
+    /// Blocks on file I/O.
     pub fn view(&self) -> Result<SettingsView, SaveError> {
-        let next = self.next.lock().map_err(|_| SaveError::Poisoned)?.clone();
+        let next = self.next()?;
         Ok(SettingsView {
             fields: fields(&next),
             values: next.configured.clone(),
@@ -157,8 +172,8 @@ impl SavedSettings {
     }
 
     /// Checks `set` (dotted key to value) and `reset` (dotted keys, removed from the file so
-    /// they take their default) over what the last save wrote, as the next start would; writes
-    /// nothing. The file itself is read at a start only. Blocks on file I/O.
+    /// they take their default) over what the file holds, as the next start would; writes
+    /// nothing. Blocks on file I/O.
     pub fn prepare(
         &self,
         set: BTreeMap<String, Value>,
@@ -175,11 +190,8 @@ impl SavedSettings {
         mut set: BTreeMap<String, Value>,
         reset: Vec<String>,
     ) -> Result<Prepared, Vec<ValidationError>> {
-        let refused = |error: SaveError| vec![ValidationError::new("", error.to_string())];
-        let next = self
-            .next
-            .lock()
-            .map_err(|_| refused(SaveError::Poisoned))?
+        let next = (self.current())
+            .map_err(|errors| errors.into_iter().map(by_key).collect::<Vec<_>>())?
             .clone();
         let all = fields(&next);
         let keys: Vec<String> = set.keys().chain(&reset).cloned().collect();
@@ -235,7 +247,13 @@ impl SavedSettings {
         }
         // What a start leaves out is written out of the file: a Secret field holding no
         // Secret's name.
-        let built = next.with_file(file.clone()).map_err(by_key)?;
+        let refused = |errors: Vec<SettingsError>| -> Vec<ValidationError> {
+            errors
+                .into_iter()
+                .map(|error| by_key(error.into()))
+                .collect()
+        };
+        let built = next.with_file(file.clone()).map_err(refused)?;
         let file_origin = Origin::File(next.path());
         let left_out: Vec<&String> = (built.not_secret_names.iter())
             .filter(|(_, origin)| **origin == file_origin)
@@ -247,7 +265,7 @@ impl SavedSettings {
             for key in left_out {
                 remove_path(&mut file, key);
             }
-            next.with_file(file).map_err(by_key)?
+            next.with_file(file).map_err(refused)?
         };
         // One there before the save refuses no save about something else.
         let mut caused: Vec<ValidationError> = (built.needs.iter())
@@ -288,28 +306,27 @@ impl SavedSettings {
         })
     }
 
-    /// What [`Self::commit`] refuses before it writes: another save since this one was
-    /// checked. A caller writing something else first checks this before it.
+    /// What [`Self::commit`] refuses before it writes: a file changed since this save was
+    /// checked. A caller writing something else first checks this before it. Blocks on file I/O.
     pub fn can_commit(&self, prepared: &Prepared) -> Result<(), SaveError> {
         let next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
         unchanged(&next, prepared)
     }
 
-    /// Writes the file `prepared` checked, unless another save came since. Blocks on file I/O.
+    /// Writes the file `prepared` checked, unless it changed since. Blocks on file I/O.
     pub fn commit(
         &self,
         prepared: Prepared,
     ) -> Result<(Vec<String>, Vec<ChangedValue>), SaveError> {
         let mut next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
         unchanged(&next, &prepared)?;
-        let body = if prepared.next.file().is_empty() {
-            String::new()
-        } else {
-            serde_saphyr::to_string(prepared.next.file())
-                .map_err(|error| SaveError::Serialize(error.to_string()))?
-        };
         let mut in_force = self.in_force.lock().map_err(|_| SaveError::Poisoned)?;
-        write_atomically(&next.path(), &format!("{HEADER}{body}"))?;
+        let files = next.files();
+        let mut content = files.read(SETTINGS)?;
+        let sections = Value::Object(prepared.next.file().clone());
+        content.items.insert(SETTINGS.to_owned(), sections);
+        content.edited_at = Some(date::timestamp(date::now_seconds()));
+        files.write(SETTINGS, &content)?;
         *next = prepared.next;
         let changed = changed_fields(
             &Value::Object(in_force.clone()),
@@ -355,28 +372,21 @@ fn listed<'a>(key: &str, listed: &'a BTreeMap<String, String>) -> Option<&'a Str
     })
 }
 
-/// Another save since `prepared` was checked: writing would lose it.
+/// Another save or an edit by hand since `prepared` was checked: writing would lose it.
 fn unchanged(next: &Effective, prepared: &Prepared) -> Result<(), SaveError> {
-    if *next.file() != prepared.base {
+    if read_sections(next.files())? != prepared.base {
         return Err(SaveError::Conflict);
     }
     Ok(())
 }
 
-fn by_key(errors: Vec<SettingsError>) -> Vec<ValidationError> {
-    errors
-        .into_iter()
-        .flat_map(|error| match error {
-            SettingsError::Invalid { key, message, .. } => vec![ValidationError::new(key, message)],
-            SettingsError::Unknown(unknown) => (unknown.into_iter())
-                .map(|(unknown, origin)| {
-                    let message = format!("{origin}: {unknown}");
-                    ValidationError::new(unknown.key, message)
-                })
-                .collect(),
-            other => vec![ValidationError::new("", other.to_string())],
-        })
-        .collect()
+fn by_key(error: SaveError) -> ValidationError {
+    match error {
+        SaveError::Settings(SettingsError::Invalid { key, message, .. }) => {
+            ValidationError::new(key, message)
+        }
+        other => ValidationError::new("", other.to_string()),
+    }
 }
 
 /// Every section as a `group`, each Field with its default and whether it is pinned.
@@ -434,7 +444,7 @@ fn mark(field: &mut Field, pinned: &BTreeMap<String, String>, restarts: &BTreeMa
 }
 
 /// Every Secret field's dotted key, and every list or map of them.
-fn secret_keys(fields: &[Field]) -> Vec<String> {
+pub(crate) fn secret_keys(fields: &[Field]) -> Vec<String> {
     let mut keys = Vec::new();
     for field in fields {
         let item = field.item.as_ref().map(|item| item.shape);
@@ -539,132 +549,17 @@ pub(crate) fn remove_path(tree: &mut Map<String, Value>, key: &str) {
     }
 }
 
-/// Renames the section `old` of [`SETTINGS_FILE`] in `state` to `new`, before settings load:
-/// for a section a later build renamed. `true` when it wrote. A file setting both is refused.
-/// Blocks on file I/O.
-pub fn rename_section_before_load(state: &Path, old: &str, new: &str) -> Result<bool, SaveError> {
-    let mut file = crate::settings::read_file(state)?;
-    let Some(section) = file.remove(old) else {
-        return Ok(false);
-    };
-    let path = state.join(SETTINGS_FILE);
-    if file.contains_key(new) {
-        return Err(SaveError::BothSections {
-            path,
-            old: old.to_owned(),
-            new: new.to_owned(),
-        });
-    }
-    file.insert(new.to_owned(), section);
-    let body =
-        serde_saphyr::to_string(&file).map_err(|error| SaveError::Serialize(error.to_string()))?;
-    write_atomically(&path, &format!("{HEADER}{body}"))?;
-    Ok(true)
-}
-
-/// What `keys` of `section` in [`SETTINGS_FILE`] hold, before settings load: for keys a
-/// later build removed, whose values move elsewhere before
-/// [`remove_keys_before_load`] drops them. Blocks on file I/O.
-pub fn keys_before_load(
-    state: &Path,
-    section: &str,
-    keys: &[&str],
-) -> Result<Map<String, Value>, SaveError> {
-    let file = crate::settings::read_file(state)?;
-    let held = (file.get(section).and_then(Value::as_object)).map_or_else(Map::new, |held| {
-        let wanted = |(key, _): &(&String, &Value)| keys.contains(&key.as_str());
-        let held = held.iter().filter(wanted);
-        held.map(|(key, value)| (key.clone(), value.clone()))
-            .collect()
-    });
-    Ok(held)
-}
-
-/// Drops `keys` from `section` of [`SETTINGS_FILE`] in `state`, and the section once empty.
-/// `true` when it wrote. Blocks on file I/O.
-pub fn remove_keys_before_load(
-    state: &Path,
-    section: &str,
-    keys: &[&str],
-) -> Result<bool, SaveError> {
-    let mut file = crate::settings::read_file(state)?;
-    let Some(held) = file.get_mut(section).and_then(Value::as_object_mut) else {
-        return Ok(false);
-    };
-    let before = held.len();
-    held.retain(|key, _| !keys.contains(&key.as_str()));
-    if held.len() == before {
-        return Ok(false);
-    }
-    if held.is_empty() {
-        file.remove(section);
-    }
-    let body =
-        serde_saphyr::to_string(&file).map_err(|error| SaveError::Serialize(error.to_string()))?;
-    write_atomically(&state.join(SETTINGS_FILE), &format!("{HEADER}{body}"))?;
-    Ok(true)
-}
-
-/// Gives `section` of [`SETTINGS_FILE`] in `state` the shape `rewrite` returns, before settings
-/// load: for keys a later build renamed. `None` leaves it. `true` when it wrote. Blocks on file
-/// I/O.
-pub fn rewrite_section_before_load(
-    state: &Path,
-    section: &str,
-    rewrite: impl FnOnce(&Value) -> Option<Value>,
-) -> Result<bool, SaveError> {
-    rewrite_before_load(state, |file| {
-        let Some(rewritten) = file.get(section).and_then(rewrite) else {
-            return false;
-        };
-        file.insert(section.to_owned(), rewritten);
-        true
-    })
-}
-
-/// [`rewrite_section_before_load`] for keys that move between sections: `rewrite` edits the
-/// whole file and says whether it did.
-pub fn rewrite_before_load(
-    state: &Path,
-    rewrite: impl FnOnce(&mut Map<String, Value>) -> bool,
-) -> Result<bool, SaveError> {
-    let mut file = crate::settings::read_file(state)?;
-    if !rewrite(&mut file) {
-        return Ok(false);
-    }
-    let body =
-        serde_saphyr::to_string(&file).map_err(|error| SaveError::Serialize(error.to_string()))?;
-    write_atomically(&state.join(SETTINGS_FILE), &format!("{HEADER}{body}"))?;
-    Ok(true)
-}
-
-/// Write beside, then rename: a reader sees the old file or the new one, never half.
-/// The file is its owner's alone.
-fn write_atomically(path: &Path, text: &str) -> Result<(), SaveError> {
-    let io_error = |source| SaveError::Io {
-        path: path.to_owned(),
-        source,
-    };
-    let folder = path.parent().unwrap_or(Path::new("."));
-    fs::create_dir_all(folder).map_err(io_error)?;
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default();
-    let temporary = folder.join(format!(".{name}.tmp"));
-    let mut file = confined::create_private(&temporary).map_err(io_error)?;
-    file.write_all(text.as_bytes()).map_err(io_error)?;
-    disk::sync(&file).map_err(io_error)?;
-    confined::rename(folder, &temporary, path).map_err(io_error)
-}
-
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::Path;
+
     use schemars::JsonSchema;
     use serde::Deserialize;
     use serde_json::json;
 
     use super::*;
+    use crate::testing::settings_files;
     use crate::{Live, SETTINGS_FILE, Settings, SettingsSection};
 
     #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -718,9 +613,10 @@ mod tests {
         }
     }
 
-    const FILE: &str = "radarr:\n  url: http://file\n  client: http://client\n";
+    const FILE: &str = "version: 1\nradarr:\n  url: http://file\n  client: http://client\n";
 
     fn write(dir: &Path, text: &str) {
+        fs::create_dir_all(dir.join("config")).unwrap();
         fs::write(dir.join(SETTINGS_FILE), text).unwrap();
     }
 
@@ -735,10 +631,10 @@ mod tests {
 
     fn start_live(dir: &Path) -> Result<(SavedSettings, Live<Radarr>), SettingsError> {
         let environment = [("BOWERBIRD_RADARR__LIMIT__BURST".to_owned(), "7".to_owned())];
-        let file = fs::read_to_string(dir.join(SETTINGS_FILE)).ok();
-        let mut settings = Settings::from_sources(dir, file.as_deref(), environment)?;
-        let live = settings.section::<Radarr>()?;
-        Ok((SavedSettings::new(settings.finish()?), live))
+        let files = settings_files(dir);
+        let mut settings = Settings::from_sources(&files, read_sections(&files)?, environment);
+        let live = settings.section::<Radarr>();
+        Ok((SavedSettings::new(settings.finish()), live))
     }
 
     fn started(text: &str) -> (tempfile::TempDir, SavedSettings) {
@@ -812,11 +708,11 @@ mod tests {
         );
         drop(restart);
         assert!(!saved.view().unwrap().restarting, "no serve holds it");
-        let names: Vec<String> = fs::read_dir(dir.path())
+        let names: Vec<String> = fs::read_dir(dir.path().join("config"))
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect();
-        assert_eq!(names, [SETTINGS_FILE], "one settings file");
+        assert_eq!(names, ["settings.yaml"], "one settings file");
 
         let restarted = start(dir.path()).unwrap();
         let _serve = restarted.restart();
@@ -954,28 +850,44 @@ mod tests {
         assert_eq!(text(dir.path()), FILE, "nothing written");
     }
 
-    /// The file is read at a start only: what is put in it since goes with the next save.
+    /// What a person puts in the file while it runs stays, unknown keys too.
     #[test]
-    fn a_save_writes_the_whole_file_whatever_it_holds() {
-        for (on_disk, held) in [
-            ("a hand edit", "radarr:\n  url: http://edited\n"),
-            ("broken YAML", "radarr: [\n"),
-            ("unknown names", "gone:\n  key: 1\nradarr:\n  nmae: x\n"),
-            ("nothing", ""),
+    fn a_save_changes_its_own_keys_of_the_file_as_it_is() {
+        let (dir, saved) = started(FILE);
+        write(
+            dir.path(),
+            "version: 3\ngone:\n  key: 1\nradarr:\n  url: http://edited\n  nmae: x\n",
+        );
+        assert_eq!(
+            saved.view().unwrap().values["radarr"]["url"],
+            "http://edited"
+        );
+        save(&saved, json!({"radarr.workers": 2}), &[]).unwrap();
+        let written: Value = serde_saphyr::from_str(&text(dir.path())).unwrap();
+        assert_eq!(written["version"], 3);
+        assert!(written["edited_at"].is_string(), "{written}");
+        assert_eq!(written["gone"], json!({"key": 1}));
+        let radarr = json!({"url": "http://edited", "nmae": "x", "workers": 2});
+        assert_eq!(written["radarr"], radarr);
+    }
+
+    #[test]
+    fn a_save_is_refused_while_the_file_cannot_be_read() {
+        for (held, want) in [
+            ("radarr: [\n", "config/settings.yaml: not valid YAML"),
+            ("", "config/settings.yaml: empty"),
+            ("radarr:\n  workers: many\n", "expected"),
         ] {
             let (dir, saved) = started(FILE);
             write(dir.path(), held);
-            let answer = save(&saved, json!({"radarr.workers": 2}), &[]);
-            assert!(answer.is_ok(), "{on_disk}: {answer:?}");
-            let view = start(dir.path()).unwrap().view().unwrap();
-            let radarr = &view.values["radarr"];
-            assert_eq!(radarr["url"], "http://file", "{on_disk}");
-            assert_eq!(radarr["client"], "http://client", "{on_disk}");
-            assert_eq!(radarr["workers"], 2, "{on_disk}");
+            let refused = save(&saved, json!({"radarr.workers": 2}), &[]).unwrap_err();
+            assert!(refused[0].message.contains(want), "{held}: {refused:?}");
+            assert_eq!(text(dir.path()), held, "nothing written");
+            let view = saved.view().unwrap();
+            assert_eq!(view.values["radarr"]["url"], "http://file", "{held}");
         }
     }
 
-    /// The file reads as it did before the first save, so only memory knows of that save.
     #[test]
     fn two_saves_checked_together_do_not_overwrite_each_other() {
         let (dir, saved) = started(FILE);
@@ -986,7 +898,6 @@ mod tests {
         let first = prepare("radarr.url", json!("http://first"));
         let second = prepare("radarr.workers", json!(2));
         saved.commit(first).unwrap();
-        write(dir.path(), FILE);
         assert!(matches!(
             saved.can_commit(&second),
             Err(SaveError::Conflict)
@@ -1002,7 +913,7 @@ mod tests {
     /// The Settings page saves each changed key alone.
     #[test]
     fn one_key_of_a_group_without_a_default_starts_from_its_value_in_force() {
-        let (dir, saved) = started("");
+        let (dir, saved) = started("version: 1\n");
         save(&saved, json!({"radarr.limit.per_minute": 9}), &[]).unwrap();
         let limit = json!({"per_minute": 9, "burst": 7, "daily": 1000});
         assert_eq!(saved.view().unwrap().values["radarr"]["limit"], limit);
@@ -1039,20 +950,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn a_known_key_of_the_wrong_type_still_refuses_to_start() {
-        let dir = tempfile::tempdir().unwrap();
-        write(dir.path(), "radarr:\n  workers: many\n");
-        let Err(error) = start(dir.path()) else {
-            panic!("started");
-        };
-        let message = error.to_string();
-        assert!(
-            message.starts_with("radarr.workers (from file "),
-            "{message}"
-        );
-    }
-
     #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
     #[serde(default, deny_unknown_fields)]
     struct SignIn {
@@ -1074,9 +971,11 @@ mod tests {
     fn sign_in(environment: &[(&str, &str)]) -> (tempfile::TempDir, SavedSettings, Live<SignIn>) {
         let dir = tempfile::tempdir().unwrap();
         let environment = (environment.iter()).map(|(k, v)| ((*k).to_owned(), (*v).to_owned()));
-        let mut settings = Settings::from_sources(dir.path(), None, environment).unwrap();
-        let live = settings.section::<SignIn>().unwrap();
-        (dir, SavedSettings::new(settings.finish().unwrap()), live)
+        let files = settings_files(dir.path());
+        files.write_missing().unwrap();
+        let mut settings = Settings::from_sources(&files, Map::new(), environment);
+        let live = settings.section::<SignIn>();
+        (dir, SavedSettings::new(settings.finish()), live)
     }
 
     /// Whether no save may change `key`. The deepest Field at or around it decides: a Secret field
@@ -1141,15 +1040,5 @@ mod tests {
             let set: BTreeMap<String, Value> = serde_json::from_value(issuer).unwrap();
             assert!(saved.prepare(set, Vec::new()).is_err(), "still pinned");
         }
-    }
-
-    #[test]
-    fn a_written_file_is_its_owners_alone() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.yaml");
-        write_atomically(&path, "a: 1").unwrap();
-        let mode = fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
     }
 }

@@ -19,10 +19,11 @@ use bowerbird_core::id::WantId;
 use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::store::Store;
 use bowerbird_core::{PartState, Registry, date};
-use bowerbird_engine::{Engine, Plugins, StoredFeedPaces};
+use bowerbird_engine::{Engine, Plugins, ScheduleSettings, StoredFeedPaces};
 use bowerbird_http::{HttpClient, RateLimitKey, RateLimitState, RateLimitStore};
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_indexers::{Adapters, Indexers, StoredRateLimits, Tracker};
+use bowerbird_settings::Live;
 use common::{DAY, World, levels, now};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -90,7 +91,10 @@ fn start(world: &World, url: &str, check_new_releases: bool) -> Started {
     let adapter = serde_json::from_value(json!({"search": ["film"], "source": ADAPTER})).unwrap();
     let http = HttpClient::at_clock(Arc::new(|| LAST_HOUR)).unwrap();
     http.keep_rate_limits(Arc::new(StoredRateLimits::new(store.clone())));
-    http.follow_feed_paces(Arc::new(StoredFeedPaces::new(store.clone())));
+    http.follow_feed_paces(Arc::new(StoredFeedPaces::new(
+        store.clone(),
+        Live::fixed(ScheduleSettings::default()),
+    )));
     let mut host = ScriptHost::new(ScriptLimits::default());
     bowerbird_indexers::register_host_functions(host.engine_mut());
     let (dir, secrets) = bowerbird_secrets::testing::secrets();

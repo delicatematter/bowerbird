@@ -17,11 +17,15 @@ export const FOLDERS = ["state", "secrets", "cache", "key"];
 export const NOWHERE = "http://127.0.0.1:9";
 export const WHO = { email: "robin@example.com", display_name: "Robin", password: "a made-up demo password" };
 
-export const writeSettings = (folder, settings) => writeFileSync(join(folder, "state/settings.yaml"), JSON.stringify(settings, null, 2));
+/** Writes `state/config/<name>.yaml`; JSON is YAML too. */
+export function writeConfig(folder, name, items) {
+  mkdirSync(join(folder, "state/config"), { recursive: true });
+  writeFileSync(join(folder, `state/config/${name}.yaml`), JSON.stringify({ version: 1, ...items }, null, 2));
+}
 
 export async function startApp(binary, folder, settings) {
   for (const name of FOLDERS) mkdirSync(join(folder, name), { recursive: true });
-  if (settings) writeSettings(folder, settings);
+  if (settings) writeConfig(folder, "settings", settings);
   const port = await freePort();
   const log = openSync(join(folder, "log"), "a");
   const child = spawn(binary, FOLDERS.flatMap((name) => [`--${name}-folder`, join(folder, name)]), {

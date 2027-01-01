@@ -766,9 +766,9 @@ async fn a_profile_edit_keeps_a_running_pick() {
     assert_eq!(h.taken(), [LOW], "nothing replaced it");
 }
 
-/// 4k-bluray's Levels, choosing at once.
+/// uhd-bluray's Levels, choosing at once.
 fn bluray() -> Value {
-    json!({"4k-bluray": {
+    json!({"uhd-bluray": {
         "levels": [
             {"resolution": "2160p", "min": "18GB/h", "max": "45GB/h", "target": "30GB/h",
              "prefer_hdr": true},
@@ -787,7 +787,7 @@ const OBSESSION_DISC: &str = "Obsession 2025 COMPLETE UHD BLURAY-SURCODE";
 const OBSESSION_UNTOUCHED: &str = "Obsession 2025 COMPLETE BLURAY-UNTOUCHED";
 const DISC_REFUSED: &str = "disc image, not placed";
 
-/// A two-hour film under `4k-bluray`, out, with `storage.allow_unchecked_files` as given, its one
+/// A two-hour film under `uhd-bluray`, out, with `storage.allow_unchecked_files` as given, its one
 /// Tracker finding each name at its GB/h.
 struct Discs {
     rig: Rig,
@@ -821,7 +821,7 @@ impl Discs {
             plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
         });
         let (want, part_id) = rig
-            .matched_film(name, year, "4k-bluray", PartState::Missing, Some(120))
+            .matched_film(name, year, "uhd-bluray", PartState::Missing, Some(120))
             .await;
         rig.store
             .call(move |c| {

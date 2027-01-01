@@ -20,7 +20,7 @@ export type Action = {
 
 /**
  * An adapter for a site's software or protocol, or for one site: a header of data and the
- * Rhai functions of the adapter protocol, in `config/adapters/<id>.yaml`. The header is
+ * Rhai functions of the adapter protocol, in `config/adapters.yaml`. The header is
  * data so it can be checked before anything runs.
  */
 export type Adapter = {
@@ -188,8 +188,8 @@ export type AdapterFixture = {
   by?: CallerName | null;
   expect?: FixtureExpect | null;
   function: RequestFunction;
-  /** RFC 3339, UTC. */
-  kept_at: string;
+  /** RFC 3339, UTC. Absent for one that came with the adapter. */
+  kept_at?: string | null;
   name: FixtureName;
   response: SiteResponse;
 };
@@ -199,7 +199,7 @@ export type AdapterId = string;
 
 /**
  * An adapter for a site's software or protocol, or for one site: a header of data and the
- * Rhai functions of the adapter protocol, in `config/adapters/<id>.yaml`. The header is
+ * Rhai functions of the adapter protocol, in `config/adapters.yaml`. The header is
  * data so it can be checked before anything runs.
  */
 export type AdapterInput = {
@@ -1065,6 +1065,20 @@ export type ConfigChange = {
 /** A config item's id: lowercase letters, digits, `.`, `_`, `-`, starting with a letter or digit. */
 export type ConfigItemId = string;
 
+/** What a start of a newer Bowerbird brought to one config file. */
+export type ConfigUpdate = {
+  /** `profiles.yaml`. */
+  file: string;
+  /** The file's version before. */
+  from: number;
+  /** The fields it left as the person has them, each with its `update_conflict`. */
+  held_back: HeldBack[];
+  /** One line for each version in between. */
+  notes: string[];
+  /** And after. */
+  to: number;
+};
+
 /** The films and shows on a list, by what following it does with them. */
 export type Counts = {
   /** Removed or canceled in Bowerbird: not asked for again. */
@@ -1760,8 +1774,6 @@ export type GrabbedFrom = "feed" | "search" | "pick" | "push";
 export type HardError = {
   /** The download client's state, as `download_list` reads it; only for `download_client`. */
   client?: ClientState | null;
-  /** Only for `config_item`. */
-  config_item?: InvalidItem | null;
   /** A person dismissed every one of `warning_ids`, so no list of warnings shows them. */
   dismissed: boolean;
   kind: HardErrorKind;
@@ -1777,7 +1789,7 @@ export type HardError = {
 };
 
 /** What a hard error says is broken. */
-export type HardErrorKind = "download_client" | "media_paths" | "trackers" | "media_path_defaults" | "config_item";
+export type HardErrorKind = "download_client" | "media_paths" | "trackers" | "media_path_defaults";
 
 /** Subtitles burned into the picture. */
 export type HardcodedSubs = "generic" | {
@@ -1798,6 +1810,17 @@ export type HdrFrom = "name" | "source";
 
 /** A side's HDR: none read is `sdr`; a held file not read for it yet is `unread`. */
 export type HdrSeen = "sdr" | "unread" | Hdr;
+
+/** A field an update left as the person has it. */
+export type HeldBack = {
+  /** The one an `update_conflict` is about. */
+  field?: string | null;
+  id: string;
+  kind: string;
+  /** Its `name`, or its id. */
+  name: string;
+  warning_id: WarningId;
+};
 
 export type HeldFile = {
   name: string;
@@ -1894,23 +1917,14 @@ export type IndexerNotOffered = {
  */
 export type InfoHash = string;
 
-/** A config item the running process leaves out. */
-export type InvalidItem = {
-  /** Never empty. */
-  errors: ValidationError[];
-  /** Under the config directory: `library/library.yaml`. */
-  file: string;
-  kind: string;
-};
-
-/** One file as it is on disk. */
+/** An item as its file has it. */
 export type Item = {
-  /** Non-empty when the running process ignores this file. */
+  /** Non-empty when the running process ignores this item. */
   errors: ValidationError[];
   id: ConfigItemId;
   /**
-   * Absent when the file is not valid YAML. Keys no field names are left out, and so is
-   * the value of each field in `errors`.
+   * Absent when its file holds nothing under `id`. Keys no field names are left out, and so
+   * is the value of each field in `errors`.
    */
   item: unknown;
 };
@@ -2082,10 +2096,10 @@ export type KeptApart = "ids_differ" | "has_profile" | "locked" | "picked_media_
 /** `film` or `show`. */
 export type Kind = "film" | "show";
 
-/** A config kind and every item in its folder. */
+/** A config kind and every item in its file. */
 export type KindItems = {
-  /** Under the config directory: `indexers`. */
-  folder: string;
+  /** In the config folder: `profiles.yaml`. */
+  file: string;
   items: Item[];
   kind: string;
 };
@@ -2304,7 +2318,7 @@ export type LimitUsed = {
 };
 
 /**
- * A list a person follows, defined in `config/lists/<id>.yaml`. Each film and show on it that
+ * A list a person follows, defined in `config/lists.yaml`. Each film and show on it that
  * Bowerbird does not have becomes a wanted title.
  */
 export type List = {
@@ -2931,6 +2945,8 @@ export type LoggedEvent = {
   /** Dotted keys as the save named them. */
   keys: string[];
   name: "config.updated";
+  /** Set when a start of a newer Bowerbird brought its changes to a config file. */
+  update?: ConfigUpdate | null;
   /** Each setting under `keys` with its value before and after. */
   values: ChangedValue[];
 } | {
@@ -3181,6 +3197,8 @@ export type LoggedEvent = {
   next_run_at: string | null;
   schedule: ScheduleName;
   schedule_id: ScheduleId;
+  /** What changed in settings.yaml. Empty in events logged by an older build. */
+  values: ChangedValue[];
   when: Span;
 } | {
   by: string;
@@ -5621,7 +5639,7 @@ export type TokenId = string;
 /** One thing a token is allowed: a token has at least one, and none brings another. */
 export type TokenScope = "read" | "request" | "manage" | "delete" | "metrics";
 
-/** A tracker, defined in `config/trackers/<id>.yaml`. Its own keys are flat; the page groups them. */
+/** A tracker, defined in `config/trackers.yaml`. Its own keys are flat; the page groups them. */
 export type Tracker = {
   /**
    * The adapter that talks to this site.
@@ -5836,7 +5854,7 @@ export type ValidationError = {
   field: string;
   /**
    * What the field takes, with its bound, as its form says it: "an absolute path, like
-   * /media/films", "at least one level". Never "must": a page shows it beside the
+   * /media/films", "at least one media path". Never "must": a page shows it beside the
    * form's own refusals.
    */
   message: string;
@@ -6059,6 +6077,8 @@ export type Warning = {
   id: WarningId;
   /** The tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
+  /** The config item an `update_conflict` or `item_off` is about. */
+  item?: WarningItem | null;
   /** A `not_merged`'s reason constant; `reason` holds its words. */
   kept_apart?: KeptApart | null;
   kind: WarningKind;
@@ -6085,7 +6105,8 @@ export type Warning = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file.
+   * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file;
+   * an `update_conflict`'s release and its note; what an `item_off` fails.
    */
   reason: string | null;
   /** The release a `file_incomplete` refused; absent for a file a scan found. */
@@ -6105,7 +6126,7 @@ export type Warning = {
   want_id: WantId | null;
 };
 
-export type WarningAnswer = "keep" | "cancel" | "want" | "remove";
+export type WarningAnswer = "keep" | "cancel" | "want" | "remove" | "yours" | "ours";
 
 /** A warning as `warning_list` and `warning_get` answer it; events carry the warning alone. */
 export type WarningDetail = {
@@ -6118,6 +6139,8 @@ export type WarningDetail = {
   id: WarningId;
   /** The tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
+  /** The config item an `update_conflict` or `item_off` is about. */
+  item?: WarningItem | null;
   /** A `not_merged`'s reason constant; `reason` holds its words. */
   kept_apart?: KeptApart | null;
   kind: WarningKind;
@@ -6130,6 +6153,8 @@ export type WarningDetail = {
   message: string;
   /** The metadata source a `metadata_unavailable` is about; a gone source's word as stored. */
   metadata_source?: MetadataSourceName | null;
+  /** And as this Bowerbird ships it. */
+  ours?: unknown;
   /** The parts it is about; empty for the whole title. */
   parts: Part[];
   /**
@@ -6144,7 +6169,8 @@ export type WarningDetail = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file.
+   * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file;
+   * an `update_conflict`'s release and its note; what an `item_off` fails.
    */
   reason: string | null;
   /** The release a `file_incomplete` refused; absent for a file a scan found. */
@@ -6167,12 +6193,24 @@ export type WarningDetail = {
   titles?: Title[];
   /** The want it asks about, if any; answering may change it. */
   want_id: WantId | null;
+  /** An `update_conflict`'s field as your file has it; null where it is not set. */
+  yours?: unknown;
 };
 
 /** A `warning_` id. */
 export type WarningId = string;
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused";
+/** The config item a warning is about. */
+export type WarningItem = {
+  /** The one an `update_conflict` is about. */
+  field?: string | null;
+  id: string;
+  kind: string;
+  /** Its `name`, or its id. */
+  name: string;
+};
+
+export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "unknown_key" | "metadata_expired" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "hardlink_refused" | "update_conflict" | "item_off" | "newer_file";
 
 /** A title's plays, as pages read them. */
 export type WatchData = {
@@ -6351,8 +6389,8 @@ export type AdapterFixtureKeepOutput = {
   change: string | null;
   expect?: FixtureExpect | null;
   function: RequestFunction;
-  /** RFC 3339, UTC. */
-  kept_at: string;
+  /** RFC 3339, UTC. Absent for one that came with the adapter. */
+  kept_at?: string | null;
   name: FixtureName;
   response: SiteResponse;
 };
@@ -7211,7 +7249,7 @@ export type SystemInfoOutput = {
   films_source: MetadataSourceName;
   /**
    * What keeps Bowerbird from its work until a person fixes it; empty when nothing does.
-   * While onboarding is unfinished, only those with a warning or a config file behind them.
+   * While onboarding is unfinished, only those with a warning behind them.
    */
   hard_errors: HardError[];
   /** This install's random id, sent to a relay with every call and to nothing else. */
@@ -7805,6 +7843,8 @@ export type WarningGetOutput = {
   id: WarningId;
   /** The tracker an `indexer_failing` or `tracker_unavailable` is about. */
   indexer_id?: IndexerId | null;
+  /** The config item an `update_conflict` or `item_off` is about. */
+  item?: WarningItem | null;
   /** A `not_merged`'s reason constant; `reason` holds its words. */
   kept_apart?: KeptApart | null;
   kind: WarningKind;
@@ -7817,6 +7857,8 @@ export type WarningGetOutput = {
   message: string;
   /** The metadata source a `metadata_unavailable` is about; a gone source's word as stored. */
   metadata_source?: MetadataSourceName | null;
+  /** And as this Bowerbird ships it. */
+  ours?: unknown;
   /** The parts it is about; empty for the whole title. */
   parts: Part[];
   /**
@@ -7831,7 +7873,8 @@ export type WarningGetOutput = {
   /**
    * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-   * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file.
+   * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file;
+   * an `update_conflict`'s release and its note; what an `item_off` fails.
    */
   reason: string | null;
   /** The release a `file_incomplete` refused; absent for a file a scan found. */
@@ -7854,6 +7897,8 @@ export type WarningGetOutput = {
   titles?: Title[];
   /** The want it asks about, if any; answering may change it. */
   want_id: WantId | null;
+  /** An `update_conflict`'s field as your file has it; null where it is not set. */
+  yours?: unknown;
 };
 
 export type WarningListOutput = {

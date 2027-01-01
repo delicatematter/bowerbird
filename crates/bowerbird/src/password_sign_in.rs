@@ -249,9 +249,7 @@ mod tests {
     const PASSWORD: &str = "correct horse battery";
 
     fn with_settings(dir: &Path, settings: &str) -> anyhow::Result<crate::App> {
-        let state = dir.join("state");
-        std::fs::create_dir_all(&state)?;
-        std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), settings)?;
+        crate::testing::write_settings(dir, settings);
         crate::try_app_in(dir, crate::SourceConstants::default())
     }
 

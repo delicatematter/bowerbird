@@ -20,7 +20,7 @@ use crate::events::server_calls;
 use crate::events::sink::{SinkError, SinkName, secret};
 
 /// Tells a Jellyfin server what changed in the Library, defined in
-/// `config/jellyfin_sinks/<id>.yaml`. A new id starts at the newest Event.
+/// `config/jellyfin_sinks.yaml`. A new id starts at the newest Event.
 // Its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -74,7 +74,7 @@ impl JellyfinSink {
 
 impl ConfigKind for JellyfinSink {
     const KEY: &'static str = "jellyfin_sink";
-    const FOLDER: &'static str = "jellyfin_sinks";
+    const FILE: &'static str = "jellyfin_sinks";
     type Id = JellyfinSinkId;
 
     fn validate(&self) -> Vec<ValidationError> {

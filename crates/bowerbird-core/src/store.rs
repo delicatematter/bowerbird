@@ -7,5 +7,5 @@ pub mod feed_reject;
 mod kept;
 pub mod record;
 
-pub use database::{OpenError, Store, StoreError, TABLES, Tables};
+pub use database::{ConfigSource, OpenError, Store, StoreError, TABLES, Tables};
 pub use kept::Kept;

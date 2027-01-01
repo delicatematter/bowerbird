@@ -6,10 +6,10 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { parseArgs } from "node:util";
-import { startApp } from "../demo/app.mjs";
+import { startApp, writeConfig } from "../demo/app.mjs";
 import { openChrome } from "../demo/chrome.mjs";
 import { MEDIA_PATHS, POSTERS } from "../demo/library.mjs";
-import { POSTERS_URL, seed, writeConfig } from "../demo/seed.mjs";
+import { POSTERS_URL, configOf, seed } from "../demo/seed.mjs";
 import { LEFT_OUT, SHOTS, ready } from "./shots.mjs";
 import { LACKING, startStandIns } from "./standins.mjs";
 
@@ -59,7 +59,8 @@ try {
       }
       await first.stop();
       const tracker = (name, url, more) => ({ name, url, adapter: "torznab", ...more });
-      writeConfig(join(folder, "state"), media, { "tin-harbour": tracker("Tin Harbour", others.tin), "lamp-room": tracker("The Lamp Room", others.lamp) });
+      writeConfig(folder, "library", { library: configOf(media) });
+      writeConfig(folder, "trackers", { trackers: { "tin-harbour": tracker("Tin Harbour", others.tin), "lamp-room": tracker("The Lamp Room", others.lamp) } });
     }
     const titles = fresh ? [] : seed(join(folder, "state/bowerbird.db"), media, mode === "shadow" ? LACKING : {});
     const app = await startApp(resolve(given.app), folder, fresh ? undefined : { server: { mode }, qbittorrent: { url: others.qbittorrent }, ...(mode === "shadow" && { compare: Object.fromEntries(["radarr", "sonarr"].map((app) => [app, { url: others[app], api_key: `compare.${app}.api_key` }])) }) });

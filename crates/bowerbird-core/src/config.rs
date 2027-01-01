@@ -28,7 +28,7 @@ pub type RemoveRefusedOf<Id> = Arc<
         + Sync,
 >;
 
-/// One kind of Config item, stored one item per file in its own folder.
+/// One kind of Config item, its items in one file by id.
 ///
 /// Derive `Deserialize` with `#[serde(deny_unknown_fields)]`: its schema then names every
 /// key, so one it does not is reported as Unknown rather than read. Hold
@@ -36,9 +36,11 @@ pub type RemoveRefusedOf<Id> = Arc<
 pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 'static {
     /// snake_case, singular: `profile`.
     const KEY: &'static str;
-    /// The folder under the config directory: `profiles`.
-    const FOLDER: &'static str;
-    /// The item's id is its file name without `.yaml`.
+    /// The file under the config folder without `.yaml`, and the key its items are under:
+    /// `profiles`.
+    const FILE: &'static str;
+    /// The id of the one item there is, which its file then holds under that id.
+    const ONLY_ID: Option<&'static str> = None;
     type Id: From<ConfigItemId> + Into<ConfigItemId> + Display + Clone + Ord + Send + Sync + 'static;
 
     /// An agent may save a new item whose Secrets are stored already, as `docs/adapters.md` has
@@ -54,10 +56,6 @@ pub trait ConfigKind: Serialize + DeserializeOwned + JsonSchema + Send + Sync + 
     fn validate(&self) -> Vec<ValidationError> {
         Vec::new()
     }
-
-    /// Gives an item read from disk the key names of now, where an older build wrote others,
-    /// and drops those no build reads any more, before anything checks it. A save takes only those of now.
-    fn rename_old_keys(_item: &mut serde_json::Value) {}
 
     /// Puts an item that parses into the one shape this kind keeps, on every load and save, so
     /// no reader meets another. The file on disk keeps its own until the next save.
@@ -86,7 +84,7 @@ pub struct ValidationError {
     /// Dotted path inside the item; empty for the item as a whole.
     pub field: String,
     /// What the field takes, with its bound, as its form says it: "an absolute path, like
-    /// /media/films", "at least one level". Never "must": a page shows it beside the
+    /// /media/films", "at least one media path". Never "must": a page shows it beside the
     /// form's own refusals.
     pub message: String,
 }
@@ -187,6 +185,29 @@ text_enum! {
         /// Stored by older builds: a delete of a Profile saved over a built-in one.
         Reset = "reset",
     }
+}
+
+/// What a start of a newer Bowerbird brought to one config file.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ConfigUpdate {
+    /// `profiles.yaml`.
+    pub file: String,
+    /// The file's version before.
+    pub from: u32,
+    /// And after.
+    pub to: u32,
+    /// One line for each version in between.
+    pub notes: Vec<String>,
+    /// The fields it left as the person has them, each with its `update_conflict`.
+    pub held_back: Vec<HeldBack>,
+}
+
+/// A field an update left as the person has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct HeldBack {
+    #[serde(flatten)]
+    pub item: crate::WarningItem,
+    pub warning_id: crate::id::WarningId,
 }
 
 /// One item changed by a save, with its new content (`None` once deleted).

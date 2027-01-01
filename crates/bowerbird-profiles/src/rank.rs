@@ -244,7 +244,7 @@ mod tests {
         }
     }
 
-    /// Under `4k-web` a 2160p Release scores 5,000 above a 1080p one: it wins with the default
+    /// Under `uhd-web` a 2160p Release scores 5,000 above a 1080p one: it wins with the default
     /// points and loses once a penalty is larger.
     #[test]
     fn a_release_one_level_up_wins_unless_a_penalty_outweighs_the_level() {
@@ -323,14 +323,14 @@ mod tests {
         assert_eq!(b.max(a).release_id, lower, "whatever the order given");
     }
 
-    /// Under `4k-web`: the whole-season pack gets `full_season`
+    /// Under `uhd-web`: the whole-season pack gets `full_season`
     /// once, not per episode, and a 2160p single still ranks before the 1080p pack.
     #[test]
     fn a_season_pack_gets_full_season_once_and_a_2160p_single_still_wins() {
         use crate::running::{Measured, Running};
         use bowerbird_core::id::ProfileId;
-        let profile = (crate::Profiles::older())
-            .compiled(&ProfileId::new("4k-web"))
+        let profile = (crate::Profiles::examples())
+            .compiled(&ProfileId::new("uhd-web"))
             .unwrap();
         let languages = Languages::default();
         let ranked = |name: &str, gb_per_episode: u64| {
@@ -376,7 +376,7 @@ mod tests {
         assert_eq!(single.decided_by(&pack), DecidedBy::Level);
     }
 
-    /// Under `4k-web`, a two-hour film with `original` at 100 points and `hungarian` at 50, the
+    /// Under `uhd-web`, a two-hour film with `original` at 100 points and `hungarian` at 50, the
     /// Title's own language unknown, ranked from its name at `mb_per_hour`.
     fn dune(name: &str, mb_per_hour: u64) -> Rank {
         scored_by(Scoring::default(), name, mb_per_hour)
@@ -386,8 +386,8 @@ mod tests {
         use crate::running::{Measured, Running};
         use bowerbird_core::Title;
         use bowerbird_core::id::ProfileId;
-        let profile = (crate::Profiles::older())
-            .compiled(&ProfileId::new("4k-web"))
+        let profile = (crate::Profiles::examples())
+            .compiled(&ProfileId::new("uhd-web"))
             .unwrap()
             .with_scoring(scoring);
         let title: Title = serde_json::from_value(serde_json::json!({

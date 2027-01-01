@@ -24,7 +24,7 @@ pub struct ScheduleList(Schedules);
 
 impl Operation for ScheduleList {
     const NAME: &'static str = "schedule_list";
-    const DESCRIPTION: &'static str = "Every schedule (Bowerbird's recurring work), each with \
+    const DESCRIPTION: &'static str = "Every schedule with \
         whether it is on, how often it runs (`when`, like `6h`, counted from the last run's \
         start), its next run, whether it runs now, and its last few runs with what each did.";
     const READ_ONLY: bool = true;
@@ -74,7 +74,7 @@ impl Operation for ScheduleSet {
     const DESCRIPTION: &'static str = "Switch a schedule on or off, or retime it: \
         turned on or retimed, it next runs one `when` from now, but a run it waits for keeps its \
         time. A field left out stays. \
-        Given what it has, `change` is null. A `fixed` one is refused.";
+        A `fixed` one is refused.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = ScheduleSetInput;
     type Output = ScheduleSetOutput;

@@ -25,7 +25,6 @@ mod moved;
 pub mod name_format;
 pub mod naming;
 mod naming_settings;
-pub mod old_library;
 pub mod onboarding;
 mod operations;
 mod own_folders;

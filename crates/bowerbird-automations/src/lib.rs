@@ -17,6 +17,6 @@ pub use code::generate;
 pub use event::{AutomationEvent, ReleaseValues};
 pub use run::{Action, AddSteps, FUNCTIONS, Run, Step, run, shown, too_long};
 pub use samples::{Sample, SampleOutcome, held_words, release_like, samples, test};
-pub use shipped::SHIPPED;
+pub use shipped::{PATCHES, SHIPPED};
 pub use webhook::{Webhook, WebhookBody, WebhookRequest};
 pub use webhook_key::{Jwk, KeyError, PublicKey, SIGNATURE_HEADER, WebhookKey};

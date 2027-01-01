@@ -1,18 +1,20 @@
-import { type ReactNode, useEffect, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, call } from "../api";
 import { PageHead } from "../page-head";
 import { Segment, Segmented } from "../segmented";
-import { When, DownloadBar, Empty, ErrorBox, Joined, Loading, NoMatches, QuotaSpent, toOperationError, useLoad, ReleaseName, StatePill, Waiting } from "../common";
+import { When, DownloadBar, Empty, ErrorBox, type FailedRead, Joined, Loading, NoMatches, QuotaSpent, toOperationError, useLoad, ReleaseName, StatePill, Waiting } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
 import { unsent } from "../live-downloads";
 import { Link, redirect, useLocation } from "../router";
 import { STATES } from "../states";
+import { type DiffBlock, fieldDiff, valueLines, valuesDiff } from "../diff";
+import { Diff } from "../diff-view";
 import type {
-  ChangedValue,
   ConfigChange,
   EventListOutput,
   Feed,
   FeedListOutput,
+  HeldBack,
   JobGetOutput,
   JobListOutput,
   JobSummary,
@@ -22,6 +24,7 @@ import type {
   TitleReadOutput,
   TokenScope,
   Want,
+  WarningDetail,
 } from "../types";
 import { CancelDownload } from "../cancel-download";
 import { ChosenReason } from "../chosen-why";
@@ -36,7 +39,7 @@ import { openTasks, Tasks, useTaskRun } from "../task-bar";
 import { useItemName } from "./Automations";
 import { Cleanup, useCleanupWaiting } from "./Cleanup";
 import { Replaced } from "./TitleHistory";
-import { WarningPill, WarningSubject } from "./Warnings";
+import { WARNINGS_PATH, WarningPill, WarningSubject } from "./Warnings";
 import {
   BOWERBIRD,
   unnamedCaller,
@@ -45,7 +48,6 @@ import {
   FEED_GAP_LABEL,
   failedRunWords,
   feedTroubleWord,
-  changedValueWords,
   warningClosedWords,
   canceledByLabel,
   configItemWords,
@@ -86,9 +88,8 @@ const RECENT = 40;
 export function Activity() {
   const { query } = useLocation();
   const titleId = query.get("title") ?? undefined;
-  const filter = filterOf(query);
   const tab = query.get("tab") ?? "jobs";
-  const names = namesOf(filter);
+  const filter = filterOf(query, tab);
   const tasks = useTaskRun();
   const cleanupWaiting = useCleanupWaiting();
   const jobsKey = `activity:jobs:${titleId ?? ""}`;
@@ -114,70 +115,15 @@ export function Activity() {
       return id !== undefined && !shown.some((job) => job.download?.client_download_id === id);
     },
   );
-  // The stream's Events are prepended as they come; the list is re-read only to name a new `by`.
-  const eventsKey = `activity:events:${titleId ?? ""}:${filter}`;
-  const read = useLoad(
-    eventsKey,
-    async () => {
-      const [page, title] = await Promise.all([
-        call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, names }),
-        titleId ? call<TitleReadOutput>("title_read", { title_id: titleId }).then((got) => got.title) : undefined,
-      ]);
-      return { ...page, title };
-    },
-    (change, { callers }) => {
-      if (change.kind !== "event") return false;
-      const by = byOf(change.event);
-      return !!by && !(by in callers);
-    },
-  );
-  const [arrived, setArrived] = useState<LoggedEvent[]>([]);
-  useEffect(() => {
-    setArrived([]);
-    return onChange((change) => {
-      if (change.kind !== "event" || (titleId && titleIdOf(change.event) !== titleId)) return;
-      if (filter && !namesOf(filter).includes(change.event.name)) return;
-      setArrived((before) => [change.event, ...before]);
-    });
-  }, [titleId, filter]);
-  const [older, setOlder] = useState<Older>();
+  const list = useEvents(namesOf(EVENT_GROUPS, tab === "events" ? filter : ""), titleId);
+  const system = useEvents(namesOf(SYSTEM_GROUPS, tab === "system" ? filter : ""));
+  const title = useLoad(`activity:title:${titleId ?? ""}`, async () => titleId && (await call<TitleReadOutput>("title_read", { title_id: titleId })).title, false);
   const [olderJobs, setOlderJobs] = useState<OlderJobs>();
-  const [reading, setReading] = useState(false);
-  const [readError, setReadError] = useState<MoreList["error"]>();
   const [readingJobs, setReadingJobs] = useState(false);
   const [jobsError, setJobsError] = useState<MoreList["error"]>();
-  if (jobs.status === "loading" || read.status === "loading") return <Loading />;
-  if (jobs.status === "failed") return <ErrorBox error={jobs.error} />;
-  if (read.status === "failed") return <ErrorBox error={read.error} />;
-  const fetched = read.value.items;
-  const oldestFetched = fetched[fetched.length - 1];
-  // Older pages hang off the list as it stood when they were read. A re-read first page that
-  // no longer reaches them (more Events arrived than it holds) would leave a gap: drop them.
-  const below =
-    older?.key === eventsKey && (!oldestFetched || older.events.some((event) => event.id === oldestFetched.id))
-      ? older
-      : undefined;
-  const fresh = new Set(arrived.map((event) => event.id));
-  const { events, left, total } = eventList(arrived, read.value, below);
-  const callers = { ...below?.callers, ...read.value.callers };
-  const readOlder = () => {
-    const last = events[events.length - 1];
-    if (!last) return;
-    setReading(true);
-    setReadError(retrying);
-    call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, names, before: last.id })
-      .then((page) => {
-        setReadError(undefined);
-        setOlder({
-          key: eventsKey,
-          events: [...events, ...page.items],
-          callers: { ...callers, ...page.callers },
-          left: page.total - page.items.length,
-        });
-      })
-      .catch((error: unknown) => setReadError(toOperationError(error)))
-      .finally(() => setReading(false));
-  };
+  if (jobs.status === "loading" || list.status === "loading" || system.status === "loading" || title.status === "loading") return <Loading />;
+  for (const read of [jobs, list, system, title]) if (read.status === "failed") return <ErrorBox error={read.error} />;
+  if (jobs.status === "failed" || list.status === "failed" || system.status === "failed" || title.status === "failed") return null;
   // Offsets count running Jobs too; a Job that moved up meanwhile comes twice, so ids dedupe.
   const runningIds = new Set(jobs.value.running.map((job) => job.id));
   const jobsBelow = olderJobs?.key === jobsKey ? olderJobs : undefined;
@@ -207,74 +153,20 @@ export function Activity() {
       .catch((error: unknown) => setJobsError(toOperationError(error)))
       .finally(() => setReadingJobs(false));
   };
-  const who = (by: string | null | undefined): ReactNode => {
-    if (!by) return BOWERBIRD;
-    const caller = callers[by];
-    if (!caller) return unnamedCaller(by);
-    return (
-      <>
-        <span title={by}>{caller.name}</span>
-        {caller.removed && (
-          <>
-            {" "}
-            <span className="pill pill-trouble">removed</span>
-          </>
-        )}
-      </>
-    );
-  };
-  const title = read.value.title;
-
-  const pick = (
-    <select aria-label="Event" value={filter} onChange={(e) => redirect(addressOf(tab, titleId, e.target.value as Filter))}>
-      <option value="">Every event</option>
-      {GROUPS.map(([group, { label, every }]) => (
-        <optgroup key={group} label={label}>
-          <option value={group}>{every}</option>
-          {inGroup(group).map(([name, event]) => (
-            <option key={name} value={name}>
-              {event.label}
-            </option>
-          ))}
-        </optgroup>
-      ))}
-    </select>
-  );
-  const eventRows = (
-    <>
-      {events.length === 0 ? (
-        filter || titleId ? (
-          <NoMatches clear={() => redirect(addressOf(tab, undefined, ""))} />
-        ) : (
-          <Empty title="No events" />
-        )
-      ) : (
-        <table className="events stack">
-          <tbody>
-            {runsOf(collapse(events), runKey, RUN_MIN).map((run) =>
-              run.length === 1 && run[0] ? (
-                <EventRow key={run[0].id} event={run[0]} fresh={fresh} who={who} />
-              ) : (
-                <EventRun key={run[run.length - 1]?.id} run={run} fresh={fresh} who={who} />
-              ),
-            )}
-          </tbody>
-        </table>
-      )}
-    </>
-  );
-  const chips = <FilterChips chips={title ? [{ key: "title", label: title.name, remove: () => redirect(addressOf(tab, undefined, filter)) }] : []} />;
+  const ofTitle = title.value || undefined;
+  const clear = () => redirect(addressOf(tab, undefined, ""));
+  const chips = <FilterChips chips={ofTitle ? [{ key: "title", label: ofTitle.name, remove: () => redirect(addressOf(tab, undefined, filter)) }] : []} />;
   const jobList = [...jobs.value.running, ...ended];
   const jobsAll = jobList.length === 0 ? <Empty title="No jobs" /> : <Jobs jobs={jobList} />;
   const moreJobs = { count: ended.length, left: jobsLeft, loading: readingJobs, error: jobsError, more: readOlderJobs };
-  const moreEvents = { count: events.length, left, loading: reading, error: readError, more: readOlder };
   const tabs: [string, string, number | undefined][] = [
     ["jobs", "Jobs", jobs.value.running.length + jobs.value.endedTotal],
-    ["events", "Events", total],
+    ["events", "Events", list.total],
     ...(titleId ? [] : ([
           ["tasks", "Tasks", tasks.status === "ready" ? openTasks(tasks.value) : undefined],
           ["feeds", "Feeds", undefined],
           ["cleanup", "Cleanup", cleanupWaiting],
+          ["system", "System", system.total],
         ] as [string, string, number | undefined][])),
   ];
   return (
@@ -300,15 +192,159 @@ export function Activity() {
       )}
       {tab === "events" && (
         <>
-          <FilterBar>{pick}</FilterBar>
-          {eventRows}
-          <MoreOnScroll list={moreEvents} />
+          <FilterBar>
+            <EventPick groups={EVENT_GROUPS} filter={filter} onPick={(event) => redirect(addressOf(tab, titleId, event))} />
+          </FilterBar>
+          <Events list={list} clear={filter || titleId ? clear : undefined} />
         </>
       )}
       {tab === "tasks" && <Tasks />}
       {tab === "feeds" && <Feeds />}
       {tab === "cleanup" && <Cleanup />}
+      {tab === "system" && (
+        <>
+          <FilterBar>
+            <EventPick groups={SYSTEM_GROUPS} filter={filter} onPick={(event) => redirect(addressOf(tab, undefined, event))} />
+          </FilterBar>
+          <Events list={system} clear={filter ? clear : undefined} />
+        </>
+      )}
     </section>
+  );
+}
+
+type EventsShown = { events: LoggedEvent[]; total: number; fresh: Set<string>; who: Who; scroll: MoreList };
+
+/** The Events of `names`, of one Title or of all, newest first and live. */
+function useEvents(names: EventName[], titleId?: string): { status: "loading" } | { status: "failed"; error: FailedRead } | ({ status: "ready" } & EventsShown) {
+  // The stream's Events are prepended as they come; the list is re-read only to name a new `by`.
+  const key = `activity:events:${titleId ?? ""}:${names.join()}`;
+  const read = useLoad(
+    key,
+    () => call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, names }),
+    (change, { callers }) => {
+      if (change.kind !== "event" || !names.includes(change.event.name)) return false;
+      const by = byOf(change.event);
+      return !!by && !(by in callers);
+    },
+  );
+  const [arrived, setArrived] = useState<LoggedEvent[]>([]);
+  useEffect(() => {
+    setArrived([]);
+    return onChange((change) => {
+      if (change.kind !== "event" || (titleId && titleIdOf(change.event) !== titleId)) return;
+      if (!names.includes(change.event.name)) return;
+      setArrived((before) => [change.event, ...before]);
+    });
+  }, [key]);
+  const [older, setOlder] = useState<Older>();
+  const [reading, setReading] = useState(false);
+  const [readError, setReadError] = useState<MoreList["error"]>();
+  if (read.status !== "ready") return read;
+  const fetched = read.value.items;
+  const oldestFetched = fetched[fetched.length - 1];
+  // Older pages hang off the list as it stood when they were read. A re-read first page that
+  // no longer reaches them (more Events arrived than it holds) would leave a gap: drop them.
+  const below =
+    older?.key === key && (!oldestFetched || older.events.some((event) => event.id === oldestFetched.id))
+      ? older
+      : undefined;
+  const { events, left, total } = eventList(arrived, read.value, below);
+  const callers = { ...below?.callers, ...read.value.callers };
+  const readOlder = () => {
+    const last = events[events.length - 1];
+    if (!last) return;
+    setReading(true);
+    setReadError(retrying);
+    call<EventListOutput>("event_list", { limit: RECENT, title_id: titleId, names, before: last.id })
+      .then((page) => {
+        setReadError(undefined);
+        setOlder({
+          key,
+          events: [...events, ...page.items],
+          callers: { ...callers, ...page.callers },
+          left: page.total - page.items.length,
+        });
+      })
+      .catch((error: unknown) => setReadError(toOperationError(error)))
+      .finally(() => setReading(false));
+  };
+  const who = (by: string | null | undefined): ReactNode => {
+    if (!by) return BOWERBIRD;
+    const caller = callers[by];
+    if (!caller) return unnamedCaller(by);
+    return (
+      <>
+        <span title={by}>{caller.name}</span>
+        {caller.removed && (
+          <>
+            {" "}
+            <span className="pill pill-trouble">removed</span>
+          </>
+        )}
+      </>
+    );
+  };
+  return {
+    status: "ready",
+    events,
+    total,
+    fresh: new Set(arrived.map((event) => event.id)),
+    who,
+    scroll: { count: events.length, left, loading: reading, error: readError, more: readOlder },
+  };
+}
+
+/** The Event filter of a tab: its groups, each with its Events. */
+function EventPick({ groups, filter, onPick }: { groups: EventGroup[]; filter: Filter; onPick: (filter: Filter) => void }) {
+  const named = (group: EventGroup) =>
+    inGroup(group).map(([name, event]) => (
+      <option key={name} value={name}>
+        {event.label}
+      </option>
+    ));
+  return (
+    <select aria-label="Event" value={filter} onChange={(e) => onPick(e.target.value as Filter)}>
+      <option value="">{groups.length === 1 ? GROUP_WORDS[groups[0]].every : "Every event"}</option>
+      {groups.map((group) =>
+        groups.length === 1 ? (
+          named(group)
+        ) : (
+          <optgroup key={group} label={GROUP_WORDS[group].label}>
+            <option value={group}>{GROUP_WORDS[group].every}</option>
+            {named(group)}
+          </optgroup>
+        ),
+      )}
+    </select>
+  );
+}
+
+/** `clear` takes off what narrows the list, when something does. */
+function Events({ list: { events, fresh, who, scroll }, clear }: { list: EventsShown; clear?: () => void }) {
+  return (
+    <>
+      {events.length === 0 ? (
+        clear ? (
+          <NoMatches clear={clear} />
+        ) : (
+          <Empty title="No events" />
+        )
+      ) : (
+        <table className="events stack">
+          <tbody>
+            {runsOf(collapse(events), runKey, RUN_MIN).map((run) =>
+              run.length === 1 && run[0] ? (
+                <EventRow key={run[0].id} event={run[0]} fresh={fresh} who={who} />
+              ) : (
+                <EventRun key={run[run.length - 1]?.id} run={run} fresh={fresh} who={who} />
+              ),
+            )}
+          </tbody>
+        </table>
+      )}
+      <MoreOnScroll list={scroll} />
+    </>
   );
 }
 
@@ -327,12 +363,14 @@ const GROUP_WORDS = {
   library: { label: "Library", every: "Every library event" },
   warnings: { label: "Warnings", every: "Every warning event" },
   trackers: { label: "Trackers", every: "Every tracker event" },
-  settings: { label: "Settings", every: "Every settings event" },
+  system: { label: "System", every: "Every system event" },
 } as const;
 
 type EventGroup = keyof typeof GROUP_WORDS;
 
-const GROUPS = Object.entries(GROUP_WORDS) as [EventGroup, (typeof GROUP_WORDS)[EventGroup]][];
+/** The System tab's Events, and the Events tab's: every other. */
+const SYSTEM_GROUPS: EventGroup[] = ["system"];
+const EVENT_GROUPS = (Object.keys(GROUP_WORDS) as EventGroup[]).filter((group) => !SYSTEM_GROUPS.includes(group));
 
 type Described = { label: string; group: EventGroup };
 
@@ -380,22 +418,22 @@ const EVENTS: Record<EventName, Described> = {
   "title.kept": { label: "Kept from cleanup", group: "library" },
   "season.kept": { label: "Season kept from cleanup", group: "library" },
   "tracker.auth_hold_cleared": { label: "Sign-in hold cleared", group: "trackers" },
-  "sink.failed": { label: "Connection failing", group: "settings" },
-  "history.pruned": { label: "Pruned history", group: "settings" },
+  "sink.failed": { label: "Connection failing", group: "system" },
+  "history.pruned": { label: "Pruned history", group: "system" },
   "import.finished": { label: "Imported", group: "library" },
-  "schedule.ran": { label: "Schedule ran", group: "settings" },
-  "schedule.changed": { label: "Schedule set", group: "settings" },
-  "onboarding.skipped": { label: "Setup ended", group: "settings" },
-  "config.updated": { label: "Settings saved", group: "settings" },
-  "secret.saved": { label: "Secret set", group: "settings" },
-  "secret.removed": { label: "Secret removed", group: "settings" },
-  "token.added": { label: "Token added", group: "settings" },
-  "token.changed": { label: "Token changed", group: "settings" },
-  "token.refused": { label: "Token refused", group: "settings" },
-  "token.removed": { label: "Token revoked", group: "settings" },
-  "user.added": { label: "User added", group: "settings" },
-  "user.changed": { label: "User changed", group: "settings" },
-  "user.removed": { label: "User removed", group: "settings" },
+  "schedule.ran": { label: "Schedule ran", group: "system" },
+  "schedule.changed": { label: "Schedule set", group: "system" },
+  "onboarding.skipped": { label: "Setup ended", group: "system" },
+  "config.updated": { label: "Config changed", group: "system" },
+  "secret.saved": { label: "Secret set", group: "system" },
+  "secret.removed": { label: "Secret removed", group: "system" },
+  "token.added": { label: "Token added", group: "system" },
+  "token.changed": { label: "Token changed", group: "system" },
+  "token.refused": { label: "Token refused", group: "system" },
+  "token.removed": { label: "Token revoked", group: "system" },
+  "user.added": { label: "User added", group: "system" },
+  "user.changed": { label: "User changed", group: "system" },
+  "user.removed": { label: "User removed", group: "system" },
 };
 
 /** A group's Event names, by their words. */
@@ -407,16 +445,18 @@ function inGroup(group: EventGroup): [EventName, Described][] {
 
 type Filter = EventName | EventGroup | "";
 
-/** The address's `event`: an Event name, a group, or "" for every Event. */
-function filterOf(query: URLSearchParams): Filter {
+/** The address's `event` on `tab`: an Event name or a group of that tab, or "" for every Event. */
+function filterOf(query: URLSearchParams, tab: string): Filter {
   const value = query.get("event") ?? "";
-  return Object.hasOwn(EVENTS, value) || Object.hasOwn(GROUP_WORDS, value) ? (value as Filter) : "";
+  const groups = tab === "system" ? SYSTEM_GROUPS : EVENT_GROUPS;
+  const known = Object.hasOwn(EVENTS, value) ? groups.includes(EVENTS[value as EventName].group) : groups.includes(value as EventGroup);
+  return known ? (value as Filter) : "";
 }
 
-/** The names `event_list` reads; none for every Event. */
-function namesOf(filter: Filter): EventName[] {
-  if (filter === "") return [];
-  return Object.hasOwn(GROUP_WORDS, filter) ? inGroup(filter as EventGroup).map(([name]) => name) : [filter as EventName];
+/** The names `event_list` reads: those of `groups` that `filter` takes. */
+function namesOf(groups: EventGroup[], filter: Filter): EventName[] {
+  if (Object.hasOwn(EVENTS, filter)) return [filter as EventName];
+  return (filter ? [filter as EventGroup] : groups).flatMap(inGroup).map(([name]) => name);
 }
 
 /** Activity on a tab, filtered to a Title and an Event name or group, either left out. */
@@ -437,6 +477,7 @@ function titleIdOf(event: LoggedEvent): string | undefined {
   return undefined;
 }
 
+type ConfigUpdated = Extract<LoggedEvent, { name: "config.updated" }>;
 type RefusedCall = Extract<LoggedEvent, { name: "token.refused" }>;
 
 type Who = (by: string | null | undefined) => ReactNode;
@@ -447,7 +488,11 @@ function EventRow({ event, fresh, who }: { event: LoggedEvent; fresh: Set<string
       <td className="muted when">
         <When at={event.happened_at} />
       </td>
-      <td>{describe(event, who)}</td>
+      <td>
+        {describe(event, who)}
+        {event.name === "config.updated" && <ConfigDiff event={event} />}
+        {event.name === "schedule.changed" && <Diff blocks={valuesDiff([], event.values)} />}
+      </td>
     </TableRow>
   );
 }
@@ -936,9 +981,24 @@ function describe(event: LoggedEvent, caller: Who) {
         </>
       );
     case "config.updated":
+      if (event.update) {
+        const { file, from, to, notes, held_back } = event.update;
+        return (
+          <Joined
+            parts={[
+              <>Config updated by {who(event.by)}</>,
+              <>
+                <code>{file}</code> version {from} → {to}
+              </>,
+              ...notes,
+              ...(held_back.length > 0 ? [<HeldFields key="held" held={held_back} />] : []),
+            ]}
+          />
+        );
+      }
       return (
         <>
-          {who(event.by)} {event.changes.length > 0 ? <ConfigChanges changes={event.changes} /> : <>saved <ChangedValues keys={event.keys} values={event.values} /></>}
+          {who(event.by)} {event.changes.length > 0 ? <ConfigChanges changes={event.changes} /> : "saved settings"}
         </>
       );
     case "tracker.auth_hold_cleared":
@@ -1128,25 +1188,24 @@ function CleanupOf({ event }: { event: { title: Title; season?: number } }) {
   );
 }
 
-/** "added Tracker Juniper Bay · changed Tracker Juniper Bay: `film_points` 100 → 200". */
-function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
+/** What a Config item is called now; one deleted since is named by its Event. */
+function useChangedName(): (change: ConfigChange) => string {
   const itemName = useItemName();
-  /** An item deleted since is named by its Event. */
-  const nameOf = ({ kind, id, item, name }: ConfigChange) => {
+  return ({ kind, id, item, name }) => {
     const known = itemName(kind, id);
     return known === id ? (name ?? (item as { name?: string } | null)?.name ?? id) : known;
   };
+}
+
+/** "added Tracker Juniper Bay · changed Adapter Example · hosts added example.org". */
+function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
+  const nameOf = useChangedName();
   return changes.map((change, index) => {
     const added = hostsAdded(change);
     return (
       <span key={`${change.kind} ${change.id}`}>
         {index > 0 && " · "}
         {CONFIG_ACTION_LABEL[change.action]} {configItemWords(change.kind, change.id, nameOf(change))}
-        {change.changed && change.changed.length > 0 && (
-          <>
-            : <ChangedValues keys={change.changed} values={change.values} />
-          </>
-        )}
         {added.length > 0 && (
           <>
             {" · "}
@@ -1164,6 +1223,51 @@ function ConfigChanges({ changes }: { changes: ConfigChange[] }) {
   });
 }
 
+function HeldFields({ held }: { held: HeldBack[] }) {
+  return (
+    <>
+      kept yours:{" "}
+      {held.map((one, at) => (
+        <Fragment key={one.warning_id}>
+          {at > 0 && ", "}
+          <HeldField held={one} />
+        </Fragment>
+      ))}
+    </>
+  );
+}
+
+/** A field an update left as it was, linked to its Warning until that is answered. */
+function HeldField({ held: { name, field, warning_id } }: { held: HeldBack }) {
+  const open = useLoad(`warning_get:${warning_id}`, () => call<WarningDetail>("warning_get", { warning_id }), (change) => change.kind === "event" && change.event.name.startsWith("warning."));
+  const words = (
+    <>
+      {name} <code>{field}</code>
+    </>
+  );
+  return open.status === "ready" ? <Link to={`${WARNINGS_PATH}/${warning_id}`}>{words}</Link> : words;
+}
+
+/** What a save or an update changed: each item's fields, then the settings. The line over it names the one item of a save. */
+function ConfigDiff({ event }: { event: ConfigUpdated }) {
+  const nameOf = useChangedName();
+  return (
+    <>
+      {event.changes.map((change) => (
+        <Diff key={`${change.kind} ${change.id}`} about={event.update || event.changes.length > 1 ? nameOf(change) : undefined} blocks={changeDiff(change)} />
+      ))}
+      <Diff blocks={valuesDiff(event.keys, event.values)} />
+    </>
+  );
+}
+
+/** A new item whole, or each field a save changed. */
+function changeDiff({ action, item, changed, values }: ConfigChange): DiffBlock[] {
+  if (action !== "create") return valuesDiff(changed ?? [], values);
+  const fields = Object.entries((item ?? {}) as Record<string, unknown>).filter(([key, value]) => key !== "name" && valueLines(value).length > 0);
+  return fields.flatMap(([key, value]) => fieldDiff(key, null, value));
+}
+
 /** An Adapter's hosts a save added: where its Trackers may now send their keys. */
 function hostsAdded(change: ConfigChange): string[] {
   if (change.kind !== "adapter") return [];
@@ -1173,26 +1277,6 @@ function hostsAdded(change: ConfigChange): string[] {
   if (!value) return [];
   const before = hosts(value.from);
   return hosts(value.to).filter((host) => !before.includes(host));
-}
-
-/**
- * Each changed key, whole, with its value before and after: "`engine.languages` english → english, german".
- * A Secret, or a group, reads by key alone.
- */
-function ChangedValues(props: { keys: string[]; values: ChangedValue[] | undefined }) {
-  const told: Partial<ChangedValue>[] = props.values?.length ? props.values : props.keys.map((key) => ({ key }));
-  return told.map((value, index) => {
-    const shown = !value.secret && "from" in value;
-    const from = shown ? changedValueWords(value.from) : undefined;
-    const to = shown ? changedValueWords(value.to) : undefined;
-    return (
-      <span key={index}>
-        {index > 0 && ", "}
-        <code>{value.key}</code>
-        {from !== undefined && to !== undefined && ` ${from} → ${to}`}
-      </span>
-    );
-  });
 }
 
 /** Each followed Feed: its last poll and whether it may have missed Releases. */

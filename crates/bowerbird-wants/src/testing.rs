@@ -1,10 +1,18 @@
 //! A store with every area's tables, as the binary creates them, from their own SQL so
 //! tests anywhere follow any change to it: this crate reads other areas' tables.
 
+#[cfg(any(test, feature = "testing"))]
+use std::collections::BTreeMap;
 use std::path::Path;
 
+#[cfg(any(test, feature = "testing"))]
+use bowerbird_automations::Automation;
+#[cfg(any(test, feature = "testing"))]
+use bowerbird_core::id::AutomationId;
 #[cfg(test)]
 use bowerbird_core::id::EventId;
+#[cfg(any(test, feature = "testing"))]
+use bowerbird_core::store::StoreError;
 #[cfg(test)]
 use bowerbird_core::{Event, date};
 #[cfg(test)]
@@ -119,6 +127,41 @@ pub const AREAS: &[Tables] = &[
     area!("lists", "bowerbird-lists"),
 ];
 
+/// Puts an Automation in force and does what its save does.
+#[cfg(any(test, feature = "testing"))]
+pub fn save_automation(
+    connection: &rusqlite::Connection,
+    id: &AutomationId,
+    automation: &Automation,
+) -> Result<(), StoreError> {
+    fake_automations(connection, |all| {
+        all.insert(id.clone(), automation.clone());
+    })?;
+    crate::automation::saved(connection, id, automation)
+}
+
+#[cfg(any(test, feature = "testing"))]
+pub fn delete_automation(
+    connection: &rusqlite::Connection,
+    id: &AutomationId,
+) -> Result<(), StoreError> {
+    fake_automations(connection, |all| {
+        all.remove(id);
+    })?;
+    crate::automation::deleted(connection, id)
+}
+
+#[cfg(any(test, feature = "testing"))]
+fn fake_automations(
+    connection: &rusqlite::Connection,
+    change: impl FnOnce(&mut BTreeMap<AutomationId, Automation>),
+) -> Result<(), StoreError> {
+    let mut all: BTreeMap<_, _> = crate::automation::all(connection)?.into_iter().collect();
+    change(&mut all);
+    let set = "SELECT fake_config('automation', ?1)";
+    Ok(connection.query_row(set, [serde_json::to_string(&all)?], |_| Ok(()))?)
+}
+
 /// The Automations a new install starts with.
 #[cfg(feature = "testing")]
 #[allow(
@@ -148,7 +191,7 @@ pub fn store_with_automations(dir: impl AsRef<Path>) -> Store {
     store
         .call_at_start(|connection| {
             (shipped_automations().iter())
-                .try_for_each(|(id, one)| crate::automation::write(connection, id, one))
+                .try_for_each(|(id, one)| save_automation(connection, id, one))
         })
         .expect("the store takes them");
     store

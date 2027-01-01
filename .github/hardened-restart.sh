@@ -7,8 +7,8 @@ root=$1 config=$2 profile=$3
 
 entrypoint=$(jq -ec '.config.Entrypoint' "$config")
 user=$(jq -er '.config.User' "$config")
-listen=$(jq -r '.config.Env[]? | select(startswith("BOWERBIRD_SERVE__LISTEN=")) | sub(".*=";"")' "$config")
-[ -n "$listen" ] || { echo "the image sets no BOWERBIRD_SERVE__LISTEN"; exit 1; }
+listen=$(jq -r '.config.Env[]? | select(startswith("BOWERBIRD_SERVER__LISTEN=")) | sub(".*=";"")' "$config")
+[ -n "$listen" ] || { echo "the image sets no BOWERBIRD_SERVER__LISTEN"; exit 1; }
 url="http://127.0.0.1:${listen##*:}"
 subuid=$(awk -F: -v u="$(id -un)" '$1 == u {print $2; exit}' /etc/subuid)
 subgid=$(awk -F: -v u="$(id -un)" '$1 == u {print $2; exit}' /etc/subgid)

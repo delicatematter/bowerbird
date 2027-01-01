@@ -254,16 +254,19 @@ mod tests {
     }
 
     fn settings_file(base: &Path, text: &str) {
-        std::fs::create_dir_all(base.join("state")).expect("state folder");
-        std::fs::write(base.join("state/settings.yaml"), text).expect("settings.yaml");
+        crate::testing::write_settings(base, text);
     }
 
     /// A Library a person wrote by hand.
     fn library_file(base: &Path, media_paths: &Value) {
-        let config = folder(base, "state/config/library");
         // JSON is YAML.
         let library = json!({"media_paths": media_paths}).to_string();
-        std::fs::write(config.join("library.yaml"), library).expect("library.yaml");
+        bowerbird_settings::testing::write_item(
+            &base.join("state"),
+            "library",
+            "library",
+            &library,
+        );
     }
 
     /// `(media_path_id, reason)` of each open `save_path_overlap`.

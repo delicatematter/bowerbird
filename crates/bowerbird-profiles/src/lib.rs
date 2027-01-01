@@ -13,6 +13,8 @@ mod release_explain;
 mod rule_chain;
 mod running;
 mod shipped_profiles;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 pub use builtin::{ALIAS_WITHOUT_YEAR, EXTRAS_REFUSED, NAME_NOT_THE_TITLES, name_words};
 pub use compiled_profile::{
@@ -34,6 +36,4 @@ pub use rule_chain::{
     REJECT_HARDCODED_SUBS, RULE_CHAIN, RuleDecision, SAME_NAMED, TITLE_MATCH,
 };
 pub use running::{Measured, Running};
-pub use shipped_profiles::{
-    DEFAULTS, RETIRED, Retired, older_profiles, profiles_at_setup, shipped_profiles,
-};
+pub use shipped_profiles::{DEFAULT, PATCHES, SHIPPED, profiles_at_setup, shipped_profiles};

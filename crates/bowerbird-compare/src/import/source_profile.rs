@@ -41,16 +41,16 @@ impl SourceProfile {
         default: &ProfileId,
         profiles: &Profiles,
     ) -> ProfileId {
-        let named = named(&self.name).into_iter().map(ProfileId::new);
+        let named = ProfileId::new(named(&self.name));
         (confirmed.get(&self.name).cloned().into_iter())
-            .chain(named)
+            .chain([named])
             .find(|id| profiles.get(id).is_ok())
             .unwrap_or_else(|| default.clone())
     }
 }
 
-/// The shipped Profile a source profile's name says; the second id is an older install's.
-fn named(name: &str) -> [&'static str; 2] {
+/// The shipped Profile a source profile's name says.
+fn named(name: &str) -> &'static str {
     let lower = name.to_lowercase();
     let words: Vec<&str> = lower
         .split(|c: char| !c.is_alphanumeric())
@@ -65,13 +65,13 @@ fn named(name: &str) -> [&'static str; 2] {
     let disc = remux || says(&["bluray", "blu ray"]) || word(&["disc", "discs"]);
     let lower = says(&["1080", "720", "576", "540", "480"]) || word(&["fhd", "hd", "sd"]);
     match (four_k, disc) {
-        (true, true) => ["2160p-lossless", "4k-web"],
-        (true, false) => ["2160p-compressed", "4k-web"],
-        (false, true) if says(&["1080"]) => ["1080p-lossless", "1080p-web"],
+        (true, true) => "2160p-lossless",
+        (true, false) => "2160p-compressed",
+        (false, true) if says(&["1080"]) => "1080p-lossless",
         // No resolution in the name: a remux takes the larger 2160p, another disc the smaller.
-        (false, true) if !lower && remux => ["2160p-lossless", "4k-web"],
-        (false, true) if !lower => ["2160p-compressed", "4k-web"],
-        (false, _) => ["1080p-compressed", "1080p-web"],
+        (false, true) if !lower && remux => "2160p-lossless",
+        (false, true) if !lower => "2160p-compressed",
+        (false, _) => "1080p-compressed",
     }
 }
 
@@ -179,12 +179,5 @@ mod tests {
         saved.remove(&ProfileId::new("2160p-compressed"));
         let (_, config) = tokio::sync::watch::channel(std::sync::Arc::new(saved));
         assert_eq!(mapped("4K", &[], &Profiles::new(config)), "any");
-    }
-
-    #[test]
-    fn an_older_installs_profiles_are_mapped_to() {
-        let older = Profiles::older();
-        assert_eq!(mapped("Remux 2160p", &[], &older), "4k-web");
-        assert_eq!(mapped("HD-1080p", &[], &older), "1080p-web");
     }
 }

@@ -1,7 +1,9 @@
-//! Fixtures: Recorded responses kept with an Adapter, each with what it should yield. They
-//! live in the store; a shipped Adapter's are written there from the binary when it is placed.
+//! Fixtures: Recorded responses kept with an Adapter, each with what it should yield. The store
+//! holds those a person kept. Those of a shipped Adapter are in the binary, edited or not: of one a
+//! person removed, the store holds its name over `null`.
 
 use std::borrow::Cow;
+use std::collections::BTreeMap;
 use std::fmt;
 use std::str::FromStr;
 use std::sync::{Arc, LazyLock};
@@ -90,8 +92,9 @@ pub struct AdapterFixture {
     pub response: SiteResponse,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub expect: Option<FixtureExpect>,
-    /// RFC 3339, UTC.
-    pub kept_at: String,
+    /// RFC 3339, UTC. Absent for one that came with the adapter.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub kept_at: Option<String>,
     /// Absent for one that came with the adapter.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub by: Option<CallerName>,
@@ -107,12 +110,9 @@ struct FixtureRecord {
     expect: Option<FixtureExpect>,
     #[serde(with = "date::stored")]
     kept_at: i64,
-    /// The Caller, as an Event names one, or [`SHIPPED_BY`].
+    /// The Caller, as an Event names one.
     by: String,
 }
-
-/// `by` of a fixture from the binary: no Caller has this id, so none is named.
-const SHIPPED_BY: &str = "bowerbird";
 
 macro_rules! shipped_fixtures {
     ($($(#[$cfg:meta])? $adapter:literal: [$($name:literal),* $(,)?]),* $(,)?) => {
@@ -172,7 +172,7 @@ impl FixtureRecord {
             function: self.function,
             response: self.response,
             expect: self.expect,
-            kept_at: date::timestamp(self.kept_at),
+            kept_at: Some(date::timestamp(self.kept_at)),
             by,
         }
     }
@@ -187,8 +187,8 @@ struct RepoFixture {
     yields: Value,
 }
 
-/// Read once: a few hundred KB of JSON. `kept_at` is set as each is placed.
-static SHIPPED: LazyLock<Vec<FixtureRecord>> = LazyLock::new(|| {
+/// Read once: a few hundred KB of JSON.
+static SHIPPED: LazyLock<Vec<(AdapterId, AdapterFixture)>> = LazyLock::new(|| {
     let mut fixtures = Vec::new();
     let files = (SHIPPED_FIXTURES.iter()).flat_map(|(adapter, files)| {
         files
@@ -198,15 +198,17 @@ static SHIPPED: LazyLock<Vec<FixtureRecord>> = LazyLock::new(|| {
     for (adapter, name, json) in files {
         let read = serde_json::from_str::<RepoFixture>(json).map_err(|error| error.to_string());
         match FixtureName::try_new(name).and_then(|name| Ok((name, read?))) {
-            Ok((name, fixture)) => fixtures.push(FixtureRecord {
-                adapter_id: AdapterId::new(adapter),
-                name,
-                function: fixture.function,
-                response: fixture.response,
-                expect: expect_of(&fixture.yields),
-                kept_at: 0,
-                by: SHIPPED_BY.to_owned(),
-            }),
+            Ok((name, fixture)) => {
+                let fixture = AdapterFixture {
+                    name,
+                    function: fixture.function,
+                    response: fixture.response,
+                    expect: expect_of(&fixture.yields),
+                    kept_at: None,
+                    by: None,
+                };
+                fixtures.push((AdapterId::new(adapter), fixture));
+            }
             Err(error) => tracing::error!(adapter, fixture = name, %error, "a shipped fixture"),
         }
     }
@@ -223,45 +225,11 @@ fn expect_of(yields: &Value) -> Option<FixtureExpect> {
     (listings > 0).then(|| FixtureExpect::AtLeast(u32::try_from(listings).unwrap_or(u32::MAX)))
 }
 
-fn shipped_fixtures(adapter: &AdapterId) -> impl Iterator<Item = &'static FixtureRecord> {
+fn shipped_fixtures(adapter: &AdapterId) -> impl Iterator<Item = &'static AdapterFixture> {
     let adapter = adapter.clone();
-    (SHIPPED.iter()).filter(move |fixture| fixture.adapter_id == adapter)
-}
-
-/// Writes the fixtures `adapter` ships with, over any of the same name.
-pub fn place_fixtures(c: &Connection, adapter: &AdapterId) -> Result<(), StoreError> {
-    for fixture in shipped_fixtures(adapter) {
-        write(
-            c,
-            &FixtureRecord {
-                kept_at: date::now_seconds(),
-                ..fixture.clone()
-            },
-        )?;
-    }
-    Ok(())
-}
-
-/// [`place_fixtures`] in the save of `item` when that is the Adapter as shipped: put back or
-/// added again, it brings its fixtures. For `Config::save_with`.
-pub fn place_fixtures_with(c: &Connection, id: &AdapterId, item: &Value) -> Result<(), StoreError> {
-    let shipped = (serde_json::from_value::<Adapter>(item.clone()))
-        .is_ok_and(|adapter| adapter.is_shipped(id));
-    if shipped {
-        place_fixtures(c, id)?;
-    }
-    Ok(())
-}
-
-/// `kept` as [`place_fixtures`] leaves them.
-pub(crate) fn with_shipped(
-    adapter: &AdapterId,
-    mut kept: Vec<AdapterFixture>,
-) -> Vec<AdapterFixture> {
-    kept.retain(|kept| shipped_fixtures(adapter).all(|fixture| fixture.name != kept.name));
-    kept.extend(shipped_fixtures(adapter).map(|fixture| fixture.clone().served(None)));
-    kept.sort_by(|a, b| a.name.cmp(&b.name));
-    kept
+    (SHIPPED.iter())
+        .filter(move |(of, _)| *of == adapter)
+        .map(|(_, fixture)| fixture)
 }
 
 fn check_expect(expect: Option<&FixtureExpect>) -> Result<(), OperationError> {
@@ -337,22 +305,22 @@ fn check_keys(response: &SiteResponse, plain: &[String]) -> Result<(), Operation
     )
 }
 
-fn read(c: &Connection, adapter: &AdapterId) -> Result<Vec<FixtureRecord>, StoreError> {
+/// By name; `None` for a shipped one a person removed.
+type Kept = BTreeMap<String, Option<FixtureRecord>>;
+
+fn read(c: &Connection, adapter: &AdapterId) -> Result<Kept, StoreError> {
     let mut statement =
         c.prepare("SELECT name, body FROM adapter_fixture WHERE adapter_id = ?1 ORDER BY name")?;
     let rows = statement.query_map([adapter.as_str()], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
     })?;
-    let mut records = Vec::new();
+    let mut kept = Kept::new();
     for row in rows {
         let (name, body) = row?;
-        records.push(record::decode(
-            "adapter_fixture",
-            &format!("{adapter}/{name}"),
-            &body,
-        )?);
+        let record = record::decode("adapter_fixture", &format!("{adapter}/{name}"), &body)?;
+        kept.insert(name, record);
     }
-    Ok(records)
+    Ok(kept)
 }
 
 fn read_one(
@@ -367,37 +335,66 @@ fn read_one(
             |row| row.get(0),
         )
         .optional()?;
-    body.map(|body| record::decode("adapter_fixture", &format!("{adapter}/{name}"), &body))
-        .transpose()
+    let read =
+        |body: String| record::decode("adapter_fixture", &format!("{adapter}/{name}"), &body);
+    Ok(body.map(read).transpose()?.flatten())
 }
 
-fn write(c: &Connection, kept: &FixtureRecord) -> Result<(), StoreError> {
+/// `None` leaves a shipped one out.
+fn write(
+    c: &Connection,
+    adapter: &AdapterId,
+    name: &FixtureName,
+    kept: Option<&FixtureRecord>,
+) -> Result<(), StoreError> {
     c.execute(
         "INSERT INTO adapter_fixture (adapter_id, name, body) VALUES (?1, ?2, ?3)
          ON CONFLICT (adapter_id, name) DO UPDATE SET body = excluded.body",
-        params![
-            kept.adapter_id.as_str(),
-            kept.name.as_str(),
-            record::encode(kept)?
-        ],
+        params![adapter.as_str(), name.as_str(), record::encode(&kept)?],
     )?;
     Ok(())
 }
 
-/// Whether a row was there to delete.
-fn delete(c: &Connection, adapter: &AdapterId, name: &FixtureName) -> Result<bool, StoreError> {
-    let deleted = c.execute(
-        "DELETE FROM adapter_fixture WHERE adapter_id = ?1 AND name = ?2",
-        params![adapter.as_str(), name.as_str()],
-    )?;
-    Ok(deleted > 0)
+/// Whether it was there to remove.
+fn remove(c: &mut Connection, adapter: &AdapterId, name: &FixtureName) -> Result<bool, StoreError> {
+    let c = c.transaction()?;
+    let kept = read(&c, adapter)?.remove(name.as_str());
+    let shipped = shipped_fixtures(adapter).any(|fixture| fixture.name == *name);
+    let there = kept.as_ref().map_or(shipped, Option::is_some);
+    if shipped {
+        write(&c, adapter, name, None)?;
+    } else {
+        c.execute(
+            "DELETE FROM adapter_fixture WHERE adapter_id = ?1 AND name = ?2",
+            params![adapter.as_str(), name.as_str()],
+        )?;
+    }
+    c.commit()?;
+    Ok(there)
 }
 
+/// Every one of a deleted Adapter: the next of its id starts with none.
 pub fn delete_fixtures(c: &Connection, adapter: &AdapterId) -> Result<(), StoreError> {
     c.execute(
         "DELETE FROM adapter_fixture WHERE adapter_id = ?1",
         [adapter.as_str()],
     )?;
+    shipped_fixtures(adapter).try_for_each(|fixture| write(c, adapter, &fixture.name, None))
+}
+
+/// A save that makes `adapter` the shipped one brings back the shipped fixtures removed from it.
+pub fn restore_fixtures(
+    c: &Connection,
+    adapter: &AdapterId,
+    saved: &Value,
+) -> Result<(), StoreError> {
+    let saved = serde_json::from_value::<Adapter>(saved.clone());
+    if saved.is_ok_and(|saved| saved.is_shipped(adapter)) {
+        c.execute(
+            "DELETE FROM adapter_fixture WHERE adapter_id = ?1 AND body = 'null'",
+            [adapter.as_str()],
+        )?;
+    }
     Ok(())
 }
 
@@ -406,42 +403,38 @@ fn no_adapter(adapter: &AdapterId) -> OperationError {
         .with_hint("adapter_list shows them")
 }
 
-/// Every fixture of `adapter`, by name.
-async fn fixtures_of(
+/// Every fixture of `adapter`, by name: one a person kept wins over the shipped of its name.
+pub(crate) async fn fixtures_of(
     indexers: &Indexers,
     adapter: &AdapterId,
 ) -> Result<Vec<AdapterFixture>, OperationError> {
-    fixtures(indexers, adapter)
-        .await?
-        .ok_or_else(|| no_adapter(adapter))
-}
-
-/// [`fixtures_of`]; `None` for an id no Adapter has.
-pub(crate) async fn fixtures(
-    indexers: &Indexers,
-    adapter: &AdapterId,
-) -> Result<Option<Vec<AdapterFixture>>, OperationError> {
-    if indexers.adapters().get(adapter).is_none() {
-        return Ok(None);
-    }
     let id = adapter.clone();
-    let (records, callers) = (indexers.store())
+    let (kept, callers) = (indexers.store())
         .call(move |connection| {
-            let records = read(connection, &id)?;
-            let bys = records.iter().map(|kept| kept.by.as_str());
+            let kept = read(connection, &id)?;
+            let bys = kept.values().flatten().map(|kept| kept.by.as_str());
             let callers = caller_names(connection, date::now_seconds(), bys)?;
-            Ok((records, callers))
+            Ok((kept, callers))
         })
         .await?;
-    Ok(Some(
-        records
-            .into_iter()
-            .map(|kept| {
-                let by = callers.get(&kept.by).cloned();
-                kept.served(by)
-            })
-            .collect(),
-    ))
+    let mut fixtures: BTreeMap<FixtureName, AdapterFixture> = (shipped_fixtures(adapter))
+        .filter(|fixture| !kept.contains_key(fixture.name.as_str()))
+        .map(|fixture| (fixture.name.clone(), fixture.clone()))
+        .collect();
+    fixtures.extend(kept.into_values().flatten().map(|kept| {
+        let by = callers.get(&kept.by).cloned();
+        (kept.name.clone(), kept.served(by))
+    }));
+    Ok(fixtures.into_values().collect())
+}
+
+/// [`fixtures_of`] an Adapter there is.
+async fn fixtures_there(
+    indexers: &Indexers,
+    adapter: &AdapterId,
+) -> Result<Vec<AdapterFixture>, OperationError> {
+    (indexers.adapters().get(adapter)).ok_or_else(|| no_adapter(adapter))?;
+    fixtures_of(indexers, adapter).await
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -522,7 +515,7 @@ impl Operation for AdapterFixtureKeep {
                 adapter: from,
                 name: from_name,
             } => {
-                let found = (fixtures_of(&self.indexers, &from).await?.into_iter())
+                let found = (fixtures_there(&self.indexers, &from).await?.into_iter())
                     .find(|fixture| fixture.name == from_name);
                 let Some(found) = found else {
                     return Err(OperationError::new(
@@ -560,7 +553,7 @@ impl Operation for AdapterFixtureKeep {
                         (was, None)
                     }
                     was => {
-                        write(connection, &kept)?;
+                        write(connection, &kept.adapter_id, &kept.name, Some(&kept))?;
                         let word = if was.is_some() { "replaced" } else { "kept" };
                         (kept, Some(word.to_owned()))
                     }
@@ -610,7 +603,7 @@ impl Operation for AdapterFixtureRemove {
         let AdapterFixtureInput { adapter, name } = input;
         let (id, removed) = (adapter.clone(), name.clone());
         let deleted = (self.indexers.store())
-            .call(move |connection| delete(connection, &id, &removed))
+            .call(move |connection| remove(connection, &id, &removed))
             .await?;
         if !deleted {
             return Err(OperationError::new(
@@ -652,8 +645,7 @@ impl Operation for AdapterFixtureList {
         _: CallContext,
         input: AdapterFixtureListInput,
     ) -> Result<AdapterFixtureListOutput, OperationError> {
-        let mut fixtures = fixtures_of(&self.indexers, &input.adapter).await?;
-        fixtures.sort_by(|a, b| a.name.cmp(&b.name));
+        let fixtures = fixtures_there(&self.indexers, &input.adapter).await?;
         Ok(AdapterFixtureListOutput { fixtures })
     }
 }
@@ -697,8 +689,7 @@ mod tests {
     fn every_shipped_fixture_passes_the_keep_scan_under_its_adapter() {
         let adapters = crate::adapter::shipped();
         let mut refused = Vec::new();
-        for fixture in SHIPPED.iter() {
-            let adapter = &fixture.adapter_id;
+        for (adapter, fixture) in SHIPPED.iter() {
             let plain = &adapters[adapter].plain_params;
             if let Err(error) = check_keys(&fixture.response, plain) {
                 refused.push(format!("{adapter}/{}: {}", fixture.name, error.message));

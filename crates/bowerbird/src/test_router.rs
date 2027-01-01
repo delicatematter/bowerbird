@@ -45,13 +45,7 @@ pub(crate) fn router_with(
     dir: &tempfile::TempDir,
     sources: crate::SourceConstants,
 ) -> (Router, Arc<Registry>) {
-    let state = dir.path().join("state");
-    std::fs::create_dir_all(&state).unwrap();
-    std::fs::write(
-        state.join(bowerbird_settings::SETTINGS_FILE),
-        PUBLIC_URL_SETTING,
-    )
-    .unwrap();
+    crate::testing::write_settings(dir.path(), PUBLIC_URL_SETTING);
     router_of(crate::app_with_sources(dir.path(), sources))
 }
 

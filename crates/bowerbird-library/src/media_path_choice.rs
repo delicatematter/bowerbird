@@ -64,7 +64,12 @@ pub fn validate_library(
 /// save checks that, so a `library.yaml` without them still loads.
 pub fn library_on_save(library: &Library, before: Option<&Library>) -> Vec<ValidationError> {
     let mut errors = unreadable_folders(library, before);
-    if !library.media_paths.is_empty() {
+    if library.media_paths.is_empty() {
+        errors.push(ValidationError::new(
+            "media_paths",
+            "at least one media path",
+        ));
+    } else {
         errors.extend(missing_defaults(library));
     }
     errors.extend(takes_nothing(library, before));

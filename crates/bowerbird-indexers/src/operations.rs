@@ -524,7 +524,7 @@ impl Operation for SignInHoldClear {
     const NAME: &'static str = "sign_in_hold_clear";
     const DESCRIPTION: &'static str = "Clear a tracker's sign-in hold, after checking the \
         account in a browser: its next feed poll or search signs in once. Signs in nothing \
-        itself. Answers the hold it cleared.";
+        itself.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = SignInHoldClearInput;
     type Output = SignInHold;

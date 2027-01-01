@@ -76,9 +76,7 @@ mod tests {
     const NAMED: &str = "server: {public_url: 'https://bowerbird.example.com'}\n";
 
     fn started_on(dir: &Path, text: &str) -> anyhow::Result<crate::App> {
-        let state = dir.join("state");
-        std::fs::create_dir_all(&state)?;
-        std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), text)?;
+        crate::testing::write_settings(dir, text);
         crate::try_app_in(dir, crate::SourceConstants::default())
     }
 

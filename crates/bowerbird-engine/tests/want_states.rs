@@ -300,9 +300,11 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
         &bowerbird_library::media_file::adopt_kept_of(world.library_config.clone()),
         &bowerbird_wants::testing::no_picks(),
         &bowerbird_wants::testing::no_remove_refused(),
+        &bowerbird_settings::testing::no_files(),
     )
     .unwrap();
-    bowerbird_engine::register(&mut registry, &engine, &world.store).unwrap();
+    let config = bowerbird_settings::testing::no_config(&world.store);
+    bowerbird_engine::register(&mut registry, &engine, &world.store, &config).unwrap();
     bowerbird_metadata::register(
         &mut registry,
         &plugins.metadata_source,

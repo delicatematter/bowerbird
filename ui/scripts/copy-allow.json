@@ -195,11 +195,6 @@
     "reason": "Another program's menu label, as it reads there."
   },
   {
-    "file": "src/banner-lines.ts",
-    "text": "x does not load, so it is not used: x x",
-    "reason": "A hard error banner: what is wrong and what it stops, as a sentence; the reason follows as config words it."
-  },
-  {
     "file": "src/hard-errors.tsx",
     "text": "The download client is not available",
     "reason": "A hard error banner: what is wrong, as a sentence; \"No tracker on\" was not understood."

@@ -1369,12 +1369,12 @@ mod tests {
         assert!(!plain.wants_better(&hd(), at(3.0)));
     }
 
-    /// A held file at `4k-bluray`'s Level 2, on its target and HDR, is still searched
+    /// A held file at `uhd-bluray`'s Level 2, on its target and HDR, is still searched
     /// for Level 1, open or done.
     #[test]
     fn a_held_4k_bluray_level_2_file_on_target_still_wants_better() {
-        let profile = (crate::Profiles::older())
-            .compiled(&ProfileId::new("4k-bluray"))
+        let profile = (crate::Profiles::examples())
+            .compiled(&ProfileId::new("uhd-bluray"))
             .unwrap();
         let web = FilmParser
             .parse("Dune.2021.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP")
@@ -2035,12 +2035,12 @@ mod tests {
         assert_eq!(scored(&no_target, &uhd(), at(10.0)), Score::default());
     }
 
-    /// Under `4k-web`, 2160p Dolby Vision over HDR10 at 12.97 GB/h scores
+    /// Under `uhd-web`, 2160p Dolby Vision over HDR10 at 12.97 GB/h scores
     /// 1165 (915 + 200 + 50) and ranks first; plain HDR10 at 9.6 GB/h scores 1133 (933 + 200).
     #[test]
     fn dolby_vision_ranks_over_hdr10_by_its_score() {
-        let profile = (crate::Profiles::older())
-            .compiled(&ProfileId::new("4k-web"))
+        let profile = (crate::Profiles::examples())
+            .compiled(&ProfileId::new("uhd-web"))
             .unwrap();
         let q = |name: &str| FilmParser.parse(name).quality;
         let dolby_vision = q("Glass.Orchard.2019.2160p.WEB-DL.DV.HDR10.H.265-GRP");
@@ -2056,8 +2056,8 @@ mod tests {
     /// `DV HDR10P` scores the HDR10+ base, beside Dolby Vision.
     #[test]
     fn a_dolby_vision_hdr10p_release_scores_its_hdr10_plus_base() {
-        let profile = (crate::Profiles::older())
-            .compiled(&ProfileId::new("4k-web"))
+        let profile = (crate::Profiles::examples())
+            .compiled(&ProfileId::new("uhd-web"))
             .unwrap();
         let quality = FilmParser
             .parse("Glass Orchard 2019 Hybrid 2160p UHD BluRay DTS-HD MA 5 1 DV HDR10P x265-GRP")
@@ -2172,8 +2172,8 @@ mod tests {
     /// Each side of a comparison reads its own Level's target and tolerance, held and
     /// Release, as the score measured it.
     fn targets(held: (&str, f64), offered: (&str, f64)) -> [Option<(String, String)>; 2] {
-        let profile = (crate::Profiles::older())
-            .compiled(&ProfileId::new("4k-web"))
+        let profile = (crate::Profiles::examples())
+            .compiled(&ProfileId::new("uhd-web"))
             .unwrap();
         let q = |name: &str| ShowParser.parse(name).quality;
         let held_quality = q(held.0);
@@ -2193,7 +2193,7 @@ mod tests {
         Some((rate.into(), "20%".into()))
     }
 
-    /// A 1080p file against a 2160p Release under `4k-web`, and both sides at one Level.
+    /// A 1080p file against a 2160p Release under `uhd-web`, and both sides at one Level.
     #[test]
     fn each_side_reads_against_its_own_levels_target() {
         for (held, release, read) in [
@@ -2249,7 +2249,7 @@ mod tests {
         let mut answers = [0, 0];
         for (id, profile) in shipped_profiles()
             .into_iter()
-            .chain(crate::older_profiles())
+            .chain(crate::testing::examples())
         {
             let compiled = CompiledProfile::new(&id, &profile).unwrap();
             let level = &profile.levels[0];

@@ -19,11 +19,10 @@ pub fn write_settings(dir: &Path, more: &str) {
     for folder in FOLDERS {
         std::fs::create_dir_all(dir.join(folder)).unwrap();
     }
-    std::fs::write(
-        dir.join("state/settings.yaml"),
-        format!("server: {{listen: '127.0.0.1:0'{more}}}\n"),
-    )
-    .unwrap();
+    bowerbird_settings::testing::write_settings(
+        &dir.join("state"),
+        &format!("server: {{listen: '127.0.0.1:0', mode: active{more}}}\n"),
+    );
 }
 
 /// Each URL the process logs as `serving`, in order; closed once its stderr is.

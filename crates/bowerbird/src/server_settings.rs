@@ -91,6 +91,7 @@ impl Default for ServerSettings {
 
 impl SettingsSection for ServerSettings {
     const KEY: &'static str = "server";
+    const REQUIRED: &'static [&'static str] = &["mode"];
     const RESTART: &'static [(&'static str, &'static str)] = &[
         ("mode", "Shadow is read once at start"),
         ("public_url", "Built once at start"),

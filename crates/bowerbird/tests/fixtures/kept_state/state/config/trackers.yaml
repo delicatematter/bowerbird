@@ -1,0 +1,11 @@
+version: 1
+trackers:
+  alpha:
+    adapter: keyed
+    url: http://127.0.0.1:9/
+    api_key: tracker.alpha.access.api_key
+  example:
+    adapter: example
+    url: http://127.0.0.1:9/
+    username: tracker.example.access.username
+    password: tracker.example.access.password

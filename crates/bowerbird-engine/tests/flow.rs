@@ -1827,7 +1827,8 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
         let h = Harness::over(indexers.clone());
         // Not `Rig::registry`, which answers that there is always an Indexer.
         let mut registry = bowerbird_core::Registry::default();
-        bowerbird_engine::register(&mut registry, &h.engine, &h.store).unwrap();
+        let config = bowerbird_settings::testing::no_config(&h.store);
+        bowerbird_engine::register(&mut registry, &h.engine, &h.store, &config).unwrap();
         bowerbird_wants::register(
             &mut registry,
             &h.store,
@@ -1843,6 +1844,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
             &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
             &h.engine.pick_of(),
             &bowerbird_wants::testing::no_remove_refused(),
+            &bowerbird_settings::testing::no_files(),
         )
         .unwrap();
         let call = async |name: &str, input: Value| common::call(&registry, name, input).await;

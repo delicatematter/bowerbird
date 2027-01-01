@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="A flag wins over an environment variable, which wins over settings.yaml, which wins over the default. The result is checked: a key nobody knows or a wrong value refuses the start. A save runs the same check on the changed file, and an error writes nothing. A save that passes is written, then applies at once, or restarts Bowerbird in place after 3 seconds when a changed key needs it.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="A flag wins over an environment variable, which wins over settings.yaml, which wins over the default. The result is checked: a wrong value refuses the start. A save runs the same check on the changed file, and an error writes nothing. A save that passes is written, then applies at once, or restarts Bowerbird in place after 3 seconds when a changed key needs it.">
 <style>
 .b{fill:none;stroke:#e6edf3;stroke-width:1}
 .z{fill:none;stroke:#8b949e;stroke-width:1}
@@ -35,13 +35,13 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <rect x="370" y="130" width="190" height="62" rx="2" class="b"/>
 <text x="465" y="149.5" class="n" text-anchor="middle">check it all</text>
 <text x="465" y="165.5" class="t" text-anchor="middle">every section</text>
-<text x="465" y="179.5" class="t" text-anchor="middle">every key</text>
+<text x="465" y="179.5" class="t" text-anchor="middle">every value</text>
 <path d="M292,161L367,161" class="l" marker-end="url(#a)"/>
 <text x="329.5" y="154" class="t" text-anchor="middle">start</text>
 <rect x="650" y="130" width="200" height="62" rx="2" class="b"/>
 <text x="750" y="149.5" class="n" text-anchor="middle">refuse the start</text>
 <text x="750" y="165.5" class="t" text-anchor="middle">say which key</text>
-<text x="750" y="179.5" class="t" text-anchor="middle">and the nearest one</text>
+<text x="750" y="179.5" class="t" text-anchor="middle">and what it takes</text>
 <path d="M562,161L646,161" class="l r"/>
 <path d="M646,153V169" class="l rs"/>
 <path d="M465,194L465,247" class="l g" marker-end="url(#g)"/>

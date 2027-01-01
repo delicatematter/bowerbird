@@ -247,8 +247,7 @@ async fn half_a_connection_removes_no_tracker() {
     save(&app, connection(&url, KEY)).await;
     synced(&app).await;
     drop(app);
-    let file = dir.path().join("state/settings.yaml");
-    std::fs::write(file, "prowlarr: {api_key: prowlarr.api_key}\n").unwrap();
+    crate::testing::write_settings(dir.path(), "prowlarr: {api_key: prowlarr.api_key}\n");
     let app = crate::app_offline(dir.path());
     let run = sync(&app).await;
     assert_eq!(run["failed"], true, "{run}");

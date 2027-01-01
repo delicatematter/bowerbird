@@ -145,7 +145,7 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 **Revisit if:** people import and are surprised by the upgrades.
 
 ### Each quality profile maps to a profile by its name, and a person confirms it
-**Chose:** a quality profile's name picks its profile, by the rule in BEHAVIORS.md 8.7. Setup shows each one with its count, and a person can change it before Import. An older install without these profiles takes `4k-web` for a 2160p one and `1080p-web` for a 1080p one.
+**Chose:** a quality profile's name picks its profile, by the rule in BEHAVIORS.md 8.7. Setup shows each one with its count, and a person can change it before Import.
 
 - **Kept:** an `import_run` keeps the profiles its input names (`radarr_profiles`, `sonarr_profiles`) by source and name, in the table `import_profile`. A later run that names none takes them, so shadow's hourly run follows what was confirmed. Setup in shadow can go on without an import, and then calls it with `keep_only`, before it saves the addresses: shadow imports from its next poll on. A quality profile first seen by such a run takes its name's.
 - **Fallback:** `profile_id` is used for an item with no quality profile, or where the profile was removed here.

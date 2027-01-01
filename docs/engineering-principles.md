@@ -20,7 +20,7 @@ A rule is written once, and everything that needs it asks that one place.
 
 A rule that a machine can check is checked by one, and breaking it stops the work.
 
-- **Means:** Clippy refuses a raw file delete or rename outside the two guards. A test fails when a statement in `BEHAVIORS.md` names a test that does not exist. A misspelled setting stops the start.
+- **Means:** Clippy refuses a raw file delete or rename outside the two guards. A test fails when a statement in `BEHAVIORS.md` names a test that does not exist. A wrong value in a setting stops the start.
 - **Not:** A promise to be careful. More text about a rule that was already broken. A check nobody has seen fail.
 
 ## E4. Stored data outlives the build
@@ -106,3 +106,10 @@ Bowerbird tries a file operation and goes by what the system answers.
 
 - **Means:** Each way of placing a file is tried until one works. An unpack writes until the disk says it is full, removes what it wrote and gives that reason. A check comes first only where trying could lose data or break a limit, as in the guard and the limits on archives.
 - **Not:** A list of the errors a filesystem is expected to give. A guess from a disk's type, name or free space. A failure with no reason.
+
+## E16. Config is YAML, state is SQLite
+
+What a person or a release can change is in a YAML file, and what Bowerbird works out or records is in the database.
+
+- **Means:** A schedule's length is in `settings.yaml`, and its last run is in the store. A release changes a shipped profile or adapter by a patch to its file. A person can read, copy and put back their config without a tool.
+- **Not:** A value kept in both. A default written into a file. A table for something a person edits.

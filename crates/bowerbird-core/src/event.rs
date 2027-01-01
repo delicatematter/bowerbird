@@ -373,6 +373,9 @@ pub enum Event {
         keys: Vec<String>,
         /// Each setting under `keys` with its value before and after.
         values: Vec<crate::config::ChangedValue>,
+        /// Set when a start of a newer Bowerbird brought its changes to a config file.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        update: Option<crate::config::ConfigUpdate>,
     },
     /// A secret was set by `settings_save`; the event never holds its value.
     #[serde(rename = "secret.saved")]
@@ -679,6 +682,9 @@ pub enum Event {
         when: Span,
         /// RFC 3339, UTC; absent while off.
         next_run_at: Option<String>,
+        /// What changed in settings.yaml. Empty in events logged by an older build.
+        #[serde(default)]
+        values: Vec<crate::config::ChangedValue>,
     },
     /// Onboarding was skipped.
     #[serde(rename = "onboarding.skipped")]

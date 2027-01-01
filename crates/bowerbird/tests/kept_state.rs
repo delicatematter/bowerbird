@@ -164,11 +164,9 @@ fn count(store: &rusqlite::Connection, table: &str) -> usize {
     usize::try_from(rows).unwrap()
 }
 
-/// The fixture's folders and store, as the older build left them, with the hand edits of
-/// [`hand_edited`].
+/// The fixture's folders, and its store as the older build left it.
 fn fixture_copy() -> tempfile::TempDir {
-    let dir = old_names_copy();
-    hand_edited(dir.path());
+    let dir = copied();
     shadow_ids(dir.path());
     dir
 }
@@ -194,51 +192,7 @@ fn shadow_ids(dir: &Path) {
     }
 }
 
-/// The hand edits an operator makes at the deploy that renames a Tracker script to an
-/// Adapter (which has no migration): a Tracker's `script:` is `adapter:`, and
-/// `config/tracker_scripts/` is `config/adapters/`. A Tracker still in `config/indexers/`
-/// (`tracker_rename` moves it at the start) takes the same edit. So does the move of each `site`,
-/// `site.access` and `searching` entry to a key of the Tracker. A key this build does not know
-/// refuses the start, so `feed` and the removed keys go too.
-fn hand_edited(dir: &Path) {
-    let settings = dir.join("state/settings.yaml");
-    let yaml = std::fs::read_to_string(&settings).unwrap();
-    let yaml = yaml.replace("downloads:\n  give_up_after_minutes: 90\n", "");
-    std::fs::write(&settings, yaml).unwrap();
-    let config = dir.join("state/config");
-    for folder in ["indexers", "trackers"] {
-        let Ok(entries) = std::fs::read_dir(config.join(folder)) else {
-            continue;
-        };
-        for entry in entries {
-            let path = entry.unwrap().path();
-            let yaml = std::fs::read_to_string(&path).unwrap();
-            let mut sectioned = false;
-            let edited: Vec<String> = (yaml.lines())
-                .filter_map(|line| {
-                    if !line.starts_with(' ') {
-                        sectioned = matches!(line, "site:" | "searching:");
-                    }
-                    match line.strip_prefix("script:") {
-                        Some(id) => Some(format!("adapter:{id}")),
-                        None if !sectioned => Some(line.to_owned()),
-                        None if line.ends_with(':') => None,
-                        None if line.trim_start().starts_with("feed:") => None,
-                        None => Some(line.trim_start().to_owned()),
-                    }
-                })
-                .collect();
-            std::fs::write(&path, edited.join("\n") + "\n").unwrap();
-        }
-    }
-    let old = config.join("tracker_scripts");
-    if old.exists() {
-        std::fs::rename(old, config.join("adapters")).unwrap();
-    }
-}
-
-/// The fixture's folders and store, as the older build left them.
-fn old_names_copy() -> tempfile::TempDir {
+fn copied() -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
     for folder in ["state", "secrets"] {
         copy(&fixture().join(folder), &dir.path().join(folder));
@@ -247,16 +201,14 @@ fn old_names_copy() -> tempfile::TempDir {
     let dump = std::fs::read_to_string(fixture().join("store.sql")).unwrap();
     let db = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
     db.execute_batch(&moved_library(dir.path(), &dump)).unwrap();
-    let library = dir.path().join("state/config/library/library.yaml");
+    let library = dir.path().join("state/config/library.yaml");
     let yaml = std::fs::read_to_string(&library).unwrap();
-    // A setting since removed: its file still loads.
-    let yaml = format!("ask_when_missing_more_than: 25%\n{yaml}");
     std::fs::write(&library, moved_library(dir.path(), &yaml)).unwrap();
     lay_out(dir.path(), &db);
     // Overdue Schedules run at start and would add Jobs, Warnings and Events, or prune them,
     // as the fixture ages; this copy's never come due.
     db.execute(
-        "UPDATE schedule SET body = json_set(body, '$.next_run_at', '2999-01-01T00:00:00Z')",
+        "UPDATE schedule_run SET body = json_set(body, '$.started_at', '2999-01-01T00:00:00Z')",
         [],
     )
     .unwrap();
@@ -329,7 +281,7 @@ async fn started_with(
     // Port 0: the fixture's settings.yaml sets no listen address. TMDB with no key refuses
     // before calling, so matching the fixture's Titles reaches no real metadata service.
     let mut all = vec![
-        ("BOWERBIRD_SERVE__LISTEN", "127.0.0.1:0"),
+        ("BOWERBIRD_SERVER__LISTEN", "127.0.0.1:0"),
         ("BOWERBIRD_METADATA__FILMS", "tmdb"),
         ("BOWERBIRD_METADATA__SHOWS", "tmdb"),
     ];
@@ -391,12 +343,13 @@ async fn old_kinds_start_as_show_with_the_tag() {
             .unwrap();
     }
     drop(store);
-    let library = dir.path().join("state/config/library/library.yaml");
+    let library = dir.path().join("state/config/library.yaml");
     let mut yaml = std::fs::read_to_string(&library).unwrap();
     for held in ["daily", "anime"] {
-        yaml.push_str(&format!(
-            "  {held}:\n    holds: {held}\n    path: /tmp/bowerbird-kept-state/library/{held}\n"
-        ));
+        let path = format!(
+            "  media_paths:\n  - id: {held}\n    path: /tmp/bowerbird-kept-state/library/{held}\n    shows: true\n    tags: [[{held}]]\n"
+        );
+        yaml = yaml.replace("  media_paths:\n", &path);
     }
     std::fs::write(&library, yaml).unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
@@ -496,7 +449,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
     // A matched, held film a fulfilled Want left with a Profile, which the fixture lacks.
     store
         .execute(
-            "UPDATE title SET body = json_set(body, '$.profile_id', '1080p',
+            "UPDATE title SET body = json_set(body, '$.profile_id', '1080p-compressed',
                  '$.metadata_at', '2026-12-13T20:46:00Z', '$.ids.tmdb_id', 900104)
              WHERE json_extract(body, '$.name') = 'Paper Lanterns'",
             [],
@@ -507,7 +460,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
     let mut body: Value =
         serde_json::from_str(&old_title(lantern_row, "show", "Lantern Row", "{}")).unwrap();
     body["follow"] = json!(true);
-    body["profile_id"] = json!("1080p-web");
+    body["profile_id"] = json!("1080p-compressed");
     store
         .execute(
             "INSERT INTO title (id, body) VALUES (?1, ?2)",
@@ -579,7 +532,7 @@ async fn the_first_start_gives_each_title_one_want_or_none() {
                 {"selection": "all", "future": false},
                 true
             ]),
-            json!(["Quiet Meadow", "off_target", {"selection": "all", "future": false}, true]),
+            json!(["Quiet Meadow", "available", {"selection": "all", "future": false}, true]),
             json!([
                 "Salt Meridian",
                 "missing",
@@ -674,7 +627,6 @@ async fn a_newer_build_reads_every_kept_row() {
     let bowerbird = started(dir.path(), &log).await;
     let store = fixture_store();
 
-    // The fixture's library.yaml holds `holds` and `default_media_path`, which start rewrites.
     let media_paths = bowerbird.call("media_path_list", json!({})).await;
     let media_paths: Vec<(&str, Value, &str)> = media_paths["media_paths"]
         .as_array()
@@ -707,7 +659,7 @@ async fn a_newer_build_reads_every_kept_row() {
                 &*format!("{base}/movies")
             ),
         ],
-        "Media paths, in the order the old file chose them"
+        "Media paths, in the order of the file"
     );
     for media_path in ["movies", "series", "standup"] {
         bowerbird
@@ -755,7 +707,6 @@ async fn a_newer_build_reads_every_kept_row() {
             .await;
         bowerbird.call("job_list", json!({"title_id": id})).await;
     }
-    // Where the old file chose: films to movies, the show to series.
     assert_eq!(
         placed,
         [
@@ -847,7 +798,6 @@ async fn a_newer_build_reads_every_kept_row() {
             "Glass Harbour",
             "Salt Meridian",
             "Lantern Harbor",
-            "Quiet Meadow",
             "Ember Road"
         ],
         "Wants"
@@ -907,7 +857,7 @@ async fn a_newer_build_reads_every_kept_row() {
         .iter()
         .find(|schedule| schedule["name"] == "library_scan")
         .unwrap();
-    assert_eq!(scan["when"], "7h", "a schedule stored as every and unit");
+    assert_eq!(scan["when"], "7h", "a schedule of settings.yaml");
 
     let config = bowerbird.call("config_list", json!({})).await;
     let mut items = Vec::new();
@@ -915,9 +865,7 @@ async fn a_newer_build_reads_every_kept_row() {
         for item in kind["items"].as_array().unwrap() {
             assert_eq!(item["errors"], json!([]), "Config: {item}");
             let (kind, id) = (kind["kind"].as_str().unwrap(), item["id"].as_str().unwrap());
-            if !placed_at_start(kind, id) {
-                items.push(format!("{kind}/{id}"));
-            }
+            items.push(format!("{kind}/{id}"));
         }
     }
     items.sort();
@@ -926,18 +874,19 @@ async fn a_newer_build_reads_every_kept_row() {
         [
             "adapter/example",
             "adapter/keyed",
+            "automation/old-films",
             "jellyfin_sink/home",
             "library/library",
-            "profile/1080p-bluray",
-            "profile/1080p-web",
-            "profile/4k-bluray",
-            "profile/4k-web",
+            "profile/1080p-compressed",
+            "profile/1080p-lossless",
+            "profile/2160p-compressed",
+            "profile/2160p-lossless",
             "profile/any",
             "profile/kept-hd",
             "tracker/alpha",
             "tracker/example",
         ],
-        "Config items; the old build's webhook_sinks/hook.yaml is dropped at load"
+        "Config items"
     );
     let fixtures = json!({"adapter": "example"});
     let fixtures = bowerbird.call("adapter_fixture_list", fixtures).await;
@@ -960,32 +909,7 @@ async fn a_newer_build_reads_every_kept_row() {
         .collect();
     kinds.sort_by_key(|kind| kind.as_str());
     assert_eq!(kinds, ["media_path.scan", "title.lookup"], "{tasks}");
-    let profile = config["kinds"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .find(|kind| kind["kind"] == "profile")
-        .unwrap();
-    let kept = (profile["items"].as_array().unwrap().iter())
-        .find(|item| item["id"] == "kept-hd")
-        .unwrap();
-    assert_eq!(
-        kept["item"]["levels"],
-        json!([{"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h", "target": "5GB/h"}]),
-        "a profile written with min_gb_per_hour and the like"
-    );
-
-    // Its one saved setting, `downloads.give_up_after_minutes`, is gone: the file
-    // still starts, and the settings there now read their defaults.
     let settings = bowerbird.call("settings_get", json!({})).await;
-    let downloads = &settings["values"]["downloads"];
-    assert!(
-        downloads.get("give_up_after_minutes").is_none(),
-        "{settings}"
-    );
-    assert_eq!(downloads["stuck_after"], "7d");
-    assert_eq!(downloads["least_daily_progress"], "1%");
-    // Invariant 7: a store from before the mode runs Active.
     assert_eq!(settings["values"]["server"]["mode"], "active", "{settings}");
     let info = bowerbird.call("system_info", json!({})).await;
     assert_eq!(info["mode"], "active", "{info}");
@@ -1048,27 +972,6 @@ async fn a_newer_build_reads_every_kept_row() {
         unread.is_empty(),
         "rows this build cannot read: {unread:#?}"
     );
-}
-
-/// `4k-preferred` became `4k-web` with no alias. A Title stored on the old id still
-/// reads with it, and `title_set_profile` moves it to `4k-web`.
-#[tokio::test]
-async fn a_title_on_4k_preferred_reads_and_moves_to_4k_web() {
-    let dir = fixture_copy();
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let bowerbird = started(dir.path(), &log).await;
-    let titles = bowerbird.call("title_list", json!({"held": null})).await;
-    let id = (titles["items"].as_array().unwrap().iter())
-        .find(|item| item["title"]["name"] == "Lantern Harbor")
-        .map(|item| item["title"]["id"].clone())
-        .unwrap();
-    let read = json!({"title_id": id, "held_or_wanted": true});
-    let title = bowerbird.call("title_read", read.clone()).await;
-    assert_eq!(title["title"]["profile_id"], "4k-preferred", "{title}");
-    let moved = json!({"title_id": id, "profile_id": "4k-web"});
-    bowerbird.call("title_set_profile", moved).await;
-    let title = bowerbird.call("title_read", read).await;
-    assert_eq!(title["title"]["profile_id"], "4k-web", "{title}");
 }
 
 /// Waits until the worker has finished a round since this start.
@@ -1174,11 +1077,10 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
     let dir = fixture_copy();
     // No Tracker: a waiting pick asks none, and searches that wait on a Rate limit would hold
     // up the rounds this test waits for.
-    for trackers in ["indexers", "indexer_scripts"] {
-        std::fs::remove_dir_all(dir.path().join("state/config").join(trackers)).unwrap();
-    }
+    let trackers = dir.path().join("state/config/trackers.yaml");
+    std::fs::write(trackers, "version: 1\ntrackers: {}\n").unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
-    let shadow = [("BOWERBIRD_SERVE__MODE", "shadow")];
+    let shadow = [("BOWERBIRD_SERVER__MODE", "shadow")];
     let lantern_harbor = "Lantern.Harbor.2022.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP";
     let quiet_meadow = "Quiet.Meadow.2019.1080p.BluRay.x264-GRP";
     let mut kept = None;
@@ -1216,477 +1118,6 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
             .any(|step| step["step"] == "shadow" && step["reason"] == "Shadow pick dropped");
         assert!(dropped, "{got}");
     }
-}
-
-/// The copy with counts per time as the old build wrote them: `settings.yaml`'s
-/// `indexers` and `tmdb` sections, and a `rate_limit` on the old Tracker and its Adapter.
-fn with_old_counts(dir: &Path) {
-    let append = |path: &str, text: &str| {
-        let path = dir.join(path);
-        let mut yaml = std::fs::read_to_string(&path).unwrap();
-        yaml.push_str(text);
-        std::fs::write(&path, yaml).unwrap();
-    };
-    append(
-        "state/settings.yaml",
-        "tmdb:\n  rate_limit: {per_minute: 40, burst: 8}\n",
-    );
-    append(
-        "state/config/indexers/example.yaml",
-        "rate_limit: {per_minute: 6, burst: 2, per_day: 100}\n",
-    );
-    append(
-        "state/config/indexer_scripts/example.yaml",
-        "rate_limit: {per_minute: 12, burst: 3, per_day: null}\n",
-    );
-}
-
-/// Each file of Config, `settings.yaml` and the Secrets, by path.
-fn kept_files(dir: &Path) -> Vec<(PathBuf, Vec<u8>)> {
-    fn walk(path: &Path, found: &mut Vec<(PathBuf, Vec<u8>)>) {
-        if path.is_dir() {
-            for entry in std::fs::read_dir(path).unwrap() {
-                walk(&entry.unwrap().path(), found);
-            }
-        } else if path.exists() {
-            found.push((path.to_owned(), std::fs::read(path).unwrap()));
-        }
-    }
-    let mut found = Vec::new();
-    for path in ["state/config", "state/settings.yaml", "secrets"] {
-        walk(&dir.join(path), &mut found);
-    }
-    found.sort();
-    found
-}
-
-/// Starts on `dir`, which then holds the old build's Indexers as Trackers alone, each
-/// loaded with its Secrets.
-async fn starts_with_trackers(dir: &Path) {
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let bowerbird = started(dir, &log).await;
-    for old in ["state/config/indexers", "state/config/indexer_scripts"] {
-        assert!(!dir.join(old).exists(), "{old} is left");
-    }
-    for kept in ["trackers/example.yaml", "adapters/example.yaml"] {
-        assert!(
-            dir.join("state/config").join(kept).exists(),
-            "{kept} is gone"
-        );
-    }
-    let old_secrets: Vec<String> = std::fs::read_dir(dir.join("secrets"))
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with("indexer."))
-        .collect();
-    assert_eq!(old_secrets, Vec::<String>::new(), "old secret files");
-
-    let config = bowerbird.call("config_list", json!({})).await;
-    let mut trackers = Vec::new();
-    for kind in config["kinds"].as_array().unwrap() {
-        let name = kind["kind"].as_str().unwrap();
-        for item in kind["items"].as_array().unwrap() {
-            if name == "tracker" || name == "adapter" {
-                assert_eq!(item["errors"], json!([]), "Config: {item}");
-                let id = item["id"].as_str().unwrap();
-                if !placed_at_start(name, id) {
-                    trackers.push(format!("{name}/{id}"));
-                }
-            }
-        }
-    }
-    trackers.sort();
-    assert_eq!(
-        trackers,
-        [
-            "adapter/example",
-            "adapter/keyed",
-            "tracker/alpha",
-            "tracker/example"
-        ],
-        "Trackers in config"
-    );
-
-    let secrets = bowerbird.call("secret_list", json!({})).await;
-    let names: BTreeSet<&str> = secrets["secrets"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .map(|secret| secret["name"].as_str().unwrap())
-        .collect();
-    for name in [
-        "tracker.alpha.access.api_key",
-        "tracker.example.access.username",
-        "tracker.example.access.password",
-    ] {
-        assert!(names.contains(name), "{name} in {secrets}");
-    }
-
-    let item = |kind: &str| {
-        let kinds = config["kinds"].as_array().unwrap();
-        let kind = kinds.iter().find(|each| each["kind"] == kind).unwrap();
-        let items = kind["items"].as_array().unwrap();
-        items.iter().find(|each| each["id"] == "example").unwrap()["item"].clone()
-    };
-    assert_eq!(
-        item("tracker")["rate_limit"],
-        json!({"calls": "6/m", "at_once": 2, "daily": "100/d"}),
-        "{config}"
-    );
-    assert_eq!(
-        item("adapter")["rate_limit"],
-        json!({"calls": "12/m", "at_once": 3}),
-        "{config}"
-    );
-
-    let settings = bowerbird.call("settings_get", json!({})).await;
-    let values = &settings["values"];
-    assert_eq!(
-        values["tmdb"]["rate_limit"],
-        json!({"calls": "40/m", "at_once": 8}),
-        "{settings}"
-    );
-}
-
-#[tokio::test]
-async fn the_first_start_renames_indexers_to_trackers_once() {
-    let dir = fixture_copy();
-    with_old_counts(dir.path());
-    starts_with_trackers(dir.path()).await;
-    let renamed = kept_files(dir.path());
-    starts_with_trackers(dir.path()).await;
-    assert!(
-        kept_files(dir.path()) == renamed,
-        "a second start changed a file"
-    );
-}
-
-/// A start that stopped after renaming the Secrets is finished by the next.
-#[tokio::test]
-async fn a_start_after_only_the_secrets_were_renamed_ends_up_the_same() {
-    let dir = fixture_copy();
-    with_old_counts(dir.path());
-    let secrets = dir.path().join("secrets");
-    for entry in std::fs::read_dir(&secrets).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        if let Some(rest) = name.strip_prefix("indexer.") {
-            std::fs::rename(&path, secrets.join(format!("tracker.{rest}"))).unwrap();
-        }
-    }
-    starts_with_trackers(dir.path()).await;
-}
-
-#[tokio::test]
-async fn an_old_and_a_new_tracker_of_one_id_stop_the_start_naming_both() {
-    let dir = fixture_copy();
-    let trackers = dir.path().join("state/config/trackers");
-    std::fs::create_dir_all(&trackers).unwrap();
-    std::fs::write(
-        trackers.join("alpha.yaml"),
-        "adapter: keyed\nurl: http://127.0.0.1:9/\n",
-    )
-    .unwrap();
-    let stderr = refused_start(dir.path(), &[]);
-    for path in ["config/indexers/alpha.yaml", "config/trackers/alpha.yaml"] {
-        assert!(stderr.contains(path), "{path} named in: {stderr}");
-    }
-}
-
-/// The fixture as a later build, still with `script`, leaves it: Trackers in `config/trackers/`
-/// naming their `script`, Adapters in `config/tracker_scripts/`, Secrets under `tracker.`.
-fn tracker_script_copy() -> tempfile::TempDir {
-    let dir = old_names_copy();
-    let config = dir.path().join("state/config");
-    std::fs::rename(config.join("indexers"), config.join("trackers")).unwrap();
-    for entry in std::fs::read_dir(config.join("trackers")).unwrap() {
-        let path = entry.unwrap().path();
-        let yaml = std::fs::read_to_string(&path).unwrap();
-        std::fs::write(&path, yaml.replace(": indexer.", ": tracker.")).unwrap();
-    }
-    std::fs::rename(
-        config.join("indexer_scripts"),
-        config.join("tracker_scripts"),
-    )
-    .unwrap();
-    // `seal_moved_secrets` wrote each under its `tracker.` name.
-    for entry in std::fs::read_dir(dir.path().join("secrets")).unwrap() {
-        let path = entry.unwrap().path();
-        if path
-            .file_name()
-            .unwrap()
-            .to_string_lossy()
-            .starts_with("indexer.")
-        {
-            std::fs::remove_file(path).unwrap();
-        }
-    }
-    dir
-}
-
-/// Whether it is an Adapter this build ships, which a start adds beside those kept.
-fn placed_at_start(kind: &str, id: &str) -> bool {
-    let shipped = match kind {
-        "adapter" => bowerbird_indexers::SHIPPED,
-        "automation" => bowerbird_automations::SHIPPED,
-        _ => &[],
-    };
-    shipped.iter().any(|(shipped, _)| *shipped == id)
-}
-
-/// Each Config item of a kind, by id, with its refusals.
-fn config_items(config: &Value, kind: &str) -> Vec<(String, Value)> {
-    let kinds = config["kinds"].as_array().unwrap();
-    let Some(kind) = kinds.iter().find(|each| each["kind"] == kind) else {
-        return Vec::new();
-    };
-    (kind["items"].as_array().unwrap().iter())
-        .map(|item| {
-            (
-                item["id"].as_str().unwrap().to_owned(),
-                item["errors"].clone(),
-            )
-        })
-        .collect()
-}
-
-/// A store with the names before the Adapter rename refuses the start, naming every
-/// key it no longer reads and its file.
-#[test]
-fn a_store_with_old_names_refuses_the_start_naming_each_key() {
-    let dir = tracker_script_copy();
-    let settings = dir.path().join("state/settings.yaml");
-    let stderr = refused_start(dir.path(), &[]);
-    let named = format!(
-        "file {}: unknown key `downloads.give_up_after_minutes`",
-        settings.display()
-    );
-    assert!(stderr.contains(&named), "{named} in: {stderr}");
-
-    std::fs::write(&settings, "").unwrap();
-    let stderr = refused_start(dir.path(), &[]);
-    let named = |file: &str, key: &str| {
-        let file = dir.path().join("state/config/trackers").join(file);
-        let named = format!("file {}: unknown key `{key}`", file.display());
-        assert!(stderr.contains(&named), "{named} in: {stderr}");
-    };
-    named("alpha.yaml", "searching");
-    named("alpha.yaml", "site");
-    named("example.yaml", "site");
-}
-
-/// The fixture's Site session sealed again, as [`seal_moved_secrets`] seals the Secrets:
-/// under this copy's key and the moved Access, with no cookies. The fixture's own opens
-/// under neither, so the engine's first search of the Tracker deletes it, then writes a new
-/// one as it signs in: a kill between the two left no row.
-fn seal_moved_session(dir: &Path) {
-    use base64::Engine as _;
-    let secrets = bowerbird_secrets::Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
-    let access = bowerbird_core::Access::default()
-        .with("password", "moved")
-        .with("username", "moved");
-    // What `DaysSignIns::seal` binds a session to.
-    let associated = format!("indexer_site_session\0example\0{}", access.hash_input());
-    let no_cookies = bowerbird_secrets::Plaintext::new("{}".to_owned());
-    let sealed = secrets
-        .seal_value(associated.as_bytes(), &no_cookies)
-        .unwrap();
-    let body = json!({
-        "indexer_id": "example",
-        "sealed": base64::engine::general_purpose::STANDARD.encode(sealed),
-    });
-    let store = rusqlite::Connection::open(dir.join("state/bowerbird.db")).unwrap();
-    let sealed_again = store
-        .execute(
-            "UPDATE indexer_site_session SET body = ?1 WHERE indexer_id = 'example'",
-            [body.to_string()],
-        )
-        .unwrap();
-    assert_eq!(sealed_again, 1, "the fixture holds one site session");
-}
-
-/// The same store after [`hand_edited`] keeps its Trackers, their Adapter,
-/// Secrets and Site session. The fixture's Sign-in hold is for the old password, which
-/// [`seal_moved_secrets`] replaces, so it reads cleared.
-#[tokio::test]
-async fn the_hand_edits_keep_the_trackers_secrets_and_sessions() {
-    let dir = tracker_script_copy();
-    hand_edited(dir.path());
-    seal_moved_session(dir.path());
-    let log = Arc::new(Mutex::new(Vec::new()));
-    let bowerbird = started(dir.path(), &log).await;
-    let config = bowerbird.call("config_list", json!({})).await;
-    let clean = |kind| {
-        let items = config_items(&config, kind);
-        assert!(
-            items.iter().all(|(_, errors)| errors == &json!([])),
-            "{config}"
-        );
-        items.into_iter().map(|(id, _)| id).collect::<Vec<_>>()
-    };
-    let mut adapters = clean("adapter");
-    adapters.retain(|id| !placed_at_start("adapter", id));
-    assert_eq!(adapters, ["example", "keyed"]);
-    assert_eq!(clean("tracker"), ["alpha", "example"]);
-
-    let secrets = bowerbird.call("secret_list", json!({})).await;
-    let names: BTreeSet<&str> = (secrets["secrets"].as_array().unwrap().iter())
-        .map(|secret| secret["name"].as_str().unwrap())
-        .collect();
-    for name in [
-        "tracker.alpha.access.api_key",
-        "tracker.example.access.username",
-        "tracker.example.access.password",
-    ] {
-        assert!(names.contains(name), "{name} in {secrets}");
-    }
-
-    let listed = bowerbird.call("tracker_list", json!({})).await;
-    let standings: Vec<&Value> = (listed["trackers"].as_array().unwrap().iter())
-        .map(|tracker| &tracker["standing"])
-        .collect();
-    assert_eq!(standings, ["none", "none"], "{listed}");
-    let left_out = json!([{"name": "Tin Harbour News", "left_out": "usenet"}]);
-    assert_eq!(listed["left_out"], left_out);
-
-    // Read through a tracker with its number in Prowlarr, which the fixture has none of.
-    let kinds = config["kinds"].as_array().unwrap();
-    let mut items = (kinds.iter()).flat_map(|kind| kind["items"].as_array().unwrap());
-    let was = &items.find(|item| item["id"] == "alpha").unwrap()["item"];
-    let mut item = was.clone();
-    item["prowlarr"] = json!(4);
-    let edit = json!({"config": [{"kind": "tracker", "id": "alpha", "item": item, "was": was}]});
-    bowerbird.call("settings_save", edit).await;
-    let listed = bowerbird.call("tracker_list", json!({})).await;
-    let mut trackers = listed["trackers"].as_array().unwrap().iter();
-    let alpha = trackers.find(|tracker| tracker["id"] == "alpha").unwrap();
-    let direct = json!({"adapter": "unit3d", "url": "https://tin-harbour.example/",
-        "variables": {"film_categories": "1"}});
-    assert_eq!(alpha["direct"], direct);
-
-    // Its only save is an `indexer_script` Event, which no build reads as an Adapter's.
-    let adapters = bowerbird.call("adapter_list", json!({})).await;
-    let example = (adapters["adapters"].as_array().unwrap().iter())
-        .find(|adapter| adapter["id"] == "example")
-        .unwrap();
-    assert!(example.get("by").is_none(), "{adapters}");
-    assert!(example.get("saved_at").is_none(), "{adapters}");
-    drop(bowerbird);
-
-    let store = rusqlite::Connection::open(dir.path().join("state/bowerbird.db")).unwrap();
-    assert_eq!(count(&store, "indexer_site_session"), 1, "the site session");
-}
-
-/// What each mix of the old `downloads` seeding settings becomes on every Tracker, as
-/// `tracker_rename` does it. A Tracker that states its own rule keeps it.
-/// A YAML `2` reads back as an integer, a saved `2.0` as a float.
-fn as_rule(rule: Value) -> bowerbird_core::SeedingRule {
-    serde_json::from_value(rule).unwrap()
-}
-
-#[tokio::test]
-async fn the_first_start_moves_the_downloads_seeding_settings_onto_each_tracker() {
-    let rows = [
-        ("after_placing: keep\n", None),
-        (
-            "after_placing: remove\n  remove_at_ratio: 2\n",
-            Some(json!({"enabled": true, "seed_time": "0s"})),
-        ),
-        (
-            "remove_at_ratio: 2\n",
-            Some(json!({"enabled": true, "ratio": 2.0})),
-        ),
-        (
-            "remove_after_days: 1.5\n",
-            Some(json!({"enabled": true, "seed_time": "1d12h"})),
-        ),
-        (
-            "after_placing: keep\n  remove_at_ratio: 2\n  remove_after_days: 3\n",
-            Some(json!({"enabled": true, "ratio": 2.0, "seed_time": "3d"})),
-        ),
-    ];
-    let own = json!({"enabled": true, "ratio": 5.0});
-    for (keys, seeding) in rows {
-        let dir = fixture_copy();
-        let settings = dir.path().join("state/settings.yaml");
-        let mut yaml = std::fs::read_to_string(&settings).unwrap();
-        yaml.push_str(&format!("downloads:\n  {keys}"));
-        std::fs::write(&settings, yaml).unwrap();
-        let example = dir.path().join("state/config/indexers/example.yaml");
-        let mut item = std::fs::read_to_string(&example).unwrap();
-        item.push_str("seeding:\n  managed: true\n  ratio: 5\n");
-        std::fs::write(&example, item).unwrap();
-
-        let log = Arc::new(Mutex::new(Vec::new()));
-        let bowerbird = started(dir.path(), &log).await;
-        let config = bowerbird
-            .call("config_list", json!({"kind": "tracker"}))
-            .await;
-        let items = config["kinds"][0]["items"].as_array().unwrap();
-        let rule = |id: &str| {
-            let item = items.iter().find(|item| item["id"] == id).unwrap();
-            assert_eq!(item["errors"], json!([]), "{keys}: {item}");
-            (item["item"].get("remove_seeded").cloned()).map(as_rule)
-        };
-        assert_eq!(rule("alpha"), seeding.map(as_rule), "{keys}");
-        assert_eq!(
-            rule("example"),
-            Some(as_rule(own.clone())),
-            "{keys}: its own"
-        );
-
-        let view = bowerbird.call("settings_get", json!({})).await;
-        let downloads = view["values"]["downloads"].as_object().unwrap();
-        for key in ["after_placing", "remove_at_ratio", "remove_after_days"] {
-            assert!(!downloads.contains_key(key), "{keys}: {view}");
-            let logged = log.lock().unwrap().iter().any(|line| line.contains(key));
-            assert!(!logged, "{keys}: {key} logged");
-        }
-        let yaml = std::fs::read_to_string(&settings).unwrap();
-        assert!(
-            !yaml.contains("remove_") && !yaml.contains("after_placing"),
-            "{yaml}"
-        );
-    }
-}
-
-#[test]
-fn a_removed_seeding_setting_in_the_environment_stops_the_start_naming_it() {
-    let dir = fixture_copy();
-    let name = "BOWERBIRD_DOWNLOADS__AFTER_PLACING";
-    let stderr = refused_start(dir.path(), &[(name, "remove")]);
-    assert!(stderr.contains(name), "{stderr}");
-}
-
-/// Starts this build on `dir` under `envs`, which must stop it: what it wrote to stderr.
-fn refused_start(dir: &Path, envs: &[(&str, &str)]) -> String {
-    let mut command = std::process::Command::new(env!("CARGO_BIN_EXE_bowerbird"));
-    for folder in common::FOLDERS {
-        command
-            .arg(format!("--{folder}-folder"))
-            .arg(dir.join(folder));
-    }
-    let mut child = command
-        .env("BOWERBIRD_SERVE__LISTEN", "127.0.0.1:0")
-        .envs(envs.iter().copied())
-        .stdout(std::process::Stdio::null())
-        .stderr(std::process::Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut stderr = child.stderr.take().unwrap();
-    let (sent, read) = std::sync::mpsc::channel();
-    // Until the pipe closes, which is when the process exits.
-    std::thread::spawn(move || {
-        let mut text = String::new();
-        let _ = std::io::Read::read_to_string(&mut stderr, &mut text);
-        let _ = sent.send(text);
-    });
-    let Ok(stderr) = read.recv_timeout(std::time::Duration::from_secs(20)) else {
-        child.kill().unwrap();
-        panic!("Bowerbird started");
-    };
-    assert!(!child.wait().unwrap().success(), "{stderr}");
-    stderr
 }
 
 /// Salt Meridian's Job, whose steps hold retired words, in 3f9ee31e's shape.
@@ -1728,7 +1159,7 @@ async fn decisions_stored_before_the_points_ranking_read() {
 
     let title_id = job["job"]["title_id"].as_str().unwrap();
     let explain = json!({
-        "profile_id": "1080p-web",
+        "profile_id": "1080p-compressed",
         "title_id": title_id,
         "releases": [{"name": "Salt.Meridian.2021.1080p.WEB-DL-GRP", "bytes": 8_000_000_000_u64}],
     });

@@ -200,6 +200,7 @@ fn raise<T>(
                 reason: Some(found.clone()),
                 client: None,
                 release_id: None,
+                item: None,
                 release_name: None,
                 message: format!("{}: {path} · {found}", title.name),
             },

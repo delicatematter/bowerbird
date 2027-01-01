@@ -22,7 +22,7 @@ How Bowerbird keeps keys and passwords, so that [invariant 6](../../INVARIANTS.m
 ## Storage
 
 ### Four folders, each a fixed path and one flag
-**Chose:** `/state` (database, config, `settings.yaml`), `/secrets`, `/cache` and `/key`. The flags `--state-folder`, `--secrets-folder`, `--cache-folder` and `--key-folder` move them. No setting does.
+**Chose:** `/state` (database and config), `/secrets`, `/cache` and `/key`. The flags `--state-folder`, `--secrets-folder`, `--cache-folder` and `--key-folder` move them. No setting does.
 **Over:** one data folder with paths under it, and a settings file anywhere.
 **Because:** each needs different care. The key and the secrets must not share a backup, and the cache may be lost. A setting cannot say where the folder with the settings is.
 

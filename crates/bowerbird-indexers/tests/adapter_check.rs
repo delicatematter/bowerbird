@@ -3,13 +3,12 @@
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 #![allow(clippy::disallowed_methods, reason = "the test reads the fixtures")]
 
-use crate::common;
-
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
 use bowerbird_core::id::{AdapterId, IndexerId, UserId};
+use bowerbird_core::store::Store;
 use bowerbird_core::{CallContext, Caller, EventBus, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
@@ -57,7 +56,11 @@ fn registry() -> (Registry, TempDir) {
         Arc::new(host),
         HttpClient::new().unwrap(),
         bowerbird_secrets::testing::secrets().1,
-        common::store_with_fixtures(dir.path()),
+        Store::open(
+            dir.path().join("bowerbird.db"),
+            &[bowerbird_indexers::TABLES, bowerbird_auth::TABLES],
+        )
+        .unwrap(),
         Arc::new(|| None),
     );
     let mut registry = Registry::default();

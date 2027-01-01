@@ -27,6 +27,7 @@ tracing.workspace = true
 testing = ["bowerbird-core/fake", "dep:serde-saphyr"]
 
 [dev-dependencies]
+bowerbird-profiles = { workspace = true, features = ["testing"] }
 bowerbird-core = { workspace = true, features = ["fake"] }
 bowerbird-settings = { workspace = true, features = ["testing"] }
 tempfile.workspace = true

@@ -32,7 +32,7 @@ use crate::events::sink::{SinkError, SinkName, secret};
 use crate::events::watch_history::{MAX_PAGES, PAGE, SHOWS_PER_CALL};
 
 /// Tells a Plex server what changed in the library, defined in
-/// `config/plex_servers/<id>.yaml`. A new id starts at the newest event.
+/// `config/plex_servers.yaml`. A new id starts at the newest event.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["url", "token", "sync_watch_data", "path_mappings"]))]
@@ -100,7 +100,7 @@ impl PlexServer {
 
 impl ConfigKind for PlexServer {
     const KEY: &'static str = "plex_server";
-    const FOLDER: &'static str = "plex_servers";
+    const FILE: &'static str = "plex_servers";
     type Id = PlexServerId;
 
     fn validate(&self) -> Vec<ValidationError> {

@@ -14,15 +14,20 @@ use bowerbird_core::id::ScheduleId;
 use bowerbird_core::schedule::ScheduleName;
 use bowerbird_core::store::Store;
 use bowerbird_core::{ErrorKind, EventBus, date};
+use bowerbird_engine::ScheduleSettings;
 use bowerbird_engine::schedules::{
     Outcome, Run, SCHEDULE_DEFAULTS, Schedule, ScheduleRef, ScheduleRun, Schedules, work,
 };
+use bowerbird_settings::testing::started;
+use bowerbird_settings::{Live, SavedSettings};
 use tempfile::TempDir;
 use tokio::sync::{Notify, Semaphore};
 
 struct Harness {
-    _dir: TempDir,
+    dirs: (TempDir, TempDir),
     store: Store,
+    saved: Arc<SavedSettings>,
+    settings: Live<ScheduleSettings>,
     schedules: Schedules,
     /// Runs of each Schedule, by its place in `SCHEDULE_DEFAULTS`.
     runs: Arc<Vec<AtomicU32>>,
@@ -41,10 +46,15 @@ fn harness() -> Harness {
         &[bowerbird_engine::schedules::TABLES],
     )
     .unwrap();
-    harness_over(dir, store)
+    let (settings_dir, saved, settings) = started(&ScheduleSettings::default());
+    harness_over((dir, settings_dir), store, (Arc::new(saved), settings))
 }
 
-fn harness_over(dir: TempDir, store: Store) -> Harness {
+fn harness_over(
+    dirs: (TempDir, TempDir),
+    store: Store,
+    (saved, settings): (Arc<SavedSettings>, Live<ScheduleSettings>),
+) -> Harness {
     let runs: Arc<Vec<AtomicU32>> = Arc::new(
         SCHEDULE_DEFAULTS
             .iter()
@@ -81,6 +91,8 @@ fn harness_over(dir: TempDir, store: Store) -> Harness {
     let schedules = Schedules::new(
         store.clone(),
         EventBus::default(),
+        settings.clone(),
+        Arc::clone(&saved),
         works,
         Arc::new(std::collections::BTreeMap::new),
         Arc::new(move |name| {
@@ -92,8 +104,10 @@ fn harness_over(dir: TempDir, store: Store) -> Harness {
         }),
     );
     Harness {
-        _dir: dir,
+        dirs,
         store,
+        saved,
+        settings,
         schedules,
         runs,
         gate,
@@ -105,7 +119,7 @@ fn harness_over(dir: TempDir, store: Store) -> Harness {
 impl Harness {
     /// Bowerbird anew over the same store, not yet launched; it counts its own runs.
     fn restarted(self) -> Self {
-        harness_over(self._dir, self.store)
+        harness_over(self.dirs, self.store, (self.saved, self.settings))
     }
 
     async fn schedule(&self, name: ScheduleName) -> Schedule {
@@ -223,10 +237,14 @@ async fn a_run_that_waits_until_a_time_runs_then() {
         )
         .unwrap();
         let until = now + 1800;
+        let (_settings, saved, settings) = started(&ScheduleSettings::default());
+        let saved = Arc::new(saved);
         let over_the_store = || {
             Schedules::new(
                 store.clone(),
                 EventBus::default(),
+                settings.clone(),
+                Arc::clone(&saved),
                 move |_| {
                     work(move |run: Run| async move {
                         let waits = (run.started_at < until).then_some(until);
@@ -338,12 +356,14 @@ async fn a_schedule_that_waits_at_launch_starts_an_hour_after_it_at_the_soonest(
         }
 
         let h = harness();
+        let ran = date::now_seconds() - 50;
+        h.schedules.run_due_at(ran).await.unwrap();
         let id = h.schedule(name).await.id;
-        let set = h.set(&id, None, Some(Span::days(2))).await;
+        h.set(&id, None, Some(Span::days(2))).await;
         let h = h.restarted();
         h.schedules.start().await;
-        let next = h.schedule(name).await.next_run_at;
-        assert_eq!(next, set.next_run_at, "{name:?}, later");
+        let next = h.next_run(name).await;
+        assert_eq!(next, Some(ran + 2 * 86_400), "{name:?}, later");
     }
 }
 
@@ -418,6 +438,15 @@ async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
     );
 
     let logged = h.events("schedule.changed").await;
+    let changed = (h.store)
+        .call(|c| {
+            let sql =
+                "SELECT payload ->> '$.values[0].key' FROM event WHERE name = 'schedule.changed'";
+            Ok(c.query_row(sql, [], |row| row.get::<_, String>(0))?)
+        })
+        .await
+        .unwrap();
+    assert_eq!(changed, "schedules.library_scan.when");
     let at = ScheduleRef::Id(scan.id.clone());
     let set = |on, when| h.schedules.set(&at, on, Some(when), "test".into());
     let (again, change) = set(Some(true), half_hour).await.unwrap();
@@ -729,7 +758,7 @@ async fn a_stored_retention_row_is_left_alone_and_pruning_runs_at_its_default() 
     assert_eq!(h.runs_of(ScheduleName::Pruning), 1);
 }
 
-/// A Schedule stored as `needs_upgrading` is `search_again`: its id, switch and time are kept.
+/// A Schedule stored as `needs_upgrading` is `search_again`: its id is kept.
 #[tokio::test]
 async fn a_stored_needs_upgrading_row_is_search_again() {
     let h = harness();
@@ -750,16 +779,13 @@ async fn a_stored_needs_upgrading_row_is_search_again() {
         .unwrap();
     h.schedules.start().await;
     let search = h.schedule(ScheduleName::SearchAgain).await;
-    assert_eq!(
-        (search.id, search.enabled, search.when),
-        (id, false, Span::days(3))
-    );
+    assert_eq!(search.id, id);
 }
 
-/// `metadata_refresh` is fixed: `schedule_set` refuses a change, what it has is no change, and
-/// the off and the length an older build stored are not read. It then runs every hour.
+/// `metadata_refresh` is fixed: `schedule_set` refuses a change, and what it has is no change. It
+/// runs every hour.
 #[tokio::test]
-async fn a_fixed_schedule_takes_no_change_and_reads_none_stored() {
+async fn a_fixed_schedule_takes_no_change() {
     let h = harness();
     let name = ScheduleName::MetadataRefresh;
     let id = ScheduleRef::Name(name);
@@ -776,22 +802,33 @@ async fn a_fixed_schedule_takes_no_change_and_reads_none_stored() {
     let (_, change) = set(Some(true), Some(Span::hours(1))).await.unwrap();
     assert_eq!(change, None);
 
-    h.store
-        .call(|c| {
-            c.execute(
-                "UPDATE schedule SET body = json_set(body, '$.enabled', json('false'),
-                     '$.when', '7d', '$.next_run_at', NULL)
-                 WHERE name = 'metadata_refresh'",
-                [],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
     let read = h.schedule(name).await;
     assert_eq!((read.enabled, read.when), (true, Span::hours(1)));
     assert!(read.fixed);
     let next = h.next_run(name).await.unwrap();
     h.schedules.run_due_at(next).await.unwrap();
     assert_eq!(h.next_run(name).await, Some(next + 3600));
+}
+
+/// What a person set is in settings.yaml alone, and an edit of the file while Bowerbird is down
+/// counts the next run from the last one.
+#[tokio::test]
+async fn a_schedule_edited_while_down_counts_from_its_last_run() {
+    let name = ScheduleName::LibraryScan;
+    let scan = ScheduleRef::Name(name);
+    let h = harness();
+    let ran = date::now_seconds() - 1800;
+    h.schedules.run_due_at(ran).await.unwrap();
+    let set = h
+        .schedules
+        .set(&scan, None, Some(Span::hours(8)), "test".into());
+    set.await.unwrap();
+    let file = h.dirs.1.path().join(bowerbird_settings::SETTINGS_FILE);
+    let text = std::fs::read_to_string(&file).unwrap();
+    assert!(text.contains("when: 8h"), "{text}");
+    std::fs::write(&file, text.replace("when: 8h", "when: 2h")).unwrap();
+
+    let (saved, settings) = bowerbird_settings::testing::restarted(h.dirs.1.path());
+    let h = harness_over(h.dirs, h.store, (Arc::new(saved), settings));
+    assert_eq!(h.next_run(name).await, Some(ran + 2 * 3600));
 }

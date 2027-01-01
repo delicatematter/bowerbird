@@ -142,6 +142,6 @@ impl Operation for SecretRemove {
             .remove_secret(input.name, &context.caller)
             .await?;
         let config = self.0.config.clone();
-        Ok(bowerbird_core::blocking(move || config.refresh()).await??)
+        bowerbird_core::blocking(move || config.refresh()).await
     }
 }

@@ -194,7 +194,7 @@ impl AutomationForm {
 
 impl ConfigKind for Automation {
     const KEY: &'static str = "automation";
-    const FOLDER: &'static str = "automations";
+    const FILE: &'static str = "automations";
     type Id = AutomationId;
 
     /// It can mark for cleanup.

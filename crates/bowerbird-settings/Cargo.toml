@@ -22,9 +22,10 @@ tracing.workspace = true
 url.workspace = true
 
 [features]
-testing = ["dep:tempfile"]
+testing = ["dep:tempfile", "bowerbird-secrets/testing"]
 
 [dev-dependencies]
+bowerbird-secrets = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tracing-subscriber.workspace = true
 

@@ -254,6 +254,24 @@ pub struct ConfigSaved {
     pub at: String,
 }
 
+/// Who the newest update of config `file`, such as `profiles.yaml`, was by; `None` once Event
+/// Retention pruned it.
+pub fn config_updated_by(
+    connection: &Connection,
+    file: &str,
+) -> Result<Option<String>, StoreError> {
+    let by = connection
+        .query_row(
+            "SELECT json_extract(payload, '$.by') FROM event
+             WHERE name = 'config.updated' AND json_extract(payload, '$.update.file') = ?1
+             ORDER BY seq DESC LIMIT 1",
+            [file],
+            |row| row.get(0),
+        )
+        .optional()?;
+    Ok(by)
+}
+
 /// Each item of Config `kind` by id, from the newest `config.updated` Event that changed it.
 /// An item whose newest change deleted or reset it is left out, as is one whose Event Retention
 /// pruned.
@@ -510,6 +528,7 @@ mod tests {
             dismissed: None,
             titles: Vec::new(),
             kept_apart: None,
+            item: None,
         };
         [
             Event::TitleLocked {
@@ -671,6 +690,7 @@ mod tests {
             }],
             keys: Vec::new(),
             values: Vec::new(),
+            update: None,
         };
         for (id, action) in [
             ("created", ConfigAction::Create),
