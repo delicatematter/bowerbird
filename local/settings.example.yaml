@@ -1,7 +1,9 @@
-# Copy to ~/.config/bowerbird-local/state/settings.yaml. Trackers are config items in
-# state/config/; their keys are secrets, named here only (local/README.md).
+# Copy to ~/.config/bowerbird-local/state/config/settings.yaml before the first start, which
+# writes the other config files beside it (local/README.md).
+version: 1
 qbittorrent:
   url: http://qbittorrent:8080
 # MCP login needs it: an agent connects to <public_url>/mcp. Match BOWERBIRD_PORT.
 server:
+  mode: shadow
   public_url: http://127.0.0.1:7979

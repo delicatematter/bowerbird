@@ -12,15 +12,16 @@ use std::sync::Arc;
 use axum::Json;
 use axum::response::IntoResponse as _;
 use bowerbird_compare::import::{ImportInput, Importer, register};
-use bowerbird_core::id::{LibraryId, UserId};
+use bowerbird_core::id::{LibraryId, ProfileId, UserId};
 use bowerbird_core::plugin::{Container, ContainerReader, Picture, ReadFailure};
 use bowerbird_core::store::Store;
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, EventBus, Library, Nudge, OperationError, Registry,
+    CallContext, Caller, ErrorKind, EventBus, Library, Nudge, OperationError, Profile, Registry,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
 use bowerbird_library::LibraryConfig;
+use bowerbird_profiles::{Profiles, shipped_profiles};
 use serde_json::{Value, json};
 
 /// A film as Radarr names it: its folder's name and its file's size.
@@ -44,6 +45,8 @@ struct World {
     registry: Registry,
     library_config: LibraryConfig,
     libraries: tokio::sync::watch::Sender<Arc<BTreeMap<LibraryId, Library>>>,
+    profiles_config: Profiles,
+    profiles: tokio::sync::watch::Sender<Arc<BTreeMap<ProfileId, Profile>>>,
     url: String,
     /// Calls for one show's episodes.
     read_episodes: Arc<std::sync::atomic::AtomicU32>,
@@ -66,7 +69,9 @@ impl World {
         let bus = EventBus::default();
         let (libraries, read) = tokio::sync::watch::channel(Arc::new(libraries));
         let library_config = LibraryConfig::new(read);
-        let (importer, registry) = started(&store, &bus, &library_config);
+        let (profiles, read) = tokio::sync::watch::channel(Arc::new(shipped_profiles()));
+        let profiles_config = Profiles::new(read);
+        let (importer, registry) = started(&store, &bus, &library_config, &profiles_config);
         let begin = |c: &mut rusqlite::Connection| bowerbird_library::onboarding::begin(c, Some(0));
         store.call(begin).await.unwrap();
         let (films, shows) = (films.to_vec(), shows.to_vec());
@@ -87,6 +92,8 @@ impl World {
             registry,
             library_config,
             libraries,
+            profiles_config,
+            profiles,
             url,
             read_episodes,
         }
@@ -96,7 +103,12 @@ impl World {
     async fn restart(&mut self) -> Value {
         self.url = "http://127.0.0.1:9".to_owned();
         self.bus = EventBus::default();
-        (self.importer, self.registry) = started(&self.store, &self.bus, &self.library_config);
+        (self.importer, self.registry) = started(
+            &self.store,
+            &self.bus,
+            &self.library_config,
+            &self.profiles_config,
+        );
         let mut nudges = self.bus.subscribe_nudges();
         self.importer.resume().await.unwrap();
         let state = self.call("import_get", json!({})).await.unwrap();
@@ -188,12 +200,17 @@ impl ContainerReader for Pictures {
     }
 }
 
-fn started(store: &Store, bus: &EventBus, library: &LibraryConfig) -> (Importer, Registry) {
+fn started(
+    store: &Store,
+    bus: &EventBus,
+    library: &LibraryConfig,
+    profiles: &Profiles,
+) -> (Importer, Registry) {
     let importer = Importer::new(
         &HttpClient::new().unwrap(),
         store,
         bus,
-        &bowerbird_profiles::Profiles::shipped(),
+        profiles,
         library,
         Arc::new(Pictures),
     );
@@ -690,6 +707,32 @@ async fn with_no_media_path_titles_come_first_and_their_files_once_there_is_one(
         assert_eq!(state["waits_for_path"], json!(false));
         assert_eq!((world.titles().await, wants(&world).await), (3, 3));
     }
+}
+
+/// A Profile deleted or renamed while an import waits is on no Title it brings in.
+#[tokio::test]
+async fn an_import_puts_no_title_on_a_profile_that_is_gone() {
+    let world = World::new(&[HEAT, RONIN], &[("Andor", 8)]).await;
+    let saved = world.libraries.send_replace(Arc::default());
+    world.import().await;
+    let mut shipped = shipped_profiles().into_values();
+    let mine = BTreeMap::from([(ProfileId::new("mine"), shipped.next().unwrap())]);
+    world.profiles.send_replace(Arc::new(mine));
+    world.libraries.send_replace(saved);
+    world.put("movies", &[HEAT, RONIN]);
+    let confirmed = json!({
+        "radarr_root_folders": {"/data/movies": "movies"},
+        "sonarr_root_folders": {"/data/tv": "tv"},
+    });
+    world.settled("import_run", confirmed).await;
+    assert_eq!(world.titles().await, 3);
+    let profiles = |c: &mut rusqlite::Connection| {
+        let mut read =
+            c.prepare("SELECT DISTINCT json_extract(body, '$.profile_id') FROM title")?;
+        let rows = read.query_map([], |row| row.get::<_, String>(0))?;
+        Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    };
+    assert_eq!(world.store.call(profiles).await.unwrap(), ["mine"]);
 }
 
 /// Sonarr connected after Radarr's part was read and waits: both come in, and each one's Tag

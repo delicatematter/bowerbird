@@ -206,12 +206,12 @@ async fn an_add_by_its_ids_fires_title_identified_once() {
             });
             let tell = serde_json::from_value(json!({
                 "name": "Tell", "triggers": ["title.identified"],
-                "form": {"webhook": true}, "webhook": {"url": "https://one.example/"},
+                "actions": {"webhook_send": true}, "webhook": {"url": "https://one.example/"},
             }));
             let tell: bowerbird_automations::Automation = tell.unwrap();
             let id = bowerbird_core::id::AutomationId::new("one");
             (rig.store)
-                .call(move |c| bowerbird_wants::automation::write(c, &id, &tell))
+                .call(move |c| bowerbird_wants::testing::save_automation(c, &id, &tell))
                 .await
                 .unwrap();
             let mut input = json!({"kind": "film", "name": "Dune", "year": 2021,

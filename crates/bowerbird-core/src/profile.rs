@@ -181,62 +181,13 @@ impl Profile {
     }
 }
 
-/// A Profile item as older builds wrote it, in the shape this one reads:
-/// `tolerance_percent: 10` as `tolerance: 10%` and a Level's `min_gb_per_hour: 1.8` (and `max_`, `target_`) as
-/// `min: 1.8GB/h`, to the byte, so it judges as it did. A target past the max, once how to ask
-/// for the largest, goes: no target asks for the same. A Level's
-/// `compression` goes. `None` when nothing is old, or an old key's value is not a number 0 or more, which Config then refuses by its key.
-pub fn rewrite_older(item: &serde_json::Value) -> Option<serde_json::Value> {
-    let mut item = item.clone();
-    let map = item.as_object_mut()?;
-    let mut rewrote = false;
-    if let Some(percent) = map.remove("tolerance_percent") {
-        let percent = percent.as_f64().and_then(Percent::new)?;
-        map.insert("tolerance".to_owned(), percent.to_string().into());
-        rewrote = true;
-    }
-    for level in map
-        .get_mut("levels")
-        .and_then(serde_json::Value::as_array_mut)
-        .into_iter()
-        .flatten()
-    {
-        let Some(level) = level.as_object_mut() else {
-            continue;
-        };
-        for (old, new) in [
-            ("min_gb_per_hour", "min"),
-            ("max_gb_per_hour", "max"),
-            ("target_gb_per_hour", "target"),
-        ] {
-            if let Some(gb) = level.remove(old) {
-                let rate = gb.as_f64().and_then(Rate::from_gb_per_hour)?;
-                level.insert(new.to_owned(), rate.to_string().into());
-                rewrote = true;
-            }
-        }
-        rewrote |= level.remove("compression").is_some();
-        let rate = |end: &str| serde_json::from_value::<Rate>(level.get(end)?.clone()).ok();
-        if let (Some(target), Some(max)) = (rate("target"), rate("max"))
-            && target.bytes() > max.bytes()
-        {
-            level.remove("target");
-            rewrote = true;
-        }
-    }
-    rewrote.then_some(item)
-}
-
 impl ConfigKind for Profile {
     const KEY: &'static str = "profile";
-    const FOLDER: &'static str = "profiles";
+    const FILE: &'static str = "profiles";
     type Id = ProfileId;
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
-        if self.levels.is_empty() {
-            errors.push(ValidationError::new("levels", "at least one level"));
-        }
         if self.tolerance.is_some_and(|t| t.value() >= 100.0) {
             errors.push(ValidationError::new(
                 "tolerance",
@@ -291,7 +242,7 @@ mod tests {
 
     #[test]
     fn levels_need_sane_numbers() {
-        assert_eq!(fields(json!({ "levels": [] })), ["levels"]);
+        assert_eq!(fields(json!({ "levels": [] })), [""; 0]);
         assert_eq!(
             fields(json!({ "levels": [
                 { "resolution": "2160p", "min": "10GB/h", "max": "30GB/h" },
@@ -345,51 +296,6 @@ mod tests {
                 .collect();
             assert_eq!(fields(json!({ "levels": [level] })), expected, "{level}");
         }
-    }
-
-    #[test]
-    fn an_older_profile_reads_in_this_shape() {
-        let rewrite = |item| rewrite_older(&item);
-        assert_eq!(
-            rewrite(json!({"tolerance_percent": 12.5, "levels": [
-                {"resolution": "1080p", "min_gb_per_hour": 0.7, "max_gb_per_hour": 10,
-                 "target_gb_per_hour": 2.22},
-                {"resolution": "any"},
-            ]})),
-            Some(json!({"tolerance": "12.5%", "levels": [
-                {"resolution": "1080p", "min": "700MB/h", "max": "10GB/h", "target": "2.22GB/h"},
-                {"resolution": "any"},
-            ]}))
-        );
-        assert_eq!(
-            rewrite(json!({"levels": [
-                {"resolution": "any", "max": "200GB/h", "target": "1TB/h"},
-                {"resolution": "sd", "max": "2GB/h", "target": "2GB/h"},
-            ]})),
-            Some(json!({"levels": [
-                {"resolution": "any", "max": "200GB/h"},
-                {"resolution": "sd", "max": "2GB/h", "target": "2GB/h"},
-            ]})),
-            "a target past the max asked for the largest"
-        );
-        assert_eq!(
-            rewrite(json!({"levels": [
-                {"resolution": "2160p", "compression": "lossless", "min": "20GB/h"},
-                {"resolution": "2160p", "compression": "compressed", "min": "3GB/h"},
-                {"resolution": "1080p", "min": "7GB/h"},
-            ]})),
-            Some(json!({"levels": [
-                {"resolution": "2160p", "min": "20GB/h"},
-                {"resolution": "2160p", "min": "3GB/h"},
-                {"resolution": "1080p", "min": "7GB/h"},
-            ]}))
-        );
-        assert_eq!(rewrite(json!({"tolerance": "10%"})), None);
-        assert_eq!(rewrite(json!({"tolerance_percent": -2})), None);
-        assert_eq!(
-            rewrite(json!({"levels": [{"resolution": "any", "min_gb_per_hour": -1}]})),
-            None
-        );
     }
 
     #[test]

@@ -1,3 +1,0 @@
-# What setup adds under the Profile of this name when asked to: every size of 1080p, remux or not.
-levels:
-  - {resolution: 1080p, min: 800MB/h, max: 30GB/h, target: 20GB/h}

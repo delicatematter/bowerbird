@@ -846,7 +846,7 @@ impl Life {
         self.store
             .call(move |c| {
                 let id = bowerbird_core::id::AutomationId::new(id);
-                bowerbird_wants::automation::write(c, &id, &automation)
+                bowerbird_wants::testing::save_automation(c, &id, &automation)
             })
             .await
             .unwrap();

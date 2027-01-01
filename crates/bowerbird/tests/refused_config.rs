@@ -15,7 +15,8 @@ use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{Caller, EventBus};
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::config::{Change, Config};
+use bowerbird_settings::config::{Change, Config, ConfigFiles, KindFile};
+use bowerbird_settings::testing::{remove_item, write_item};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -45,12 +46,16 @@ impl io::Write for Log {
 fn config(dir: &Path, store: &Store) -> Config {
     let secrets = Secrets::open(&dir.join("key"), &dir.join("secrets")).unwrap();
     let config_dir = dir.join("config");
-    let mut config = Config::new(
-        config_dir.clone(),
-        store.clone(),
-        EventBus::default(),
-        secrets,
-    );
+    let kinds = vec![
+        KindFile::of::<bowerbird_core::Profile>(&[], &[]),
+        KindFile::of::<bowerbird_core::Library>(&[], &[]),
+        KindFile::of::<bowerbird_indexers::Adapter>(&[], bowerbird_indexers::SHIPPED),
+        KindFile::of::<bowerbird_indexers::Tracker>(&[], &[]),
+        KindFile::of::<bowerbird::events::JellyfinSink>(&[], &[]),
+    ];
+    let files = ConfigFiles::new(config_dir.clone(), kinds);
+    files.write_missing().unwrap();
+    let mut config = Config::new(files, store.clone(), EventBus::default(), secrets);
     let own_folders =
         bowerbird_library::OwnFolders::state(dir).with("the config folder", config_dir);
     config.kind::<bowerbird_core::Profile>().unwrap();
@@ -198,7 +203,7 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
     ]
 }
 
-fn folder(kind: &str) -> &'static str {
+fn file(kind: &str) -> &'static str {
     match kind {
         "profile" => "profiles",
         "library" => "library",
@@ -229,19 +234,22 @@ async fn a_refused_items_typed_value_is_never_shown_back() {
         let store = Store::open(dir.path().join("bowerbird.db"), &[]).unwrap();
 
         // At load: the file on disk.
-        let file = dir.path().join("config").join(folder(kind));
-        fs::create_dir_all(&file).unwrap();
-        fs::write(file.join(format!("{id}.yaml")), &text).unwrap();
+        write_item(dir.path(), file(kind), id, &text);
         let config = config(dir.path(), &store);
         let listed = config.list(Some(kind)).unwrap();
-        let errors = &listed[0].items[0].errors;
+        let item = listed[0]
+            .items
+            .iter()
+            .find(|item| item.id.as_str() == id)
+            .unwrap();
+        let errors = &item.errors;
         assert!(!errors.is_empty(), "{kind} loaded:\n{text}");
         let answered = serde_json::to_string(&listed).unwrap();
         assert!(!answered.contains(TYPED), "{text}\n{answered}");
         assert!(!answered.contains(NUMBER), "{text}\n{answered}");
 
         // At save: the same item through the operation's path.
-        fs::remove_file(file.join(format!("{id}.yaml"))).unwrap();
+        remove_item(dir.path(), file(kind), id);
         let item: Value = serde_saphyr::from_str(&text).unwrap();
         let refused = config
             .save(

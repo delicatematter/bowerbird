@@ -175,14 +175,13 @@ One rule for a release and a held file keeps their scores comparable.
 **Because:** a film added by name alone should get the best on offer, and a person who asked for "any" did not ask for upgrades. A release of unknown size is refused, as under any level with a range.
 **Revisit if:** people expect `any` to upgrade, or releases without a size are common.
 
-### Setup saves the shipped profiles once; then each is a profile like any other
-**Chose:** the shipped profiles are YAML in the binary. The first start writes them into `config/profiles/`, then a `.set-up` mark there. No later start reads them. `profile_list` serves them as `shipped`, for Add profile to start from.
+### A new install has the shipped profiles; then each is a profile like any other
+**Chose:** the shipped profiles are YAML in the binary, written into `config/profiles.yaml` on a new install. A release improves one by [a patch](config.md#an-update-compares-each-field-with-what-was-shipped), which leaves what a person edited. `profile_list` serves them as `shipped`, for Add profile to start from. No title is searched again because of an update.
 **Over:** profiles that live in the binary with a config item over one of the same id; writing any that is missing at each start; a Reset to the shipped numbers.
-**Because:** a profile that lives in the binary can be neither renamed nor removed. Without the mark a removed one would come back. A Reset would need the shipped numbers served for some profiles and not others.
-**Revisit if:** people ask for the shipped numbers back, or an improved one should reach installs already set up.
+**Because:** a profile that lives in the binary can be neither renamed nor removed. One missing from the file was removed by a person. A Reset would need the shipped numbers served for some profiles and not others.
 
 ### A shipped profile also takes the resolution below
-**Chose:** the first start writes each profile with its own level and the levels in `profiles/lower/` under it. Setup asks nothing about it: a person edits levels in the tuner. In GB/h, min, target and max:
+**Chose:** each shipped profile but `any` has the levels below under its own. Setup asks nothing about it: a person edits levels in the tuner. In GB/h, min, target and max:
 
 | Profile | Gets |
 |---|---|
@@ -194,17 +193,6 @@ One rule for a release and a held file keeps their scores comparable.
 **Over:** a setup step that asks about each profile.
 **Because:** setup asks for as little as it can. A new person has something to watch sooner, and it is replaced once the better one is out. Under a 2160p profile, a large 1080p copy is worth more than a small one, so 1080p aims at the target and max of `1080p-lossless`. Under `2160p-compressed` it starts from the min of `1080p-compressed`. The 720p min and target are the 5th percentile and the median of 5,190 real 720p releases, 0.56 and 1.65 GB/h. 95% are under 4.1, so the max of 6 leaves out few.
 **Revisit if:** many people take the lower levels off.
-
-### An older install is set up at its first start
-**Chose:** an install with a user, a title or a saved profile is older. What is saved stays as written.
-- `4k-web`, `4k-bluray`, `1080p-web`, `1080p-bluray` and `any`, which older builds held, are added when not saved yet. The new names are not: Add profile offers them, and Organize moves titles.
-- `1080p` becomes `1080p-web`: its file, every title, user and queued task on it, and the library. When a `1080p-web` is saved already, nothing moves.
-- `1080p` in that case, and `4k` always, is written as it was if a title, a user's default or the library names it.
-- The mark is written last and every step can run twice, so the next start finishes one that crashed.
-
-**Over:** moving titles on `4k` to the nearest profile; dropping `4k` where it is used; saving the new names beside the old, or moving `4k-web` to `2160p-compressed`.
-**Because:** another profile would change what a title downloads, and a title on a missing one fails at `decide`.
-**Revisit if:** no install of an older build is left.
 
 ## Explaining a verdict
 

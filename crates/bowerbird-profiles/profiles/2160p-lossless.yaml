@@ -1,3 +1,5 @@
 # Sized in docs/architecture/rules.md, The shipped Levels.
 levels:
   - {resolution: 2160p, min: 20GB/h, max: 70GB/h, target: 40GB/h, prefer_hdr: true}
+  - {resolution: 2160p, min: 3GB/h, max: 23GB/h, target: 9GB/h, prefer_hdr: true}
+  - {resolution: 1080p, min: 7GB/h, max: 30GB/h, target: 20GB/h}

@@ -129,41 +129,6 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     );
 }
 
-/// A misspelled `server.mode`, read as unset, would start Active. Each key a Config
-/// file holds and no field names refuses too.
-#[tokio::test]
-async fn an_old_name_refuses_the_start_and_is_not_ignored() {
-    let refused = |file: &str, text: &str| {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let path = dir.path().join("state").join(file);
-        std::fs::create_dir_all(path.parent().expect("a folder")).expect("folder");
-        std::fs::write(&path, text).expect("written");
-        match crate::try_app_in(dir.path(), crate::SourceConstants::default()) {
-            Ok(_) => panic!("{text} started"),
-            Err(error) => {
-                let error = format!("{error:#}");
-                let path = path.display().to_string();
-                assert!(error.contains(&path), "{path} named in: {error}");
-                error.replace(&path, "FILE")
-            }
-        }
-    };
-    assert_eq!(
-        refused("settings.yaml", "sever:\n  mode: shadow\n"),
-        "file FILE: unknown key `sever.mode`, did you mean `server.mode`?"
-    );
-    assert_eq!(
-        refused("settings.yaml", "downloads:\n  give_up_after_minutes: 90\n"),
-        "file FILE: unknown key `downloads.give_up_after_minutes`"
-    );
-    let tracker = "adapter: example-form\nurl: https://tracker.example/\nremove_seeded:\n  \
-                   enabled: true\n  ration: 2\n";
-    assert_eq!(
-        refused("config/trackers/old.yaml", tracker),
-        "file FILE: unknown key `remove_seeded.ration`, did you mean `remove_seeded.ratio`?"
-    );
-}
-
 /// Reset on a key settings.yaml set once wrote null over it from a second file and turned
 /// the download client off: with one file a reset removes the key and leaves the rest.
 #[tokio::test]
@@ -173,12 +138,8 @@ async fn a_reset_removes_its_key_from_settings_yaml_and_keeps_the_others() {
         .path()
         .join("state")
         .join(bowerbird_settings::SETTINGS_FILE);
-    std::fs::create_dir_all(dir.path().join("state")).expect("state folder");
-    std::fs::write(
-        &file,
-        "qbittorrent:\n  url: http://127.0.0.1:1\n  username: admin\n",
-    )
-    .expect("settings.yaml written");
+    let text = "qbittorrent:\n  url: http://127.0.0.1:1\n  username: admin\n";
+    crate::testing::write_settings(dir.path(), text);
     let app = start(dir.path());
     let answer = call(
         &app,
@@ -192,16 +153,6 @@ async fn a_reset_removes_its_key_from_settings_yaml_and_keeps_the_others() {
     assert!(
         !text.contains("username") && !text.contains("null"),
         "{text}"
-    );
-    let names: Vec<_> = std::fs::read_dir(dir.path().join("state"))
-        .expect("state folder")
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| name.ends_with(".yaml"))
-        .collect();
-    assert_eq!(
-        names,
-        [bowerbird_settings::SETTINGS_FILE],
-        "one settings file"
     );
 
     drop(app);
@@ -308,7 +259,7 @@ async fn an_empty_tracker_field_is_refused_as_required() {
 
 /// Saves an Automation that makes each genre a Tag.
 async fn tag_genres(app: &crate::App) {
-    let item = json!({"name": "Genres", "triggers": ["title.metadata_refreshed"], "form": {"add_facts": ["genre"]}});
+    let item = json!({"name": "Genres", "triggers": ["title.metadata_refreshed"], "actions": {"tag_add_facts": ["genre"]}});
     let save = json!({"config": [{"kind": "automation", "id": "genres", "item": item}]});
     let saved = call(app, "settings_save", save).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
@@ -359,70 +310,6 @@ async fn moving_a_media_path_up_changes_where_a_title_goes() {
         "{looked}"
     );
     assert_eq!(choice["tags"], json!(["science-fiction"]));
-}
-
-/// A Library stored with its two defaults named, as builds before saved it: they load as the last
-/// of their Kind, so a rule stored below one takes its films. The next save writes it so.
-#[tokio::test]
-async fn the_two_defaults_an_older_build_stored_load_as_the_last_and_are_gone_at_the_next_save() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let folder = |name: &str| {
-        let path = dir.path().join(name);
-        std::fs::create_dir_all(&path).expect("folder");
-        path
-    };
-    let library = json!({
-        "media_paths": [
-            {"id": "movies", "path": folder("movies")},
-            {"id": "scifi", "path": folder("scifi"), "download_folder": crate::testing::DOWNLOADS,
-                "placement": [{"kind": "film", "tags": ["science-fiction"]}]},
-        ],
-        "default_for_films": "movies", "default_for_shows": "movies",
-    });
-    // JSON is YAML.
-    let file = dir.path().join("state/config/library/library.yaml");
-    std::fs::create_dir_all(file.parent().expect("folder")).expect("config folder");
-    std::fs::write(&file, library.to_string()).expect("library.yaml");
-    let (_relay, sources) = crate::relay_source::project_relay().await;
-    let app = crate::app_with_sources(dir.path(), sources);
-
-    let listed = call(&app, "media_path_list", json!({})).await;
-    let order: Vec<(&Value, &Value)> = listed["media_paths"]
-        .as_array()
-        .expect("media paths")
-        .iter()
-        .map(|m| (&m["media_path_id"], &m["default_for"]))
-        .collect();
-    assert_eq!(
-        order,
-        [
-            (&json!("scifi"), &json!([])),
-            (&json!("movies"), &json!(["film", "show"])),
-        ],
-        "{listed}"
-    );
-    tag_genres(&app).await;
-    let lookup = json!({"kind": "film", "tmdb_id": 9300001});
-    let looked = call(&app, "metadata_lookup", lookup).await;
-    let choice = &looked["media_path_choice"];
-    assert_eq!(
-        (&choice["media_path_id"], &choice["reason"]),
-        (&json!("scifi"), &json!("rule")),
-        "{looked}"
-    );
-
-    let config = call(&app, "config_list", json!({"kind": "library"})).await;
-    let mut item = config["kinds"][0]["items"][0]["item"].clone();
-    item["media_paths"][0]["path"] = json!(folder("scifi-films"));
-    let save = json!({"config": [{"kind": "library", "id": "library", "item": item}]});
-    let saved = call(&app, "settings_save", save).await;
-    assert_eq!(saved["errors"], json!([]), "{saved}");
-    let written = std::fs::read_to_string(&file).expect("library.yaml");
-    let at = |id: &str| written.find(&format!("id: {id}")).expect("listed");
-    assert!(at("scifi") < at("movies"), "{written}");
-    for old in ["default_for", "placement"] {
-        assert!(!written.contains(old), "{written}");
-    }
 }
 
 /// `(field, message)` of each error a save answered.
@@ -588,20 +475,18 @@ async fn a_library_that_takes_no_shows_loads_with_a_hard_error_naming_them() {
     let dir = tempfile::tempdir().expect("temp dir");
     let films = dir.path().join("films");
     std::fs::create_dir_all(&films).expect("folder");
-    let config = dir.path().join("state/config/library");
-    std::fs::create_dir_all(&config).expect("config folder");
     let more = dir.path().join("more");
     std::fs::create_dir_all(&more).expect("folder");
     let entry = |id: &str, path: &Path| {
         let path = path.display();
-        format!("  - id: {id}\n    path: {path}\n    placement: [{{kind: film}}]\n")
+        format!("  - id: {id}\n    path: {path}\n    films: true\n")
     };
     let yaml = format!(
         "media_paths:\n{}{}",
         entry("films", &films),
         entry("more", &more)
     );
-    std::fs::write(config.join("library.yaml"), yaml).expect("library.yaml");
+    hand_written(dir.path(), "library", "library", &yaml);
     let app = start(dir.path());
 
     let info = call(&app, "system_info", json!({})).await;
@@ -734,9 +619,7 @@ const DNS_NAME: &str = "https://bowerbird.example.com";
 
 /// Bowerbird started on `text` as its settings file.
 fn started_on(dir: &Path, text: &str) -> anyhow::Result<crate::App> {
-    let state = dir.join("state");
-    std::fs::create_dir_all(&state).expect("state folder");
-    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), text).expect("settings.yaml");
+    crate::testing::write_settings(dir, text);
     crate::try_app_in(dir, crate::SourceConstants::default())
 }
 
@@ -845,10 +728,9 @@ async fn https_cannot_be_turned_on_without_the_dns_name() {
 }
 
 /// Config written by hand, as a save refuses one naming an unset Secret.
-fn hand_written(dir: &Path, folder: &str, id: &str, text: &str) {
-    let folder = dir.join("state/config").join(folder);
-    std::fs::create_dir_all(&folder).expect("config folder");
-    std::fs::write(folder.join(format!("{id}.yaml")), text).expect("config file");
+fn hand_written(dir: &Path, file: &str, id: &str, text: &str) {
+    crate::testing::new_install(dir);
+    bowerbird_settings::testing::write_item(&dir.join("state"), file, id, text);
 }
 
 /// A Secret's value typed where its name goes, which a TMDB v3 key fits, is refused in a
@@ -1474,6 +1356,35 @@ async fn a_used_adapter_cannot_be_removed() {
     );
 }
 
+/// So is that of a Tracker a wrong value turned off, which no start without its Adapter takes.
+#[tokio::test]
+async fn the_adapter_of_a_tracker_with_a_wrong_value_cannot_be_removed() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let saved = json!([{"kind": "adapter", "id": "example", "item": adapter("Example")}]);
+    call(&app, "settings_save", json!({"config": saved})).await;
+    drop(app);
+    let tracker = "{name: Site, adapter: example, url: 'http://127.0.0.1:1/', pages_per_search: 0}";
+    bowerbird_settings::testing::write_item(&dir.path().join("state"), "trackers", "off", tracker);
+
+    let app = start(dir.path());
+    let listed = call(&app, "tracker_list", json!({})).await;
+    assert!(
+        !listed.to_string().contains("127.0.0.1"),
+        "it is off: {listed}"
+    );
+    let removed = json!([{"kind": "adapter", "id": "example", "item": null}]);
+    let answer = call(&app, "settings_save", json!({"config": removed})).await;
+    assert_eq!(
+        answer["errors"],
+        json!([{"kind": "tracker", "id": "off", "field": "adapter",
+            "message": "uses example, which this save removes"}]),
+        "{answer}"
+    );
+    drop(app);
+    start(dir.path());
+}
+
 /// An Adapter whose `parse` gives `listings` Listings on any page.
 fn giving(listings: usize) -> Value {
     let listing = "#{ name: \"Lantern.Harbor.2022.1080p.WEB-DL-GRP\", \
@@ -1844,6 +1755,13 @@ async fn a_shipped_adapter_is_placed_once_then_edited_removed_and_put_back() {
     let shipped_fixtures = fixtures(&app, "example-token").await;
     assert!(shipped_fixtures > 5);
 
+    // The page tells by this whether Restore default changes the item or only its fixtures.
+    let held = call(&app, "config_list", json!({"kind": "adapter"})).await;
+    for one in held["kinds"][0]["items"].as_array().expect("items") {
+        let contract = call(&app, "adapter_contract", json!({"shipped": one["id"]})).await;
+        assert_eq!(contract["shipped_item"], one["item"]);
+    }
+
     let save = async |app: &crate::App, id: &str, item: Value| {
         let change = json!({"kind": "adapter", "id": id, "item": item});
         let answer = call(app, "settings_save", json!({"config": [change]})).await;
@@ -1877,65 +1795,78 @@ async fn a_shipped_adapter_is_placed_once_then_edited_removed_and_put_back() {
     assert_eq!(fixtures(&app, "example-token").await, shipped_fixtures);
 }
 
-/// An install set up before Bowerbird shipped an Adapter gets it at the next start, with its
-/// fixtures. What the person changed stays.
+/// BEHAVIORS 3.31: a site that changed its answers is fixed by an edit, once the shipped
+/// fixtures it fails are removed. The shipped Adapter put back has them again.
 #[tokio::test]
-async fn an_adapter_shipped_later_is_placed_at_the_next_start() {
+async fn an_edited_shipped_adapter_is_checked_on_its_fixtures_until_they_are_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let changes = json!({"config": [
-        {"kind": "adapter", "id": "example-form", "item": adapter("My Form")},
-        {"kind": "adapter", "id": "btn", "item": null},
-    ]});
-    let answer = call(&app, "settings_save", changes).await;
-    assert_eq!(answer["errors"], json!([]), "{answer}");
-    drop(app);
-    let list = dir.path().join("state/config/adapters/.placed");
-    let placed = std::fs::read_to_string(&list).expect("the ids placed");
-    std::fs::write(&list, placed.replace("btn\n", "")).expect("an older build's list");
+    let id = "example-token";
+    let contract = call(&app, "adapter_contract", json!({"shipped": id})).await;
+    let shipped = contract["shipped_item"].clone();
+    let tracker = json!({"kind": "tracker", "id": "harbor", "item": {
+        "name": "Harbor", "adapter": id, "url": "http://127.0.0.1:1/",
+        "username": "tracker.harbor.username", "password": "tracker.harbor.password",
+    }});
+    let secrets = json!({"tracker.harbor.username": "robin", "tracker.harbor.password": "x"});
+    let save = json!({"config": [tracker], "secrets": secrets});
+    let on = call(&app, "settings_save", save).await;
+    assert_eq!(on["errors"], json!([]), "{on}");
+    let fixtures = async || {
+        let listed = call(&app, "adapter_fixture_list", json!({"adapter": id})).await;
+        let fixtures = listed["fixtures"].as_array().expect("fixtures").iter();
+        fixtures.map(|one| one["name"].clone()).collect::<Vec<_>>()
+    };
+    let names = fixtures().await;
+    assert!(!names.is_empty());
 
-    let app = start(dir.path());
-    let listed = adapters_by_id(&app).await;
-    assert_eq!(listed["btn"]["differs_from_shipped"], false);
-    assert_eq!(listed["example-form"]["name"], "My Form");
-    let kept = call(&app, "adapter_fixture_list", json!({"adapter": "btn"})).await;
-    assert!(!kept["fixtures"].as_array().expect("fixtures").is_empty());
+    let mut edited = shipped.clone();
+    let source = shipped["source"].as_str().expect("a source");
+    let source = source.replace("fn parse(", "fn parse_before(");
+    edited["source"] = format!("{source}\nfn parse(input) {{ #{{ listings: [] }} }}\n").into();
+    let save = json!({"config": [{"kind": "adapter", "id": id, "item": edited}]});
+    let refused = call(&app, "settings_save", save.clone()).await;
+    let at = refused["errors"][0]["problems"][0]["at"].as_str();
+    assert!(at.is_some_and(|at| at.starts_with("fixture ")), "{refused}");
+    assert_eq!(fixtures().await, names);
+    for name in &names {
+        let fixture = json!({"adapter": id, "name": name});
+        call(&app, "adapter_fixture_remove", fixture).await;
+    }
+    let saved = call(&app, "settings_save", save).await;
+    assert_eq!(saved["errors"], json!([]), "{saved}");
+    assert!(fixtures().await.is_empty());
+
+    let back = json!({"config": [{"kind": "adapter", "id": id, "item": shipped}]});
+    call(&app, "settings_save", back.clone()).await;
+    assert_eq!(fixtures().await, names);
+
+    // One removed and nothing edited: the same save brings it back.
+    let fixture = json!({"adapter": id, "name": names[0]});
+    call(&app, "adapter_fixture_remove", fixture).await;
+    let differs = async || adapters_by_id(&app).await[id]["differs_from_shipped"].clone();
+    assert_eq!(differs().await, true);
+    call(&app, "settings_save", back).await;
+    assert_eq!(fixtures().await, names);
+    assert_eq!(differs().await, false);
 }
 
-/// An Adapter a person saved under an id Bowerbird ships, before or after it did, is the one
-/// used, with no Hard error; removed, the shipped one does not take its place.
+/// A person's own text of a shipped Adapter is the one used, with no Warning, and one they
+/// deleted stays deleted.
 #[tokio::test]
-async fn an_adapter_already_under_a_shipped_id_is_left_alone() {
+async fn an_edited_or_deleted_shipped_adapter_stays_so() {
     let dir = tempfile::tempdir().expect("temp dir");
     let text = adapter("My Form").to_string();
     hand_written(dir.path(), "adapters", "example-form", &text);
-    // An older build wrote this key into a copy.
-    let mut copy = adapter("My Copy");
-    copy["based_on"] = json!({"id": "example-key", "hash": "0123abcd"});
-    hand_written(dir.path(), "adapters", "form-copy", &copy.to_string());
     let app = start(dir.path());
-    assert_eq!(hard_errors(&app).await, Vec::<String>::new());
+    let warnings = call(&app, "warning_list", json!({})).await;
+    assert_eq!(warnings["items"], json!([]), "{warnings}");
     let listed = adapters_by_id(&app).await;
     assert_eq!(listed["example-form"]["name"], "My Form");
-    assert_eq!(listed["form-copy"]["name"], "My Copy");
-    assert!(listed.contains_key("example-key"), "the others are placed");
-    let file = dir.path().join("state/config/adapters/example-form.yaml");
-    assert_eq!(std::fs::read_to_string(file).expect("the file"), text);
-
-    let configured = call(&app, "config_list", json!({"kind": "adapter"})).await;
-    let mut item = (configured["kinds"][0]["items"]
-        .as_array()
-        .expect("items")
-        .iter())
-    .find(|item| item["id"] == "example-form")
-    .expect("listed")["item"]
-        .clone();
-    item["name"] = json!("Edited");
-    for item in [item, Value::Null] {
-        let change = json!({"kind": "adapter", "id": "example-form", "item": item});
-        let answer = call(&app, "settings_save", json!({"config": [change]})).await;
-        assert_eq!(answer["errors"], json!([]), "{answer}");
-    }
+    assert!(listed.contains_key("example-key"), "the others stay");
+    let gone = json!({"kind": "adapter", "id": "example-form", "item": null});
+    let answer = call(&app, "settings_save", json!({"config": [gone]})).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
     drop(app);
     let app = start(dir.path());
     assert!(!adapters_by_id(&app).await.contains_key("example-form"));
@@ -2054,6 +1985,76 @@ async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
     let answer = save(Value::Null).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     assert_eq!(answer["config"][0]["action"], "delete", "{answer}");
+}
+
+/// The Schedules page sends each edited Schedule on its own, all at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn schedules_saved_at_once_are_all_kept() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let names = [
+        "enumerate",
+        "library_scan",
+        "search_again",
+        "stuck_downloads",
+    ];
+    for when in ["3d", "4d", "5d"] {
+        let set = |name| json!({"schedule_id": name, "when": when});
+        futures::future::join_all(names.map(|name| call(&app, "schedule_set", set(name)))).await;
+        let view = call(&app, "settings_get", json!({})).await;
+        for name in names {
+            let saved = &view["values"]["schedules"][name]["when"];
+            assert_eq!(saved, when, "{name}: {view}");
+        }
+    }
+}
+
+/// Import of an automation's file plans a save, and shows the refusals that start so.
+#[tokio::test]
+async fn a_plan_refuses_an_automations_unknown_key() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let item = json!({"name": "Odd", "triggers": ["title.identified"], "conditionz": [],
+        "actions": {"tag_ad": ["x"]}});
+    let change = json!({"kind": "automation", "id": "import", "item": item});
+    let save = json!({"config": [change], "plan": true});
+    let refused = refusals(&call(&app, "settings_save", save).await);
+    for (key, like) in [
+        ("conditionz", "conditions"),
+        ("actions.tag_ad", "actions.tag_add"),
+    ] {
+        let message = format!("unknown key, did you mean `{like}`?");
+        assert!(refused.contains(&(key.to_owned(), message)), "{refused:?}");
+    }
+}
+
+/// A removed Title holds on to no Profile, so its own can be gone once it is asked for again.
+#[tokio::test]
+async fn a_removed_title_asked_for_again_is_on_a_profile_that_exists() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = crate::onboarding_steps::app_with_a_media_path(dir.path()).await;
+    let save = async |item: Value| {
+        let change = json!({"kind": "profile", "id": "gone", "item": item});
+        let answer = call(&app, "settings_save", json!({"config": [change]})).await;
+        assert_eq!(answer["errors"], json!([]), "{answer}");
+    };
+    save(json!({"levels": [{"resolution": "1080p"}]})).await;
+    let film = json!({"kind": "film", "name": "A Film", "year": 2001});
+    let mut first = film.clone();
+    first["profile_id"] = json!("gone");
+    let title = call(&app, "title_create", first).await["title"].take();
+    call(&app, "title_delete", json!({"title_id": title["id"]})).await;
+    save(Value::Null).await;
+
+    let again = call(&app, "title_create", film).await;
+    assert_eq!(again["title"]["id"], title["id"], "{again}");
+    let listed = call(&app, "profile_list", json!({})).await;
+    assert_eq!(
+        again["title"]["profile_id"], listed["new_want_profile_id"],
+        "{again}"
+    );
+    drop(app);
+    start(dir.path());
 }
 
 /// A renamed Profile keeps its Titles and stays the caller's default, through a restart.
@@ -2257,10 +2258,7 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             ),
         ] {
             let dir = tempfile::tempdir().expect("temp dir");
-            let state = dir.path().join("state");
-            std::fs::create_dir_all(&state).expect("state folder");
-            std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), yaml)
-                .expect("settings.yaml");
+            crate::testing::write_settings(dir.path(), &yaml);
             let error = match crate::try_app_in(dir.path(), crate::SourceConstants::default()) {
                 Ok(_) => panic!("{key} started"),
                 Err(error) => format!("{error:#}"),
@@ -2327,30 +2325,6 @@ async fn no_setting_or_config_key_ends_in_a_unit() {
         })
         .collect();
     assert!(with_unit.is_empty(), "{with_unit:?}");
-}
-
-/// A Profile an older build wrote with `tolerance_percent` and a Level's
-/// `min_gb_per_hour` loads meaning the same.
-#[tokio::test]
-async fn an_old_profile_loads_meaning_the_same() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    hand_written(
-        dir.path(),
-        "profiles",
-        "old",
-        "levels:\n- resolution: 1080p\n  min_gb_per_hour: 0.7\n  target_gb_per_hour: 4\n\
-         tolerance_percent: 15\n",
-    );
-    let app = start(dir.path());
-    let listed = call(&app, "config_list", json!({"kind": "profile"})).await;
-    let items = listed["kinds"][0]["items"].as_array().expect("items");
-    let item = (items.iter().find(|item| item["id"] == "old")).expect("old listed");
-    assert_eq!(item["errors"], json!([]), "{listed}");
-    assert_eq!(item["item"]["tolerance"], "15%", "{listed}");
-    assert_eq!(
-        item["item"]["levels"],
-        json!([{"resolution": "1080p", "min": "700MB/h", "target": "4GB/h"}])
-    );
 }
 
 /// The Shadow connection is kept, its keys as Secrets under `compare.`, never shown.
@@ -2799,6 +2773,21 @@ async fn a_live_key_saved_restarts_nothing() {
         ("server.metrics.enabled", json!(false)),
         ("appearance.theme", json!("amber_terminal")),
         ("feedback.enabled", json!(false)),
+        ("schedules.new_releases.enabled", json!(false)),
+        ("schedules.new_releases.when", json!("2d")),
+        ("schedules.search_again.enabled", json!(false)),
+        ("schedules.search_again.when", json!("2d")),
+        ("schedules.stuck_downloads.enabled", json!(false)),
+        ("schedules.stuck_downloads.when", json!("2d")),
+        ("schedules.library_scan.enabled", json!(false)),
+        ("schedules.library_scan.when", json!("2d")),
+        ("schedules.enumerate.enabled", json!(false)),
+        ("schedules.enumerate.when", json!("2d")),
+        ("schedules.pruning.enabled", json!(false)),
+        ("schedules.pruning.when", json!("2d")),
+        ("schedules.watch_sync.when", json!("2d")),
+        ("schedules.prowlarr_sync.when", json!("2d")),
+        ("schedules.list_sync.when", json!("2d")),
         // On, it needs both files: custom_certificate/tests.rs.
         ("server.custom_certificate.enabled", json!(false)),
         (
@@ -2811,10 +2800,8 @@ async fn a_live_key_saved_restarts_nothing() {
         ),
     ];
     let dir = tempfile::tempdir().expect("temp dir");
-    let state = dir.path().join("state");
-    std::fs::create_dir_all(&state).expect("state folder");
     let file = "server:\n  public_url: https://bowerbird.example.com\n";
-    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), file).expect("settings.yaml");
+    crate::testing::write_settings(dir.path(), file);
     let app = start(dir.path());
     // A connection is saved whole, so the rows above change one half of a stored one.
     let connections = json!({
@@ -3466,17 +3453,13 @@ async fn an_invalid_tracker_counts_as_on_unless_its_file_says_off() {
         let dir = tempfile::tempdir().expect("temp dir");
         let folder = dir.path().join("films");
         std::fs::create_dir_all(&folder).expect("folder");
-        let config = dir.path().join("state/config");
-        for kind in ["library", "trackers"] {
-            std::fs::create_dir_all(config.join(kind)).expect("config folder");
-        }
         let library = format!(
             "media_paths:\n  - id: films\n    path: {}\n",
             folder.display()
         );
-        std::fs::write(config.join("library/library.yaml"), library).expect("library.yaml");
-        let tracker = format!("adapter: no-such-adapter\n{on}");
-        std::fs::write(config.join("trackers/harbor.yaml"), tracker).expect("harbor.yaml");
+        hand_written(dir.path(), "library", "library", &library);
+        let tracker = format!("adapter: example-form\nurl: nowhere\n{on}");
+        hand_written(dir.path(), "trackers", "harbor", &tracker);
         let app = start(dir.path());
 
         let info = call(&app, "system_info", json!({})).await;
@@ -3488,83 +3471,6 @@ async fn an_invalid_tracker_counts_as_on_unless_its_file_says_off() {
             "{info}"
         );
     }
-}
-
-/// Starts on `files`, each a path under the config folder and its text.
-fn start_on_files(dir: &Path, files: &[(&str, &str)]) -> crate::App {
-    for (file, text) in files {
-        let path = dir.join("state/config").join(file);
-        std::fs::create_dir_all(path.parent().expect("a folder")).expect("config folder");
-        std::fs::write(path, text).expect("config file");
-    }
-    start(dir)
-}
-
-/// The Hard errors: an Invalid Config item by its path, any other by its kind.
-async fn hard_errors(app: &crate::App) -> Vec<String> {
-    let info = call(app, "system_info", json!({})).await;
-    let errors = info["hard_errors"].as_array().expect("hard errors");
-    let named = errors.iter().map(|e| {
-        let file = e["config_item"]["file"].as_str();
-        file.or(e["kind"].as_str()).expect("a kind").to_owned()
-    });
-    named.collect()
-}
-
-/// It read as a Library with no Media path, so Onboarding as unfinished, which hid
-/// every line.
-#[tokio::test]
-async fn a_library_that_does_not_load_is_a_hard_error_beside_the_others() {
-    for text in ["media_paths: 5\n", "media_paths: [\n"] {
-        let dir = tempfile::tempdir().expect("temp dir");
-        let app = start_on_files(dir.path(), &[("library/library.yaml", text)]);
-        app.engine.check_client_configured().await;
-
-        assert_eq!(
-            hard_errors(&app).await,
-            ["library/library.yaml", "download_client", "trackers"],
-            "{text}"
-        );
-        let info = call(&app, "system_info", json!({})).await;
-        let file = &info["hard_errors"][0]["config_item"];
-        assert_eq!(file["kind"], "library", "{file}");
-        assert_ne!(file["errors"][0]["message"], json!(null), "{file}");
-        let onboarding = call(&app, "onboarding_get", json!({})).await;
-        assert_eq!(onboarding["unfinished"], false, "{onboarding}");
-    }
-}
-
-#[tokio::test]
-async fn a_config_file_of_any_kind_that_does_not_load_is_a_hard_error() {
-    for file in [
-        "adapters/harbor.yaml",
-        "jellyfin_sinks/harbor.yaml",
-        "plex_servers/harbor.yaml",
-        "profiles/harbor.yaml",
-        "trackers/harbor.yaml",
-    ] {
-        let dir = tempfile::tempdir().expect("temp dir");
-        // Shown while Onboarding is unfinished too: somebody wrote the file.
-        let app = start_on_files(dir.path(), &[(file, "[\n")]);
-        assert_eq!(hard_errors(&app).await, [file]);
-    }
-}
-
-#[tokio::test]
-async fn a_tracker_switched_off_or_with_no_key_yet_is_no_hard_error() {
-    let off = "adapter: no-such-adapter\non: false\n";
-    let no_key = "adapter: example-form\nurl: http://127.0.0.1:1/\nusername: tracker.lantern.username\npassword: tracker.lantern.password\n";
-    let dir = tempfile::tempdir().expect("temp dir");
-    let files = [
-        ("trackers/harbor.yaml", off),
-        ("trackers/lantern.yaml", no_key),
-    ];
-    let app = start_on_files(dir.path(), &files);
-    let listed = call(&app, "config_list", json!({"kind": "tracker"})).await;
-    for item in listed["kinds"][0]["items"].as_array().expect("items") {
-        assert_ne!(item["errors"], json!([]), "{item}");
-    }
-    assert_eq!(hard_errors(&app).await, Vec::<String>::new());
 }
 
 /// BEHAVIORS 9.7: a save that points an address elsewhere does not take the stored Secret

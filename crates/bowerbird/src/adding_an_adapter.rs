@@ -715,10 +715,7 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
     };
 
     let dir = tempfile::tempdir().expect("temp dir");
-    let state = dir.path().join("state");
-    std::fs::create_dir_all(&state).expect("state folder");
-    let settings = PUBLIC_URL_SETTING;
-    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), settings).expect("settings");
+    crate::testing::write_settings(dir.path(), PUBLIC_URL_SETTING);
     // The relay's TMDB knows the film; its title search finds nothing.
     let (_relay, sources) = crate::relay_source::project_relay().await;
     let app = crate::app_with_sources(dir.path(), sources);

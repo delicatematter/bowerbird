@@ -177,8 +177,7 @@ impl Config {
 impl Operation for ConfigSchema {
     const NAME: &'static str = "config_schema";
     const DESCRIPTION: &'static str = "JSON Schema and fields of a config kind's items, or of \
-        every kind. Change an item only by sending it whole in settings_save's `config`, never \
-        on disk.";
+        every kind. Change an item only by sending it whole in settings_save's `config`.";
     const READ_ONLY: bool = true;
     type Input = ConfigSchemaInput;
     type Output = ConfigSchemaOutput;
@@ -698,7 +697,6 @@ impl Operation for SettingsSave {
 #[allow(clippy::disallowed_methods, reason = "tests set up their own files")]
 mod tests {
     use std::fs;
-    use std::path::Path;
 
     use crate::{Settings, SettingsSection};
     use bowerbird_core::id::{TokenId, UserId};
@@ -709,8 +707,9 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
-    use crate::config::ConfigError;
     use crate::config::merge::CHANGED_SINCE;
+    use crate::config::{ConfigError, KindFile};
+    use crate::testing::{config_files, write_settings};
 
     /// A kind that sends its Secrets to an address the caller picks.
     #[derive(Debug, Serialize, Deserialize, JsonSchema)]
@@ -723,7 +722,7 @@ mod tests {
 
     impl ConfigKind for Hook {
         const KEY: &'static str = "hook";
-        const FOLDER: &'static str = "hooks";
+        const FILE: &'static str = "hooks";
         type Id = ConfigItemId;
     }
 
@@ -738,7 +737,7 @@ mod tests {
 
     impl ConfigKind for Note {
         const KEY: &'static str = "note";
-        const FOLDER: &'static str = "notes";
+        const FILE: &'static str = "notes";
         type Id = ConfigItemId;
     }
 
@@ -787,11 +786,8 @@ mod tests {
             path
         };
         let state = folder("state");
-        fs::write(
-            state.join(crate::SETTINGS_FILE),
-            format!("auth:\n  oidc:\n    client_secret: {OIDC}\n"),
-        )
-        .unwrap();
+        let sections = format!("auth:\n  oidc:\n    client_secret: {OIDC}\n");
+        write_settings(&state, &sections);
         let secrets = Secrets::open(&folder("key"), &folder("secrets")).unwrap();
         // Set, so a refusal is for whose Secret it is: a save refuses an unset one first.
         for name in [
@@ -806,13 +802,18 @@ mod tests {
                 .unwrap();
         }
         let store = Store::open(dir.path().join("bowerbird.db"), &[]).unwrap();
-        let mut config = Config::new(state.join("config"), store, EventBus::default(), secrets);
+        let kinds = [
+            KindFile::of::<Hook>(&[], &[]),
+            KindFile::of::<Note>(&[], &[]),
+        ];
+        let files = config_files(&state, kinds);
+        let mut config = Config::new(files.clone(), store, EventBus::default(), secrets);
         config.kind::<Hook>().unwrap();
         config.kind::<Note>().unwrap();
-        let mut settings = Settings::load(&state).unwrap();
-        settings.section::<Qbittorrent>().unwrap();
-        settings.section::<Auth>().unwrap();
-        let settings = Arc::new(SavedSettings::new(settings.finish().unwrap()));
+        let mut settings = Settings::load(&files);
+        settings.section::<Qbittorrent>();
+        settings.section::<Auth>();
+        let settings = Arc::new(SavedSettings::new(settings.finish()));
         let own = vec![(
             SecretName::try_new("auth.session_signing_key").unwrap(),
             "session",
@@ -872,15 +873,9 @@ mod tests {
             .unwrap();
     }
 
-    fn hooks_on_disk(dir: &Path) -> Vec<String> {
-        let Ok(entries) = fs::read_dir(dir.join("state/config/hooks")) else {
-            return Vec::new();
-        };
-        let mut names: Vec<String> = entries
-            .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-            .collect();
-        names.sort();
-        names
+    fn hooks_on_disk(fixture: &Fixture) -> Vec<String> {
+        let ids = fixture.config.ids_on_disk::<Hook>().unwrap();
+        ids.iter().map(ToString::to_string).collect()
     }
 
     /// Neither a Session nor a Token can have an item send another's Secret, or
@@ -902,7 +897,7 @@ mod tests {
                 );
                 assert_eq!(messages, [expected]);
             }
-            assert_eq!(hooks_on_disk(fixture.dir.path()), Vec::<String>::new());
+            assert_eq!(hooks_on_disk(&fixture), Vec::<String>::new());
 
             let mine = json!({"X-A": "hook.leak.headers.x-a"});
             // Given again: a Token's new item takes no stored one (BEHAVIORS 9.7).
@@ -910,7 +905,7 @@ mod tests {
             let input = json!({"config": [hook("leak", mine)], "secrets": secrets});
             let saved = call(&fixture, &caller, input).await;
             assert!(saved.errors.is_empty(), "{:?}", saved.errors);
-            assert_eq!(hooks_on_disk(fixture.dir.path()), ["leak.yaml"]);
+            assert_eq!(hooks_on_disk(&fixture), ["leak"]);
         }
     }
 
@@ -931,13 +926,13 @@ mod tests {
         let input = json!({"config": [hook("other.headers", stolen)]});
         let messages = refused(&fixture, &caller, input).await;
         assert_eq!(messages, ["nests under hook other"]);
-        assert_eq!(hooks_on_disk(fixture.dir.path()), ["other.yaml"]);
+        assert_eq!(hooks_on_disk(&fixture), ["other"]);
 
         let delete = json!({"kind": "hook", "id": "other", "item": null});
         let input = json!({"config": [delete, hook("other.headers", json!({}))]});
         let saved = call(&fixture, &caller, input).await;
         assert!(saved.errors.is_empty(), "{:?}", saved.errors);
-        assert_eq!(hooks_on_disk(fixture.dir.path()), ["other.headers.yaml"]);
+        assert_eq!(hooks_on_disk(&fixture), ["other.headers"]);
     }
 
     /// Ids of a kind naming no Secret may nest: `hd.x265` beside `hd`.

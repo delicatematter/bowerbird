@@ -1,0 +1,27 @@
+version: 1
+edited_at: 2027-01-01T12:00:00Z
+profiles:
+  any:
+    levels:
+    - max: 200GB/h
+      min: 0B/h
+      resolution: any
+    tolerance: 8%
+  compact:
+    description: For the phone
+    levels:
+    - max: 1GB/h
+      resolution: 720p
+      target: 700MB/h
+  films-2160p:
+    levels:
+    - max: 23GB/h
+      min: 3GB/h
+      prefer_hdr: true
+      resolution: 2160p
+      target: 9GB/h
+    - max: 30GB/h
+      min: 800MB/h
+      resolution: 1080p
+      target: 20GB/h
+    tolerance: 12%

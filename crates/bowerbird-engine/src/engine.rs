@@ -13085,6 +13085,7 @@ mod tests {
             changes: Vec::new(),
             keys: vec![key.into()],
             values: Vec::new(),
+            update: None,
         };
         for key in [
             "qbittorrent.url",

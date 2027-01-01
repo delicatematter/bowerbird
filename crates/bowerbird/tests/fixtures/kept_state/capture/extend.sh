@@ -14,13 +14,11 @@ url=http://127.0.0.1:7988
 rm -rf "$base"
 mkdir -p "$base/cache" "$base/key"
 cp -R "$here/state" "$here/secrets" "$base/"
-# Today's builds refuse to start on the retired keys in these, and cannot read the Trackers' Secrets.
-rm -r "$base/state/settings.yaml" "$base/state/config/indexers"
 sqlite3 "$db" < "$here/store.sql"
 seq=$(sqlite3 "$db" 'SELECT max(seq) FROM event')
 
 # TMDB with no key refuses before calling, so no real metadata service is asked.
-BOWERBIRD_SERVE__LISTEN="${url#http://}" BOWERBIRD_METADATA__FILMS=tmdb BOWERBIRD_METADATA__SHOWS=tmdb \
+BOWERBIRD_SERVER__LISTEN="${url#http://}" BOWERBIRD_METADATA__FILMS=tmdb BOWERBIRD_METADATA__SHOWS=tmdb \
   "$bin" --state-folder "$base/state" --secrets-folder "$base/secrets" \
   --cache-folder "$base/cache" --key-folder "$base/key" 2> "$base/serve.log" &
 pid=$!

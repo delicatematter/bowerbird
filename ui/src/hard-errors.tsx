@@ -3,7 +3,7 @@ import { useLoad } from "./common";
 import type { LiveMessage } from "./live";
 import { kindsWord } from "./placement-rules";
 import { Banner } from "./banner";
-import { type BannerLine, invalidItemLine } from "./banner-lines";
+import type { BannerLine } from "./banner-lines";
 import { DOWNLOADS_PATH } from "./pages/Downloads";
 import { WARNINGS_PATH } from "./pages/Warnings";
 import { ONBOARDING_PATH, stepPath, type Step } from "./onboarding";
@@ -12,11 +12,8 @@ import { useClientName } from "./settings";
 import type { ClientState, HardError, HardErrorKind, SystemInfoOutput, TrackersCause } from "./types";
 import { CLIENT_SET_UP, listWords, NO_CLIENT } from "./words";
 
-/** Every kind but a Config file's, whose line names the file. */
-type StateKind = Exclude<HardErrorKind, "config_item">;
-
 /** Each banner is a sentence: what is wrong, then what it stops. `unset`: nothing is set, so no Warning stands behind it. */
-const HARD_ERROR: Record<StateKind, { broken: string; unset?: string; /** The download client's own name where there is none. */ fix?: string; to: string }> = {
+const HARD_ERROR: Record<HardErrorKind, { broken: string; unset?: string; /** The download client's own name where there is none. */ fix?: string; to: string }> = {
   download_client: { broken: "The download client is not available", to: "/settings/downloads" },
   media_paths: {
     broken: "No media path can be written to, so nothing can be added to the library",
@@ -47,14 +44,13 @@ const TRACKERS_BANNER: Record<TrackersCause, string> = {
 };
 
 function hardErrorLine(error: HardError, clientName: string): BannerLine {
-  const { kind, client, config_item } = error;
-  if (config_item) return invalidItemLine(config_item);
-  const { to, fix } = HARD_ERROR[kind as StateKind];
+  const { kind, client } = error;
+  const { to, fix } = HARD_ERROR[kind];
   return { key: kind, text: hardErrorWords(error), to, fix: client === "off" ? CLIENT_SET_UP : (fix ?? clientName) };
 }
 
 function hardErrorWords({ kind, warning_ids, missing, client, trackers }: HardError): string {
-  const { broken, unset } = HARD_ERROR[kind as StateKind];
+  const { broken, unset } = HARD_ERROR[kind];
   if (client) return CLIENT_BANNER[client];
   if (trackers) return TRACKERS_BANNER[trackers];
   if (missing.length > 0) return `No media path takes ${listWords(missing.map(kindsWord), "or")}, so none can be added to the library`;

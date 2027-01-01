@@ -1,5 +1,5 @@
-//! The one place a Schedule's default lives. It only seeds the store the first time it sees
-//! the Schedule; `schedule_set` changes it after, unless the Schedule is fixed.
+//! The one place a Schedule's default lives. `schedules` in settings.yaml holds what a person set
+//! in its place.
 
 use bowerbird_core::Span;
 use bowerbird_core::schedule::ScheduleName;
@@ -14,10 +14,10 @@ pub struct ScheduleDefault {
     pub description: &'static str,
     pub enabled: bool,
     pub when: Span,
-    /// Set for a Schedule that is on exactly while its feature is, in words: `on` is then
-    /// read from the feature, not stored, and `schedule_set` cannot change it.
+    /// Set for a Schedule that is on exactly while its feature is, in words: no setting and no
+    /// `schedule_set` changes it.
     pub follows: Option<&'static str>,
-    /// Always as it is here: what the store holds is not read, and `schedule_set` changes nothing.
+    /// Always as it is here.
     pub fixed: bool,
     /// It starts no sooner than [`LAUNCH_WAIT`] after a launch: set for one whose run could
     /// cancel, delete or pass over something only because a Tracker, the download client, a

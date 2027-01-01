@@ -1,0 +1,564 @@
+version: 1
+edited_at: 2027-01-01T12:00:00Z
+adapters:
+  lantern:
+    name: Lantern
+    rate_limit:
+      at_once: 3
+      calls: 60/h
+    search:
+    - film
+    - show
+    source: |
+      fn feed_request(feed) {
+          ask(feed, #{}, feed.next)
+      }
+
+      fn search_request(query) {
+          let request = ask(query, #{ words: query.name }, query.next);
+          request.terms = query.name;
+          request
+      }
+
+      fn ask(input, filter, next) {
+          filter.page = next ?? 1;
+          #{
+              url: url(input.url, "api/reels", filter),
+              headers: #{ "X-Key": access("api_key") },
+              state: filter.page,
+          }
+      }
+
+      fn parse(response) {
+          if response.status == 401 {
+              throw signed_out("the key was refused");
+          }
+          let page = response.json();
+          let listings = page.reels.map(|row| #{
+              name: row.name,
+              link: row.link,
+              bytes: row.size,
+              published_at: from_unix(row.added),
+          });
+          #{ listings: listings, next: if page.more { response.state + 1 } }
+      }
+    url: https://lantern.example/
+    variables:
+    - label: API Key
+      name: api_key
+      secret: true
+  rss:
+    link_access:
+    - apikey
+    - auth
+    - authkey
+    - passkey
+    - rsskey
+    - token
+    - torrent_pass
+    name: RSS Feed
+    plain_params:
+    - id
+    - torrentid
+    - torrent
+    - tid
+    - action
+    - type
+    - file
+    - name
+    - title
+    - hit
+    search: []
+    source: |
+      fn feed_request(feed) {
+          #{ url: url(feed.url, access("feed")) }
+      }
+
+      fn parse(response) {
+          if response.status == 401 || response.status == 403 { throw signed_out("the key was refused"); }
+          if response.status >= 300 && response.status < 400 { throw sign_in_page(); }
+          if response.status != 200 { throw site_said("HTTP " + response.status); }
+          let base = response.url.split("⟦")[0];
+          response.body = as_html(response.body);
+          let page = response.html();
+          if page.first("channel") == () { throw no_feed(page); }
+          let listings = [];
+          let said = ();
+          for item in page.select("item") {
+              let one = listing(item, base);
+              if one == () {
+                  said = item.text("description") ?? item.text("title") ?? "";
+              } else {
+                  listings.push(one);
+              }
+          }
+          if listings.is_empty() && said != () && about_key(said) { throw signed_out(said); }
+          // A site may put pinned torrents on top.
+          listings.sort(|a, b| {
+              let newer = |x, y| (x.published_at ?? "") > (y.published_at ?? "");
+              if newer.call(a, b) { -1 } else if newer.call(b, a) { 1 } else { 0 }
+          });
+          #{ listings: listings }
+      }
+
+      fn sign_in_page() {
+          signed_out("the site sent its sign-in page")
+      }
+
+      fn no_feed(page) {
+          if page.first("input[type=password]") != () { return sign_in_page(); }
+          let said = page.text() ?? "";
+          if said.len() <= 200 && about_key(said) { signed_out(said) } else { changed("not an RSS feed") }
+      }
+
+      fn about_key(said) {
+          regex_match(said, "(?i)\\b(passkey|torrent pass|key|account|permission|privileges)\\b")
+      }
+
+      // As HTML: CDATA escaped, no `torrent:`, no `<link>`, which is empty there, no `/>`.
+      fn as_html(xml) {
+          let html = "";
+          for (part, at) in xml.split("<![CDATA[") {
+              if at == 0 {
+                  html += part;
+                  continue;
+              }
+              let end = part.index_of("]]>");
+              if end < 0 { throw changed("a CDATA section with no end"); }
+              let text = part.sub_string(0, end);
+              text.replace("&", "&amp;");
+              text.replace("<", "&lt;");
+              text.replace(">", "&gt;");
+              html += text + part.sub_string(end + 3);
+          }
+          html.replace("<torrent:", "<");
+          html.replace("</torrent:", "</");
+          html.replace("<link>", "<page>");
+          html.replace("</link>", "</page>");
+          let closed = "";
+          let open = ();
+          for (part, at) in html.split("/>") {
+              if at > 0 {
+                  closed += if open == () { "/>" } else { "></" + open[1] + ">" };
+              }
+              closed += part;
+              open = regex_captures(part, "<([A-Za-z][\\w:.-]*)[^<>]*$");
+          }
+          closed
+      }
+
+      // `()` for an item that is no torrent, such as one that says the feed is empty.
+      fn listing(item, base) {
+          let page = item.text("page");
+          let guid = item.text("guid");
+          let file = item.attr("enclosure", "url");
+          let link = file ?? item.text("magneturi") ?? page;
+          if link == () || !(link.starts_with("magnet:") || regex_match(link, "//[^/]+/.*\\d")) { return (); }
+          let id = torrent_id(page) ?? torrent_id(link) ?? torrent_id(guid);
+          if file != () {
+              // NexusPHP: a `downhash` ends after an hour, and some links have no key.
+              if id != () && regex_match(link, "/download\\.php\\?(downhash=.*|id=\\d+)$") {
+                  link = url(base, "download.php", #{ id: id, passkey: access("key") });
+              }
+          } else if regex_match(link, "details\\.php\\?") {
+              throw changed("the feed links to pages, not downloads");
+          } else if regex_match(link, "/download\\.php\\?id=\\d+$") {
+              throw signed_out("the key was refused");
+          }
+          let hash = item.text("infohash") ?? "";
+          let name = item.text("title");
+          // Some escape a CDATA title too.
+          if name != () { name.replace("&amp;", "&"); }
+          // With an enclosure, a description is its uploader's.
+          let words = if file == () { item.text("description") ?? "" } else { "" };
+          let site_id = id ?? guid;
+          let details = [page, guid].find(|one| one != () && regex_match(one, "^https?://[^?#⟦]+\\?id=\\d+$"));
+          #{
+              name: name,
+              link: link,
+              info_url: details,
+              site_id: if !(site_id ?? "").contains("⟦") { site_id },
+              bytes: size_of(item, words),
+              seeders: number(item.text("seeds") ?? item.text("seeders") ?? counted(words, "seeders")),
+              leechers: number(item.text("leechers") ?? counted(words, "leechers")),
+              published_at: when(item.text("pubdate")),
+              info_hash: if regex_match(hash, "^[0-9a-fA-F]{40}$") { hash },
+              category: item.text("category"),
+          }
+      }
+
+      fn torrent_id(link) {
+          let found = regex_captures(link ?? "", "[?&](?:id|torrentid|torrent|tid)=(\\d+)(?:&|$)");
+          if found != () { found[1] }
+      }
+
+      fn size_of(item, words) {
+          let stated = size(item.text("contentlength") ?? item.text("size") ?? "");
+          if stated != () && stated > 0 { return stated; }
+          // By RSS, `length` is the torrent file's own size. Sites give the content's, or 0.
+          let length = number(item.attr("enclosure", "length"));
+          if length != () && length >= 10000000 { return length; }
+          // This software writes `GB` for 1024s.
+          let said = regex_captures(words, "(?i)\\bsize:?\\s*([\\d.,]+)\\s*([KMGT])i?B\\b");
+          if said != () { size(said[1] + " " + said[2] + "iB") }
+      }
+
+      fn counted(words, name) {
+          let found = regex_captures(words, "(?i)\\b" + name + ":\\s*(\\d+)");
+          if found != () { found[1] }
+      }
+
+      // RFC 822. A zone it cannot read is not guessed: the text goes back, and the item is dropped.
+      fn when(text) {
+          let part = regex_captures(text ?? "", "^(?:\\w+,?\\s+)?(\\d+ \\w{3} \\d{4} \\d+:\\d+)(:\\d+)? ([+-]\\d{4}|GMT|UTC?|Z)$");
+          if part == () { return text; }
+          let zone = if regex_match(part[3], "\\d") { part[3] } else { "+0000" };
+          date(part[1] + (part[2] ?? ":00") + " " + zone, "%d %b %Y %H:%M:%S %z")
+      }
+    variables:
+    - help: What follows the URL in the address of the site's RSS feed with download links.
+      label: Feed Address
+      name: feed
+      secret: true
+    - help: The key in that address, by itself.
+      label: Key
+      name: key
+      secret: true
+  rss-search:
+    link_access:
+    - passkey
+    name: RSS Feed with Search
+    plain_params:
+    - id
+    search:
+    - film
+    - show
+    source: |
+      fn feed_request(feed) {
+          #{ url: url(feed.url, access("feed")) }
+      }
+
+      // Not a parameter of `url`: the address's own `?` is in the Secret.
+      fn search_request(query) {
+          let words = query.name;
+          let last = if query.kind == "film" { query.year } else { episode_tag(query) };
+          if last != () { words += " " + last; }
+          #{
+              url: url(query.url, access("feed")) + "&rows=200&search=" + url_encode(words),
+              terms: words,
+          }
+      }
+
+      fn parse(response) {
+          if response.status == 401 || response.status == 403 { throw signed_out("the key was refused"); }
+          if response.status >= 300 && response.status < 400 { throw sign_in_page(); }
+          if response.status != 200 { throw site_said("HTTP " + response.status); }
+          let base = response.url.split("⟦")[0];
+          response.body = as_html(response.body);
+          let page = response.html();
+          if page.first("channel") == () {
+              if page.first("input[type=password]") != () { throw sign_in_page(); }
+              let said = page.text() ?? "";
+              if said.len() <= 200 && regex_match(said, "(?i)\\b(passkey|account)\\b") { throw signed_out(said); }
+              throw changed("not an RSS feed");
+          }
+          #{ listings: page.select("item").map(|item| listing(item, base)) }
+      }
+
+      fn sign_in_page() {
+          signed_out("the site sent its sign-in page")
+      }
+
+      // As HTML: CDATA escaped, and no `<link>`, which is empty there. An `<enclosure/>` stays open
+      // and holds the tags after it, which `text` still finds.
+      fn as_html(xml) {
+          let html = "";
+          for (part, at) in xml.split("<![CDATA[") {
+              if at == 0 { html += part; continue; }
+              let end = part.index_of("]]>");
+              if end < 0 { throw changed("a CDATA section with no end"); }
+              let text = part.sub_string(0, end);
+              text.replace("&", "&amp;");
+              text.replace("<", "&lt;");
+              html += text + part.sub_string(end + 3);
+          }
+          html.replace("<link>", "<page>");
+          html.replace("</link>", "</page>");
+          html
+      }
+
+      // The link is made again from the id: the feed's own can end after an hour, or have no key.
+      fn listing(item, base) {
+          let page = item.text("page");
+          let id = regex_captures(page ?? "", "[?&]id=(\\d+)(?:&|$)");
+          if id == () || item.attr("enclosure", "url") == () { throw changed("the feed links to pages, not downloads"); }
+          #{
+              name: item.text("title"),
+              link: url(base, "download.php", #{ id: id[1], passkey: access("key") }),
+              info_url: page,
+              site_id: id[1],
+              bytes: number(item.attr("enclosure", "length")),
+              published_at: date(item.text("pubdate") ?? "", "%a, %d %b %Y %H:%M:%S %z"),
+              category: item.text("category"),
+          }
+      }
+    variables:
+    - help: >-
+        What follows the URL in the feed's address with download links, up to NexusPHP
+        1.9.6; later, use RSS Feed.
+      label: Feed Address
+      name: feed
+      secret: true
+    - help: The key in that address, by itself.
+      label: Key
+      name: key
+      secret: true
+  torznab:
+    link_access:
+    - apikey
+    - jackett_apikey
+    - passkey
+    - torrent_pass
+    - authkey
+    - rsskey
+    - token
+    name: Torznab
+    plain_params:
+    - id
+    - torrentid
+    - action
+    - t
+    - link
+    - path
+    - file
+    rate_limit:
+      at_once: 1
+      calls: 30/h
+    search:
+    - film
+    - show
+    source: |
+      fn feed_request(feed) {
+          ask(feed, #{ t: "search", cat: "2000,5000,7000" }, ())
+      }
+
+      fn capabilities_request(feed) {
+          ask(feed, #{ t: "caps" }, ())
+      }
+
+      fn search_request(query) {
+          if query.kind == "film" { film(query) } else { show(query) }
+      }
+
+      fn film(query) {
+          let by = query.variables.film_by;
+          let params = #{ t: "movie", cat: "2000" };
+          if by == "IMDb id" && query.ids.imdb_id != () {
+              params.imdbid = query.ids.imdb_id;
+              return ask(query, params, "imdbid=" + query.ids.imdb_id);
+          }
+          if by == "TMDB id" && query.ids.tmdb_id != () {
+              params.tmdbid = query.ids.tmdb_id;
+              return ask(query, params, "tmdbid=" + query.ids.tmdb_id);
+          }
+          // `t=search`: a server may take no `q` with `t=movie`.
+          params.t = "search";
+          params.q = if query.year == () { query.name } else { query.name + " " + query.year };
+          ask(query, params, params.q)
+      }
+
+      fn show(query) {
+          let params = #{ t: "tvsearch", cat: "5000" };
+          let tag = episode_tag(query);
+          if query.air_date != () || query.absolute != () || query.season == () {
+              params.t = "search";
+              params.q = if tag == () { query.name } else { query.name + " " + tag };
+              return ask(query, params, params.q);
+          }
+          params.season = query.season;
+          params.ep = query.number;
+          if query.variables.show_by == "TVDB id" && query.ids.tvdb_id != () {
+              params.tvdbid = query.ids.tvdb_id;
+              return ask(query, params, "tvdbid=" + query.ids.tvdb_id + " " + tag);
+          }
+          params.q = query.name;
+          ask(query, params, query.name + " " + tag)
+      }
+
+      fn ask(input, params, terms) {
+          let offset = input.next ?? 0;
+          if params.t != "caps" {
+              params.extended = 1;
+              params.limit = 100;
+              params.offset = offset;
+          }
+          let headers = #{};
+          let key = input.variables.api_key;
+          let header = input.variables.key_header;
+          if key != () {
+              if header == () {
+                  params.apikey = key;
+              } else if header.to_lower() == "authorization" {
+                  headers[header] = "Bearer " + key;
+              } else {
+                  headers[header] = key;
+              }
+          }
+          #{ url: url(input.url, input.variables.path, params), headers: headers, state: offset, terms: terms }
+      }
+
+      fn parse(response) {
+          if response.status == 401 || response.status == 403 {
+              throw signed_out("the key was refused");
+          }
+          if response.status != 200 {
+              throw site_said("HTTP " + response.status);
+          }
+          response.body = as_html(response.body);
+          let page = response.html();
+          let error = page.first("error[code]");
+          if error != () {
+              let code = error.attr("code");
+              let said = error.attr("description") ?? "error " + code;
+              if regex_match(code, "^10\\d$") {
+                  throw signed_out(said);
+              }
+              throw site_said(said);
+          }
+          if page.first("caps") != () {
+              return #{ listings: [], found: found(page) };
+          }
+          if page.first("channel") == () {
+              throw changed("not a Torznab feed");
+          }
+          let listings = page.select("item").map(|item| listing(item));
+          let read = listings.len();
+          // The Feed is read newest first, and a server that mixes several sites may not sort.
+          listings.sort(|a, b| if a.published_at > b.published_at { -1 } else if a.published_at < b.published_at { 1 } else { 0 });
+          // A server that caps a page under the 100 asked for caps it at 50.
+          #{ listings: listings, next: if read > 0 && read % 50 == 0 { response.state + read } }
+      }
+
+      fn found(caps) {
+          let film = takes(caps, "movie-search");
+          let show = takes(caps, "tv-search");
+          #{
+              film_by: if "imdbid" in film { "IMDb id" } else if "tmdbid" in film { "TMDB id" } else { "Name" },
+              show_by: if "tvdbid" in show { "TVDB id" } else { "Name" },
+          }
+      }
+
+      // The parameters a search takes, none where the server has no such search.
+      fn takes(caps, search) {
+          let search = caps.first(search);
+          if search == () || (search.attr("available") ?? "").to_lower() != "yes" {
+              return [];
+          }
+          (search.attr("supportedparams") ?? "").to_lower().split(",").map(|param| { param.trim(); param })
+      }
+
+      // The feed as HTML that reads the same: CDATA as escaped text, no colon in a name, no
+      // `<link>`, which holds no text in HTML, and an end tag for each `/>`.
+      fn as_html(xml) {
+          let html = "";
+          for (part, at) in xml.split("<![CDATA[") {
+              if at == 0 {
+                  html += part;
+                  continue;
+              }
+              let end = part.index_of("]]>");
+              if end < 0 {
+                  throw changed("a CDATA section with no end");
+              }
+              let text = part.sub_string(0, end);
+              text.replace("&", "&amp;");
+              text.replace("<", "&lt;");
+              html += text + part.sub_string(end + 3);
+          }
+          html.replace("torznab:attr", "extra");
+          html.replace("newznab:attr", "extra");
+          html.replace("<link>", "<page>");
+          html.replace("</link>", "</page>");
+          html.replace("/>", "></extra>");
+          html
+      }
+
+      fn listing(item) {
+          let extras = #{};
+          for extra in item.select("extra[name]") {
+              let name = extra.attr("name").to_lower();
+              let value = extra.attr("value") ?? "";
+              // The first of a repeated one, such as `category`.
+              if value != "" && name !in extras {
+                  extras[name] = value;
+              }
+          }
+          let seeders = number(extras.seeders);
+          let peers = number(extras.peers);
+          let leechers = number(extras.leechers);
+          // `peers` counts both.
+          if leechers == () && seeders != () && peers != () && peers >= seeders {
+              leechers = peers - seeders;
+          }
+          let hash = extras.infohash ?? "";
+          #{
+              name: item.text("title"),
+              link: item.attr("enclosure", "url") ?? extras.magneturl ?? item.text("page"),
+              site_id: item.text("guid"),
+              bytes: number(extras.size ?? item.text("size") ?? item.attr("enclosure", "length")),
+              seeders: seeders,
+              leechers: leechers,
+              published_at: when(item.text("pubdate")),
+              info_hash: if regex_match(hash, "^[0-9a-fA-F]{40}$") { hash },
+              category: extras.category ?? item.text("category"),
+              ids: #{
+                  imdb_id: imdb(extras.imdbid ?? extras.imdb),
+                  tmdb_id: number(extras.tmdbid),
+                  tvdb_id: number(extras.tvdbid),
+              },
+          }
+      }
+
+      fn imdb(id) {
+          if id == () || id.starts_with("tt") { id } else { "tt" + id }
+      }
+
+      fn when(text) {
+          if text == () {
+              return ();
+          }
+          text.replace("GMT", "+0000");
+          text.replace("UTC", "+0000");
+          date(text, "%a, %d %b %Y %H:%M:%S %z")
+      }
+    variables:
+    - label: API Key
+      name: api_key
+      optional: true
+      secret: true
+    - default: api
+      help: What follows the URL in the site's Torznab address.
+      label: API Path
+      name: path
+    - example: X-Api-Key
+      help: The header the site reads its key from. If empty, the key goes in the address.
+      label: Key Header Name
+      name: key_header
+      optional: true
+    - choices:
+      - IMDb id
+      - TMDB id
+      - Name
+      default: Name
+      found: true
+      help: What the site can find a film by.
+      label: Search Films By
+      name: film_by
+    - choices:
+      - Name
+      - TVDB id
+      default: Name
+      found: true
+      help: What the site can find a show by.
+      label: Search Shows By
+      name: show_by

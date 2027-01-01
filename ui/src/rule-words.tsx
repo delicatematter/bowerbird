@@ -1,6 +1,6 @@
 // What a form tests and does in words, the same on every page that lists it.
 import { Fragment, type ReactNode } from "react";
-import { ACTIONS, type AutomationForm } from "./automations";
+import { ACTIONS, type Actions } from "./automations";
 import { factInfo, factInside, tagFactWord, takesOne, testWord, valueWord, type Rule } from "./conditions";
 import { TAG_MAX_CHARS } from "./placement-rules";
 import { NOT_ADDED_LABEL } from "./words";
@@ -46,25 +46,25 @@ export function RuleIf({ rule }: { rule: Rule }) {
 }
 
 /** Each action by the name its menu gives it. */
-export function RuleThen({ rule, webhook }: { rule: Pick<AutomationForm, "add" | "add_facts" | "remove" | "cleanup_mark"> & { /** Tags a test left out. */ too_long?: string[] }; webhook?: ReactNode }) {
-  const { add = [], add_facts = [], remove = [], too_long = [], cleanup_mark } = rule;
+export function RuleThen({ rule, webhook }: { rule: Actions & { /** Tags a test left out. */ too_long?: string[] }; webhook?: ReactNode }) {
+  const { tag_add = [], tag_add_facts = [], tag_remove = [], too_long = [], cleanup_mark } = rule;
   return (
     <span className="rule-lines">
-      {add.length + add_facts.length > 0 && (
+      {tag_add.length + tag_add_facts.length > 0 && (
         <span className="media-line">
-          <Quiet>{ACTIONS.add}</Quiet>
-          <RuleTags tags={add} />
-          {add_facts.map((fact) => (
+          <Quiet>{ACTIONS.tag_add}</Quiet>
+          <RuleTags tags={tag_add} />
+          {tag_add_facts.map((fact) => (
             <span key={fact} className="tag type-small">
               <TagFact fact={fact} />
             </span>
           ))}
         </span>
       )}
-      {remove.length > 0 && (
+      {tag_remove.length > 0 && (
         <span className="media-line">
-          <Quiet>{ACTIONS.remove}</Quiet>
-          <RuleTags tags={remove} />
+          <Quiet>{ACTIONS.tag_remove}</Quiet>
+          <RuleTags tags={tag_remove} />
         </span>
       )}
       {too_long.length > 0 && (

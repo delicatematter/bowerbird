@@ -83,18 +83,11 @@ A record struct is stored as JSON in its row's `body` ([store.md](../architectur
 - A field the code computes with holds Unix seconds under `#[serde(with = "date::stored")]`, `stored_option` or `stored_day`.
 - `stored_option` refuses a missing key, so a field added with it also needs `#[serde(default)]`.
 
-## Settings
+## Config and settings
 
-`settings.yaml` refuses a key it does not know, so a key that a save could have written needs care when it goes.
+A file in `config/` is changed by [a patch](../architecture/config.md#a-release-changes-a-file-by-a-patch).
 
-- **Added:** add it, with a value that is not its default, to [`older_settings/settings.yaml`](../../crates/bowerbird/tests/fixtures/older_settings/settings.yaml).
-- **Removed:** name it in `GONE` (`crates/bowerbird/src/gone_settings.rs`), so a start drops it.
-- **Renamed:** add its old and new dotted key to `RENAMED` in the same file, like `("server.metrics", "server.metrics.enabled")`. Each start carries the value over, from `settings.yaml` and from an environment variable. Do not use the old name again.
-- **Its value takes another form:** add a step to `older_state::rewrite` that carries the old value over.
-
-Take no key out of that file and change none, a renamed one included. It is what 0.4.104 saved with every setting filled, plus each key added since. One test starts from it, and fails when a key stops the start or its value is lost.
-
-A renamed key of a config item stops the start the same way, unless its kind's `ConfigKind::rename_old_keys` reads it.
+[Step by step](../architecture/config.md#change-what-ships-step-by-step): a shipped item, a key, a default. Rename a key only when a feature needs it.
 
 ## Code shape
 

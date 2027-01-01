@@ -65,12 +65,12 @@ const NOTHING: Known<'_> = Known {
     seasons: &[],
 };
 
-/// Whether an Automation of `form` holds for `known`.
-fn holds(form: &Value, known: &Known<'_>) -> bool {
-    let mut form = form.clone();
-    form["add"] = json!(["hit"]);
-    let one =
-        automation(json!({"name": "one", "triggers": ["title.metadata_refreshed"], "form": form}));
+/// Whether an Automation of `conditions` holds for `known`.
+fn holds(combine: &str, conditions: &Value, known: &Known<'_>) -> bool {
+    let one = automation(
+        json!({"name": "one", "triggers": ["title.metadata_refreshed"], "match": combine,
+        "conditions": conditions, "actions": {"tag_add": ["hit"]}}),
+    );
     assert_eq!(one.validate(), [], "{}", one.source());
     let mut tags = tagged(&[("stand-up", TagOrigin::Added), ("kids", TagOrigin::Removed)]);
     let runs = changed(
@@ -83,7 +83,7 @@ fn holds(form: &Value, known: &Known<'_>) -> bool {
 }
 
 #[test]
-fn a_form_tests_each_fact() {
+fn a_condition_tests_each_fact() {
     let said = facts();
     let lists = BTreeSet::from(["friends", "sunday-films"].map(ListId::new));
     let show = Known {
@@ -174,13 +174,13 @@ fn a_form_tests_each_fact() {
     ];
     for (known, fact, test, values, expected) in cases {
         let condition = json!({"fact": fact, "test": test, "values": values});
-        let form = json!({"conditions": [condition]});
-        assert_eq!(holds(&form, known), *expected, "{condition} for {known:?}");
+        let holds = holds("all", &json!([condition]), known);
+        assert_eq!(holds, *expected, "{condition} for {known:?}");
     }
 }
 
 #[test]
-fn a_form_holds_by_all_or_any_of_its_conditions() {
+fn conditions_hold_by_all_or_any() {
     let (yes, no) = (
         json!({"fact": "kind", "test": "is", "values": ["film"]}),
         json!({"fact": "kind", "test": "is", "values": ["show"]}),
@@ -193,13 +193,13 @@ fn a_form_holds_by_all_or_any_of_its_conditions() {
         ("all", json!([]), true),
         ("any", json!([]), true),
     ] {
-        let form = json!({"match": combine, "conditions": conditions});
-        assert_eq!(holds(&form, &NOTHING), expected, "{form}");
+        let holds = holds(combine, &conditions, &NOTHING);
+        assert_eq!(holds, expected, "{combine} of {conditions}");
     }
 }
 
 #[test]
-fn a_form_adds_a_fact_as_tags() {
+fn an_action_adds_a_fact_as_tags() {
     let said = facts();
     let show = Known {
         kind: Kind::Show,
@@ -227,7 +227,7 @@ fn a_form_adds_a_fact_as_tags() {
     ] {
         let one = automation(
             json!({"name": "one", "triggers": ["title.metadata_refreshed"],
-            "form": {"add_facts": [fact]}}),
+            "actions": {"tag_add_facts": [fact]}}),
         );
         assert_eq!(one.validate(), []);
         let given = AddSteps::new(vec![(AutomationId::new("one"), one)]).tags("A", known);
@@ -249,7 +249,7 @@ fn a_fact_too_long_for_a_tag_fails_no_run() {
         sample
     };
     let one = automation(json!({"name": "one", "triggers": [trigger],
-        "form": {"add": ["mine"], "add_facts": ["studio"], "webhook": true},
+        "actions": {"tag_add": ["mine"], "tag_add_facts": ["studio"], "webhook_send": true},
         "webhook": {"url": "https://receiver.example/hook"}}));
     let outcome = test(&one, vec![sample()]).unwrap().remove(0);
     assert_eq!(outcome.error, None);
@@ -291,60 +291,53 @@ fn a_fact_too_long_for_a_tag_fails_no_run() {
 }
 
 #[test]
-fn a_form_is_refused_by_field() {
+fn conditions_and_actions_are_refused_by_field() {
     let bad = |fact: &str, test: &str, values: &[&str]| {
         let condition = json!({"fact": fact, "test": test, "values": values});
-        json!({"conditions": [condition], "add": ["x"]})
+        (json!([condition]), json!({"tag_add": ["x"]}))
     };
-    for (form, fields) in [
-        (json!({"add": ["x"]}), &[][..]),
-        (json!({"add_facts": ["genre"]}), &[]),
-        (json!({"remove": ["x"]}), &[]),
-        (json!({}), &["form.add"]),
+    let does = |actions: Value| (json!([]), actions);
+    for ((conditions, actions), fields) in [
+        (does(json!({"tag_add": ["x"]})), &[][..]),
+        (does(json!({"tag_add_facts": ["genre"]})), &[]),
+        (does(json!({"tag_remove": ["x"]})), &[]),
+        (does(json!({})), &["actions"]),
         (
-            json!({"add": ["stand-up"], "remove": ["standup"]}),
-            &["form.remove"],
+            does(json!({"tag_add": ["stand-up"], "tag_remove": ["standup"]})),
+            &["actions.tag_remove"],
         ),
-        (json!({"add": ["a".repeat(41)]}), &["form.add"]),
-        (bad("tag", "is", &["-"]), &["form.conditions.0.values.0"]),
-        (bad("genre", "from", &["a"]), &["form.conditions.0.test"]),
         (
-            bad("year", "contains", &["19"]),
-            &["form.conditions.0.test"],
+            does(json!({"tag_add": ["a".repeat(41)]})),
+            &["actions.tag_add"],
         ),
+        (bad("tag", "is", &["-"]), &["conditions.0.values.0"]),
+        (bad("genre", "from", &["a"]), &["conditions.0.test"]),
+        (bad("year", "contains", &["19"]), &["conditions.0.test"]),
         (
             bad("year", "from", &["1990", "2000"]),
-            &["form.conditions.0.values"],
+            &["conditions.0.values"],
         ),
-        (bad("genre", "is", &[]), &["form.conditions.0.values"]),
+        (bad("genre", "is", &[]), &["conditions.0.values"]),
         (
             bad("genre", "is", &["Drama", "?"]),
-            &["form.conditions.0.values.1"],
+            &["conditions.0.values.1"],
         ),
-        (
-            bad("kind", "is", &["movie"]),
-            &["form.conditions.0.values.0"],
-        ),
-        (
-            bad("country", "is", &["Japan"]),
-            &["form.conditions.0.values.0"],
-        ),
+        (bad("kind", "is", &["movie"]), &["conditions.0.values.0"]),
+        (bad("country", "is", &["Japan"]), &["conditions.0.values.0"]),
         (
             bad("original_language", "is", &["klingon"]),
-            &["form.conditions.0.values.0"],
+            &["conditions.0.values.0"],
         ),
-        (bad("year", "is", &["90s"]), &["form.conditions.0.values.0"]),
-        (
-            bad("rating", "from", &["11"]),
-            &["form.conditions.0.values.0"],
-        ),
+        (bad("year", "is", &["90s"]), &["conditions.0.values.0"]),
+        (bad("rating", "from", &["11"]), &["conditions.0.values.0"]),
     ] {
         let one = automation(
-            json!({"name": "one", "triggers": ["title.metadata_refreshed"], "form": form}),
+            json!({"name": "one", "triggers": ["title.metadata_refreshed"],
+            "conditions": conditions, "actions": actions}),
         );
         let errors = one.validate();
         let refused: Vec<&str> = errors.iter().map(|error| error.field.as_str()).collect();
-        assert_eq!(refused, fields, "{form}");
+        assert_eq!(refused, fields, "{conditions} {actions}");
     }
 }
 
@@ -572,9 +565,9 @@ fn a_failing_automation_holds_up_no_other() {
     }
 }
 
-/// At `title.requested` a form tests only what is known then, and no test event carries more.
+/// At `title.requested` conditions test only what is known then, and no test event carries more.
 #[test]
-fn a_form_at_an_add_tests_only_what_is_known() {
+fn a_condition_at_an_add_tests_only_what_is_known() {
     for (fact, value, at_add) in [
         ("kind", "film", true),
         ("year", "1995", true),
@@ -587,8 +580,8 @@ fn a_form_at_an_add_tests_only_what_is_known() {
     ] {
         let conditions = json!([{"fact": fact, "test": "is", "values": [value]}]);
         for (trigger, passes) in [("title.requested", at_add), ("title.identified", true)] {
-            let form = json!({"conditions": conditions, "webhook": true});
-            let errors = automation(json!({"name": "one", "triggers": [trigger], "form": form,
+            let errors = automation(json!({"name": "one", "triggers": [trigger],
+                "conditions": conditions, "actions": {"webhook_send": true},
                 "webhook": {"url": "https://receiver.example/hook"}}));
             let errors = errors.validate();
             assert_eq!(errors.is_empty(), passes, "{fact} at {trigger}: {errors:?}");
@@ -613,9 +606,9 @@ fn a_form_at_an_add_tests_only_what_is_known() {
 #[test]
 fn an_automation_takes_several_triggers() {
     let of = |triggers: &[Trigger], fact: &str, value: &str| {
-        automation(json!({"name": "one", "triggers": triggers, "form": {
-            "conditions": [{"fact": fact, "test": "is", "values": [value]}], "add": ["a"],
-        }}))
+        automation(json!({"name": "one", "triggers": triggers,
+            "conditions": [{"fact": fact, "test": "is", "values": [value]}],
+            "actions": {"tag_add": ["a"]}}))
     };
     let (added, refreshed) = (Trigger::TitleRequested, Trigger::TitleMetadataRefreshed);
     let placed = Trigger::TitlePlaced;
@@ -626,7 +619,7 @@ fn an_automation_takes_several_triggers() {
             &[added, refreshed],
             "genre",
             "Drama",
-            &["form.conditions.0.fact"],
+            &["conditions.0.fact"],
         ),
         (&[], "genre", "Drama", &["triggers"]),
     ] {
@@ -654,13 +647,13 @@ fn a_test_event_of_placed_files_has_them() {
     }
 }
 
-/// Beside code, only the code is checked: its form is what Reset goes back to.
+/// Beside code, only the code is checked: the rest is what Reset goes back to.
 #[test]
-fn a_form_beside_code_is_not_checked() {
+fn conditions_and_actions_beside_code_are_not_checked() {
     let trigger = Trigger::TitleRequested;
     let unfit = json!({"name": "one", "triggers": [trigger],
-        "form": {"conditions": [{"fact": "genre", "test": "is", "values": ["Drama"]}],
-            "webhook": true}});
+        "conditions": [{"fact": "genre", "test": "is", "values": ["Drama"]}],
+        "actions": {"webhook_send": true}});
     assert!(!automation(unfit.clone()).validate().is_empty());
     let mut coded = unfit;
     coded["code"] = json!("fn run(event) { [] }");
@@ -789,13 +782,13 @@ fn cleanup_mark_is_refused_at_other_triggers() {
             let expected: &[&str] = if passes { &[] } else { &["code"] };
             assert_eq!(fields, expected, "{triggers:?} {source}: {errors:?}");
         }
-        let one = json!({"name": "one", "triggers": triggers, "form": {"cleanup_mark": true}});
+        let one = json!({"name": "one", "triggers": triggers, "actions": {"cleanup_mark": true}});
         let errors = automation(one).validate();
         assert_eq!(errors.is_empty(), passes, "{triggers:?}: {errors:?}");
         assert!(
             errors
                 .iter()
-                .all(|error| error.field == "form.cleanup_mark")
+                .all(|error| error.field == "actions.cleanup_mark")
         );
     }
 }
@@ -825,11 +818,11 @@ fn a_mark_whose_name_is_put_together_is_refused() {
     assert_eq!(errors.len(), 1, "{errors:?}");
 }
 
-/// Whether a form of `condition` marks at `event`.
+/// Whether an Automation of `condition` marks at `event`.
 fn marks(condition: &Value, event: AutomationEvent) -> bool {
     let trigger = event.trigger;
     let one = automation(json!({"name": "one", "triggers": [trigger],
-        "form": {"cleanup_mark": true, "conditions": [condition]}}));
+        "conditions": [condition], "actions": {"cleanup_mark": true}}));
     assert_eq!(one.validate(), [], "{}", one.source());
     let runs = step(trigger, [("one", one)]).run(event, &mut BTreeMap::new());
     assert_eq!(runs[0].error, None);
@@ -839,7 +832,7 @@ fn marks(condition: &Value, event: AutomationEvent) -> bool {
 /// A season is judged by its own facts, a film or show by its own, and a fact not known fails
 /// every test.
 #[test]
-fn a_form_tests_what_is_held() {
+fn a_condition_tests_what_is_held() {
     let held = HeldValues {
         wanted: Some(false),
         episodes_in_library: Some(8),
@@ -923,7 +916,7 @@ fn a_form_tests_what_is_held() {
 
 /// No `is_not`: it would hold where nothing is known. No fact where its trigger has none.
 #[test]
-fn a_form_is_refused_a_test_that_says_nothing() {
+fn a_condition_that_says_nothing_is_refused() {
     for (trigger, fact, test, value, passes) in [
         ("title.enumerated", "wanted", "is", "no", true),
         ("title.enumerated", "wanted", "is", "false", false),
@@ -946,7 +939,7 @@ fn a_form_is_refused_a_test_that_says_nothing() {
     ] {
         let condition = json!({"fact": fact, "test": test, "values": [value]});
         let one = automation(json!({"name": "one", "triggers": [trigger],
-            "form": {"add": ["a"], "conditions": [condition]}}));
+            "conditions": [condition], "actions": {"tag_add": ["a"]}}));
         let errors = one.validate();
         assert_eq!(
             errors.is_empty(),
@@ -978,20 +971,23 @@ fn shape(value: &Value, at: &str, names: &mut BTreeSet<String>) {
     }
 }
 
-/// A form can send at every trigger, alone or beside its other actions, and the body has the
+/// An automation without code can send at every trigger, alone or beside its other actions, and the body has the
 /// same names in it at each.
 #[test]
-fn a_form_sends_a_webhook_of_one_shape_at_every_trigger() {
+fn an_action_sends_a_webhook_of_one_shape_at_every_trigger() {
     let mut shapes = BTreeSet::new();
     for trigger in Trigger::ALL.iter().copied() {
-        let mut both = json!({"webhook": true});
-        both["add"] = json!(["a"]);
-        for (form, actions) in [(json!({"webhook": true}), 1), (both, 2)] {
-            let made = automation(json!({"name": "Tell", "triggers": [trigger], "form": form,
-                "webhook": {"url": "https://receiver.example/hook"}}));
+        for (actions, count) in [
+            (json!({"webhook_send": true}), 1),
+            (json!({"webhook_send": true, "tag_add": ["a"]}), 2),
+        ] {
+            let made = automation(
+                json!({"name": "Tell", "triggers": [trigger], "actions": actions,
+                "webhook": {"url": "https://receiver.example/hook"}}),
+            );
             assert_eq!(made.validate(), [], "{trigger}");
             for outcome in test(&made, samples(&[trigger].into())).unwrap() {
-                assert_eq!(outcome.actions.len(), actions, "{trigger}: {outcome:?}");
+                assert_eq!(outcome.actions.len(), count, "{trigger}: {outcome:?}");
                 let request = (outcome.actions.iter())
                     .find_map(|action| match action {
                         Action::WebhookSend { request } => Some(request),
@@ -1111,10 +1107,10 @@ fn a_save_refuses_a_webhook_that_could_not_be_sent() {
         let fields: Vec<_> = errors.iter().map(|error| error.field.as_str()).collect();
         assert_eq!(fields, Vec::from_iter(field), "{case}: {errors:?}");
     }
-    let form = automation(json!({"name": "one", "triggers": ["title.identified"],
-        "form": {"webhook": true}}));
-    let fields: Vec<_> = form.validate().into_iter().map(|e| e.field).collect();
-    assert_eq!(fields, ["webhook.url"], "a form that sends nowhere");
+    let sends = automation(json!({"name": "one", "triggers": ["title.identified"],
+        "actions": {"webhook_send": true}}));
+    let fields: Vec<_> = sends.validate().into_iter().map(|e| e.field).collect();
+    assert_eq!(fields, ["webhook.url"], "an action that sends nowhere");
 }
 
 /// As a receiver checks it: the body goes back in as the payload, and the key is the

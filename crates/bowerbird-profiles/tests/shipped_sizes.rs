@@ -19,7 +19,7 @@ const GB: u64 = 1_000_000_000;
 /// The shipped and the older Profiles, with `stored` in place of those of the same id.
 fn registry(stored: Value) -> Registry {
     let stored: BTreeMap<ProfileId, Profile> = serde_json::from_value(stored).unwrap();
-    let mut saved = bowerbird_profiles::older_profiles();
+    let mut saved = bowerbird_profiles::testing::examples();
     saved.extend(bowerbird_profiles::shipped_profiles());
     saved.extend(stored);
     let profiles = Profiles::new(tokio::sync::watch::channel(Arc::new(saved)).1);
@@ -64,13 +64,13 @@ const WEB_EPISODE: &str = "Paper.Lanterns.S01E02.1080p.WEB-DL.DDP5.1.H.264-GRP";
 async fn under_the_default_a_half_hour_web_episode_of_600_mb_is_taken() {
     let registry = registry(json!({}));
     let at = |profile| level(&registry, profile, WEB_EPISODE, 600 * MB, "22m");
-    assert_eq!(at("4k-web").await, json!(2));
-    assert_eq!(at("1080p-web").await, json!(1));
+    assert_eq!(at("uhd-web").await, json!(2));
+    assert_eq!(at("hd-web").await, json!(1));
     let explained = call(
         &registry,
         "release_explain",
         json!({
-            "profile_id": "4k-web",
+            "profile_id": "uhd-web",
             "name": "Paper Lanterns",
             "kind": "show",
             "running": "22m",
@@ -88,7 +88,7 @@ async fn a_1080p_re_encode_and_a_remux_stay_refused() {
     let registry = registry(json!({}));
     let re_encode = "Paper.Lanterns.S01E03.1080p.WEB.x265-GRP";
     let remux = "Glass.Orchard.2019.1080p.BluRay.REMUX.AVC.DTS-HD.MA.5.1-GRP";
-    for profile in ["4k-web", "1080p-web", "1080p-bluray"] {
+    for profile in ["uhd-web", "hd-web", "hd-bluray"] {
         for (name, bytes, running) in [(re_encode, 250 * MB, "22m"), (remux, 30 * GB, "2h")] {
             let level = level(&registry, profile, name, bytes, running).await;
             assert_eq!(level, Value::Null, "{profile} {name}");
@@ -96,7 +96,7 @@ async fn a_1080p_re_encode_and_a_remux_stay_refused() {
     }
 }
 
-/// `1080p-web` aims at web and `1080p-bluray` at an encode: each ranks its own first.
+/// `hd-web` aims at web and `hd-bluray` at an encode: each ranks its own first.
 #[tokio::test]
 async fn web_and_blu_ray_rank_first_each_under_its_own_profile() {
     let registry = registry(json!({}));
@@ -126,10 +126,10 @@ async fn web_and_blu_ray_rank_first_each_under_its_own_profile() {
                 .to_owned()
         }
     };
-    assert_eq!(first("1080p-web").await, web);
-    assert_eq!(first("1080p-bluray").await, encode);
+    assert_eq!(first("hd-web").await, web);
+    assert_eq!(first("hd-bluray").await, encode);
     assert_eq!(
-        level(&registry, "1080p-bluray", web, 600 * MB, "22m").await,
+        level(&registry, "hd-bluray", web, 600 * MB, "22m").await,
         Value::Null
     );
 }
@@ -137,7 +137,7 @@ async fn web_and_blu_ray_rank_first_each_under_its_own_profile() {
 /// A Profile a person stored under a shipped one's id keeps its own numbers.
 #[tokio::test]
 async fn a_stored_profile_with_the_old_1080p_level_judges_as_before() {
-    let registry = registry(json!({ "1080p-web": { "levels": [
+    let registry = registry(json!({ "hd-web": { "levels": [
         { "resolution": "1080p", "min": "1.8GB/h", "max": "10GB/h", "target": "5GB/h" },
         { "resolution": "720p", "min": "700MB/h", "max": "8GB/h", "target": "2GB/h" },
     ]}}));
@@ -145,7 +145,7 @@ async fn a_stored_profile_with_the_old_1080p_level_judges_as_before() {
         &registry,
         "profile_check",
         json!({
-            "profile_id": "1080p-web",
+            "profile_id": "hd-web",
             "release_name": WEB_EPISODE,
             "bytes": 600 * MB,
             "running": "22m",
@@ -155,12 +155,12 @@ async fn a_stored_profile_with_the_old_1080p_level_judges_as_before() {
     .await;
     assert_eq!(checked["level"], Value::Null, "{checked:#}");
     assert_eq!(
-        level(&registry, "4k-web", WEB_EPISODE, 600 * MB, "22m").await,
+        level(&registry, "uhd-web", WEB_EPISODE, 600 * MB, "22m").await,
         json!(2)
     );
 }
 
-/// `4k-bluray`'s three Levels, two of them 2160p.
+/// `uhd-bluray`'s three Levels, two of them 2160p.
 fn bluray() -> Registry {
     registry(json!({}))
 }
@@ -169,21 +169,21 @@ const UHD_DISC: &str = "Dune.2021.2160p.UHD.BluRay.HDR.x265-GRP";
 const UHD_WEB: &str = "Dune.2021.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP";
 const HD_DISC: &str = "Dune.2021.1080p.BluRay.DTS.x264-GRP";
 
-/// `4k-bluray`'s Level for a two-hour 4K film of `gb`, and whether it is on target.
+/// `uhd-bluray`'s Level for a two-hour 4K film of `gb`, and whether it is on target.
 async fn bluray_level(gb: u64) -> (Value, Value) {
     let checked = call(
         &bluray(),
         "profile_check",
-        json!({"profile_id": "4k-bluray", "release_name": UHD_DISC, "bytes": gb * GB}),
+        json!({"profile_id": "uhd-bluray", "release_name": UHD_DISC, "bytes": gb * GB}),
     )
     .await;
     (checked["level"].clone(), checked["on_target"].clone())
 }
 
-/// `release_explain` under `4k-bluray` for Dune, against `on_disk` when given.
+/// `release_explain` under `uhd-bluray` for Dune, against `on_disk` when given.
 async fn bluray_explain(releases: Value, on_disk: Option<(&str, u64)>) -> Value {
     let mut input = json!({
-        "profile_id": "4k-bluray",
+        "profile_id": "uhd-bluray",
         "name": "Dune",
         "year": 2021,
         "running": "2h",

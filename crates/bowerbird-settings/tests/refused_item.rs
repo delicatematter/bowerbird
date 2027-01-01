@@ -3,6 +3,7 @@
 #![allow(clippy::disallowed_methods, reason = "the test writes its own files")]
 
 use std::collections::BTreeMap;
+use std::fmt::Write as _;
 use std::fs;
 use std::io;
 use std::sync::{Arc, Mutex};
@@ -11,7 +12,7 @@ use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{ConfigKind, EventBus, SaveItems, ValidationError};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
-use bowerbird_settings::config::{Config, Item};
+use bowerbird_settings::config::{Config, ConfigFiles, Item, KindFile};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -43,7 +44,7 @@ enum When {
 
 impl ConfigKind for Hook {
     const KEY: &'static str = "hook";
-    const FOLDER: &'static str = "hooks";
+    const FILE: &'static str = "hooks";
     type Id = ConfigItemId;
 }
 
@@ -82,7 +83,7 @@ async fn a_refused_items_secret_field_is_not_answered() {
         fs::create_dir_all(&path).unwrap();
         path
     };
-    let hooks = folder("config/hooks");
+    let mut file = "version: 1\nhooks:\n".to_owned();
     for (id, text) in [
         ("key", format!("url: https://a.example/\nkey: {TYPED}\n")),
         (
@@ -97,7 +98,6 @@ async fn a_refused_items_secret_field_is_not_answered() {
             "pattern",
             format!("url: https://a.example/\nkey: \"{TYPED}!\"\n"),
         ),
-        ("yaml", format!("key: {TYPED}\nurl: [\n")),
         (
             "variant",
             format!("url: https://a.example/\nwhen: {TYPED}\n"),
@@ -111,8 +111,12 @@ async fn a_refused_items_secret_field_is_not_answered() {
             format!("url: https://a.example/\npassword: {TYPED}\n"),
         ),
     ] {
-        fs::write(hooks.join(format!("{id}.yaml")), text).unwrap();
+        writeln!(file, "  {id}:").unwrap();
+        for line in text.lines() {
+            writeln!(file, "    {line}").unwrap();
+        }
     }
+    fs::write(folder("config").join("hooks.yaml"), file).unwrap();
     let secrets = Secrets::open(&folder("key"), &folder("secrets")).unwrap();
     let name = SecretName::try_new("hook.userinfo.key").unwrap();
     secrets
@@ -120,8 +124,9 @@ async fn a_refused_items_secret_field_is_not_answered() {
         .await
         .unwrap();
     let store = Store::open(dir.path().join("bowerbird.db"), &[]).unwrap();
+    let hooks = KindFile::of::<Hook>(&[], &[]);
     let mut config = Config::new(
-        dir.path().join("config"),
+        ConfigFiles::new(dir.path().join("config"), vec![hooks]),
         store.clone(),
         EventBus::default(),
         secrets,
@@ -136,7 +141,7 @@ async fn a_refused_items_secret_field_is_not_answered() {
             }
         })
         .unwrap();
-    assert_eq!(loaded.borrow().len(), 1, "only `unknown` loads");
+    assert!(loaded.borrow().is_empty(), "one loads");
 
     let listed = config.list(None).unwrap();
     let answered = serde_json::to_string(&listed).unwrap();
@@ -149,7 +154,10 @@ async fn a_refused_items_secret_field_is_not_answered() {
         .collect();
     assert_eq!(named, ["hook.userinfo.key"]);
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
-    assert!(logged.contains("hooks/key.yaml"), "{logged}");
+    assert!(
+        logged.contains("\"hooks\"") && logged.contains("\"key\""),
+        "{logged}"
+    );
     assert!(!logged.contains(TYPED), "{logged}");
     let last = store.call(|c| event_log::last_id(c)).await.unwrap();
     assert_eq!(last, None, "a load logged an event");
@@ -187,6 +195,10 @@ async fn a_refused_items_secret_field_is_not_answered() {
         Some(json!({"key": "hook.userinfo.key"}))
     );
     assert_eq!(
+        items["unknown"].errors,
+        [ValidationError::new("password", "unknown key")]
+    );
+    assert_eq!(
         items["variant"].errors,
         [ValidationError::new("when", "expected `now` or `at`")]
     );
@@ -195,5 +207,4 @@ async fn a_refused_items_secret_field_is_not_answered() {
         [ValidationError::new("when.at.hour", "expected u8")]
     );
     assert_eq!(items["pattern"].errors[0].field, "key");
-    assert!(items["yaml"].errors[0].message.contains("line 2"));
 }

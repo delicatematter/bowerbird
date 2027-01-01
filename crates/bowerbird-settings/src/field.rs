@@ -1,4 +1,3 @@
-use std::fmt;
 use std::time::Duration;
 
 use bowerbird_core::config::entry_field;
@@ -351,12 +350,12 @@ pub struct UnknownKey {
     pub like: Option<String>,
 }
 
-impl fmt::Display for UnknownKey {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "unknown key `{}`", self.key)?;
+impl UnknownKey {
+    /// What is wrong, for an error that names the key itself.
+    pub fn message(&self) -> String {
         match &self.like {
-            Some(like) => write!(f, ", did you mean `{like}`?"),
-            None => Ok(()),
+            Some(like) => format!("unknown key, did you mean `{like}`?"),
+            None => "unknown key".to_owned(),
         }
     }
 }

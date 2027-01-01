@@ -129,21 +129,6 @@ impl Rate {
     pub fn gb_per_hour(self) -> f64 {
         self.per_hour.bytes() as f64 / 1e9
     }
-
-    /// The Rate nearest `gb`, to the byte: for a number an older build stored. `None` for one
-    /// that is not finite and 0 or more.
-    pub fn from_gb_per_hour(gb: f64) -> Option<Self> {
-        if !gb.is_finite() || gb < 0.0 {
-            return None;
-        }
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "finite and 0 or more; `as` saturates"
-        )]
-        let bytes = (gb * 1e9).round() as u64;
-        Some(Self::per_hour(Size::from_bytes(bytes)))
-    }
 }
 
 impl fmt::Display for Rate {
@@ -411,23 +396,6 @@ mod tests {
         for wrong in ["500GB", "500GB/h", "500/d", "500GB/day", "/d", "-1GB/d", ""] {
             assert_eq!(wrong.parse::<SizePer>(), Err(NotASizePer), "{wrong:?}");
         }
-    }
-
-    /// An older build's numbers come back as the same f64, so a Level judges as it did.
-    #[test]
-    fn a_stored_number_of_gb_per_hour_reads_back_as_the_same_number() {
-        for gb in [
-            0.0, 0.7, 0.9, 1.5, 1.8, 2.22, 2.5, 4.0, 13.333, 45.0, 200.0, 1000.0,
-        ] {
-            let rate = Rate::from_gb_per_hour(gb).unwrap();
-            assert_eq!(rate.gb_per_hour(), gb, "{rate}");
-            assert_eq!(rate.to_string().parse::<Rate>().unwrap(), rate);
-        }
-        assert_eq!(Rate::from_gb_per_hour(0.7).unwrap().to_string(), "700MB/h");
-        assert_eq!(Rate::from_gb_per_hour(1000.0).unwrap().to_string(), "1TB/h");
-        assert_eq!(Rate::from_gb_per_hour(0.0).unwrap().to_string(), "0B/h");
-        assert_eq!(Rate::from_gb_per_hour(-1.0), None);
-        assert_eq!(Rate::from_gb_per_hour(f64::NAN), None);
     }
 
     #[test]

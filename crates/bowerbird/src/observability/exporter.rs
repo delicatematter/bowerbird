@@ -209,7 +209,6 @@ mod tests {
     use std::sync::Mutex;
 
     use axum::body::Body;
-    use bowerbird_settings::{SavedSettings, Settings};
     use tower::ServiceExt as _;
     use tracing::Level;
 
@@ -276,9 +275,8 @@ mod tests {
     #[tokio::test]
     async fn a_saved_level_applies_to_the_next_line() {
         let dir = tempfile::tempdir().unwrap();
-        let mut settings = Settings::load(dir.path()).unwrap();
-        let live = settings.section::<ServerSettings>().unwrap();
-        let saved = SavedSettings::new(settings.finish().unwrap());
+        bowerbird_settings::testing::write_settings(dir.path(), "server: {mode: active}\n");
+        let (saved, live) = bowerbird_settings::testing::restarted::<ServerSettings>(dir.path());
         let (layer, handle) = reload::Layer::new(filter(live.get().log_level));
         let subscriber = tracing_subscriber::registry().with(layer);
         let _default = tracing::subscriber::set_default(subscriber);
@@ -316,9 +314,8 @@ mod tests {
     #[tokio::test]
     async fn the_metrics_switch_turns_the_endpoint_off_and_on() {
         let dir = tempfile::tempdir().unwrap();
-        let mut settings = Settings::load(dir.path()).unwrap();
-        let live = settings.section::<ServerSettings>().unwrap();
-        let saved = SavedSettings::new(settings.finish().unwrap());
+        bowerbird_settings::testing::write_settings(dir.path(), "server: {mode: active}\n");
+        let (saved, live) = bowerbird_settings::testing::restarted::<ServerSettings>(dir.path());
         let reads = Arc::new(Mutex::new(0));
         let counted = Arc::clone(&reads);
         let set_gauges: SetGauges = Arc::new(move |recorder: ScrapeRecorder| {

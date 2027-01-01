@@ -33,7 +33,7 @@ test("another fact keeps the test and values it takes too, and no others", () =>
   assert.equal(testsOf("genre").includes("from"), false);
 });
 
-const theirs = (name: string): Automation => ({ name, enabled: true, priority: 0, triggers: ["title.metadata_refreshed"], form: { conditions: [{ fact: "genre", test: "is", values: [name] }], add: [name] } });
+const theirs = (name: string): Automation => ({ name, enabled: true, priority: 0, triggers: ["title.metadata_refreshed"], conditions: [{ fact: "genre", test: "is", values: [name] }], actions: { tag_add: [name] } });
 const held = (id: string, priority: number, automation = theirs(id)): AutomationOf => ({ id, automation: { ...automation, priority } });
 
 test("a fact of what is held takes no test that would hold where it is not known", () => {

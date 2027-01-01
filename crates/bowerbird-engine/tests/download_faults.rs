@@ -1061,7 +1061,7 @@ async fn stalls_once(bytes: u64) {
     let one: bowerbird_automations::Automation = serde_json::from_value(item).unwrap();
     let id = bowerbird_core::id::AutomationId::new("one");
     (offered.store)
-        .call(move |c| bowerbird_wants::automation::write(c, &id, &one))
+        .call(move |c| bowerbird_wants::testing::save_automation(c, &id, &one))
         .await
         .unwrap();
     let store = offered.store.clone();
@@ -2204,7 +2204,8 @@ async fn a_change_that_still_takes_a_running_download_keeps_it() {
     offered.downloading_first().await;
     let _ = offered.replaced();
 
-    let invalid = offered.edited("up", json!([]), None);
+    let crossed = json!([{ "resolution": "1080p", "min": "50GB/h", "max": "5GB/h" }]);
+    let invalid = offered.edited("up", crossed, None);
     let up = ProfileId::new("up");
     let ruled_out = offered.engine.ruled_out_by_edit(&up, &invalid).await;
     assert_eq!(ruled_out.ok(), Some(0), "invalid levels");

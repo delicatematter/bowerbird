@@ -6,7 +6,7 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use crate::logs::Logs;
-use crate::testing::call;
+use crate::testing::{call, new_install, write_settings};
 
 /// Made up; each shape a typed secret could take.
 const TYPED: [&str; 3] = [
@@ -73,8 +73,7 @@ async fn a_value_in_a_secret_field_of_settings_yaml_is_left_out_at_load() {
         for value in TYPED {
             let dir = tempfile::tempdir().expect("temp dir");
             crate::folders::Folders::under(dir.path());
-            std::fs::write(settings_file(dir.path()), file_setting(key, typed(value)))
-                .expect("settings.yaml");
+            write_settings(dir.path(), &file_setting(key, typed(value)));
             let logs = Logs::capture();
             let app = match crate::try_app_in(dir.path(), crate::SourceConstants::default()) {
                 Ok(app) => app,
@@ -117,22 +116,20 @@ async fn a_value_in_a_secret_field_of_settings_yaml_is_left_out_at_load() {
 async fn a_secret_name_under_its_section_loads() {
     let dir = tempfile::tempdir().expect("temp dir");
     crate::folders::Folders::under(dir.path());
-    std::fs::write(
-        settings_file(dir.path()),
-        file_setting("tmdb.api_key", json!("tmdb.api_key")),
-    )
-    .expect("settings.yaml");
+    write_settings(
+        dir.path(),
+        &file_setting("tmdb.api_key", json!("tmdb.api_key")),
+    );
     let app = crate::app_in(dir.path());
     assert!(app.saved.running().not_secret_names.is_empty());
     let view = call(&app, "settings_get", json!({})).await;
     assert_eq!(view["values"]["tmdb"]["api_key"], "tmdb.api_key");
 
     // Outside its section, even a well-formed name is left out.
-    std::fs::write(
-        settings_file(dir.path()),
-        file_setting("tmdb.api_key", json!("qbittorrent.password")),
-    )
-    .expect("settings.yaml");
+    write_settings(
+        dir.path(),
+        &file_setting("tmdb.api_key", json!("qbittorrent.password")),
+    );
     let app = crate::app_in(dir.path());
     let view = call(&app, "settings_get", json!({})).await;
     assert_eq!(view["values"]["tmdb"]["api_key"], Value::Null);
@@ -142,8 +139,7 @@ async fn a_secret_name_under_its_section_loads() {
 async fn a_value_in_a_config_items_secret_field_is_never_answered_or_logged() {
     let dir = tempfile::tempdir().expect("temp dir");
     crate::folders::Folders::under(dir.path());
-    let indexers = dir.path().join("state/config/trackers");
-    std::fs::create_dir_all(&indexers).expect("indexers folder");
+    new_install(dir.path());
     for value in TYPED {
         let id = format!("i{}", value.len());
         let item = json!({
@@ -152,7 +148,8 @@ async fn a_value_in_a_config_items_secret_field_is_never_answered_or_logged() {
             "username": format!("tracker.{id}.username"),
             "password": typed(value),
         });
-        std::fs::write(indexers.join(format!("{id}.yaml")), item.to_string()).expect("item");
+        let state = dir.path().join("state");
+        bowerbird_settings::testing::write_item(&state, "trackers", &id, &item.to_string());
     }
     let logs = Logs::capture();
     let app = crate::app_in(dir.path());

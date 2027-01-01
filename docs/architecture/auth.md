@@ -74,7 +74,7 @@ Bowerbird is made for a home network where the people trust each other. It is no
 **Because:** a half set up Bowerbird shows empty pages and errors that setup is about to answer. Adding a media path writes config, which only a signed-in caller may do.
 
 ### A new install starts in shadow, and setup's Import step settles it
-**Chose:** the first start in an empty state folder saves `server.mode: shadow` (`setup_mode::run`). Skip on Import saves active; giving a first Radarr or Sonarr saves shadow again (`modeAfterImport`).
+**Chose:** `config/settings.yaml` of a new install holds `server.mode: shadow` (`start::config_files`). Skip on Import saves active; giving a first Radarr or Sonarr saves shadow again (`modeAfterImport`).
 **Over:** a switch on the first step; shadow as the setting's default.
 **Because:** nobody has to choose before they know what shadow is, and nothing downloads before setup ends with a Radarr or Sonarr beside it. Another default would turn an install without a saved mode to shadow.
 **Cost:** Skip restarts Bowerbird.

@@ -152,7 +152,7 @@ export const refusalKey = (error: SaveFieldError) => (error.kind ? `${error.kind
 /** A refusal no field shows, led by what it is about: `tracker.alpha.url: required`. */
 export const refusalLine = (error: SaveFieldError) => `\`${[error.kind, error.id, error.field].filter(Boolean).join(".")}\` ${error.message}`;
 
-/** The draft's Profiles with no Level, and sizes that are no number or out of order, by refusal key: `Profile::validate`'s rules and words, before the server is asked. */
+/** The draft's sizes that are no number or out of order, by refusal key: `Profile::validate`'s rules and words, before the server is asked. */
 export function levelRefusals(draft: Draft): Record<string, string> {
   const over = (low: string | null | undefined, high: string | null | undefined) => {
     const [least, most] = [low, high].map((rate) => (rate == null ? null : rateBytes(rate)));
@@ -161,7 +161,6 @@ export function levelRefusals(draft: Draft): Record<string, string> {
   const refused: Record<string, string> = {};
   for (const [id, profile] of Object.entries(draft.profiles)) {
     if (profile?.tolerance != null && percentValue(profile.tolerance) === null) refused[`profile/${id}/tolerance`] = A_NUMBER;
-    if (profile?.levels.length === 0) refused[`profile/${id}/levels`] = "at least one level";
     profile?.levels.forEach(({ min, target, max }, index) => {
       const at = `profile/${id}/levels.${index}`;
       for (const [end, rate] of Object.entries({ min, target, max })) if (rate != null && rateBytes(rate) === null) refused[`${at}.${end}`] = A_NUMBER;

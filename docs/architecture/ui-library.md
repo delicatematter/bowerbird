@@ -222,6 +222,11 @@ A title has one page, and every list links to it. The lists differ only in what 
 **Over:** leaving `title.match_updated` out.
 **Because:** a first scan would fill the screen. The same event also carries a merge and a title that needs a match, so it cannot be left out.
 
+### What was done to Bowerbird has a tab of its own
+**Chose:** System lists saves, updates, secrets, tokens, users, schedules and pruned history. Each save and update shows a diff per changed field (`ui/src/diff.ts`, `Diff`). Events leaves these out, and each tab has its own filter.
+**Over:** a group in the one filter; a page of its own in the header.
+**Because:** a person who asks what an update changed would search for it between downloads. A diff needs more room than a row of the list gives.
+
 ### Activity's feeds lists only trackers with a feed
 **Chose:** a tracker with `check_new_releases: false` is left out.
 **Over:** listing it with "No feed".

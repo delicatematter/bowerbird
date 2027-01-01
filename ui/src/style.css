@@ -3936,9 +3936,23 @@ code.release.inline {
   width: 2rem;
 }
 
-.levels code {
+.levels code,
+.diff .type-code {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+
+.diff {
+  margin-top: var(--space-6);
+}
+
+tr.more > td > .diff {
+  margin-top: 0;
+}
+
+/* The time stays beside the event's own line, over its diff. */
+tr:has(.diff) > td {
+  vertical-align: top;
 }
 
 .profile .levels + .toolbar {

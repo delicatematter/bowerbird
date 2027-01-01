@@ -378,7 +378,8 @@ impl Harness {
     /// `title_set_profile` to `profile_id`, as the Title page does; the Title it answers.
     async fn set_profile(&self, profile_id: &str) -> Title {
         let mut registry = bowerbird_core::Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
+        let config = bowerbird_settings::testing::no_config(&self.store);
+        bowerbird_engine::register(&mut registry, &self.engine, &self.store, &config).unwrap();
         let context = bowerbird_core::CallContext {
             caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
@@ -408,7 +409,8 @@ impl Harness {
         input: Value,
     ) -> Result<Value, bowerbird_core::OperationError> {
         let mut registry = bowerbird_core::Registry::default();
-        bowerbird_engine::register(&mut registry, &self.engine, &self.store).unwrap();
+        let config = bowerbird_settings::testing::no_config(&self.store);
+        bowerbird_engine::register(&mut registry, &self.engine, &self.store, &config).unwrap();
         bowerbird_wants::register(
             &mut registry,
             &self.store,
@@ -424,6 +426,7 @@ impl Harness {
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
             &self.engine.pick_of(),
             &bowerbird_wants::testing::no_remove_refused(),
+            &bowerbird_settings::testing::no_files(),
         )
         .unwrap();
         let context = bowerbird_core::CallContext { caller };

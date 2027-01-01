@@ -765,11 +765,6 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
         "the Compare poller runs only in shadow",
     ),
     (
-        "crates/bowerbird/src/setup_mode.rs",
-        1,
-        "a new install starts in shadow",
-    ),
-    (
         "ui/src/nav.ts",
         1,
         "in shadow the header says so and shows Compare in place of Activity, /compare is a page, setup's last step explains it, and \

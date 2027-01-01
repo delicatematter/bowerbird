@@ -1,8 +1,5 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
-use std::fs;
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::{
@@ -10,9 +7,10 @@ use crate::{
     fields_of, item_errors, message_without_value, take_own_secrets,
 };
 use bowerbird_core::EventBus;
-use bowerbird_core::config::{ChangedValue, changed_values, foreign_secrets, nests};
-use bowerbird_core::confined;
-use bowerbird_core::disk;
+use bowerbird_core::config::{
+    ChangedValue, ConfigUpdate, HeldBack, changed_values, foreign_secrets, nests,
+};
+use bowerbird_core::date;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
@@ -27,12 +25,14 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use tokio::sync::watch;
 
+use crate::config::file::{ConfigFiles, FileError, Upgrade};
 use crate::config::merge::{CHANGED_SINCE, merge};
 use crate::config::operations::SaveNote;
 use crate::config::secret_address::{MOVED, moved};
 use crate::config::secret_fields::secret_fields;
+use crate::config::upgrade::set_field;
+use crate::saved::secret_keys;
 
-const EXTENSION: &str = "yaml";
 /// Why a field naming no set Secret is refused. It never repeats the name: many keys fit
 /// a name's pattern, and this is most likely the Secret's value typed where its name goes.
 pub(crate) const UNSET_SECRET: &str = "Secret is not set";
@@ -49,15 +49,10 @@ pub enum ConfigError {
     NotFound { kind: String, id: String },
     #[error("{}", describe(.0))]
     Invalid(Vec<ItemError>),
-    #[error("{}: {source}", path.display())]
-    Io { path: PathBuf, source: io::Error },
+    #[error(transparent)]
+    File(#[from] FileError),
     #[error("cannot write config item as YAML: {0}")]
     Serialize(String),
-    #[error("{} and {} both exist: keep one", old.display(), new.display())]
-    Both { old: PathBuf, new: PathBuf },
-    /// Refuses the start.
-    #[error("{}", (.0.iter()).map(|(path, unknown)| format!("file {}: {unknown}", path.display())).collect::<Vec<_>>().join("; "))]
-    UnknownKeys(Vec<(PathBuf, UnknownKey)>),
     #[error(transparent)]
     Store(#[from] StoreError),
     #[error(transparent)]
@@ -81,15 +76,14 @@ impl From<ConfigError> for OperationError {
             }
             ConfigError::Invalid(_) => Self::new(ErrorKind::InvalidInput, error.to_string())
                 .with_hint("config_schema has each kind's fields"),
-            ConfigError::Io { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
-                .with_hint("check that the state folder exists and is writable"),
+            ConfigError::File(_) => Self::new(ErrorKind::Unavailable, error.to_string())
+                .with_hint("check that the config folder is mounted and can be written"),
             ConfigError::Store(error) => error.into(),
             ConfigError::Settings(error) => error.into(),
             ConfigError::Secrets(error) => error.into(),
-            ConfigError::Duplicate(_)
-            | ConfigError::Serialize(_)
-            | ConfigError::Both { .. }
-            | ConfigError::UnknownKeys(_) => Self::new(ErrorKind::Internal, error.to_string()),
+            ConfigError::Duplicate(_) | ConfigError::Serialize(_) => {
+                Self::new(ErrorKind::Internal, error.to_string())
+            }
         }
     }
 }
@@ -151,9 +145,6 @@ pub struct Written {
     item: Option<Value>,
     #[serde(skip)]
     deleted_name: Option<String>,
-    /// The new file; absent for a delete.
-    #[serde(skip)]
-    text: Option<String>,
     /// Each field an update changed. Empty for a create and a delete.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub values: Vec<ChangedValue>,
@@ -187,39 +178,51 @@ struct Work {
     unnamed: BTreeSet<SecretName>,
 }
 
-/// One file as it is on disk.
+/// An item as its file has it.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Item {
     pub id: ConfigItemId,
-    /// Absent when the file is not valid YAML. Keys no field names are left out, and so is
-    /// the value of each field in `errors`.
+    /// Absent when its file holds nothing under `id`. Keys no field names are left out, and so
+    /// is the value of each field in `errors`.
     pub item: Option<Value>,
-    /// Non-empty when the running process ignores this file.
+    /// Non-empty when the running process ignores this item.
     pub errors: Vec<ValidationError>,
 }
 
 impl Item {
-    /// Why the file does not load, apart from a Secret not set yet: that item is unfinished,
+    /// Why it does not load, apart from a Secret not set yet: that item is unfinished,
     /// not wrong.
     pub fn refusals(&self) -> impl Iterator<Item = &ValidationError> {
         self.errors.iter().filter(|e| e.message != UNSET_SECRET)
     }
 }
 
-/// A config kind and every item in its folder.
+/// A config kind and every item in its file.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct KindItems {
     pub kind: String,
-    /// Under the config directory: `indexers`.
-    pub folder: String,
+    /// In the config folder: `profiles.yaml`.
+    pub file: String,
     pub items: Vec<Item>,
 }
 
-/// The config directory and the kinds claimed from it. Cheap to clone; claim every kind
+/// An item the running process leaves out.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FailedItem {
+    pub kind: &'static str,
+    /// Its file without `.yaml`.
+    pub file: &'static str,
+    pub id: String,
+    /// The item's `name`, or its id.
+    pub name: String,
+    pub errors: Vec<ValidationError>,
+}
+
+/// The config files and the kinds claimed from them. Cheap to clone; claim every kind
 /// before [`crate::config::register`], which takes a copy.
 #[derive(Clone)]
 pub struct Config {
-    dir: PathBuf,
+    pub(super) files: ConfigFiles,
     store: Store,
     bus: EventBus,
     secrets: Secrets,
@@ -259,10 +262,9 @@ pub struct ItemSecret {
 }
 
 impl Config {
-    /// `dir` is `config/` in the state folder.
-    pub fn new(dir: PathBuf, store: Store, bus: EventBus, secrets: Secrets) -> Self {
+    pub fn new(files: ConfigFiles, store: Store, bus: EventBus, secrets: Secrets) -> Self {
         Self {
-            dir,
+            files,
             store,
             bus,
             secrets,
@@ -272,6 +274,10 @@ impl Config {
             save_owned: BTreeMap::new(),
             rename: BTreeMap::new(),
         }
+    }
+
+    pub fn files(&self) -> &ConfigFiles {
+        &self.files
     }
 
     /// Refuses deleting a `K` item while `in_use` says why, such as a Profile Titles have.
@@ -299,8 +305,8 @@ impl Config {
         self.delete_owned.insert(K::KEY, Arc::new(delete_owned));
     }
 
-    /// Writes the store rows that come with a `K` item, in the transaction of the save that
-    /// writes it.
+    /// Writes the store rows that come with a `K` item, at each save of it: one that leaves the
+    /// item as it was too.
     pub fn save_with<K: ConfigKind>(
         &mut self,
         save_owned: impl Fn(&Connection, &ConfigItemId, &Value) -> Result<(), StoreError>
@@ -348,61 +354,231 @@ impl Config {
 
     /// Hands every kind's items to its receivers again, so a Secret set or deleted is in
     /// force at once. Blocks on file I/O.
-    pub fn refresh(&self) -> Result<(), ConfigError> {
-        self.publish(|_| true)
+    pub fn refresh(&self) {
+        self.publish(|_| true);
     }
 
     /// Hands the items of the first kind `touched` picks, and of every kind claimed after it,
     /// to their receivers in the order claimed, as at start. A later kind's check reads the
     /// receivers before it, so a Library left out for the Profile it names loads once that
     /// Profile does.
-    fn publish(&self, touched: impl Fn(&str) -> bool) -> Result<(), ConfigError> {
+    fn publish(&self, touched: impl Fn(&str) -> bool) {
         let first = self.kinds.iter().position(|(key, _)| touched(key));
         for (_, any) in self.kinds.iter().skip(first.unwrap_or(self.kinds.len())) {
-            any.publish(&self.read_kind(any.as_ref())?);
+            match self.read_kind(any.as_ref()) {
+                Ok(items) => any.publish(&items),
+                // What loaded stays in force until a person fixes the file.
+                Err(error) => tracing::warn!("not loaded: {error}"),
+            }
         }
-        Ok(())
     }
 
-    /// Every item of `any` on disk, settled.
-    fn read_kind(&self, any: &dyn AnyKind) -> Result<Vec<(ConfigItemId, File)>, ConfigError> {
-        let mut files = read_folder(&self.dir.join(any.folder()))?;
-        for (_, file) in &mut files {
-            file.settle(any);
+    /// Every item in the file of `any`, as written. One whose id no operation can name is none;
+    /// a person renames it.
+    fn written(&self, any: &dyn AnyKind) -> Result<Vec<(ConfigItemId, Value)>, ConfigError> {
+        let content = self.files.read(any.file())?;
+        let items = content
+            .items
+            .iter()
+            .filter_map(|(id, item)| match ConfigItemId::try_new(id) {
+                Ok(id) => Some((id, item.clone())),
+                Err(message) => {
+                    tracing::warn!(file = any.file(), "ignoring a config item: {message}");
+                    None
+                }
+            });
+        Ok(items.collect())
+    }
+
+    /// [`Self::written`], settled.
+    fn read_kind(&self, any: &dyn AnyKind) -> Result<Vec<(ConfigItemId, Value)>, ConfigError> {
+        let mut items = self.written(any)?;
+        for (_, item) in &mut items {
+            any.settle(item);
         }
-        Ok(files)
+        Ok(items)
     }
 
-    /// The id of every `K` item on disk, loaded or not. Blocks on file I/O.
-    pub fn ids_on_disk<K: ConfigKind>(&self) -> Result<BTreeSet<K::Id>, ConfigError> {
-        let files = item_files(&self.dir.join(K::FOLDER))?;
-        let ids = files
-            .into_iter()
-            .map(|(stem, _)| ConfigItemId::try_new(&stem));
-        Ok(ids.filter_map(Result::ok).map(K::Id::from).collect())
+    /// Item `id` of `any` as its file has it, settled.
+    fn read_one(&self, any: &dyn AnyKind, id: &ConfigItemId) -> Result<Option<Value>, ConfigError> {
+        let mut item = self.files.read(any.file())?.items.get(id.as_str()).cloned();
+        if let Some(item) = &mut item {
+            any.settle(item);
+        }
+        Ok(item)
     }
 
-    /// Fails on every key in an item on disk that no field of its kind names. Call once
-    /// every kind is claimed, at start. Blocks on file I/O.
-    pub fn refuse_unknown_keys(&self) -> Result<(), ConfigError> {
-        let mut found = Vec::new();
-        for (_, any) in &self.kinds {
-            for (id, file) in read_folder(&self.dir.join(any.folder()))? {
-                let Ok(mut content) = file.content else {
-                    continue;
+    /// Every item that is off, with each check it failed. One that waits for a Secret is none, and
+    /// neither is what a file that cannot be read holds. Blocks on file I/O.
+    pub fn failed(&self) -> Vec<FailedItem> {
+        let mut failed = Vec::new();
+        for (kind, any) in &self.kinds {
+            let Ok(content) = self.files.read(any.file()) else {
+                continue;
+            };
+            for (id, item) in &content.items {
+                let mut errors = match ConfigItemId::try_new(id) {
+                    Ok(id) if content.unread.contains_key(id.as_str()) => {
+                        vec![ValidationError::new("", &content.unread[id.as_str()])]
+                    }
+                    Ok(id) => {
+                        let mut item = item.clone();
+                        any.settle(&mut item);
+                        any.check_loaded(&id, &item)
+                    }
+                    Err(message) => vec![ValidationError::new("", message)],
                 };
-                any.rename_old_keys(&mut content);
-                for key in any.drop_unknown(&mut content) {
-                    let file = format!("{}/{id}.{EXTENSION}", any.folder());
-                    found.push((self.dir.join(file), key));
+                errors.retain(|error| error.message != UNSET_SECRET);
+                if !errors.is_empty() {
+                    let name = item.get("name").and_then(Value::as_str);
+                    failed.push(FailedItem {
+                        kind,
+                        file: any.file(),
+                        id: id.clone(),
+                        name: name.unwrap_or(id).to_owned(),
+                        errors,
+                    });
                 }
             }
         }
-        if found.is_empty() {
-            Ok(())
-        } else {
-            Err(ConfigError::UnknownKeys(found))
+        failed
+    }
+
+    /// Keeps the person's values in each item whose update would make it, or an item that names
+    /// it, fail a check that it passes without. Each is tried by itself, so the rest is updated.
+    /// At the end of the patches: between two, no check can read an item. Blocks on file I/O.
+    pub fn hold_back_what_breaks(&self) {
+        let failing = || {
+            let failed = self.failed().into_iter();
+            failed
+                .map(|item| (item.kind, item.id))
+                .collect::<BTreeSet<_>>()
+        };
+        let updated = self.files.updated_items();
+        if updated.is_empty() || failing().is_empty() {
+            return;
         }
+        for item in &updated {
+            self.files.hold_back(*item, true);
+        }
+        self.refresh();
+        let without = failing();
+        for item in updated {
+            self.files.hold_back(item, false);
+            self.refresh();
+            if !failing().is_subset(&without) {
+                tracing::warn!(
+                    file = item.0,
+                    item = item.1,
+                    "not updated: it would not work"
+                );
+                self.files.hold_back(item, true);
+                self.refresh();
+            }
+        }
+    }
+
+    /// Every item of `K`'s file that parses, whatever its checks say. Blocks on file I/O.
+    pub fn on_disk<K: ConfigKind>(&self) -> Result<BTreeMap<K::Id, K>, ConfigError> {
+        let any = self.lookup(K::KEY)?;
+        let parsed = self
+            .read_kind(any.as_ref())?
+            .into_iter()
+            .filter_map(|(id, mut item)| {
+                any.drop_unknown(&mut item);
+                Some((K::Id::from(id), serde_json::from_value(item).ok()?))
+            });
+        Ok(parsed.collect())
+    }
+
+    /// The save that gives `field` of item `id` the value this Bowerbird ships. Blocks on file
+    /// I/O.
+    pub fn ours(&self, kind: &str, id: &str, field: &str) -> Result<Change, ConfigError> {
+        let any = self.lookup(kind)?;
+        let gone = || ConfigError::NotFound {
+            kind: kind.to_owned(),
+            id: id.to_owned(),
+        };
+        let item_id = ConfigItemId::try_new(id).map_err(|_| gone())?;
+        let was = self.current(any.as_ref(), &item_id)?.ok_or_else(gone)?;
+        let ours = self.files.shipped(any.file(), id).ok_or_else(gone)?;
+        let mut item = was.clone();
+        if let Value::Object(item) = &mut item {
+            set_field(item, field, ours.get(field));
+        }
+        Ok(Change {
+            kind: kind.to_owned(),
+            id: item_id,
+            item: Some(item),
+            was: Some(was),
+            renamed_from: None,
+        })
+    }
+
+    /// The Event of a start that brings `upgrade`'s file to this Bowerbird, `by`. `settings` are
+    /// the settings' fields.
+    pub fn updated(
+        &self,
+        upgrade: &Upgrade,
+        held_back: Vec<HeldBack>,
+        settings: &[Field],
+        by: &str,
+    ) -> Event {
+        let (mut changes, mut values) = (Vec::new(), Vec::new());
+        let (before, after) = (&upgrade.before, &upgrade.after.items);
+        for (id, item) in after {
+            let was = before.get(id);
+            if was == Some(item) {
+                continue;
+            }
+            let (Ok(any), Ok(item_id)) = (
+                self.lookup(upgrade.kind),
+                ConfigItemId::try_new(id.as_str()),
+            ) else {
+                let was = was.unwrap_or(&Value::Null);
+                values.extend(changed_values("", was, item, &secret_keys(settings)));
+                continue;
+            };
+            let told =
+                (was.map(|was| changed(any.as_ref(), &item_id, was, item))).unwrap_or_default();
+            let mut item = item.clone();
+            any.drop_unknown(&mut item);
+            any.drop_secret_values(&item_id, &mut item);
+            changes.push(ConfigChange {
+                kind: upgrade.kind.to_owned(),
+                id: item_id,
+                action: match was {
+                    Some(_) => ConfigAction::Update,
+                    None => ConfigAction::Create,
+                },
+                item: Some(item),
+                name: None,
+                changed: Some(told.iter().map(|value| value.key.clone()).collect()),
+                values: told,
+            });
+        }
+        Event::ConfigUpdated {
+            by: by.to_owned(),
+            changes,
+            keys: values.iter().map(|value| value.key.clone()).collect(),
+            values,
+            update: Some(ConfigUpdate {
+                file: format!("{}.yaml", upgrade.name),
+                from: upgrade.from,
+                to: upgrade.to,
+                notes: (upgrade.notes.iter())
+                    .map(|note| (*note).to_owned())
+                    .collect(),
+                held_back,
+            }),
+        }
+    }
+
+    /// The id of every `K` item in its file, loaded or not. Blocks on file I/O.
+    pub fn ids_on_disk<K: ConfigKind>(&self) -> Result<BTreeSet<K::Id>, ConfigError> {
+        let content = self.files.read(K::FILE)?;
+        let ids = content.items.keys().map(ConfigItemId::try_new);
+        Ok(ids.filter_map(Result::ok).map(K::Id::from).collect())
     }
 
     /// Every set Secret named in any item on disk, valid or not. An unset name is left out:
@@ -410,11 +586,8 @@ impl Config {
     pub fn item_secrets(&self) -> Result<Vec<ItemSecret>, ConfigError> {
         let mut found = Vec::new();
         for &(kind, ref any) in &self.kinds {
-            for (id, file) in read_folder(&self.dir.join(any.folder()))? {
-                let Ok(content) = file.content else {
-                    continue;
-                };
-                for (field, name) in any.secret_fields(&content) {
+            for (id, item) in self.written(any.as_ref())? {
+                for (field, name) in any.secret_fields(&item) {
                     if !self.secrets.is_set(&name) {
                         continue;
                     }
@@ -430,8 +603,8 @@ impl Config {
         Ok(found)
     }
 
-    /// Claims kind `K` and loads its items. Files that fail validation are logged and
-    /// left out, so a bad file never stops the process an agent would fix it through.
+    /// Claims kind `K` and loads its items. Those that fail validation are logged and left out,
+    /// so a bad one never stops the process an agent would fix it through.
     /// Blocks on file I/O.
     pub fn kind<K: ConfigKind>(&mut self) -> Result<KindReceiver<K>, ConfigError> {
         self.kind_validated(|_: &K, _: &SaveItems| Vec::new())
@@ -467,7 +640,12 @@ impl Config {
             schema,
             secrets: self.secrets.clone(),
         });
-        kind.publish(&self.read_kind(kind.as_ref())?);
+        match self.read_kind(kind.as_ref()) {
+            Ok(items) => kind.publish(&items),
+            // No start goes on with it: `ConfigFiles::upgrades` says why.
+            Err(ConfigError::File(_)) => {}
+            Err(error) => return Err(error),
+        }
         self.kinds.push((K::KEY, kind));
         Ok(receiver)
     }
@@ -500,13 +678,13 @@ impl Config {
         let mut kinds = Vec::new();
         for key in keys {
             let any = self.lookup(key)?;
-            let files = self.read_kind(any.as_ref())?;
+            let items = self.read_kind(any.as_ref())?;
             kinds.push(KindItems {
                 kind: key.to_owned(),
-                folder: any.folder().to_owned(),
-                items: files
+                file: format!("{}.yaml", any.file()),
+                items: items
                     .into_iter()
-                    .map(|(id, file)| item(any.as_ref(), id, file))
+                    .map(|(id, content)| item(any.as_ref(), id, content))
                     .collect(),
             });
         }
@@ -521,18 +699,14 @@ impl Config {
             id: id.to_owned(),
         };
         let id = ConfigItemId::try_new(id).map_err(|_| not_found())?;
-        let mut file = read_file(&self.path(any.as_ref(), &id))?.ok_or_else(not_found)?;
-        file.settle(any.as_ref());
-        Ok(item(any.as_ref(), id, file))
+        let content = (self.read_one(any.as_ref(), &id)?).ok_or_else(not_found)?;
+        Ok(item(any.as_ref(), id, content))
     }
 
-    /// The item as [`Self::list`] answers it; `None` without a file, or with one that is not
-    /// valid YAML.
+    /// The item as [`Self::list`] answers it; `None` where its file has none.
     fn current(&self, any: &dyn AnyKind, id: &ConfigItemId) -> Result<Option<Value>, ConfigError> {
-        Ok(read_file(&self.path(any, id))?.and_then(|mut file| {
-            file.settle(any);
-            item(any, id.clone(), file).item
-        }))
+        let content = self.read_one(any, id)?;
+        Ok(content.and_then(|content| item(any, id.clone(), content).item))
     }
 
     /// `changes` with each one that says what it `was` read as put onto the item as it is now,
@@ -574,7 +748,7 @@ impl Config {
 
     /// Whether `changes`, once put onto the items as they are now, save one that
     /// [`ConfigKind::deletes_files`]. Blocks on file I/O.
-    pub(crate) fn deletes_files(&self, changes: Vec<Change>) -> Result<bool, ConfigError> {
+    pub fn deletes_files(&self, changes: Vec<Change>) -> Result<bool, ConfigError> {
         let (changes, _) = self.onto_current(changes)?;
         Ok(changes.iter().any(|change| {
             (self.lookup(&change.kind).ok().zip(change.item.as_ref()))
@@ -591,14 +765,14 @@ impl Config {
         mut changes: Vec<Change>,
         setting: &BTreeSet<SecretName>,
     ) -> Result<(Vec<Written>, Vec<ItemError>), ConfigError> {
-        // A renamed item's old file goes with the same save.
+        // A renamed item's old one goes with the same save.
         for at in 0..changes.len() {
             let change = &changes[at];
             let (Some(from), Ok(any)) = (&change.renamed_from, self.lookup(&change.kind)) else {
                 continue;
             };
             let (kind, from, to) = (change.kind.clone(), from.clone(), change.id.clone());
-            if from != to && read_file(&self.path(any.as_ref(), &from))?.is_some() {
+            if from != to && self.read_one(any.as_ref(), &from)?.is_some() {
                 let old = Change {
                     kind: kind.clone(),
                     id: from.clone(),
@@ -629,7 +803,7 @@ impl Config {
             .iter()
             .map(|(kind, id)| (kind.as_str(), id))
             .collect();
-        let mut folders: BTreeMap<String, Vec<ConfigItemId>> = BTreeMap::new();
+        let mut ids_there: BTreeMap<String, Vec<ConfigItemId>> = BTreeMap::new();
         for mut change in changes {
             let refused_before = errors.len();
             let error = |field: &str, message: String| ItemError {
@@ -662,17 +836,13 @@ impl Config {
                 save_items.insert(key, &change.id, InSave::Refused);
                 continue;
             }
-            // An unparseable file is still there to replace or delete.
-            let before = read_file(&self.path(any.as_ref(), &change.id))?.map(|mut file| {
-                file.settle(any.as_ref());
-                file.content.unwrap_or(Value::Null)
-            });
+            let before = self.read_one(any.as_ref(), &change.id)?;
             if let Some(from) = &change.renamed_from {
                 let refused = if !self.rename.contains_key(key) || change.item.is_none() {
                     Some(("renamed_from", "only a saved profile is renamed"))
                 } else if before.is_some() {
                     Some(("", "taken"))
-                } else if read_file(&self.path(any.as_ref(), from))?.is_none() {
+                } else if self.read_one(any.as_ref(), from)?.is_none() {
                     Some(("renamed_from", "no such item"))
                 } else {
                     None
@@ -684,10 +854,10 @@ impl Config {
                 }
             }
             if any.has_secrets() && before.is_none() && change.item.is_some() {
-                let on_disk = match folders.entry(change.kind.clone()) {
+                let on_disk = match ids_there.entry(change.kind.clone()) {
                     Entry::Occupied(entry) => entry.into_mut(),
                     Entry::Vacant(entry) => {
-                        let ids = read_folder(&self.dir.join(any.folder()))?;
+                        let ids = self.written(any.as_ref())?;
                         entry.insert(ids.into_iter().map(|(id, _)| id).collect())
                     }
                 };
@@ -733,10 +903,7 @@ impl Config {
                     errors.push(error(field, UNSET_SECRET.to_owned()));
                 }
                 for unknown in any.drop_unknown(&mut item.clone()) {
-                    errors.push(error(
-                        &unknown.key,
-                        "no such field; config_schema has the kind's fields".to_owned(),
-                    ));
+                    errors.push(error(&unknown.key, unknown.message()));
                 }
             }
             let in_save = match &change.item {
@@ -753,22 +920,15 @@ impl Config {
                 (Some(before), Some(item)) if before == item => continue,
                 (None, Some(_)) => (ConfigAction::Create, Vec::new()),
                 (Some(before), Some(item)) => {
-                    // A hand edit can put a Secret's value where its name goes, or under a
-                    // key no field names.
-                    let mut known = before.clone();
-                    let unknown = any.drop_unknown(&mut known);
-                    let secrets: Vec<String> = (any.secret_fields(before).into_iter())
-                        .chain(any.secret_fields(item))
-                        .map(|(field, _)| field)
-                        .chain(any.drop_secret_values(&change.id, &mut known))
-                        .chain(unknown.into_iter().map(|unknown| unknown.key))
-                        .collect();
-                    let values = changed_values("", before, item, &secrets);
+                    // Else a default the save leaves out, or writes out, reads as a change.
+                    let values = match (any.read(before), any.read(item)) {
+                        (Some(was), Some(now)) => changed(any.as_ref(), &change.id, &was, &now),
+                        _ => changed(any.as_ref(), &change.id, before, item),
+                    };
                     (ConfigAction::Update, values)
                 }
                 (Some(_), None) => (ConfigAction::Delete, Vec::new()),
             };
-            let text = change.item.as_ref().map(render).transpose()?;
             let deleted_name = (before.as_ref())
                 .filter(|_| change.item.is_none())
                 .and_then(|before| before["name"].as_str())
@@ -779,7 +939,6 @@ impl Config {
                 action,
                 item: change.item,
                 deleted_name,
-                text,
                 values,
                 renamed_from: change.renamed_from,
                 note: SaveNote::default(),
@@ -789,8 +948,18 @@ impl Config {
         let after_first_changed = (self.kinds.iter())
             .position(|(key, _)| seen.iter().any(|(kind, _)| kind == key))
             .map_or(self.kinds.len(), |at| at + 1);
+        let mut only_deleted = SaveItems::default();
+        for (kind, id) in &deletes {
+            if let Some((key, _)) = self.kinds.iter().find(|(key, _)| key == kind) {
+                only_deleted.insert(key, id, InSave::Deleted);
+            }
+        }
         for (key, any) in self.kinds.iter().skip(after_first_changed) {
-            for (id, invalid) in any.recheck(&save_items) {
+            let mut invalid = any.recheck(&save_items);
+            if !deletes.is_empty() {
+                invalid.extend(any.recheck_off(&only_deleted, self.written(any.as_ref())?));
+            }
+            for (id, invalid) in invalid {
                 if !seen.contains(&((*key).to_owned(), id.clone())) {
                     errors.push(ItemError {
                         kind: (*key).to_owned(),
@@ -817,10 +986,11 @@ impl Config {
             for change in changes.iter_mut().filter(|change| change.kind == *key) {
                 change.item.as_mut().map(follows);
             }
-            for (id, file) in read_folder(&self.dir.join(any.folder()))? {
+            for (id, mut item) in self.written(any.as_ref())? {
                 let changed = changes.iter().any(|c| c.kind == *key && c.id == id);
-                let Ok(mut item) = file.content else { continue };
                 if !changed && follows(&mut item) {
+                    // A save takes none.
+                    any.drop_unknown(&mut item);
                     changes.push(Change {
                         kind: (*key).to_owned(),
                         id,
@@ -959,12 +1129,7 @@ impl Config {
             let mut item = item.clone();
             any.take_own_secrets(&change.id, &mut item, setting);
             any.settle(&mut item);
-            let before = read_file(&self.path(any.as_ref(), &change.id))?
-                .and_then(|mut file| {
-                    file.settle(any.as_ref());
-                    file.content.ok()
-                })
-                .unwrap_or(Value::Null);
+            let before = self.read_one(any.as_ref(), &change.id)?.unwrap_or_default();
             let fields = moved(
                 (&before, &any.secret_fields(&before)),
                 (&item, &any.secret_fields(&item)),
@@ -999,7 +1164,7 @@ impl Config {
         let by = by.to_string();
         self.store
             .call(move |connection| {
-                Ok(config.save_blocking(connection, changes, settings, secrets, unnamed, by))
+                Ok(config.save_blocking(connection, changes, settings, secrets, unnamed, by, true))
             })
             .await?
     }
@@ -1021,12 +1186,15 @@ impl Config {
                     if !clashes.is_empty() {
                         return Err(ConfigError::Invalid(clashes));
                     }
-                    config.save_blocking(connection, changes, None, secrets, BTreeSet::new(), by)
+                    let unnamed = BTreeSet::new();
+                    config.save_blocking(connection, changes, None, secrets, unnamed, by, false)
                 }))
             })
             .await?
     }
 
+    /// `edited`: a person or an agent saves, which the files then say.
+    #[allow(clippy::too_many_arguments, reason = "one save, from two callers")]
     fn save_blocking(
         &self,
         connection: &mut Connection,
@@ -1035,11 +1203,18 @@ impl Config {
         secrets: BTreeMap<SecretName, Plaintext>,
         unnamed: BTreeSet<SecretName>,
         by: String,
+        edited: bool,
     ) -> Result<Saved, ConfigError> {
         // Everything checked before anything is written.
         if let Some((settings, prepared)) = &settings {
             settings.can_commit(prepared)?;
         }
+        let owned: Vec<_> = (changes.iter())
+            .filter_map(|change| {
+                let save_owned = self.save_owned.get(change.kind.as_str())?;
+                Some((save_owned, change.id.clone(), change.item.clone()?))
+            })
+            .collect();
         let Work {
             writes,
             secrets,
@@ -1058,9 +1233,12 @@ impl Config {
             self.bus.publish(logged);
             saved_secrets.push(name);
         }
-        self.write(connection, &writes, by.clone())?;
+        for (save_owned, id, item) in owned {
+            save_owned(connection, &id, &item)?;
+        }
+        self.write(connection, &writes, by.clone(), edited)?;
         if refresh {
-            self.refresh()?;
+            self.refresh();
         }
         let (mut keys, mut values) = (Vec::new(), Vec::new());
         if let Some((settings, prepared)) = settings.filter(|(_, p)| !p.changes_nothing()) {
@@ -1071,6 +1249,7 @@ impl Config {
                 changes: Vec::new(),
                 keys: keys.clone(),
                 values: values.clone(),
+                update: None,
             };
             let logged = event_log::append(&transaction, &event)?;
             transaction.commit().map_err(StoreError::from)?;
@@ -1163,13 +1342,14 @@ impl Config {
         })
     }
 
-    /// Writes each file atomically and records a `config.updated` Event in the same
-    /// transaction, then hands every changed kind's items to its receivers.
+    /// Writes each file whole and records a `config.updated` Event in the same transaction, then
+    /// hands every changed kind's items to its receivers.
     fn write(
         &self,
         connection: &mut Connection,
         writes: &[Written],
         by: String,
+        edited: bool,
     ) -> Result<(), ConfigError> {
         if writes.is_empty() {
             return Ok(());
@@ -1191,6 +1371,7 @@ impl Config {
                 .collect(),
             keys: Vec::new(),
             values: Vec::new(),
+            update: None,
         };
         let logged = event_log::append(&transaction, &event)?;
         for write in writes.iter().filter(|write| write.item.is_none()) {
@@ -1199,11 +1380,6 @@ impl Config {
             }
         }
         for write in writes {
-            if let (Some(item), Some(save_owned)) =
-                (&write.item, self.save_owned.get(write.kind.as_str()))
-            {
-                save_owned(&transaction, &write.id, item)?;
-            }
             if let (Some(from), Some(rename)) =
                 (&write.renamed_from, self.rename.get(write.kind.as_str()))
             {
@@ -1212,33 +1388,39 @@ impl Config {
         }
         let mut touched = BTreeSet::new();
         let written = self
-            .write_files(writes, &mut touched)
+            .write_files(writes, edited, &mut touched)
             .and_then(|()| Ok(transaction.commit().map_err(StoreError::from)?));
         // Even after a failure partway: receivers must match the files already written.
-        let published = self.publish(|kind| touched.contains(kind));
+        self.publish(|kind| touched.contains(kind));
         written?;
         self.bus.publish(logged);
-        published
+        Ok(())
     }
 
     fn write_files<'a>(
         &self,
         writes: &'a [Written],
+        edited: bool,
         touched: &mut BTreeSet<&'a str>,
     ) -> Result<(), ConfigError> {
+        let mut by_kind: BTreeMap<&str, Vec<&Written>> = BTreeMap::new();
         for write in writes {
-            let any = self.lookup(&write.kind)?;
-            let path = self.path(any.as_ref(), &write.id);
-            touched.insert(write.kind.as_str());
-            match &write.text {
-                Some(text) => write_atomically(&path, text)?,
-                None => {
-                    confined::remove_file(&self.dir, &path).map_err(|source| ConfigError::Io {
-                        path: path.clone(),
-                        source,
-                    })?
-                }
+            by_kind.entry(write.kind.as_str()).or_default().push(write);
+        }
+        for (kind, writes) in by_kind {
+            let file = self.lookup(kind)?.file();
+            let mut content = self.files.read(file)?;
+            for write in writes {
+                match &write.item {
+                    Some(item) => content.items.insert(write.id.to_string(), item.clone()),
+                    None => content.items.remove(write.id.as_str()),
+                };
             }
+            if edited {
+                content.edited_at = Some(date::timestamp(date::now_seconds()));
+            }
+            touched.insert(kind);
+            self.files.write(file, &content)?;
         }
         Ok(())
     }
@@ -1255,25 +1437,35 @@ impl Config {
             known: known.join(", "),
         }
     }
+}
 
-    fn path(&self, any: &dyn AnyKind, id: &ConfigItemId) -> PathBuf {
-        self.dir
-            .join(any.folder())
-            .join(format!("{id}.{EXTENSION}"))
+/// What differs between two versions of item `id`. A hand edit can put a Secret's value where its
+/// name goes, or under a key no field names: neither is told.
+fn changed(
+    any: &dyn AnyKind,
+    id: &ConfigItemId,
+    before: &Value,
+    after: &Value,
+) -> Vec<ChangedValue> {
+    let mut secrets = Vec::new();
+    for item in [before, after] {
+        let mut known = item.clone();
+        let unknown = any.drop_unknown(&mut known);
+        secrets.extend(unknown.into_iter().map(|unknown| unknown.key));
+        secrets.extend(any.secret_fields(item).into_iter().map(|(field, _)| field));
+        secrets.extend(any.drop_secret_values(id, &mut known));
     }
+    changed_values("", before, after, &secrets)
 }
 
 /// A kind with its Rust type erased, so the operations can take its key as a string.
-trait AnyKind: Send + Sync {
-    fn folder(&self) -> &'static str;
+pub(super) trait AnyKind: Send + Sync {
+    fn file(&self) -> &'static str;
     fn type_name(&self) -> String;
     fn schema(&self) -> Value;
     /// [`ConfigKind::settle`], for an item that parses; any other keeps its shape, so an error
     /// names the entry as it was given.
     fn settle(&self, item: &mut Value);
-
-    /// [`ConfigKind::rename_old_keys`].
-    fn rename_old_keys(&self, item: &mut Value);
     /// [`ConfigKind::follow_rename`].
     fn follow_rename(
         &self,
@@ -1283,7 +1475,7 @@ trait AnyKind: Send + Sync {
         to: &ConfigItemId,
     ) -> bool;
     fn check(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
-    /// [`Self::check`], and the kind's save-only check against `before`, the file it replaces.
+    /// [`Self::check`], and the kind's save-only check against `before`, the item it replaces.
     fn check_save(
         &self,
         id: &ConfigItemId,
@@ -1291,8 +1483,8 @@ trait AnyKind: Send + Sync {
         before: Option<&Value>,
         save_items: &SaveItems,
     ) -> Vec<ValidationError>;
-    /// [`Self::check`], and each Secret the item names that is not set: what keeps a
-    /// file out of the receivers.
+    /// [`Self::check`], and each Secret the item names that is not set: what keeps an item
+    /// out of the receivers.
     fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     fn secret_fields(&self, item: &Value) -> BTreeSet<(String, SecretName)>;
     /// Removes from `item` each Secret field holding what is most likely a value rather
@@ -1310,12 +1502,21 @@ trait AnyKind: Send + Sync {
     fn deletes_files(&self, item: &Value) -> bool;
     /// Why no item of the kind may be deleted; `None` allows it.
     fn refuse_delete(&self) -> Option<String>;
+    /// `item` as its type holds it, every default written out; `None` when it does not parse.
+    fn read(&self, item: &Value) -> Option<Value>;
     /// Removes the keys of `item` no field names, which parsing leaves out, and answers them.
     fn drop_unknown(&self, item: &mut Value) -> Vec<UnknownKey>;
     /// The kind's extra check, run on each item its receiver holds against `save_items`. Only
     /// the extra check: those items already passed `K::validate` at load or save.
     fn recheck(&self, save_items: &SaveItems) -> Vec<(ConfigItemId, ValidationError)>;
-    fn publish(&self, files: &[(ConfigItemId, File)]);
+    /// The kind's extra check on each item of `written` its receiver does not hold: what
+    /// `only_deleted` adds to why it is off. A start refuses a Tracker with no Adapter, off or not.
+    fn recheck_off(
+        &self,
+        only_deleted: &SaveItems,
+        written: Vec<(ConfigItemId, Value)>,
+    ) -> Vec<(ConfigItemId, ValidationError)>;
+    fn publish(&self, items: &[(ConfigItemId, Value)]);
 }
 
 type Validate<K> = Box<dyn Fn(&K, &SaveItems) -> Vec<ValidationError> + Send + Sync>;
@@ -1340,7 +1541,7 @@ pub(crate) fn fields_of_kind(schema: &Value) -> Vec<Field> {
     fields_of(schema, definitions, "", None)
 }
 
-fn schema_for<K: JsonSchema>() -> Value {
+pub(crate) fn schema_for<K: JsonSchema>() -> Value {
     SchemaSettings::draft2020_12()
         .into_generator()
         .into_root_schema_for::<K>()
@@ -1394,8 +1595,8 @@ impl<K: ConfigKind> TypedKind<K> {
 }
 
 impl<K: ConfigKind> AnyKind for TypedKind<K> {
-    fn folder(&self) -> &'static str {
-        K::FOLDER
+    fn file(&self) -> &'static str {
+        K::FILE
     }
 
     fn type_name(&self) -> String {
@@ -1423,10 +1624,6 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn deletes_files(&self, item: &Value) -> bool {
         serde_json::from_value::<K>(item.clone()).is_ok_and(|parsed| parsed.deletes_files())
-    }
-
-    fn rename_old_keys(&self, item: &mut Value) {
-        K::rename_old_keys(item);
     }
 
     fn follow_rename(
@@ -1464,7 +1661,7 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
             return vec![ValidationError::new("", "id `new` is reserved")];
         }
         match self.parse(id, item, save_items) {
-            // A file that does not load counts as no item before.
+            // One that does not load counts as no item before.
             Ok(parsed) => (self.on_save)(
                 &parsed,
                 before
@@ -1495,9 +1692,10 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
             .filter(|(_, name)| !self.secrets.is_set(name))
             .map(|(field, _)| field)
             .collect();
-        let mut errors: Vec<ValidationError> = self
-            .check(id, item)
-            .into_iter()
+        let unknown = self.drop_unknown(&mut item.clone()).into_iter();
+        let mut errors: Vec<ValidationError> = unknown
+            .map(|unknown| ValidationError::new(&unknown.key, unknown.message()))
+            .chain(self.check(id, item))
             .filter(|error| !unset.contains(&error.field))
             .collect();
         errors.extend(
@@ -1532,6 +1730,13 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         take_own_secrets(&self.fields, "", item, &own, &is_set);
     }
 
+    fn read(&self, item: &Value) -> Option<Value> {
+        let mut known = item.clone();
+        drop_unknown(&self.fields, "", &mut known);
+        let parsed = serde_json::from_value::<K>(known).ok()?;
+        serde_json::to_value(parsed).ok()
+    }
+
     fn drop_unknown(&self, item: &mut Value) -> Vec<UnknownKey> {
         drop_unknown(&self.fields, "", item)
     }
@@ -1548,33 +1753,45 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
         errors
     }
 
-    fn publish(&self, files: &[(ConfigItemId, File)]) {
-        let mut items = BTreeMap::new();
-        for (id, file) in files {
-            let parsed = match &file.content {
-                Ok(content) => match self.check_loaded(id, content) {
-                    errors if errors.is_empty() => self.parse(id, content, &SaveItems::default()),
-                    errors => Err(errors),
-                },
-                Err(error) => Err(vec![error.clone()]),
+    fn recheck_off(
+        &self,
+        only_deleted: &SaveItems,
+        written: Vec<(ConfigItemId, Value)>,
+    ) -> Vec<(ConfigItemId, ValidationError)> {
+        let loaded = Arc::clone(&self.sender.borrow());
+        let mut errors = Vec::new();
+        for (id, mut item) in written {
+            if loaded.contains_key(&K::Id::from(id.clone())) {
+                continue;
+            }
+            drop_unknown(&self.fields, "", &mut item);
+            // As `on_disk`, which the start reads.
+            let Ok(item) = serde_json::from_value::<K>(item) else {
+                continue;
+            };
+            let was = (self.validate)(&item, &SaveItems::default());
+            let now = (self.validate)(&item, only_deleted).into_iter();
+            errors.extend(now.filter(|e| !was.contains(e)).map(|e| (id.clone(), e)));
+        }
+        errors
+    }
+
+    fn publish(&self, items: &[(ConfigItemId, Value)]) {
+        let mut loaded = BTreeMap::new();
+        for (id, item) in items {
+            let parsed = match self.check_loaded(id, item) {
+                errors if errors.is_empty() => self.parse(id, item, &SaveItems::default()),
+                errors => Err(errors),
             };
             match parsed {
                 Ok(item) => {
-                    if let Ok(content) = &file.content {
-                        for unknown in self.drop_unknown(&mut content.clone()) {
-                            tracing::warn!(
-                                file = format!("{}/{id}.{EXTENSION}", K::FOLDER),
-                                key = unknown.key,
-                                "unknown key; left out"
-                            );
-                        }
-                    }
-                    items.insert(K::Id::from(id.clone()), item);
+                    loaded.insert(K::Id::from(id.clone()), item);
                 }
                 Err(errors) => {
                     for error in errors {
                         tracing::warn!(
-                            file = format!("{}/{id}.{EXTENSION}", K::FOLDER),
+                            file = K::FILE,
+                            item = id.as_str(),
                             field = error.field,
                             "ignoring invalid config item: {}",
                             error.message
@@ -1583,29 +1800,20 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
                 }
             }
         }
-        self.sender.send_replace(Arc::new(items));
+        self.sender.send_replace(Arc::new(loaded));
     }
 }
 
-fn item(any: &dyn AnyKind, id: ConfigItemId, file: File) -> Item {
-    match file.content {
-        Ok(mut content) => {
-            let errors = any.check_loaded(&id, &content);
-            any.drop_unknown(&mut content);
-            for error in &errors {
-                hide(&mut content, &error.field);
-            }
-            Item {
-                id,
-                item: Some(content),
-                errors,
-            }
-        }
-        Err(error) => Item {
-            id,
-            item: None,
-            errors: vec![error],
-        },
+fn item(any: &dyn AnyKind, id: ConfigItemId, mut content: Value) -> Item {
+    let errors = any.check_loaded(&id, &content);
+    any.drop_unknown(&mut content);
+    for error in &errors {
+        hide(&mut content, &error.field);
+    }
+    Item {
+        id,
+        item: Some(content).filter(|content| !content.is_null()),
+        errors,
     }
 }
 
@@ -1662,292 +1870,11 @@ fn hide(value: &mut Value, field: &str) -> bool {
     }
 }
 
-/// Keys come out in one order every time, so a rewrite changes only the lines that
-/// changed. A comment in the file is lost.
-fn render(item: &Value) -> Result<String, ConfigError> {
-    serde_saphyr::to_string(item).map_err(|error| ConfigError::Serialize(error.to_string()))
-}
-
-/// Every `<id>.yaml` in `folder` with its path, sorted by id. A missing folder has no items.
-/// Dotfiles are skipped: they are a save's temporary files.
-fn item_files(folder: &Path) -> Result<Vec<(String, PathBuf)>, ConfigError> {
-    let io_error = |source| ConfigError::Io {
-        path: folder.to_owned(),
-        source,
-    };
-    let entries = match fs::read_dir(folder) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
-        Err(error) => return Err(io_error(error)),
-    };
-    let mut items = Vec::new();
-    for entry in entries {
-        let path = entry.map_err(io_error)?.path();
-        let name = path
-            .file_name()
-            .and_then(|n| n.to_str())
-            .unwrap_or_default();
-        if let Some(id) = name.strip_suffix(&format!(".{EXTENSION}"))
-            && !name.starts_with('.')
-        {
-            items.push((id.to_owned(), path));
-        }
-    }
-    items.sort();
-    Ok(items)
-}
-
-/// Every item in `folder`, by id.
-fn read_folder(folder: &Path) -> Result<Vec<(ConfigItemId, File)>, ConfigError> {
-    let mut files = Vec::new();
-    for (stem, path) in item_files(folder)? {
-        // No operation can name such a file, so it is not an item; a person renames it.
-        let id = match ConfigItemId::try_new(&stem) {
-            Ok(id) => id,
-            Err(message) => {
-                tracing::warn!(path = %path.display(), "ignoring config file: {message}");
-                continue;
-            }
-        };
-        if let Some(file) = read_file(&path)? {
-            files.push((id, file));
-        }
-    }
-    Ok(files)
-}
-
-struct File {
-    /// The YAML as JSON, or why it does not parse.
-    content: Result<Value, ValidationError>,
-}
-
-impl File {
-    fn settle(&mut self, any: &dyn AnyKind) {
-        if let Ok(content) = &mut self.content {
-            any.rename_old_keys(content);
-            any.settle(content);
-        }
-    }
-}
-
-/// Rewrites the item `id` of kind `K` in `config_dir` when `rewrite` gives it a new shape, before
-/// Config loads it: for a key a later build removed, which the kind now refuses. `true` when it
-/// wrote. A missing file, or one that does not parse, is left for Config. Blocks on file I/O.
-pub fn rewrite_before_load<K: ConfigKind>(
-    config_dir: &Path,
-    id: &str,
-    rewrite: impl FnOnce(&Value) -> Option<Value>,
-) -> Result<bool, ConfigError> {
-    let path = config_dir.join(K::FOLDER).join(format!("{id}.{EXTENSION}"));
-    let Some(File {
-        content: Ok(item), ..
-    }) = read_file(&path)?
-    else {
-        return Ok(false);
-    };
-    let Some(rewritten) = rewrite(&item) else {
-        return Ok(false);
-    };
-    write_atomically(&path, &render(&rewritten)?)?;
-    Ok(true)
-}
-
-/// [`rewrite_before_load`] over every item of kind `K`. The ids rewritten.
-pub fn rewrite_each_before_load<K: ConfigKind>(
-    config_dir: &Path,
-    rewrite: impl Fn(&Value) -> Option<Value>,
-) -> Result<Vec<String>, ConfigError> {
-    let mut rewritten = Vec::new();
-    for (id, _) in item_files(&config_dir.join(K::FOLDER))? {
-        if rewrite_before_load::<K>(config_dir, &id, &rewrite)? {
-            rewritten.push(id);
-        }
-    }
-    Ok(rewritten)
-}
-
-/// The ids of the `K` items in `config_dir`, before Config loads them. Blocks on file I/O.
-pub fn ids_before_load<K: ConfigKind>(config_dir: &Path) -> Result<Vec<String>, ConfigError> {
-    let files = item_files(&config_dir.join(K::FOLDER))?;
-    Ok(files.into_iter().map(|(id, _)| id).collect())
-}
-
-/// Writes a `K` item before Config loads it, over any of its id. Blocks on file I/O.
-pub fn write_before_load<K: ConfigKind>(
-    config_dir: &Path,
-    id: &str,
-    item: &Value,
-) -> Result<(), ConfigError> {
-    let path = config_dir.join(K::FOLDER).join(format!("{id}.{EXTENSION}"));
-    write_atomically(&path, &render(item)?)
-}
-
-/// Gives the `K` item `from` the id `to`, which none has, before Config loads it; its file is
-/// kept as written. Blocks on file I/O.
-pub fn rename_before_load<K: ConfigKind>(
-    config_dir: &Path,
-    from: &str,
-    to: &str,
-) -> Result<(), ConfigError> {
-    let folder = config_dir.join(K::FOLDER);
-    let path = |id: &str| folder.join(format!("{id}.{EXTENSION}"));
-    confined::rename(&folder, &path(from), &path(to)).map_err(|source| ConfigError::Io {
-        path: path(from),
-        source,
-    })
-}
-
-/// Marks a kind whose first items setup saved, so one deleted since is not saved again.
-const SET_UP: &str = ".set-up";
-
-/// Whether [`mark_set_up`] ran for `K`. Blocks on file I/O.
-pub fn is_set_up<K: ConfigKind>(config_dir: &Path) -> Result<bool, ConfigError> {
-    let path = config_dir.join(K::FOLDER).join(SET_UP);
-    path.try_exists()
-        .map_err(|source| ConfigError::Io { path, source })
-}
-
-/// Blocks on file I/O.
-pub fn mark_set_up<K: ConfigKind>(config_dir: &Path) -> Result<(), ConfigError> {
-    write_atomically(&config_dir.join(K::FOLDER).join(SET_UP), "")
-}
-
-/// In a kind's folder: the ids [`place_once`] is done with, one a line.
-const PLACED: &str = ".placed";
-
-/// Writes each of `items`, an id and its YAML, into the folder of `K` before Config loads it,
-/// the first time a start meets that id. One already there is a person's and stays, and one
-/// removed later does not come back. `first` runs before each write, for the store rows that
-/// come with it. The ids written. Blocks on file I/O.
-pub fn place_once<K: ConfigKind>(
-    config_dir: &Path,
-    items: &[(&str, &str)],
-    first: impl Fn(&str) -> Result<(), StoreError>,
-) -> Result<Vec<String>, ConfigError> {
-    let folder = config_dir.join(K::FOLDER);
-    let list = folder.join(PLACED);
-    let mut done: BTreeSet<String> = match fs::read_to_string(&list) {
-        Ok(text) => text.lines().map(str::to_owned).collect(),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => BTreeSet::new(),
-        Err(source) => return Err(ConfigError::Io { path: list, source }),
-    };
-    let known = done.len();
-    let there = ids_before_load::<K>(config_dir)?;
-    let mut placed = Vec::new();
-    for &(id, text) in items {
-        if done.insert(id.to_owned()) && !there.iter().any(|there| there == id) {
-            first(id)?;
-            write_atomically(&folder.join(format!("{id}.{EXTENSION}")), text)?;
-            placed.push(id.to_owned());
-        }
-    }
-    // Last: a start that crashes before this finds what it wrote already there.
-    if done.len() > known {
-        let mut text = String::new();
-        for id in &done {
-            text.push_str(id);
-            text.push('\n');
-        }
-        write_atomically(&list, &text)?;
-    }
-    Ok(placed)
-}
-
-/// Moves each item in the folder `from` of `config_dir` into `K::FOLDER`, before Config
-/// loads it: for a kind a later build renamed. `rewrite` gives an item its new shape from its
-/// id, or `None` to move the file as it is. `from` goes once nothing but dotfiles is left. A crash
-/// can leave an item in both folders: when the new file is what this move writes, the old one
-/// goes; any other pair stops, naming both. The ids moved. Blocks on file I/O.
-pub fn move_before_load<K: ConfigKind>(
-    config_dir: &Path,
-    from: &str,
-    rewrite: impl Fn(&str, &Value) -> Option<Value>,
-) -> Result<Vec<String>, ConfigError> {
-    let old_folder = config_dir.join(from);
-    let new_folder = config_dir.join(K::FOLDER);
-    let io_error = |path: &Path| {
-        let path = path.to_owned();
-        move |source| ConfigError::Io { path, source }
-    };
-    let mut moved = Vec::new();
-    for (id, old) in item_files(&old_folder)? {
-        let new = new_folder.join(format!("{id}.{EXTENSION}"));
-        let text = fs::read_to_string(&old).map_err(io_error(&old))?;
-        let rewritten = match parse(&text).content {
-            Ok(item) => rewrite(&id, &item).map(|item| render(&item)),
-            Err(_) => None,
-        }
-        .transpose()?;
-        let wanted = rewritten.as_deref().unwrap_or(&text);
-        match fs::read_to_string(&new) {
-            Ok(there) if there == wanted => {}
-            Ok(_) => return Err(ConfigError::Both { old, new }),
-            Err(error) if error.kind() == io::ErrorKind::NotFound => {
-                write_atomically(&new, wanted)?;
-            }
-            Err(source) => return Err(io_error(&new)(source)),
-        }
-        confined::remove_file(config_dir, &old).map_err(io_error(&old))?;
-        moved.push(id);
-    }
-    let mut left = match fs::read_dir(&old_folder) {
-        Ok(left) => left,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(moved),
-        Err(source) => return Err(io_error(&old_folder)(source)),
-    };
-    // Dotfiles left are a crashed save's temporary files; anything else is someone's.
-    let kept =
-        left.any(|entry| entry.is_ok_and(|e| !e.file_name().to_string_lossy().starts_with('.')));
-    if !kept {
-        confined::remove_dir_all(config_dir, &old_folder).map_err(io_error(&old_folder))?;
-    }
-    Ok(moved)
-}
-
-/// `None` when the file does not exist.
-fn read_file(path: &Path) -> Result<Option<File>, ConfigError> {
-    let text = match fs::read_to_string(path) {
-        Ok(text) => text,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            return Err(ConfigError::Io {
-                path: path.to_owned(),
-                source,
-            });
-        }
-    };
-    Ok(Some(parse(&text)))
-}
-
-fn parse(text: &str) -> File {
-    let content = crate::settings::read_yaml(text)
-        .map_err(|error| ValidationError::new("", format!("not valid YAML: {error}")));
-    File { content }
-}
-
-/// Write beside, then rename: a reader sees the old file or the new one, never half.
-/// The file is its owner's alone.
-fn write_atomically(path: &Path, text: &str) -> Result<(), ConfigError> {
-    let io_error = |source| ConfigError::Io {
-        path: path.to_owned(),
-        source,
-    };
-    let folder = path.parent().unwrap_or(Path::new("."));
-    fs::create_dir_all(folder).map_err(io_error)?;
-    let name = path
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default();
-    let temporary = folder.join(format!(".{name}.tmp"));
-    let mut file = confined::create_private(&temporary).map_err(io_error)?;
-    file.write_all(text.as_bytes()).map_err(io_error)?;
-    // Else a power loss can leave the new name pointing at an empty file.
-    disk::sync(&file).map_err(io_error)?;
-    confined::rename(folder, &temporary, path).map_err(io_error)
-}
-
 #[cfg(test)]
 mod tests {
+    use std::fs;
+    use std::path::PathBuf;
+
     use bowerbird_core::id::LibraryId;
     use schemars::JsonSchema;
     use serde::{Deserialize, Serialize};
@@ -1955,6 +1882,8 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::config::KindFile;
+    use crate::testing::{config_files, read_item, write_item};
 
     /// A kind for these tests alone, shaped as simply as a kind can be.
     #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -1963,11 +1892,13 @@ mod tests {
         path: PathBuf,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         key: Option<SecretName>,
+        #[serde(default)]
+        read_only: bool,
     }
 
     impl ConfigKind for Library {
         const KEY: &'static str = "library";
-        const FOLDER: &'static str = "libraries";
+        const FILE: &'static str = "libraries";
         type Id = LibraryId;
 
         fn validate(&self) -> Vec<ValidationError> {
@@ -1993,12 +1924,15 @@ mod tests {
         fs::create_dir_all(&key).unwrap();
         fs::create_dir_all(&secrets).unwrap();
         let secrets = Secrets::open(&key, &secrets).unwrap();
-        Config::new(
-            dir.path().join("config"),
-            store(dir),
-            EventBus::default(),
-            secrets,
-        )
+        let files = config_files(
+            dir.path(),
+            [
+                KindFile::of::<Library>(&[], &[]),
+                KindFile::of::<Shelf>(&[], &[]),
+                KindFile::of::<bowerbird_core::Library>(&[], &[]),
+            ],
+        );
+        Config::new(files, store(dir), EventBus::default(), secrets)
     }
 
     fn config(dir: &TempDir) -> (Config, KindReceiver<Library>) {
@@ -2033,38 +1967,20 @@ mod tests {
             .collect()
     }
 
-    fn file(dir: &TempDir, id: &str) -> PathBuf {
-        dir.path().join(format!("config/libraries/{id}.yaml"))
+    fn file(dir: &TempDir) -> String {
+        fs::read_to_string(dir.path().join("config/libraries.yaml")).unwrap()
     }
 
     fn write(dir: &TempDir, id: &str, text: &str) {
-        let path = file(dir, id);
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(path, text).unwrap();
+        write_item(dir.path(), "libraries", id, text);
+    }
+
+    fn read(dir: &TempDir, id: &str) -> Option<Value> {
+        read_item(dir.path(), "libraries", id)
     }
 
     #[test]
-    fn a_rewrite_before_load_runs_once() {
-        let dir = TempDir::new().unwrap();
-        write(&dir, "films", "path: /films\nold: 1\n");
-        let rewrite = |item: &Value| {
-            let mut item = item.as_object()?.clone();
-            item.remove("old")?;
-            Some(Value::Object(item))
-        };
-        let config_dir = dir.path().join("config");
-        assert!(rewrite_before_load::<Library>(&config_dir, "films", rewrite).unwrap());
-        let written = fs::read(file(&dir, "films")).unwrap();
-        assert_eq!(written, b"path: /films\n");
-        assert!(!rewrite_before_load::<Library>(&config_dir, "films", rewrite).unwrap());
-        assert_eq!(fs::read(file(&dir, "films")).unwrap(), written);
-        assert!(!rewrite_before_load::<Library>(&config_dir, "gone", rewrite).unwrap());
-        let (_, libraries) = config(&dir);
-        assert!(libraries.borrow().contains_key(&LibraryId::new("films")));
-    }
-
-    #[test]
-    fn ids_on_disk_counts_a_file_that_fails_to_load() {
+    fn ids_on_disk_counts_an_item_that_fails_to_load() {
         let dir = TempDir::new().unwrap();
         write(&dir, "films", "path: /films\n");
         write(&dir, "broken", "path: relative\n");
@@ -2079,6 +1995,7 @@ mod tests {
     fn a_check_names_the_bad_field_and_writes_nothing() {
         let dir = TempDir::new().unwrap();
         let (config, _) = config(&dir);
+        let before = file(&dir);
         let refused = errors(
             &config,
             vec![
@@ -2107,7 +2024,7 @@ mod tests {
                 ("a", "")
             ]
         );
-        assert!(!dir.path().join("config").exists(), "check wrote files");
+        assert_eq!(file(&dir), before, "check wrote");
     }
 
     #[tokio::test]
@@ -2128,10 +2045,11 @@ mod tests {
             PathBuf::from("/media/films")
         );
         let got = config.get("library", "films").unwrap();
-        assert_eq!(
-            fs::read_to_string(file(&dir, "films")).unwrap(),
-            "path: /media/films\n"
-        );
+        let text = file(&dir);
+        let (head, items) = text.split_once("\nedited_at: ").unwrap();
+        assert_eq!(head, "version: 1");
+        let items = items.split_once('\n').unwrap().1;
+        assert_eq!(items, "libraries:\n  films:\n    path: /media/films\n");
         assert_eq!(got.item, Some(json!({"path": "/media/films"})));
 
         let again = save(
@@ -2183,13 +2101,17 @@ mod tests {
         assert_eq!(changes[0].id.as_str(), "films");
     }
 
+    /// Not one left at its default, whether the save writes it out or not.
     #[tokio::test]
     async fn an_update_names_the_fields_it_changed() {
         let dir = TempDir::new().unwrap();
         let (config, _) = config(&dir);
         save(
             &config,
-            vec![change("films", Some(json!({"path": "/media/films"})))],
+            vec![change(
+                "films",
+                Some(json!({"path": "/media/films", "read_only": false})),
+            )],
         )
         .await
         .unwrap();
@@ -2337,7 +2259,7 @@ mod tests {
             "{}",
             refused[0].message
         );
-        assert!(!file(&dir, "films").exists());
+        assert_eq!(read(&dir, "films"), None);
 
         // Set by the same save, it saves; an unset name the file already holds stays.
         let named = json!({"path": "/f", "key": "library.films.key"});
@@ -2367,7 +2289,7 @@ mod tests {
             )
             .await
             .unwrap();
-        config.refresh().unwrap();
+        config.refresh();
         let loaded = &libraries.borrow()[&LibraryId::new("films")];
         assert_eq!(loaded.key.as_ref(), Some(&name));
         let found = config.item_secrets().unwrap();
@@ -2388,7 +2310,7 @@ mod tests {
             .set(name, Plaintext::new("hunter2".to_owned()))
             .await
             .unwrap();
-        config.refresh().unwrap();
+        config.refresh();
         assert!(libraries.borrow().is_empty());
         let listed = config.get("library", "films").unwrap();
         assert_eq!(
@@ -2406,24 +2328,15 @@ mod tests {
         let (config, _) = config(&dir);
         write(&dir, "films", "path: /media/films\n");
         // The temporary file's name is taken by a folder, so creating it fails.
-        fs::create_dir_all(dir.path().join("config/libraries/.films.yaml.tmp/x")).unwrap();
+        fs::create_dir_all(dir.path().join("config/.libraries.yaml.tmp/x")).unwrap();
         let failed = save(
             &config,
             vec![change("films", Some(json!({"path": "/pool/films"})))],
         )
         .await
         .unwrap_err();
-        assert!(matches!(failed, ConfigError::Io { .. }), "{failed}");
-        assert_eq!(
-            fs::read_to_string(file(&dir, "films")).unwrap(),
-            "path: /media/films\n"
-        );
-    }
-
-    #[test]
-    fn multi_line_strings_are_written_as_blocks() {
-        let text = render(&json!({"b": "one\ntwo\n", "a": 1})).unwrap();
-        assert_eq!(text, "a: 1\nb: |\n  one\n  two\n");
+        assert!(matches!(failed, ConfigError::File(_)), "{failed}");
+        assert_eq!(read(&dir, "films"), Some(json!({"path": "/media/films"})));
     }
 
     #[test]
@@ -2458,7 +2371,7 @@ mod tests {
 
     impl ConfigKind for Shelf {
         const KEY: &'static str = "shelf";
-        const FOLDER: &'static str = "shelves";
+        const FILE: &'static str = "shelves";
         type Id = bowerbird_core::id::ProfileId;
     }
 
@@ -2468,9 +2381,7 @@ mod tests {
     async fn an_item_left_out_for_another_loads_once_that_one_does() {
         let dir = TempDir::new().unwrap();
         write(&dir, "films", "path: relative\n");
-        let shelf = dir.path().join("config/shelves/main.yaml");
-        fs::create_dir_all(shelf.parent().unwrap()).unwrap();
-        fs::write(&shelf, "library: films\n").unwrap();
+        write_item(dir.path(), "shelves", "main", "library: films\n");
         let (mut config, libraries) = config(&dir);
         let named = libraries.clone();
         let shelves = config
@@ -2497,14 +2408,10 @@ mod tests {
 
     /// Invariant 1: one Library, under the id Bowerbird reads.
     #[test]
-    fn a_library_under_another_id_is_refused_at_check_and_load() {
+    fn a_library_under_another_id_is_refused_at_check_and_not_loaded() {
         let dir = TempDir::new().unwrap();
         let library = "media_paths: [{id: films, path: /films}]\n";
-        for id in ["library", "films"] {
-            let path = dir.path().join(format!("config/library/{id}.yaml"));
-            fs::create_dir_all(path.parent().unwrap()).unwrap();
-            fs::write(path, library).unwrap();
-        }
+        write_item(dir.path(), "library", "library", library);
         let mut config = new_config(&dir);
         let libraries = config.kind::<bowerbird_core::Library>().unwrap();
         let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
@@ -2540,9 +2447,8 @@ mod tests {
     #[tokio::test]
     async fn the_library_is_never_deleted() {
         let dir = TempDir::new().unwrap();
-        let path = dir.path().join("config/library/library.yaml");
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        fs::write(&path, "media_paths: [{id: films, path: /films}]\n").unwrap();
+        let library = "media_paths: [{id: films, path: /films}]\n";
+        write_item(dir.path(), "library", "library", library);
         let mut config = new_config(&dir);
         let libraries = config.kind::<bowerbird_core::Library>().unwrap();
         let delete = vec![Change {
@@ -2562,91 +2468,82 @@ mod tests {
                 .collect::<Vec<_>>(),
             ["the library is never deleted; remove a media path from `media_paths`"]
         );
-        assert!(path.exists());
+        assert!(read_item(dir.path(), "library", "library").is_some());
         assert_eq!(libraries.borrow().len(), 1);
     }
 
-    #[test]
-    fn a_media_path_saved_with_its_filesystem_loads_and_its_file_is_left_as_it_is() {
-        let dir = TempDir::new().unwrap();
-        let path = dir.path().join("config/library/library.yaml");
-        fs::create_dir_all(path.parent().unwrap()).unwrap();
-        let saved = "media_paths: [{id: films, path: /films, storage: {filesystem: zfs}}]\n";
-        fs::write(&path, saved).unwrap();
-        let mut config = new_config(&dir);
-        let libraries = config.kind::<bowerbird_core::Library>().unwrap();
-        config.refuse_unknown_keys().unwrap();
-        assert_eq!(libraries.borrow().len(), 1);
-        assert_eq!(fs::read_to_string(&path).unwrap(), saved);
-    }
-
-    #[test]
-    fn an_unknown_key_in_an_item_refuses_naming_file_key_and_the_closest() {
-        let dir = TempDir::new().unwrap();
-        write(&dir, "films", "path: /films\n");
-        let (config, _) = config(&dir);
-        config.refuse_unknown_keys().unwrap();
-        write(&dir, "films", "path: /films\npaht: /f\nzzzzzz: 1\n");
-        let refused = config.refuse_unknown_keys().unwrap_err().to_string();
-        let film = file(&dir, "films");
-        let film = film.display();
-        assert_eq!(
-            refused,
-            format!(
-                "file {film}: unknown key `paht`, did you mean `path`?; \
-                 file {film}: unknown key `zzzzzz`"
-            )
-        );
-    }
-
-    /// One edited in while Bowerbird runs keeps the item loaded; the next save drops it.
     #[tokio::test]
-    async fn an_unknown_key_edited_in_while_running_is_left_out_and_a_save_drops_it() {
+    async fn an_item_with_an_unknown_key_is_off_until_a_save_of_it() {
         let dir = TempDir::new().unwrap();
         write(&dir, "films", "path: /films\nold_name: 1\n");
         write(&dir, "shows", "path: [1]\nold_name: 1\n");
         let (config, libraries) = config(&dir);
         let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
-        assert_eq!(loaded, ["films"]);
+        assert_eq!(loaded, Vec::<String>::new());
         let films = config.get("library", "films").unwrap();
-        assert_eq!(films.errors, []);
+        let unknown = ValidationError::new("old_name", "unknown key");
+        assert_eq!(films.errors, [unknown]);
         assert_eq!(films.item, Some(json!({"path": "/films"})));
         let shows = config.get("library", "shows").unwrap();
-        assert_eq!(shows.errors[0].field, "path", "{:?}", shows.errors);
-
-        save(
-            &config,
-            vec![change("films", Some(json!({"path": "/pool/films"})))],
-        )
-        .await
-        .unwrap();
+        let fields: Vec<_> = shows.errors.iter().map(|error| &error.field).collect();
+        assert_eq!(fields, ["old_name", "path"]);
+        let failed = config.failed();
+        assert_eq!(failed.len(), 2);
         assert_eq!(
-            fs::read_to_string(file(&dir, "films")).unwrap(),
-            "path: /pool/films\n"
+            (failed[1].id.as_str(), &failed[1].errors),
+            ("shows", &shows.errors)
         );
+
+        let moved = json!({"path": "/pool/films"});
+        save(&config, vec![change("films", Some(moved.clone()))])
+            .await
+            .unwrap();
+        assert_eq!(read(&dir, "films"), Some(moved));
+        let other = json!({"path": [1], "old_name": 1});
+        assert_eq!(read(&dir, "shows"), Some(other), "another item stays");
+    }
+
+    /// A save is refused while its file cannot be read, and what loaded stays.
+    #[tokio::test]
+    async fn a_file_that_cannot_be_read_refuses_saves_and_keeps_what_loaded() {
+        let dir = TempDir::new().unwrap();
+        write(&dir, "films", "path: /films\n");
+        let (config, libraries) = config(&dir);
+        let path = dir.path().join("config/libraries.yaml");
+        for broken in ["", "libraries: [\n", "libraries: 5\n"] {
+            fs::write(&path, broken).unwrap();
+            config.refresh();
+            assert_eq!(libraries.borrow().len(), 1, "{broken}");
+            let refused = save(
+                &config,
+                vec![change("films", Some(json!({"path": "/pool"})))],
+            )
+            .await;
+            assert!(
+                matches!(refused, Err(ConfigError::File(_))),
+                "{broken}: {refused:?}"
+            );
+            assert_eq!(file(&dir), broken);
+        }
     }
 
     #[test]
-    fn invalid_files_are_listed_but_not_loaded() {
+    fn invalid_items_are_listed_but_not_loaded() {
         let dir = TempDir::new().unwrap();
         write(&dir, "good", "path: /good\n");
-        write(&dir, "bad", "path: [\n");
+        write(&dir, "bad", "");
         write(&dir, "Upper", "path: /upper\n");
-        fs::write(dir.path().join("config/libraries/notes.txt"), "ignored").unwrap();
         let (config, libraries) = config(&dir);
         let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
         assert_eq!(loaded, vec!["good"]);
         let kinds = config.list(None).unwrap();
         assert_eq!(kinds.len(), 1);
-        assert_eq!(kinds[0].folder, "libraries");
+        assert_eq!(kinds[0].file, "libraries.yaml");
         let items = &kinds[0].items;
         assert_eq!(items.len(), 2, "{items:?}");
         assert_eq!(items[0].id.as_str(), "bad");
         assert_eq!(items[0].item, None);
-        assert!(
-            !items[0].errors.is_empty(),
-            "bad YAML listed without errors"
-        );
+        assert!(!items[0].errors.is_empty(), "listed without errors");
         assert!(items[1].errors.is_empty(), "{:?}", items[1].errors);
     }
 
@@ -2668,15 +2565,5 @@ mod tests {
             .find(|error| error.field == "media_paths.films.path")
             .unwrap();
         assert_eq!(refusal.message, format!("an absolute path, like {example}"));
-    }
-
-    #[test]
-    fn a_written_file_is_its_owners_alone() {
-        use std::os::unix::fs::PermissionsExt as _;
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("a.yaml");
-        write_atomically(&path, "a: 1").unwrap();
-        let mode = fs::metadata(&path).unwrap().permissions().mode();
-        assert_eq!(mode & 0o777, 0o600);
     }
 }

@@ -1,0 +1,6 @@
+version: 1
+schedules:
+  library_scan:
+    when: 7h
+server:
+  mode: active

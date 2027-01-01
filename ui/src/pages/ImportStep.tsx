@@ -110,13 +110,13 @@ function TheirRules(props: { app: string; rows: ReturnType<typeof automationsSho
         </TableRow>
       </thead>
       <tbody>
-        {props.rows.map(({ id, automation: { name, form }, left_out, ticked }) => (
+        {props.rows.map(({ id, automation: { name, match, conditions, actions }, left_out, ticked }) => (
           <TableRow rowStyle={left_out ? "off" : "plain"} key={id}>
             <td>{name}</td>
-            <td data-label="If">{left_out ? <span className="tag type-small tone-bad">{RULE_LEFT_OUT[left_out]}</span> : <RuleIf rule={{ ...form, conditions: form?.conditions?.filter(({ fact }) => fact !== "kind") }} />}</td>
+            <td data-label="If">{left_out ? <span className="tag type-small tone-bad">{RULE_LEFT_OUT[left_out]}</span> : <RuleIf rule={{ match, conditions: conditions?.filter(({ fact }) => fact !== "kind") }} />}</td>
             <td data-label="Add tag">
               <span className="media-line">
-                <RuleTags tags={form?.add ?? []} />
+                <RuleTags tags={actions?.tag_add ?? []} />
               </span>
             </td>
             <td data-label="Import">{!left_out && <Checkbox type="inside-table-row" on={ticked} label={`Import ${name} of ${props.app}`} onChange={(on) => props.onTick(name, on)} />}</td>

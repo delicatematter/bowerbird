@@ -71,16 +71,16 @@ An adapter only converts. It turns a question into a site request, and a site re
 **Exception:** this is the one import that works after setup ([import.md](import.md#radarr-and-sonarr-are-read-at-setup-or-when-asked-only-shadow-follows-them)).
 **Revisit if:** people move many sites and type the same thing many times.
 
-### A shipped adapter is placed once, then a person's own
-**Chose:** a start writes each adapter of `SHIPPED` into config, with its fixtures, the first time it meets the id. This happens in `place_once`, before config loads, and the id is noted in `config/adapters/.placed`. From then on it is edited, replaced and removed like one an agent added.
+### A shipped adapter is an ordinary item that releases improve
+**Chose:** a new install has each adapter of `SHIPPED` in `config/adapters.yaml`. From then on it is edited, replaced and removed like one an agent added. A release changes one by [a patch](config.md#an-update-compares-each-field-with-what-was-shipped).
 
-- A file already under that id stays as it is.
 - One that was removed stays removed. Add puts it back.
-- A changed one in a later version is not written over the old. `differs_from_shipped` says that they differ, and Restore default puts the shipped one back.
+- A `source` that a person edited and a release changed stays the person's, with a warning that shows both.
+- `differs_from_shipped` says that the two differ or that a shipped fixture is removed, and Restore default puts the shipped one back.
+- The recorded answers of a shipped adapter stay in the binary. The store holds the ones a person kept.
 
-**Over:** read-only definitions that the binary keeps beside config; a copy that names its source and its hash; an update on upgrade of each one never edited.
-**Because:** built in means only that setup added it. An update by itself would change how a tracker reads its site, with no save to show for it.
-**Revisit if:** sites change so often that people miss a fixed adapter. Then say so on its row.
+**Over:** read-only definitions that the binary keeps beside config; a copy that names its source and its hash.
+**Because:** built in means only that a new install has it. A site that changes breaks an adapter for everyone, so its fix must reach each install that did not edit it.
 
 ### Agents add adapters through operations alone
 **Chose:** an agent reads `adapter_contract`, checks with `adapter_check` on recorded answers, tests one page live with `indexer_test`, and saves an `adapter` config item. The adapter runs on the same host and under the same limits as a shipped one. [adapters.md](../adapters.md) walks through it with a made-up site, and a test runs every block on that page.
@@ -229,6 +229,11 @@ An adapter only converts. It turns a question into a site request, and a site re
 **Over:** a scrubber and a scan per recording; checking keys by name.
 **Because:** a scan written fresh each time can print the key it finds. This one says where it is and how long, never the value. A key can sit where no name gives it away: a path, a magnet's `tr=`, a cookie. `-` and `_` end a run, so an episode named `N2-O2-Ar-CO2-Ne-He-CH4` is no key. The cost: a key of short parts joined by dashes, such as a UUID, is not caught.
 **Revisit if:** a source's key is short or has dashes. If a real site's id looks like a key, name it in `as_is`; never loosen what counts as one.
+
+### A shipped adapter's fixtures come from the binary
+**Chose:** the fixtures of a shipped id count for its adapter, edited or not. `adapter_fixture` holds what a person kept, and the name of each shipped one they removed, over `null`. A save that makes the adapter the shipped one again deletes those names.
+**Over:** a copy of the shipped fixtures in the store; no shipped fixtures for an edited adapter.
+**Because:** a copy goes stale at the next release. An edit is when a check is needed most. A site that changed its answers fails the shipped fixtures, so a person must be able to remove them to save the fix.
 
 ### `adapter_check` and the fixture tests run the same code
 **Chose:** `run_recorded` runs `parse` or `login` on a site response, on the production script host. `run_request` builds what `feed_request` or `search_request` asks for, and refuses what a live call would refuse before sending. Both `adapter_check` and `tests/fixtures.rs` call it. Its hosts are the header's and the response's own. Its drops are not counted in `bowerbird_indexer_listings_dropped_total`. An adapter's error is the answer, not an `OperationError`.

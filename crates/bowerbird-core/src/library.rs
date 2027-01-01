@@ -35,7 +35,7 @@ impl fmt::Display for LibraryPath {
 }
 
 /// The one Library: the Media paths it spans and which Titles each takes. Its file is
-/// `config/library/library.yaml`; an item under any other id is refused.
+/// `config/library.yaml`; an item under any other id is refused.
 // Its keys are bare under the item until a prefix is decided.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -190,36 +190,9 @@ impl Library {
 
 impl ConfigKind for Library {
     const KEY: &'static str = "library";
-    const FOLDER: &'static str = "library";
+    const FILE: &'static str = "library";
+    const ONLY_ID: Option<&'static str> = Some(Self::ID);
     type Id = LibraryId;
-
-    /// What a scan did with files of no Title: each is a person's to import now. And the share
-    /// of files gone past which a scan asked first: it asks once none is left. And each Media
-    /// path's filesystem: every placement finds out by trying. The rules by Kind become one
-    /// list of Tags, and the two defaults the order.
-    fn rename_old_keys(item: &mut Value) {
-        let Some(item) = item.as_object_mut() else {
-            return;
-        };
-        for gone in [
-            "add_files_found_on_disk",
-            "profile_for_files_found_on_disk",
-            "get_new_episodes_of_shows_found_on_disk",
-            "ask_when_missing_more_than",
-        ] {
-            item.remove(gone);
-        }
-        for path in (item.get_mut("media_paths").and_then(Value::as_array_mut))
-            .into_iter()
-            .flatten()
-        {
-            if let Some(path) = path.as_object_mut() {
-                path.remove("storage");
-                rules_into_tags(path);
-            }
-        }
-        defaults_into_order(item);
-    }
 
     /// invariant 1: one Library. Another id would load and then be ignored.
     fn refuse_id(id: &ConfigItemId) -> Option<String> {
@@ -247,12 +220,6 @@ impl ConfigKind for Library {
 
     fn validate(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
-        if self.media_paths.is_empty() {
-            errors.push(ValidationError::new(
-                "media_paths",
-                "at least one media path",
-            ));
-        }
         let mut seen: Vec<&MediaPathId> = Vec::new();
         for (index, media_path) in self.media_paths.iter().enumerate() {
             let id = &media_path.id;
@@ -280,58 +247,6 @@ impl ConfigKind for Library {
         }
         errors
     }
-}
-
-/// An older build kept a list of Tags for each Kind, in `placement`: one list has them all, and the
-/// Media path takes each Kind it had a rule for.
-fn rules_into_tags(media_path: &mut serde_json::Map<String, Value>) {
-    let Some(Value::Array(rules)) = media_path.remove("placement") else {
-        return;
-    };
-    let mut tags: Vec<Value> = Vec::new();
-    for rule in &rules {
-        match rule.get("kind").and_then(Value::as_str) {
-            Some("film") => media_path.insert("films".into(), json!(true)),
-            Some("show") => media_path.insert("shows".into(), json!(true)),
-            _ => None,
-        };
-        if let Some(own) = rule.get("tags").filter(|own| **own != json!([]))
-            && !tags.contains(own)
-        {
-            tags.push(own.clone());
-        }
-    }
-    if !tags.is_empty() {
-        media_path.insert("tags".into(), tags.into());
-    }
-}
-
-/// An older build named each Kind's default in `default_for_films` and `default_for_shows`: each
-/// goes last, the films' one last of all when the shows' one also takes films. Where each takes
-/// both Kinds, the films' one is the default for both. No Tag changes.
-fn defaults_into_order(item: &mut serde_json::Map<String, Value>) {
-    let named = [
-        ("shows", item.remove("default_for_shows")),
-        ("films", item.remove("default_for_films")),
-    ];
-    let Some(media_paths) = item.get_mut("media_paths").and_then(Value::as_array_mut) else {
-        return;
-    };
-    let mut last: Vec<Value> = Vec::new();
-    for (takes, id) in named {
-        let is = |media_path: &Value| id.is_some() && media_path.get("id") == id.as_ref();
-        if let Some(both) = last.iter_mut().find(|media_path| is(media_path)) {
-            both[takes] = json!(true);
-        } else if let Some(at) = media_paths.iter().position(is) {
-            let mut media_path = media_paths.remove(at);
-            media_path[takes] = json!(true);
-            last.push(media_path);
-        }
-    }
-    if last.len() == 2 && last[0].get("films") != Some(&json!(true)) {
-        last.reverse();
-    }
-    media_paths.append(&mut last);
 }
 
 #[cfg(test)]
@@ -428,65 +343,6 @@ mod tests {
         let films = library(json!([at("films", &["films"], &[])]));
         assert_eq!(default(&films, Kind::Show), None);
         assert_eq!(films.missing_defaults(), [Kind::Show]);
-    }
-
-    /// What an older build stored: rules by Kind, and each Kind's default named beside them.
-    #[test]
-    fn the_rules_and_defaults_of_an_older_build_become_one_list_of_tags_and_the_order() {
-        let rule = |kind: &str, tag: &str| json!({"kind": kind, "tags": [tag]});
-        let of = |id: &str, rules: &[Value]| json!({"id": id, "path": format!("/{id}"), "placement": rules});
-        let old_anime = || of("anime", &[rule("show", "anime")]);
-        let anime = || at("anime", &["shows"], &[&["anime"]]);
-        for (case, films, shows, media_paths, read) in [
-            (
-                "a default each",
-                json!("movies"),
-                json!("tv"),
-                vec![of("movies", &[]), of("tv", &[]), old_anime()],
-                vec![
-                    anime(),
-                    at("movies", &["films"], &[]),
-                    at("tv", &["shows"], &[]),
-                ],
-            ),
-            (
-                "one for both, with its tags",
-                json!("media"),
-                json!("media"),
-                vec![of("media", &[rule("film", "classics")]), old_anime()],
-                vec![anime(), at("media", &["films", "shows"], &[&["classics"]])],
-            ),
-            (
-                "the shows' one takes films too",
-                json!("movies"),
-                json!("tv"),
-                vec![of("movies", &[]), of("tv", &[rule("film", "kids")])],
-                vec![
-                    at("tv", &["films", "shows"], &[&["kids"]]),
-                    at("movies", &["films"], &[]),
-                ],
-            ),
-            (
-                "one unset, one gone, and other tags for each kind",
-                json!(null),
-                json!("gone"),
-                vec![of(
-                    "kids",
-                    &[
-                        rule("film", "family"),
-                        rule("show", "kids"),
-                        rule("show", "family"),
-                    ],
-                )],
-                vec![at("kids", &["films", "shows"], &[&["family"], &["kids"]])],
-            ),
-        ] {
-            let mut item = json!({"media_paths": media_paths, "default_for_films": films, "default_for_shows": shows});
-            Library::rename_old_keys(&mut item);
-            assert_eq!(item, json!({"media_paths": read}), "{case}");
-            Library::rename_old_keys(&mut item);
-            assert_eq!(item, json!({"media_paths": read}), "{case}, read again");
-        }
     }
 
     #[test]

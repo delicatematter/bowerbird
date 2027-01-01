@@ -108,13 +108,7 @@ fn files_under(folder: &Path) -> Vec<(std::path::PathBuf, u64, std::time::System
 async fn adding_a_folder_and_its_first_scan_change_no_file_in_it() {
     for mode in ["active", "shadow"] {
         let dir = tempfile::tempdir().unwrap();
-        let state = crate::Folders::under(dir.path()).state;
-        std::fs::create_dir_all(&state).unwrap();
-        std::fs::write(
-            state.join("settings.yaml"),
-            format!("server:\n  mode: {mode}\n"),
-        )
-        .unwrap();
+        crate::testing::write_settings(dir.path(), &format!("server:\n  mode: {mode}\n"));
         let app = crate::app_offline(dir.path());
         let registry = &app.registry;
         let media = dir.path().join("media");
@@ -314,11 +308,8 @@ async fn onboarding_says_whether_a_tracker_is_set() {
     )
     .await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
-    std::fs::write(
-        dir.path().join("state/config/trackers/broken.yaml"),
-        "adapter: [",
-    )
-    .unwrap();
+    let state = dir.path().join("state");
+    bowerbird_settings::testing::write_item(&state, "trackers", "broken", "adapter: [1]");
     let state = call(registry, "onboarding_get", json!({})).await;
     assert_eq!(state["trackers"], 1, "only the one that loads: {state}");
 }

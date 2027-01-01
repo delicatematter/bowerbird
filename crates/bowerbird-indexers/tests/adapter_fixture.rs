@@ -10,7 +10,8 @@ use axum::Router;
 use axum::extract::Query;
 use axum::routing::get;
 use bowerbird_core::id::{AdapterId, IndexerId, UserId};
-use bowerbird_core::{CallContext, Caller, EventBus, OperationError, Registry};
+use bowerbird_core::store::Store;
+use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, OperationError, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_indexers::{Adapter, Adapters, Indexers, Tracker, shipped};
@@ -57,7 +58,7 @@ async fn keyed(
     )
 }
 
-/// Tracker `keyed` on the Adapter `keyed`, `example-form` as a start places it, and its
+/// Tracker `keyed` on the Adapter `keyed`, `example-form` as shipped, and its
 /// copy `my-form`, which has no fixture.
 struct Run {
     registry: Registry,
@@ -97,7 +98,11 @@ impl Run {
             Arc::new(host),
             HttpClient::new().unwrap(),
             secrets,
-            common::store_with_fixtures(dir.path()),
+            Store::open(
+                dir.path().join("bowerbird.db"),
+                &[bowerbird_indexers::TABLES, bowerbird_auth::TABLES],
+            )
+            .unwrap(),
             Arc::new(|| None),
         );
         let mut registry = Registry::default();
@@ -319,25 +324,28 @@ async fn a_copy_takes_fixtures_from_another_adapter() {
 }
 
 #[tokio::test]
-async fn a_shipped_adapters_fixtures_are_kept_and_removed_like_any_other() {
+async fn a_fixture_kept_with_a_shipped_adapter_wins_over_its_own_until_removed() {
     let run = Run::new().await;
+    let shipped = run.fixtures("example-form").await;
+    let feed = json!({ "adapter": "example-form", "name": "feed" });
     run.call(
         "adapter_fixture_keep",
-        json!({ "adapter": "example-form", "name": "mine", "from": by_hand("[]") }),
+        json!({ "adapter": "example-form", "name": "feed", "from": by_hand("[]") }),
     )
     .await
     .unwrap();
-    run.call(
-        "adapter_fixture_remove",
-        json!({ "adapter": "example-form", "name": "feed" }),
-    )
-    .await
-    .unwrap();
-    let names: Vec<Value> = (run.fixtures("example-form").await.iter())
-        .map(|fixture| fixture["name"].clone())
-        .collect();
-    assert!(names.contains(&json!("mine")), "{names:?}");
-    assert!(!names.contains(&json!("feed")), "{names:?}");
+    let with_mine = run.fixtures("example-form").await;
+    assert_eq!(with_mine.len(), shipped.len());
+    let bodies = with_mine.iter().map(|one| &one["response"]["body"]);
+    assert_eq!(bodies.filter(|body| **body == "[]").count(), 1);
+    run.call("adapter_fixture_remove", feed.clone())
+        .await
+        .unwrap();
+    let left = run.fixtures("example-form").await;
+    let others = shipped.iter().filter(|one| one["name"] != "feed");
+    assert!(left.iter().eq(others), "the shipped one stays hidden");
+    let again = run.call("adapter_fixture_remove", feed).await;
+    assert_eq!(again.unwrap_err().kind, ErrorKind::NotFound);
 
     run.call(
         "adapter_fixture_keep",

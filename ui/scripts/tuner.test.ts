@@ -83,10 +83,6 @@ test("sizes out of order are refused as the engine refuses them, whatever their 
   assert.notEqual(wrong["profile/mine/levels.1.target"], wrong["profile/mine/levels.2.target"], "under the smallest, over the largest");
 });
 
-test("a profile with no level is refused as the engine refuses it; a removed one is not", () => {
-  assert.deepEqual(Object.keys(levelRefusals({ ...draft, profiles: { mine: { levels: [] }, other: profile("sd"), gone: null } })), ["profile/mine/levels"]);
-});
-
 test("a profile offers Remove only where it works, and one in use says why", () => {
   const profiles = { mine: profile("sd"), other: profile("sd"), gone: null };
   const now: Draft = { ...draft, profiles, default: "mine" };

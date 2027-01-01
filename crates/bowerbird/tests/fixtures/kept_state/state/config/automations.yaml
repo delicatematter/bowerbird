@@ -1,0 +1,12 @@
+version: 1
+automations:
+  old-films:
+    name: Old films
+    enabled: false
+    triggers: [title.requested]
+    match: all
+    conditions:
+    - {fact: year, test: to, values: ["1950"]}
+    actions:
+      webhook_send: true
+    webhook: {url: https://receiver.example/}

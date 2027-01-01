@@ -74,13 +74,6 @@ CREATE TABLE IF NOT EXISTS cleanup_deleted (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- The Automations, so a step reads them in its own transaction. Config owns them: a save writes
--- the row with the file, and each start replaces the table. `body` is an `Automation`.
-CREATE TABLE IF NOT EXISTS automation (
-    id TEXT PRIMARY KEY,
-    body TEXT NOT NULL CHECK (json_valid(body))
-) STRICT;
-
 -- When each Automation last ran. `body` is a `RunRecord`.
 CREATE TABLE IF NOT EXISTS automation_run (
     id TEXT PRIMARY KEY,

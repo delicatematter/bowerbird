@@ -1,0 +1,10 @@
+library:
+  media_paths:
+    # Two disks, one mount each.
+    - path: /media/films
+      id: films
+      films: true
+    - path: "/media/shows"
+      id: 'shows'
+      shows: true
+version: 1

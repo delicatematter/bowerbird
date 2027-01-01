@@ -35,12 +35,6 @@ The media path is chosen first, before any download, so a title that cannot be p
 **Because:** order already decides everything else, so one more setting could only contradict it. A media path with no tags above the last would leave nothing for those below it.
 **Revisit if:** a kind is added beyond film and show.
 
-### A library an older build wrote is read into the order
-**Chose:** `rename_old_keys` reads an older `library.yaml` into the order at load, and the file changes at the next save. When the order cannot hold both defaults, the films' one is last. A kind no media path takes loads, with a `media_path_defaults` hard error.
-**Over:** a rewrite of the file at start; refusing to load it.
-**Because:** a library that fails to load drops every media path at once.
-**Revisit if:** no install from before this is left.
-
 ### Refuse placement into a read-only media path before fetching
 **Chose:** the probe's `read_only` decides. For a title whose media path is read-only, `title_create` and a `file_gone`'s `want` refuse, and the worker starts no job.
 - `title_create` judges the media path the title's kind and tags pick, not the default: the person's tags and those the automations give. While some media path is read-only it asks the metadata source for what the automations read and stores it with the title, so its want does not read `read_only` until the match.

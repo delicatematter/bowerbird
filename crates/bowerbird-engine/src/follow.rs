@@ -8,6 +8,7 @@ use bowerbird_core::date;
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Dropped, FeedPace, FeedPaces, IndexerProtocol};
 use bowerbird_core::reading::Orders;
+use bowerbird_core::schedule::ScheduleName;
 use bowerbird_core::store::feed_reject::{self, FeedReject};
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::title::comparable;
@@ -15,6 +16,7 @@ use bowerbird_core::{
     Announced, Kind, Nudge, OperationError, ParsedRelease, Part, Release, Scope, Title,
 };
 use bowerbird_profiles::{CompiledProfile, Rank, TrackerOrder};
+use bowerbird_settings::Live;
 use bowerbird_wants::want::{self, Unplaceable};
 use futures::future::BoxFuture;
 
@@ -24,6 +26,7 @@ use crate::engine::{asked_to_wait, failing_cause, unanswered};
 use crate::feed::{self, Feed, Read, Worked};
 use crate::job::{self, JobRow, Ranking, StepOutcome};
 use crate::pacing::Asks;
+use crate::schedule_settings::ScheduleSettings;
 use crate::schedules;
 use crate::task;
 
@@ -144,14 +147,15 @@ struct Polled {
     pages: u32,
 }
 
-/// Each Feed's pace from the Store: the `new_releases` Schedule and the last poll's pages.
+/// Each Feed's pace: the `new_releases` Schedule, and the last poll's pages from the Store.
 pub struct StoredFeedPaces {
     store: Store,
+    schedules: Live<ScheduleSettings>,
 }
 
 impl StoredFeedPaces {
-    pub fn new(store: Store) -> Self {
-        Self { store }
+    pub fn new(store: Store, schedules: Live<ScheduleSettings>) -> Self {
+        Self { store, schedules }
     }
 }
 
@@ -159,11 +163,12 @@ impl FeedPaces for StoredFeedPaces {
     fn of<'a>(&'a self, indexer: &'a IndexerId) -> BoxFuture<'a, Option<FeedPace>> {
         let id = indexer.clone();
         Box::pin(async move {
+            let (on, every) = schedules::timing(&self.schedules.get(), ScheduleName::NewReleases);
+            if !on {
+                return None;
+            }
             let pace = (self.store)
                 .read(move |c| {
-                    let Some(every) = schedules::new_releases_every(c)? else {
-                        return Ok(None);
-                    };
                     let pages = feed::get(c, &id)?.row.pages.max(1);
                     Ok(Some(FeedPace { every, pages }))
                 })

@@ -219,7 +219,7 @@ jobs:
             echo "$digest"
           }
           digest=$(push bowerbird "$IMAGE" \
-            --env BOWERBIRD_SERVE__LISTEN=0.0.0.0:7979)
+            --env BOWERBIRD_SERVER__LISTEN=0.0.0.0:7979)
           [ -n "$digest" ] || exit 1
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
 

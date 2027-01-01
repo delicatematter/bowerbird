@@ -33,6 +33,7 @@ bowerbird-metadata.workspace = true
 reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
 
 [dev-dependencies]
+bowerbird-profiles = { workspace = true, features = ["testing"] }
 bowerbird-engine = { workspace = true, features = ["testing"] }
 bowerbird-library = { workspace = true, features = ["testing"] }
 axum.workspace = true

@@ -13,6 +13,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use bowerbird_core::config::HeldBack;
 use bowerbird_core::id::{
     AutomationId, IndexerId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId, WarningId,
 };
@@ -22,7 +23,7 @@ use bowerbird_core::words;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     DiskFault, Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
-    WarningAnswer, WarningKind, WebhookSave, Word, date,
+    WarningAnswer, WarningItem, WarningKind, WebhookSave, Word, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -53,7 +54,8 @@ pub enum Subject {
     /// A `history_unreadable`'s: its `reason` is `sonarr` or `radarr`.
     History,
     /// An `unknown_key`'s: its `reason` is where the key is set, and the key. A
-    /// `setting_needed`'s: its `reason` is the key.
+    /// `setting_needed`'s: its `reason` is the key. An `update_conflict`'s and an `item_off`'s, which
+    /// name their `item`, and a `newer_file`'s: its `reason` is the file.
     Settings,
     /// An `automation_failed`'s and a `webhook_failed`'s: its `reason` is the Automation's id.
     Automation,
@@ -64,6 +66,7 @@ pub enum Subject {
 pub struct NewWarning {
     pub kind: WarningKind,
     pub subject: Subject,
+    pub item: Option<WarningItem>,
     pub want_id: Option<WantId>,
     pub part_ids: Vec<PartId>,
     /// Relative to their Media path.
@@ -83,6 +86,7 @@ impl NewWarning {
         Self {
             kind,
             subject,
+            item: None,
             want_id: None,
             part_ids: Vec::new(),
             paths: Vec::new(),
@@ -124,6 +128,8 @@ pub(crate) struct WarningRecord {
     /// A `not_merged`'s reason constant; rows from before it have none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_apart: Option<KeptApart>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<WarningItem>,
     /// A `media_path_full`'s: the largest file that did not fit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub bytes: Option<u64>,
@@ -206,6 +212,7 @@ fn insert_kept_apart(
         release_id: new.release_id.clone(),
         release_name: new.release_name.clone(),
         kept_apart,
+        item: new.item.clone(),
         bytes: None,
         waiting: false,
     };
@@ -391,6 +398,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         media_path_id: warning.media_path_id,
         metadata_source: warning.metadata_source,
         indexer_id: warning.indexer_id,
+        item: warning.item,
         client: warning.client,
         want_id: warning.want_id,
         parts,
@@ -426,9 +434,9 @@ fn offered(
 }
 
 /// Sets a Warning aside, or every open one when `id` is `None`, recording who and when; they
-/// stay open. With `undo`, restores dismissed ones. Logs `warning.dismissed` or
-/// `warning.restored` for each that changed, and answers those; one already as asked changes
-/// nothing.
+/// stay open. An `update_conflict` is answered with `yours` instead, and closes. With `undo`,
+/// restores dismissed ones. Logs each that changed, and answers those; one already as asked
+/// changes nothing.
 pub fn dismiss(
     connection: &mut Connection,
     bus: &EventBus,
@@ -453,14 +461,24 @@ pub fn dismiss(
         if record.dismissed.is_some() != undo {
             continue;
         }
-        record.dismissed = (!undo).then(|| Dismissal {
-            by: by.to_owned(),
-            at: date::timestamp(date::now_seconds()),
-        });
-        write(&transaction, &record)?;
+        let keeps_yours = record.kind == WarningKind::UpdateConflict && !undo;
+        if !keeps_yours {
+            record.dismissed = (!undo).then(|| Dismissal {
+                by: by.to_owned(),
+                at: date::timestamp(date::now_seconds()),
+            });
+            write(&transaction, &record)?;
+        }
         let warning = get(&transaction, id)?;
         let (by, shown) = (by.to_owned(), warning.clone());
-        let event = if undo {
+        let event = if keeps_yours {
+            record::delete(&transaction, "warning", "id", id.as_str())?;
+            Event::WarningAnswered {
+                by,
+                warning: shown,
+                answer: WarningAnswer::Yours,
+            }
+        } else if undo {
             Event::WarningRestored { by, warning: shown }
         } else {
             Event::WarningDismissed { by, warning: shown }
@@ -1094,6 +1112,111 @@ fn about_keys(
         let new = NewWarning {
             reason: Some(key.clone()),
             ..NewWarning::new(kind, Subject::Settings, message(key))
+        };
+        logged.push(insert(connection, &new, Vec::new())?);
+    }
+    Ok(logged)
+}
+
+/// What an `update_conflict` or an `item_off` says.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AboutItem {
+    pub item: WarningItem,
+    pub reason: String,
+}
+
+/// Keeps one `item_off` open for each of `off`, in the caller's transaction.
+pub fn items_off(
+    connection: &Connection,
+    off: &[AboutItem],
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let message = |about: &AboutItem| format!("{} is off: {}", about.item.name, about.reason);
+    about_items(connection, WarningKind::ItemOff, off, message)
+}
+
+/// Raises an `update_conflict` for each of `new`, and closes each open one whose field is not
+/// `differing` any more, in the caller's transaction.
+pub fn update_conflicts(
+    connection: &Connection,
+    new: Vec<AboutItem>,
+    differing: impl Fn(&WarningItem) -> bool,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let kind = WarningKind::UpdateConflict;
+    let mut found = new;
+    for id in open_ids(connection, &Subject::Settings, kind)? {
+        let record = read(connection, &id)?;
+        let Some(item) = record.item else {
+            continue;
+        };
+        if differing(&item) && !found.iter().any(|about| about.item == item) {
+            let reason = record.reason.unwrap_or_default();
+            found.push(AboutItem { item, reason });
+        }
+    }
+    about_items(connection, kind, &found, |about| {
+        let WarningItem {
+            kind, name, field, ..
+        } = &about.item;
+        let field = field.as_deref().unwrap_or_default();
+        format!(
+            "{kind} {name}: yours and ours differ in {field}: {}",
+            about.reason
+        )
+    })
+}
+
+/// Each open `update_conflict`, by the field it is about.
+pub fn held_back(connection: &Connection) -> Result<Vec<HeldBack>, StoreError> {
+    let mut held = Vec::new();
+    for warning_id in open_ids(connection, &Subject::Settings, WarningKind::UpdateConflict)? {
+        if let Some(item) = read(connection, &warning_id)?.item {
+            held.push(HeldBack { item, warning_id });
+        }
+    }
+    Ok(held)
+}
+
+/// Keeps one `newer_file` open for each file of `newer`, which gives the Bowerbird it is from.
+pub fn newer_files(
+    connection: &Connection,
+    newer: &BTreeMap<String, String>,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let files = newer.keys().cloned().collect();
+    let message = |file: &str| {
+        let from = newer.get(file).map_or("", String::as_str);
+        format!("{file} is from {from}")
+    };
+    about_keys(connection, WarningKind::NewerFile, &files, message)
+}
+
+fn about_items(
+    connection: &Connection,
+    kind: WarningKind,
+    found: &[AboutItem],
+    message: impl Fn(&AboutItem) -> String,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut logged = Vec::new();
+    let mut open = Vec::new();
+    for id in open_ids(connection, &Subject::Settings, kind)? {
+        let mut record = read(connection, &id)?;
+        let about = (found.iter()).find(|about| Some(&about.item) == record.item.as_ref());
+        let Some(about) = about else {
+            logged.push(close(connection, &id)?);
+            continue;
+        };
+        open.push(&about.item);
+        if record.reason.as_ref() != Some(&about.reason) {
+            record.reason = Some(about.reason.clone());
+            record.message = message(about);
+            record.dismissed = None;
+            logged.push(write_raised(connection, &record)?);
+        }
+    }
+    for about in found.iter().filter(|about| !open.contains(&&about.item)) {
+        let new = NewWarning {
+            item: Some(about.item.clone()),
+            reason: Some(about.reason.clone()),
+            ..NewWarning::new(kind, Subject::Settings, message(about))
         };
         logged.push(insert(connection, &new, Vec::new())?);
     }

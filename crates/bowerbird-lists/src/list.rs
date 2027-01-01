@@ -20,7 +20,7 @@ text_enum! {
     }
 }
 
-/// A list a person follows, defined in `config/lists/<id>.yaml`. Each film and show on it that
+/// A list a person follows, defined in `config/lists.yaml`. Each film and show on it that
 /// Bowerbird does not have becomes a wanted title.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -112,7 +112,7 @@ fn one_name(value: &str) -> bool {
 
 impl ConfigKind for List {
     const KEY: &'static str = "list";
-    const FOLDER: &'static str = "lists";
+    const FILE: &'static str = "lists";
     type Id = ListId;
 
     fn follow_rename(item: &mut serde_json::Value, kind: &str, from: &str, to: &str) -> bool {

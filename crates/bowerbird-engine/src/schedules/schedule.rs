@@ -1,20 +1,24 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::future::Future;
 use std::pin::Pin;
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
 use bowerbird_core::Span;
+use bowerbird_core::config::ChangedValue;
 use bowerbird_core::id::{IndexerId, ScheduleId, ScheduleRunId};
 use bowerbird_core::schedule::{self, RunCause, ScheduleName};
 use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date};
+use bowerbird_settings::{Live, SaveError, SavedSettings, SettingsSection as _};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
+use crate::schedule_settings::ScheduleSettings;
 use crate::schedules::defaults::{LAUNCH_WAIT, SCHEDULE_DEFAULTS, ScheduleDefault};
 
 /// Runs kept per Schedule.
@@ -162,14 +166,15 @@ pub struct ScheduleRun {
     pub quota_resets_at: Option<String>,
 }
 
-/// A Schedule as stored; [`Schedule`] adds its description and runs.
+/// A Schedule as stored, with its timing; [`Schedule`] adds its description and runs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct ScheduleRecord {
     id: ScheduleId,
     name: ScheduleName,
-    #[serde(alias = "on")]
+    /// From the settings, its feature or its default.
+    #[serde(skip)]
     enabled: bool,
-    #[serde(deserialize_with = "schedule::read_when")]
+    #[serde(skip, default = "no_time")]
     when: Span,
     /// Unix seconds. While off, only what [`Outcome::waiting`] put there.
     #[serde(with = "date::stored_option")]
@@ -179,11 +184,15 @@ struct ScheduleRecord {
     promised: bool,
 }
 
+fn no_time() -> Span {
+    Span::ZERO
+}
+
 impl ScheduleRecord {
-    /// Counts the next run from `now`, or keeps the one promised, on or off.
-    fn retime(&mut self, now: i64) {
+    /// Counts the next run from a run that started at `ran`, or keeps the one promised, on or off.
+    fn count_from(&mut self, ran: i64) {
         if !self.promised {
-            self.next_run_at = self.enabled.then(|| schedule::next_after(self.when, now));
+            self.next_run_at = self.enabled.then(|| schedule::next_after(self.when, ran));
         }
     }
 }
@@ -198,6 +207,11 @@ struct Inner {
     store: Store,
     bus: EventBus,
     defaults: Vec<(ScheduleDefault, Work)>,
+    settings: Live<ScheduleSettings>,
+    saved: Arc<SavedSettings>,
+    /// The `enabled` and `when` each next run is counted with. Empty at a start, which counts each
+    /// from its last run.
+    counted: Mutex<HashMap<ScheduleName, (bool, Span)>>,
     /// The runs going on, by name, with when each started: a name here keeps out a
     /// second run.
     running: Mutex<HashMap<ScheduleName, i64>>,
@@ -229,6 +243,8 @@ impl Schedules {
     pub fn new(
         store: Store,
         bus: EventBus,
+        settings: Live<ScheduleSettings>,
+        saved: Arc<SavedSettings>,
         works: impl Fn(ScheduleName) -> Work,
         trackers_on: TrackersOn,
         follows: Follows,
@@ -243,6 +259,9 @@ impl Schedules {
                 store,
                 bus,
                 defaults,
+                settings,
+                saved,
+                counted: Mutex::default(),
                 running: Mutex::default(),
                 wake: Notify::new(),
                 launched_at: OnceLock::new(),
@@ -421,7 +440,9 @@ impl Schedules {
             quota_resets_at: None,
         };
         let started = run.clone();
-        let (schedule_id, enabled, when) = (schedule.id.clone(), schedule.enabled, schedule.when);
+        let (name, schedule_id) = (schedule.name, schedule.id.clone());
+        let timing = (schedule.enabled, schedule.when);
+        let inner = Arc::clone(&self.inner);
         let recorded = self
             .inner
             .store
@@ -429,9 +450,12 @@ impl Schedules {
                 let transaction = c.transaction()?;
                 write_run(&transaction, &run)?;
                 // Guarded: a `schedule_set` since `records()` read it keeps its own timing.
+                let counted = inner.counted.lock().unwrap_or_else(PoisonError::into_inner);
+                let same = counted.get(&name).is_none_or(|counted| *counted == timing);
+                drop(counted);
                 let mut moved_on = false;
-                if let Some(mut stored) = read_schedule(&transaction, &schedule_id)?
-                    && (stored.enabled, stored.when) == (enabled, when)
+                if let Some(mut stored) =
+                    read_schedule(&transaction, &schedule_id)?.filter(|_| same)
                 {
                     stored.next_run_at = next;
                     stored.promised = false;
@@ -625,7 +649,7 @@ impl Schedules {
         Ok(schedules)
     }
 
-    /// Switches a Schedule on or off, or retimes it. Turned on or retimed, it next runs one
+    /// Switches a Schedule on or off, or retimes it, in settings.yaml. Turned on or retimed, it next runs one
     /// `when` from now; a run it promised keeps its time. Answers what changed in words, e.g.
     /// `on · every 2h`: the `enabled` and `when` it already has change nothing, answer `None`
     /// and log nothing.
@@ -637,8 +661,9 @@ impl Schedules {
         by: String,
     ) -> Result<(Schedule, Option<String>), OperationError> {
         if let Some(when) = when {
-            schedule::check(when)
-                .map_err(|why| OperationError::new(ErrorKind::InvalidInput, why))?;
+            schedule::check(when).map_err(|why| {
+                OperationError::new(ErrorKind::InvalidInput, format!("when: {why}"))
+            })?;
         }
         let (schedule, (default, _)) = self.record(id).await?;
         if let (Some(on), Some(feature)) = (on, default.follows)
@@ -658,45 +683,41 @@ impl Schedules {
                 format!("{field}: {} cannot be changed", schedule.name),
             ));
         }
-        if on.is_none() && when.is_none() && (!schedule.enabled || schedule.next_run_at.is_some()) {
+        if on.is_none() && when.is_none() {
             return Ok((self.schedule(schedule, default).await?, None));
         }
         let mut change: Vec<String> = Vec::new();
+        let mut values = Vec::new();
+        let mut changed = |field: &str, from: Value, to: Value| {
+            values.push(ChangedValue {
+                key: format!("{}.{}.{field}", ScheduleSettings::KEY, schedule.name),
+                from,
+                to,
+                secret: false,
+            });
+        };
         if let Some(on) = on {
             change.push(if on { "on" } else { "off" }.into());
+            changed("enabled", schedule.enabled.into(), on.into());
         }
         if let Some(when) = when {
             change.push(format!("every {when}"));
+            let (from, to) = (schedule.when.to_string(), when.to_string());
+            changed("when", from.into(), to.into());
         }
-        if change.is_empty() {
-            change.push("next run set".into());
-        }
-        let now = date::now_seconds();
-        let id = schedule.id;
-        let (schedule, logged) = self
-            .inner
-            .store
-            .call(move |c| {
-                let transaction = c.transaction()?;
-                // Read again: a run that ended since may have promised the next one.
-                let mut schedule = read_schedule(&transaction, &id)?
-                    .ok_or_else(|| StoreError::NotFound(format!("schedule {id}")))?;
-                schedule.enabled = on.unwrap_or(schedule.enabled);
-                schedule.when = when.unwrap_or(schedule.when);
-                schedule.retime(now);
-                write_schedule(&transaction, &schedule)?;
-                let event = Event::ScheduleChanged {
-                    schedule_id: schedule.id.clone(),
-                    schedule: schedule.name,
-                    by,
-                    enabled: schedule.enabled,
-                    when: schedule.when,
-                    next_run_at: schedule.next_run_at.map(date::timestamp),
-                };
-                let logged = event_log::append(&transaction, &event)?;
-                transaction.commit()?;
-                Ok((schedule, logged))
-            })
+        self.save(&values).await?;
+        let (schedule, _) = self.record(id).await?;
+        let event = Event::ScheduleChanged {
+            schedule_id: schedule.id.clone(),
+            schedule: schedule.name,
+            by,
+            enabled: schedule.enabled,
+            when: schedule.when,
+            next_run_at: schedule.next_run_at.map(date::timestamp),
+            values,
+        };
+        let logged = (self.inner.store)
+            .call(move |c| event_log::append(c, &event))
             .await?;
         self.inner.bus.publish(logged);
         self.inner.wake.notify_one();
@@ -704,6 +725,31 @@ impl Schedules {
             self.schedule(schedule, default).await?,
             Some(change.join(" · ")),
         ))
+    }
+
+    /// Writes `values` to settings.yaml.
+    async fn save(&self, values: &[ChangedValue]) -> Result<(), OperationError> {
+        let set: BTreeMap<String, Value> = (values.iter())
+            .map(|value| (value.key.clone(), value.to.clone()))
+            .collect();
+        let saved = Arc::clone(&self.inner.saved);
+        let saving = tokio::task::spawn_blocking(move || {
+            loop {
+                let prepared = saved.prepare(set.clone(), Vec::new()).map_err(|refused| {
+                    let refused: Vec<String> = (refused.iter())
+                        .map(|error| format!("{}: {}", error.field, error.message))
+                        .collect();
+                    OperationError::new(ErrorKind::InvalidInput, refused.join("; "))
+                })?;
+                match saved.commit(prepared) {
+                    // One of another Schedule: the page sends each edited one on its own.
+                    Err(SaveError::Conflict) => {}
+                    saved => break saved.map_err(OperationError::from),
+                }
+            }
+        });
+        (saving.await).map_err(StoreError::from)??;
+        Ok(())
     }
 
     /// Starts a run of a Schedule now, whether on or off, and answers it as started: a
@@ -799,42 +845,54 @@ impl Schedules {
             .ok_or_else(|| StoreError::NotFound(format!("schedule {id}")))
     }
 
-    /// Seeds any Schedule the store has not seen, due at `now`, then reads them
-    /// all, each beside its default and work. A run's `now` seeds, so what it seeds is
-    /// due in that same run.
+    /// Every Schedule beside its default and work, its next run counted again where its timing is
+    /// not the one it was counted with: from its last run at the first look after a start, else
+    /// from `now`. One that never ran is due at `now`, so in this same look.
     async fn records(
         &self,
         now: i64,
     ) -> Result<Vec<(ScheduleRecord, &(ScheduleDefault, Work))>, StoreError> {
-        let defaults: Vec<(ScheduleDefault, Option<bool>)> = (self.inner.defaults.iter())
+        let settings = self.inner.settings.get();
+        let timings: Vec<(ScheduleName, (bool, Span))> = (self.inner.defaults.iter())
             .map(|(default, _)| {
+                let (on, when) = timing(&settings, default.name);
                 let feature = default
                     .follows
                     .and_then(|_| (self.inner.follows)(default.name));
-                (*default, feature)
+                (default.name, (feature.unwrap_or(on), when))
             })
             .collect();
+        let inner = Arc::clone(&self.inner);
         let stored = self
             .inner
             .store
             .call(move |c| {
+                let mut counted = inner.counted.lock().unwrap_or_else(PoisonError::into_inner);
                 let mut stored = Vec::new();
-                for (default, feature) in &defaults {
-                    let mut schedule = match read_schedule_named(c, default.name)? {
-                        Some(schedule) => schedule,
-                        None => seed(c, default, *feature, now)?,
-                    };
-                    // A feature switched on or off since the last look moves the Schedule with it,
-                    // and a fixed one drops what an older build stored.
-                    let (on, when) = if default.fixed {
-                        (default.enabled, default.when)
-                    } else {
-                        (feature.unwrap_or(schedule.enabled), schedule.when)
-                    };
-                    if (on, when) != (schedule.enabled, schedule.when) {
-                        (schedule.enabled, schedule.when) = (on, when);
-                        schedule.retime(now);
+                for (name, timing) in timings {
+                    let mut schedule =
+                        read_schedule_named(c, name)?.unwrap_or_else(|| ScheduleRecord {
+                            id: ScheduleId::generate(),
+                            name,
+                            enabled: false,
+                            when: Span::ZERO,
+                            next_run_at: None,
+                            promised: false,
+                        });
+                    (schedule.enabled, schedule.when) = timing;
+                    let counted_with = counted.get(&name);
+                    if counted_with != Some(&timing) {
+                        let last = match counted_with {
+                            Some(_) => Some(now),
+                            None => (read_runs(c, &schedule.id)?.first())
+                                .and_then(|run| date::seconds(&run.started_at)),
+                        };
+                        match last {
+                            Some(last) => schedule.count_from(last),
+                            None => schedule.next_run_at = schedule.enabled.then_some(now),
+                        }
                         write_schedule(c, &schedule)?;
+                        counted.insert(name, timing);
                     }
                     stored.push(schedule);
                 }
@@ -858,26 +916,6 @@ impl Drop for Claim {
             running.remove(&self.name);
         }
     }
-}
-
-/// A new Schedule runs at once.
-fn seed(
-    c: &Connection,
-    default: &ScheduleDefault,
-    feature: Option<bool>,
-    now: i64,
-) -> Result<ScheduleRecord, StoreError> {
-    let on = feature.unwrap_or(default.enabled);
-    let schedule = ScheduleRecord {
-        id: ScheduleId::generate(),
-        name: default.name,
-        enabled: on,
-        when: default.when,
-        next_run_at: on.then_some(now),
-        promised: false,
-    };
-    write_schedule(c, &schedule)?;
-    Ok(schedule)
 }
 
 fn write_schedule(c: &Connection, schedule: &ScheduleRecord) -> Result<(), StoreError> {
@@ -913,17 +951,12 @@ fn read_schedule_named(
     Ok(None)
 }
 
-/// How often `new_releases` runs; `None` while it is off.
-pub(crate) fn new_releases_every(c: &Connection) -> Result<Option<Span>, StoreError> {
-    let (on, when) = match read_schedule_named(c, ScheduleName::NewReleases)? {
-        Some(schedule) => (schedule.enabled, schedule.when),
-        None => (SCHEDULE_DEFAULTS.iter())
-            .find(|default| default.name == ScheduleName::NewReleases)
-            .map_or((false, Span::ZERO), |default| {
-                (default.enabled, default.when)
-            }),
-    };
-    Ok(on.then_some(when))
+/// Whether `name` runs by itself, and how often: its default, and what a person set.
+pub(crate) fn timing(settings: &ScheduleSettings, name: ScheduleName) -> (bool, Span) {
+    let default = SCHEDULE_DEFAULTS.iter().find(|one| one.name == name);
+    let (on, when) = default.map_or((false, Span::ZERO), |one| (one.enabled, one.when));
+    let set = settings.of(name);
+    (set.enabled.unwrap_or(on), set.when.unwrap_or(when))
 }
 
 fn write_run(c: &Connection, run: &ScheduleRun) -> Result<(), StoreError> {
@@ -995,6 +1028,7 @@ fn overlap(name: ScheduleName, since: i64) -> OperationError {
 
 #[cfg(test)]
 mod tests {
+    use bowerbird_settings::testing::started;
     use bowerbird_wants::testing;
 
     use super::*;
@@ -1005,9 +1039,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let nothing = work(|_| async { Ok(Outcome::nothing_if(true, "")) });
+        let (_settings, saved, live) = started(&ScheduleSettings::default());
         let schedules = Schedules::new(
             store.clone(),
             EventBus::default(),
+            live,
+            Arc::new(saved),
             move |_| nothing.clone(),
             Arc::new(BTreeMap::new),
             Arc::new(|_| None),
@@ -1044,9 +1081,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let nothing = work(|_| async { Ok(Outcome::nothing_if(true, "")) });
+        let (_settings, saved, live) = started(&ScheduleSettings::default());
         let schedules = Schedules::new(
             store.clone(),
             EventBus::default(),
+            live,
+            Arc::new(saved),
             move |_| nothing.clone(),
             Arc::new(BTreeMap::new),
             Arc::new(|_| None),
@@ -1108,9 +1148,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let nothing = work(|_| async { Ok(Outcome::nothing_if(true, "")) });
+        let (_settings, saved, live) = started(&ScheduleSettings::default());
         let schedules = Schedules::new(
             store.clone(),
             EventBus::default(),
+            live,
+            Arc::new(saved),
             move |_| nothing.clone(),
             Arc::new(BTreeMap::new),
             Arc::new(|_| None),

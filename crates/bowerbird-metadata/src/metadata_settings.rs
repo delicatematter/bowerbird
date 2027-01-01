@@ -7,9 +7,8 @@ text_enum! {
     /// Which metadata source serves films.
     pub enum FilmSource ("film source") {
         Tmdb = "tmdb",
-        /// TMDB through `metadata.relay_url`, with no key. `radarr_metadata`, a source that is
-        /// gone, reads as this.
-        Relay = "relay" (was "radarr_metadata"),
+        /// TMDB through `metadata.relay_url`, with no key.
+        Relay = "relay",
     }
 }
 
@@ -19,9 +18,8 @@ text_enum! {
         Tmdb = "tmdb",
         /// TheTVDB with `tvdb.api_key`: its numbering is the one release names follow.
         Tvdb = "tvdb",
-        /// TheTVDB through `metadata.relay_url`, with no key. `skyhook`, a source that is gone,
-        /// reads as this.
-        Relay = "relay" (was "skyhook"),
+        /// TheTVDB through `metadata.relay_url`, with no key.
+        Relay = "relay",
     }
 }
 

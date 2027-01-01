@@ -41,11 +41,10 @@ Shadow's Compare poller is a loop of its own, outside the engine.
 **Because:** the engine's loops pace each other and back off on failure, so retiming one could only break that. Each schedule is one job with a clear result to show (`outcome`).
 **Revisit if:** people ask to run an engine loop now. Then give it a schedule rather than a setting.
 
-### Kept in the store; defaults only seed it
-**Chose:** each schedule's on or off, `when` and next run are a row in `schedule`, with its last 10 runs in `schedule_run`. A row missing at start is filled from `SCHEDULE_DEFAULTS`. `schedule_set` changes it at once, with no restart.
-**Over:** schedules as config items; settings read at every start; a settings key per default.
-**Because:** people and agents change them while Bowerbird runs. A default only seeds the store, so saving a new default would change nothing.
-**Revisit if:** people want schedules in Git. Then a config kind, with `schedule_set` writing it.
+### The timing is a setting; the store keeps the runs
+**Chose:** each schedule's `enabled` and `when` are settings, `schedules.<name>`, in `settings.yaml` once a person changed them. `schedule_set` saves them like `settings_save`, with no restart. The store holds the next run in `schedule` and the last 10 runs in `schedule_run`. At a start the next run counts from the last one, so a change made while Bowerbird was down applies.
+**Over:** the timing in the store; schedules as config items.
+**Because:** a person can change it, so it is config ([E16](../engineering-principles.md#e16-config-is-yaml-state-is-sqlite)). When a schedule ran is state.
 
 ### `watch_sync`, `prowlarr_sync` and `list_sync` follow their feature
 **Chose:** each is on exactly while its feature is set up (BEHAVIORS.md 3.7). `ScheduleDefault::follows` names the feature, and the binary answers at every look whether it is on. Turning the feature on runs the schedule at once. Turning Sync watch data off runs `watch_sync` once more, to clear the plays it kept. Every save of the Prowlarr connection runs `prowlarr_sync`, and it stays on until no tracker is Prowlarr's. Every save of an enabled list runs `list_sync`.

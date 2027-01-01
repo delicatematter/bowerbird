@@ -38,7 +38,7 @@ pub mod transmission;
 mod variable;
 
 pub use adapter::{
-    Adapter, Adapters, SHIPPED, SignIn, check_saved_adapter, check_source, rewrite_older, shipped,
+    Adapter, Adapters, PATCHES, SHIPPED, SignIn, check_saved_adapter, check_source, shipped,
     validate_adapter,
 };
 pub use adapter_check::{
@@ -54,7 +54,7 @@ pub use adapter_fixture::{
     AdapterFixture, AdapterFixtureInput, AdapterFixtureKeep, AdapterFixtureKeepInput,
     AdapterFixtureKept, AdapterFixtureList, AdapterFixtureListInput, AdapterFixtureListOutput,
     AdapterFixtureRemove, AdapterFixtureRemoved, FixtureExpect, FixtureName, FixtureSource,
-    delete_fixtures, place_fixtures, place_fixtures_with,
+    delete_fixtures, restore_fixtures,
 };
 pub use client_now::{REFUSED_FOR, following};
 pub use client_paths::{NOT_MAPPED, PathMapping, theirs};

@@ -86,7 +86,7 @@ impl World {
         self.store
             .call(move |c| {
                 let id = bowerbird_core::id::AutomationId::new(id);
-                bowerbird_wants::automation::write(c, &id, &one)
+                bowerbird_wants::testing::save_automation(c, &id, &one)
             })
             .await
             .unwrap();
@@ -275,20 +275,20 @@ impl World {
         plugins: impl FnOnce(&Live<ScoringSettings>) -> Plugins,
     ) -> (Engine, Saving) {
         let state = self.path("state");
-        std::fs::create_dir_all(&state).unwrap();
-        let mut settings = Settings::load(&state).unwrap();
-        let engine_settings: Live<EngineSettings> = settings.section().unwrap();
-        let scoring: Live<ScoringSettings> = settings.section().unwrap();
+        let files = bowerbird_settings::testing::config_files(&state, []);
+        let mut settings = Settings::load(&files);
+        let engine_settings: Live<EngineSettings> = settings.section();
+        let scoring: Live<ScoringSettings> = settings.section();
         let plugins = plugins(&scoring);
         let engine = Engine::new(
             engine_settings,
             scoring,
-            settings.section().unwrap(),
-            settings.section().unwrap(),
-            settings.section().unwrap(),
-            settings.section().unwrap(),
-            settings.section().unwrap(),
-            settings.section().unwrap(),
+            settings.section(),
+            settings.section(),
+            settings.section(),
+            settings.section(),
+            settings.section(),
+            settings.section(),
             self.store.clone(),
             self.bus.clone(),
             plugins,
@@ -296,7 +296,7 @@ impl World {
             Default::default(),
             self.mode,
         );
-        let saved = SavedSettings::new(settings.finish().unwrap());
+        let saved = SavedSettings::new(settings.finish());
         (engine, Saving(saved))
     }
 
@@ -333,7 +333,8 @@ impl World {
             pick_of,
             engine.served().judged_of,
         );
-        bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
+        let config = bowerbird_settings::testing::no_config(&self.store);
+        bowerbird_engine::register(&mut registry, engine, &self.store, &config).unwrap();
         bowerbird_profiles::register(
             &mut registry,
             profiles,
@@ -379,6 +380,7 @@ impl World {
             &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
             pick_of,
             &bowerbird_wants::testing::no_remove_refused(),
+            &bowerbird_settings::testing::no_files(),
         )
         .unwrap();
         registry
@@ -387,7 +389,8 @@ impl World {
     /// `job_get`'s answer for `job`, as a user reads it.
     pub async fn job_output(&self, engine: &Engine, job: &Job) -> serde_json::Value {
         let mut registry = Registry::default();
-        bowerbird_engine::register(&mut registry, engine, &self.store).unwrap();
+        let config = bowerbird_settings::testing::no_config(&self.store);
+        bowerbird_engine::register(&mut registry, engine, &self.store, &config).unwrap();
         let context = bowerbird_core::CallContext {
             caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };

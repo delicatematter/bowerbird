@@ -346,7 +346,7 @@ A renamed file found under its new name shows the disk is there. So does a new f
 ## Media paths
 
 ### One library item holds the media paths
-**Chose:** one config item, `config/library/library.yaml`, holds the ordered list of media paths, each with its id, the kinds it takes and its tags. An item under another id is refused, and so is deleting this one, which would drop every media path past the rule that keeps one.
+**Chose:** one config item, in `config/library.yaml`, holds the ordered list of media paths, each with its id, the kinds it takes and its tags. An item under another id is refused, and so is deleting this one, which would drop every media path past the rule that keeps one.
 **Over:** a config kind per media path, with the order elsewhere.
 **Because:** the order and unique ids are checks across media paths. Inside one item they are plain validation, and one file reads as the whole library.
 **Revisit if:** media paths need settings of their own that make the one file hard to read.

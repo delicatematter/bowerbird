@@ -112,5 +112,7 @@ pub use want::{
     Selection, Want, WantDetail, WantFacts, WantProgress, WantState, WantsBetterReason,
     counts_toward_done,
 };
-pub use warning::{Dismissal, KeptApart, Warning, WarningAnswer, WarningDetail, WarningKind};
+pub use warning::{
+    Dismissal, KeptApart, Warning, WarningAnswer, WarningDetail, WarningItem, WarningKind,
+};
 pub use watched::{WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow};

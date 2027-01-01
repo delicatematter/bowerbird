@@ -24,8 +24,8 @@ pub(crate) fn chosen(
     secrets: &Secrets,
 ) -> anyhow::Result<(Arc<DownloadClientNow>, Arc<FormerClient>)> {
     let with = || (http.clone(), secrets.clone());
-    let (qbittorrent, transmission) = (settings.section()?, settings.section()?);
-    let (deluge, rtorrent) = (settings.section()?, settings.section()?);
+    let (qbittorrent, transmission) = (settings.section(), settings.section());
+    let (deluge, rtorrent) = (settings.section(), settings.section());
     let (http, secrets) = with();
     let former = {
         let (qbittorrent, transmission) = (qbittorrent.clone(), transmission.clone());

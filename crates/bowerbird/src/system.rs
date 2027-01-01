@@ -9,7 +9,7 @@ use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Kind, Library, Mode, NoInput, Operation, OperationError,
-    Registry, RegistryError, TokenScope, ToolClass, ValidationError, Warning, WarningKind, build,
+    Registry, RegistryError, TokenScope, ToolClass, Warning, WarningKind, build,
 };
 use bowerbird_engine::Indexers;
 use bowerbird_library::{LibraryConfig, onboarding};
@@ -63,7 +63,7 @@ pub struct SystemInfoOutput {
     /// same over a restart; this does not.
     pub started_at: String,
     /// What keeps Bowerbird from its work until a person fixes it; empty when nothing does.
-    /// While onboarding is unfinished, only those with a warning or a config file behind them.
+    /// While onboarding is unfinished, only those with a warning behind them.
     pub hard_errors: Vec<HardError>,
     /// The metadata source films are asked now.
     pub films_source: MetadataSourceName,
@@ -91,9 +91,6 @@ bowerbird_core::text_enum! {
         Trackers = "trackers",
         /// There are Media paths, and none takes films, or none takes shows: `missing` names which.
         MediaPathDefaults = "media_path_defaults",
-        /// A Config file does not load, so nothing in it is used: `config_item` says which and
-        /// why. One Hard error for each file.
-        ConfigItem = "config_item",
     }
 }
 
@@ -105,16 +102,6 @@ bowerbird_core::text_enum! {
         /// Trackers are switched on, and each is Invalid, failing or not answering.
         NoneWorking = "none_working",
     }
-}
-
-/// A config item the running process leaves out.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
-pub struct InvalidItem {
-    pub kind: String,
-    /// Under the config directory: `library/library.yaml`.
-    pub file: String,
-    /// Never empty.
-    pub errors: Vec<ValidationError>,
 }
 
 /// A state in which Bowerbird cannot do its work until a person fixes something.
@@ -134,9 +121,6 @@ pub struct HardError {
     /// Only for `trackers`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trackers: Option<TrackersCause>,
-    /// Only for `config_item`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub config_item: Option<InvalidItem>,
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -210,7 +194,6 @@ impl Operation for SystemInfo {
         let files = self.config_files().await?;
         // Files that cannot be read do not say that every Tracker is off.
         let switched_on = !trackers.is_empty() || files.as_deref().is_none_or(any_switched_on);
-        let invalid: Vec<HardError> = invalid_items(&files.unwrap_or_default()).collect();
         let hard_errors = self
             .store
             .read(move |connection| {
@@ -223,19 +206,10 @@ impl Operation for SystemInfo {
                     ),
                     None => (Vec::new(), BTreeSet::new()),
                 };
-                let mut errors = invalid;
-                let library_invalid = errors.iter().any(|e| {
-                    let file = e.config_item.as_ref();
-                    file.is_some_and(|f| f.kind == <Library as ConfigKind>::KEY)
-                });
-                let states = hard_errors(&open, &media_paths, &absent, &trackers, switched_on);
-                // With no Library loaded, nobody knows that no Media path is set.
-                errors.extend(states.into_iter().filter(|e| {
-                    !(library.is_none() && library_invalid && e.kind == HardErrorKind::MediaPaths)
-                }));
+                let mut errors = hard_errors(&open, &media_paths, &absent, &trackers, switched_on);
                 errors.extend(library.as_ref().and_then(defaults_missing));
                 if onboarding::unfinished(connection, library_config.media_paths())? {
-                    errors.retain(|e| !e.warning_ids.is_empty() || e.config_item.is_some());
+                    errors.retain(|e| !e.warning_ids.is_empty());
                 }
                 Ok(errors)
             })
@@ -284,28 +258,6 @@ fn any_switched_on(files: &[KindItems]) -> bool {
         .any(switched_on)
 }
 
-/// One for each file that does not load. A switched-off Tracker's keeps nothing from working.
-fn invalid_items(files: &[KindItems]) -> impl Iterator<Item = HardError> {
-    files.iter().flat_map(|kind| {
-        kind.items.iter().filter_map(|item| {
-            let errors: Vec<ValidationError> = item.refusals().cloned().collect();
-            (switched_on(item) && !errors.is_empty()).then(|| HardError {
-                kind: HardErrorKind::ConfigItem,
-                warning_ids: Vec::new(),
-                dismissed: false,
-                missing: Vec::new(),
-                client: None,
-                trackers: None,
-                config_item: Some(InvalidItem {
-                    kind: kind.kind.clone(),
-                    file: format!("{}/{}.yaml", kind.folder, item.id),
-                    errors,
-                }),
-            })
-        })
-    })
-}
-
 /// As the Trackers page's `switchedOn` reads it: absent is on.
 fn switched_on(item: &Item) -> bool {
     let on = item.item.as_ref().and_then(|item| item.get("enabled"));
@@ -323,7 +275,6 @@ fn defaults_missing(library: &Library) -> Option<HardError> {
         missing,
         client: None,
         trackers: None,
-        config_item: None,
     })
 }
 
@@ -361,7 +312,6 @@ fn hard_errors(
             missing: Vec::new(),
             client: down.client,
             trackers: None,
-            config_item: None,
         });
     }
     let read_only = |id: &MediaPathId| {
@@ -386,7 +336,6 @@ fn hard_errors(
             missing: Vec::new(),
             client: None,
             trackers: None,
-            config_item: None,
         });
     }
     let failing = |w: &Warning| {
@@ -415,7 +364,6 @@ fn hard_errors(
             } else {
                 TrackersCause::NoneOn
             }),
-            config_item: None,
         });
     }
     for error in &mut errors {
@@ -455,6 +403,7 @@ mod tests {
             answers: Vec::new(),
             titles: Vec::new(),
             kept_apart: None,
+            item: None,
         }
     }
 
@@ -532,7 +481,6 @@ mod tests {
                 missing: Vec::new(),
                 client: None,
                 trackers: None,
-                config_item: None,
             }]
         );
     }
@@ -654,7 +602,6 @@ mod tests {
                 missing: Vec::new(),
                 client: None,
                 trackers: Some(TrackersCause::NoneWorking),
-                config_item: None,
             }]
         );
     }

@@ -84,14 +84,3 @@ pub fn open_trackers(
     );
     (indexers, secrets)
 }
-
-/// A store holding each shipped Adapter's fixtures, as a start places them.
-pub fn store_with_fixtures(dir: &Path) -> Store {
-    let store = Store::open(dir.join("bowerbird.db"), &[TABLES, bowerbird_auth::TABLES]).unwrap();
-    for id in bowerbird_indexers::shipped().keys() {
-        store
-            .call_at_start(|connection| bowerbird_indexers::place_fixtures(connection, id))
-            .unwrap();
-    }
-    store
-}

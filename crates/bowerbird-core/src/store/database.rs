@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt;
 use std::fs;
 use std::io;
 use std::os::unix::fs::{OpenOptionsExt as _, PermissionsExt as _};
@@ -45,7 +46,7 @@ pub enum StoreError {
         source: rusqlite::Error,
     },
     /// Made by a build whose tables differ from this one's.
-    #[error("the store at {} was made by another build and must be wiped: {differences}", path.display())]
+    #[error("the database at {} is from another version of Bowerbird: start that version, or put back a copy of the state folder that this one wrote ({differences})", path.display())]
     Outdated { path: PathBuf, differences: String },
     #[error("{table} {id} cannot be read ({source}); the store needs a wipe")]
     Record {
@@ -112,6 +113,59 @@ struct Inner {
     /// For [`Store::look_up`].
     lookups: Mutex<Connection>,
     changes: Changes,
+    config: ConfigSources,
+}
+
+/// Each Config kind a statement reads, and where its items come from.
+#[derive(Clone, Default)]
+struct ConfigSources(Arc<Mutex<BTreeMap<String, ConfigSource>>>);
+
+/// The items of a kind in force, as JSON.
+pub type ConfigSource = Arc<dyn Fn() -> serde_json::Result<String> + Send + Sync>;
+
+impl fmt::Debug for ConfigSources {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_tuple("ConfigSources").finish_non_exhaustive()
+    }
+}
+
+impl ConfigSources {
+    fn set(&self, kind: &str, source: ConfigSource) {
+        let mut sources = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        sources.insert(kind.to_owned(), source);
+    }
+
+    fn json(&self, kind: &str) -> serde_json::Result<Option<String>> {
+        let source = {
+            let sources = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+            sources.get(kind).cloned()
+        };
+        source.map(|source| source()).transpose()
+    }
+
+    /// SQL `config(kind)`: a step reads the Config it runs by through the connection its
+    /// transaction is on, and no table holds a copy. NULL for a kind nothing gives.
+    fn add_to(&self, connection: &Connection) -> Result<(), StoreError> {
+        let failed = |error: serde_json::Error| rusqlite::Error::UserFunctionError(error.into());
+        let sources = self.clone();
+        connection.create_scalar_function(
+            "config",
+            1,
+            FunctionFlags::SQLITE_UTF8,
+            move |call| sources.json(&call.get::<String>(0)?).map_err(failed),
+        )?;
+        #[cfg(feature = "fake")]
+        {
+            let sources = self.clone();
+            let flags = FunctionFlags::SQLITE_UTF8;
+            connection.create_scalar_function("fake_config", 2, flags, move |call| {
+                let json: String = call.get(1)?;
+                sources.set(&call.get::<String>(0)?, Arc::new(move || Ok(json.clone())));
+                Ok(true)
+            })?;
+        }
+        Ok(())
+    }
 }
 
 impl Store {
@@ -149,21 +203,29 @@ impl Store {
     fn over(mut connection: Connection, path: &Path) -> Result<Self, StoreError> {
         let changes = Changes::default();
         changes.watch(&mut connection)?;
-        let lookups = Mutex::new(open_reader(path)?);
-        let readers = [
-            Mutex::new(open_reader(path)?),
-            Mutex::new(open_reader(path)?),
-            Mutex::new(open_reader(path)?),
-            Mutex::new(open_reader(path)?),
-        ];
+        let config = ConfigSources::default();
+        config.add_to(&connection)?;
+        let reader = || -> Result<Mutex<Connection>, StoreError> {
+            let connection = open_reader(path)?;
+            config.add_to(&connection)?;
+            Ok(Mutex::new(connection))
+        };
+        let lookups = reader()?;
+        let readers = [reader()?, reader()?, reader()?, reader()?];
         Ok(Self {
             inner: Arc::new(Inner {
                 connection: Mutex::new(connection),
                 readers,
                 lookups,
                 changes,
+                config,
             }),
         })
+    }
+
+    /// Gives every statement the items of `kind` in force, as SQL `config(kind)`.
+    pub fn set_config(&self, kind: &str, source: ConfigSource) {
+        self.inner.config.set(kind, source);
     }
 
     /// Checks the connection answers. One busy with a call is answering: waiting for it failed
@@ -629,7 +691,7 @@ mod tests {
     }
 
     #[test]
-    fn a_table_of_an_older_shape_refuses_to_start_and_says_wipe() {
+    fn a_table_of_another_shape_refuses_to_start_and_names_the_way_back() {
         const NEW: Tables = Tables {
             area: "test",
             sql: "CREATE TABLE IF NOT EXISTS thing (
@@ -642,7 +704,10 @@ mod tests {
         let dir = TempDir::new().unwrap();
         opened(&dir, &[OLD]).unwrap();
         let refused = opened(&dir, &[NEW]).unwrap_err().to_string();
-        assert!(refused.contains("must be wiped"), "{refused}");
+        assert!(
+            refused.contains("is from another version of Bowerbird"),
+            "{refused}"
+        );
         assert!(
             refused.contains(
                 "table thing: the file has `column body TEXT NOT NULL`, the store has `UNIQUE (name)`"

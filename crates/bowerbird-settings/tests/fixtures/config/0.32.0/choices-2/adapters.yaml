@@ -1,0 +1,11 @@
+version: 1
+adapters:
+  mine:
+    source: |
+      fn feed_request(feed) {
+          #{ url: feed.url }
+      }
+
+      fn parse(response) {
+          #{ listings: [] }
+      }

@@ -47,8 +47,10 @@ pub struct AdapterContractOutput {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub adapter: Option<AdapterContractAdapter>,
     /// The adapter `shipped` asked for, as an `adapter` config item.
+    // As its file has it, so that one saved unedited compares as the same.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub shipped_item: Option<Adapter>,
+    #[schemars(with = "Option<Adapter>")]
+    pub shipped_item: Option<Value>,
     /// The guide, then the contract as JSON. With `adapter`, its YAML, fixtures and problems.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
@@ -201,7 +203,7 @@ impl Operation for AdapterContract {
             None => None,
         };
         let shipped_item = match input.shipped {
-            Some(id) => Some(shipped().get(&id).cloned().ok_or_else(|| {
+            Some(id) => Some(shipped_item(&id).ok_or_else(|| {
                 OperationError::new(
                     ErrorKind::NotFound,
                     format!("Bowerbird ships no adapter {id}"),
@@ -233,6 +235,11 @@ impl Operation for AdapterContract {
             shipped_item: None,
         })
     }
+}
+
+fn shipped_item(id: &AdapterId) -> Option<Value> {
+    let (_, yaml) = SHIPPED.iter().find(|(one, _)| *one == id.as_str())?;
+    serde_saphyr::from_str(yaml).ok()
 }
 
 impl AdapterContract {

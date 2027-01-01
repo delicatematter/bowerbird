@@ -10,9 +10,9 @@ How to run Bowerbird from this checkout beside a real qBittorrent, to try a chan
 ## Start, stop and wipe
 
 ```sh
-mkdir -p ~/.config/bowerbird-local/{state,secrets,cache,key,qbittorrent} ~/Downloads/library/{downloads,movies,series}
+mkdir -p ~/.config/bowerbird-local/{state/config,secrets,cache,key,qbittorrent} ~/Downloads/library/{downloads,movies,series}
 chmod 700 ~/.config/bowerbird-local/{secrets,key}
-cp local/settings.example.yaml ~/.config/bowerbird-local/state/settings.yaml
+cp local/settings.example.yaml ~/.config/bowerbird-local/state/config/settings.yaml
 BOWERBIRD_COMMIT=$(git rev-parse HEAD) docker compose -f local/compose.yaml up -d --build   # start
 open http://127.0.0.1:7979
 docker compose -f local/compose.yaml down   # stop

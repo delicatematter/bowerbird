@@ -27,6 +27,9 @@ pub struct Warning {
     /// The tracker an `indexer_failing` or `tracker_unavailable` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub indexer_id: Option<IndexerId>,
+    /// The config item an `update_conflict` or `item_off` is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item: Option<WarningItem>,
     /// Where the download client stands, for a `client_unavailable`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub client: Option<ClientState>,
@@ -41,7 +44,8 @@ pub struct Warning {
     pub paths: Vec<String>,
     /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
     /// `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
-    /// or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file.
+    /// or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file;
+    /// an `update_conflict`'s release and its note; what an `item_off` fails.
     pub reason: Option<String>,
     /// The release a `file_incomplete` refused; absent for a file a scan found.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -75,14 +79,32 @@ impl Warning {
     }
 }
 
+/// The config item a warning is about.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema)]
+pub struct WarningItem {
+    pub kind: String,
+    pub id: String,
+    /// Its `name`, or its id.
+    pub name: String,
+    /// The one an `update_conflict` is about.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub field: Option<String>,
+}
+
 /// A warning as `warning_list` and `warning_get` answer it; events carry the warning alone.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct WarningDetail {
     #[serde(flatten)]
     pub warning: Warning,
     /// A `file_gone`'s or `file_incomplete`'s title's open want: answering `want` on a
     /// `file_gone` puts the gone parts back under it instead of adding one.
     pub title_want: Option<Want>,
+    /// An `update_conflict`'s field as your file has it; null where it is not set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub yours: Option<serde_json::Value>,
+    /// And as this Bowerbird ships it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ours: Option<serde_json::Value>,
 }
 
 /// Who set a warning aside, and when. Not an answer.
@@ -246,6 +268,16 @@ text_enum! {
         /// An older build raised it for a file copied where no hard link could be made. Nothing
         /// raises it now, and a start closes it; the log still names it.
         HardlinkRefused = "hardlink_refused",
+        /// A person and a new version both changed one field of a Config item (`item`): one per
+        /// field. The person's stays until an answer. It closes once the field is what this
+        /// Bowerbird ships, or the item is gone.
+        UpdateConflict = "update_conflict",
+        /// A Config item (`item`) fails its own check (`reason`), so Bowerbird runs without it.
+        /// It takes no answer: the item fixed or deleted closes it.
+        ItemOff = "item_off",
+        /// A config file (`reason`) was written by a newer Bowerbird, and is used as it is: one
+        /// per file. It takes no answer: a start of a Bowerbird as new closes it.
+        NewerFile = "newer_file",
     }
 }
 
@@ -262,6 +294,10 @@ text_enum! {
         /// Remove the Title from the Library, or for a show with other files on disk, leave
         /// these Parts unwanted.
         Remove = "remove",
+        /// Of an `update_conflict`: your value.
+        Yours = "yours",
+        /// The shipped one.
+        Ours = "ours",
     }
 }
 
@@ -278,6 +314,7 @@ impl WarningKind {
             Self::FileGone => &[WarningAnswer::Want, WarningAnswer::Remove],
             Self::FileIncomplete => &[WarningAnswer::Want],
             Self::VideosBeside | Self::PartsUnlisted | Self::ReadOnly => &[WarningAnswer::Keep],
+            Self::UpdateConflict => &[WarningAnswer::Yours, WarningAnswer::Ours],
             Self::ScanRefused
             | Self::MetadataUnavailable
             | Self::IndexerFailing
@@ -302,7 +339,9 @@ impl WarningKind {
             | Self::MediaPathFull
             | Self::NotImported
             | Self::FilesCopied
-            | Self::HardlinkRefused => &[],
+            | Self::HardlinkRefused
+            | Self::ItemOff
+            | Self::NewerFile => &[],
         }
     }
 }

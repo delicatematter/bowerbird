@@ -1,0 +1,5 @@
+version: 1
+jellyfin_sinks:
+  mine:
+    api_key: jellyfin_sink.mine.api_key
+    url: http://jellyfin:8096

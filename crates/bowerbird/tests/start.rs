@@ -61,9 +61,14 @@ impl Folders {
 
     /// `serve` until it is serving, then stopped; or until it refuses.
     fn start(&self) -> Started {
+        self.start_with(&[])
+    }
+
+    fn start_with(&self, environment: &[(&str, &str)]) -> Started {
         let mut child = self
             .command()
-            .env("BOWERBIRD_SERVE__LISTEN", "127.0.0.1:0")
+            .env("BOWERBIRD_SERVER__LISTEN", "127.0.0.1:0")
+            .envs(environment.iter().copied())
             .stdout(Stdio::null())
             .stderr(Stdio::piped())
             .spawn()
@@ -125,18 +130,12 @@ fn a_fresh_start_makes_the_key_once_and_a_restart_loads_it() {
 }
 
 #[test]
-fn a_config_key_no_field_names_refuses_the_start() {
+fn a_variable_no_setting_has_refuses_the_start() {
     let folders = Folders::new();
-    let profiles = folders.path("state").join("config").join("profiles");
-    std::fs::create_dir_all(&profiles).unwrap();
-    let file = profiles.join("hd.yaml");
-    std::fs::write(&file, "levels: [{resolution: 1080p}]\nrenamed_key: 1\n").unwrap();
-    let started = folders.start();
-    refused(&started, &[&file]);
-    assert!(started.log.contains("renamed_key"), "{}", started.log);
-    std::fs::write(&file, "levels: [{resolution: 1080p}]\n").unwrap();
-    let started = folders.start();
-    assert!(started.served, "{}", started.log);
+    let started = folders.start_with(&[("BOWERBIRD_SERVER__LISTENS", "127.0.0.1:0")]);
+    assert!(!started.served, "{}", started.log);
+    let named = started.log.contains("BOWERBIRD_SERVER__LISTENS");
+    assert!(named, "{}", started.log);
 }
 
 #[test]

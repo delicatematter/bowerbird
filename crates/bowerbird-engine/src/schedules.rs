@@ -8,7 +8,7 @@ mod schedule;
 
 use bowerbird_core::store::Tables;
 
-pub(crate) use schedule::new_releases_every;
+pub(crate) use schedule::timing;
 
 pub use defaults::{SCHEDULE_DEFAULTS, ScheduleDefault};
 pub use operations::{ScheduleIdInput, ScheduleListOutput, ScheduleSetInput, register};

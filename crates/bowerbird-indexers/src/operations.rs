@@ -20,7 +20,9 @@ use serde::{Deserialize, Serialize};
 use crate::adapter::{Adapter, SignIn, shipped};
 use crate::adapter_check::{AdapterCheck, ListedCheck};
 use crate::adapter_contract::{AdapterContract, ShippedAdapter, shipped_adapters};
-use crate::adapter_fixture::{AdapterFixtureKeep, AdapterFixtureList, AdapterFixtureRemove};
+use crate::adapter_fixture::{
+    AdapterFixtureKeep, AdapterFixtureList, AdapterFixtureRemove, shipped_fixtures,
+};
 use crate::direct_site::{self, DirectSite};
 use crate::indexers::Indexers;
 use crate::listing::{Checked, ListingReport};
@@ -127,7 +129,7 @@ pub struct ListedAdapter {
     /// `adapter_check` on its fixtures.
     pub check: ListedCheck,
     /// Bowerbird ships an adapter of this id, and this one is not the same: a person edited
-    /// it, or a later version changed what it ships.
+    /// it or removed a fixture it came with, or a later version changed what it ships.
     pub differs_from_shipped: bool,
 }
 
@@ -263,17 +265,18 @@ impl Operation for AdapterList {
         for (id, adapter) in all.iter() {
             let (id, adapter) = (id.clone(), adapter.clone());
             let saved = saved.get(id.as_str());
-            let check = match self.indexers.check_saved(&id).await? {
-                Some((_, checked)) => ListedCheck::from(&checked),
-                // Removed by a save since `all` read it.
-                None => continue,
+            // `None`: removed by a save since `all` read it.
+            let Some((fixtures, checked)) = self.indexers.check_saved(&id).await? else {
+                continue;
             };
+            let lacks_one = shipped_fixtures(&id).any(|one| !fixtures.contains(&one.name));
             adapters.push(ListedAdapter {
                 used_for: kinds_used_for(&adapter.search).to_vec(),
                 search: adapter.search.clone(),
                 used_by: self.indexers.used_by(&id),
-                check,
-                differs_from_shipped: shipped().contains_key(&id) && !adapter.is_shipped(&id),
+                check: ListedCheck::from(&checked),
+                differs_from_shipped: shipped().contains_key(&id)
+                    && (!adapter.is_shipped(&id) || lacks_one),
                 variables: adapter.variables,
                 name: adapter.name,
                 url: adapter.url,
@@ -524,7 +527,7 @@ impl Operation for SignInHoldClear {
     const NAME: &'static str = "sign_in_hold_clear";
     const DESCRIPTION: &'static str = "Clear a tracker's sign-in hold, after checking the \
         account in a browser: its next feed poll or search signs in once. Signs in nothing \
-        itself. Answers the hold it cleared.";
+        itself.";
     const CLASS: ToolClass = ToolClass::Download;
     type Input = SignInHoldClearInput;
     type Output = SignInHold;

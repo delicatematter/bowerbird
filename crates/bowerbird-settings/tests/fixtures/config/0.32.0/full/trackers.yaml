@@ -1,0 +1,37 @@
+version: 1
+edited_at: 2027-01-01T12:00:00Z
+trackers:
+  mine:
+    adapter: mine
+    check_new_releases: true
+    cross_seeding:
+      enabled: true
+      match: partial
+    enabled: true
+    film_points: 20
+    hit_and_run_threshold: 11%
+    name: Mine
+    pages_per_search: 2
+    password: tracker.mine.access.password
+    prowlarr: 4
+    prowlarr_feed: Mine
+    proxy: http://127.0.0.1:3128
+    rate_limit:
+      at_once: 2
+      calls: 50/h
+      daily: 500/d
+    remove_seeded:
+      enabled: true
+      ratio: 1.5
+      remove_when: all
+      seed_time: 8d
+    search_for:
+    - kind: film
+      tags:
+      - anime
+    - kind: show
+    show_points: 30
+    url: https://mine.example/
+    username: tracker.mine.access.username
+    variables:
+      site_id: c3d4

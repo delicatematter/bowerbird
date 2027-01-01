@@ -18,7 +18,7 @@ import { useSettings } from "../settings";
 import { TableRow } from "../table-row";
 import { useNames, type Names } from "../tracker-names";
 import { at } from "../tree";
-import type { AutomationListOutput, ConfigListOutput, Item, LastRun, OperationError, Trigger } from "../types";
+import type { AutomationListOutput, ConfigListOutput, Item, LastRun, OperationError, SettingsSaveOutput, Trigger } from "../types";
 import { runErrors } from "../words";
 import { SettingValues } from "./SettingsBlocks";
 
@@ -27,6 +27,14 @@ let brought: Automation | undefined;
 export const broughtAutomation = () => brought;
 
 const NOT_EXPORTED: OperationError = { kind: "invalid_input", message: "Not an exported automation" };
+
+/** The keys of an exported file that no Automation has, as one in automations.yaml is refused. */
+async function unknownKeys(text: string): Promise<OperationError | undefined> {
+  const config = [{ kind: AUTOMATION, id: "import", item: JSON.parse(text) as unknown }];
+  const { errors } = await call<SettingsSaveOutput>("settings_save", { config, plan: true });
+  const unknown = errors.filter((error) => error.message.startsWith("unknown key"));
+  return unknown.length > 0 ? { kind: "invalid_input", message: unknown.map((error) => `\`${error.field}\` ${error.message}`).join("; ") } : undefined;
+}
 
 /** Picks the file of an exported Automation and opens the add page for it. */
 function Import({ onFailed }: { onFailed: (error: OperationError | undefined) => void }) {
@@ -40,8 +48,11 @@ function Import({ onFailed }: { onFailed: (error: OperationError | undefined) =>
   }, [bringing]);
   const read = async (picked: File | undefined) => {
     onFailed(undefined);
-    const read = picked && importedFrom(await picked.text());
+    const text = (await picked?.text()) ?? "";
+    const read = importedFrom(text);
     if (picked && !read) return onFailed(NOT_EXPORTED);
+    const refused = read && (await unknownKeys(text).catch(toOperationError));
+    if (refused) return onFailed(refused);
     brought = read;
     setBringing(read !== undefined);
   };
@@ -247,8 +258,8 @@ const TriggerWords = ({ trigger }: { trigger: Trigger }) => (
 
 /** If and Then in words, or Code; with its description in If. */
 function Does({ automation }: { automation: Automation }) {
-  const { description, form } = automation;
-  if (!form || opensIn(automation) === "code") {
+  const { description } = automation;
+  if (opensIn(automation) === "code") {
     return (
       <td colSpan={2} data-label="If">
         <span className="media-line">
@@ -258,7 +269,7 @@ function Does({ automation }: { automation: Automation }) {
       </td>
     );
   }
-  const rule = trimmedForm(form);
+  const { actions, ...rule } = trimmedForm(automation);
   return (
     <>
       <td data-label="If">
@@ -266,7 +277,7 @@ function Does({ automation }: { automation: Automation }) {
         {description && <span className="cell-note">{description}</span>}
       </td>
       <td data-label="Then">
-        <RuleThen rule={rule} webhook={form.webhook && <span className="tone-info">{ACTIONS.webhook}</span>} />
+        <RuleThen rule={actions ?? {}} webhook={actions?.webhook_send && <span className="tone-info">{ACTIONS.webhook_send}</span>} />
       </td>
     </>
   );
@@ -274,7 +285,7 @@ function Does({ automation }: { automation: Automation }) {
 
 type Did = Omit<ReturnType<typeof outcomeOf>, "webhook">;
 
-export const isNothing = ({ add, remove, too_long, cleanup_mark }: Did) => add.length + remove.length + too_long.length === 0 && !cleanup_mark;
+export const isNothing = ({ tag_add, tag_remove, too_long, cleanup_mark }: Did) => tag_add.length + tag_remove.length + too_long.length === 0 && !cleanup_mark;
 
 /** What an event's actions come to: "Add Tag kids", "Nothing". */
 export function Outcome({ outcome }: { outcome: Did }) {

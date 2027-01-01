@@ -426,10 +426,8 @@ async fn a_save_is_refused_at_the_field_its_files_fail_at() {
     const KEY: &str = "server.custom_certificate.key_path";
     let dir = tempfile::tempdir().expect("temp dir");
     // `server.public_url` is a restart key: the file sets it.
-    let state = dir.path().join("app/state");
-    std::fs::create_dir_all(&state).expect("state folder");
     let file = format!("server:\n  public_url: 'https://{HOST}'\n");
-    std::fs::write(state.join(bowerbird_settings::SETTINGS_FILE), file).expect("written");
+    crate::testing::write_settings(&dir.path().join("app"), &file);
     let app = crate::app_in(&dir.path().join("app"));
     let path = |name: &str| dir.path().join(name);
     let good = issued_for(&[HOST], 2000, 2100);

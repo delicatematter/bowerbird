@@ -633,13 +633,13 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::shipped_profiles::older_profiles;
+    use crate::testing::examples;
 
     const GB: u64 = 1_000_000_000;
 
     fn compiled(profile: &str) -> (ProfileId, CompiledProfile) {
         let id = ProfileId::new(profile);
-        let profile = older_profiles().remove(&id).unwrap();
+        let profile = examples().remove(&id).unwrap();
         let compiled = CompiledProfile::new(&id, &profile).unwrap();
         // choosing.md's examples.
         let scoring = bowerbird_core::Scoring {
@@ -711,7 +711,7 @@ mod tests {
     #[test]
     fn ranks_by_level_and_says_why_each_lost() {
         let ranked = run_over(
-            "4k-web",
+            "uhd-web",
             &[
                 ("Alien.1979.1080p.BluRay.x264-GRP", 10 * GB, 50),
                 ("Alien.1979.720p.WEB-DL.x264-GRP", 4 * GB, 50),
@@ -747,7 +747,7 @@ mod tests {
     #[test]
     fn another_titles_release_with_no_level_reads_its_title_rule() {
         let ranked = run_over(
-            "4k-web",
+            "uhd-web",
             &[("Aliens.1986.720p.WEB-DL.x264-GRP", 4 * GB, 50)],
             None,
         );
@@ -760,25 +760,29 @@ mod tests {
 
     #[test]
     fn the_higher_score_then_a_proper() {
-        // 4k-web's 2160p Level is 4 to 45 GB/h near 10: 7 GB/h is 500, 17 is 800, 13 is 914.
+        // uhd-web's 2160p Level is 4 to 45 GB/h near 10: 7 GB/h is 500, 17 is 800, 13 is 914.
         let uhd = |group: &str| format!("Alien.1979.2160p.WEB-DL.x265-{group}");
         let (a, b, c) = (uhd("A"), uhd("B"), uhd("C"));
         let ranked = run_over(
-            "4k-web",
+            "uhd-web",
             &[(&a, 14 * GB, 50), (&b, 34 * GB, 50), (&c, 26 * GB, 50)],
             None,
         );
         assert_eq!(names(&ranked), [&c, &b, &a], "{ranked:#?}");
         assert_eq!(ranked[0].why, "best: Level 1, 2160p, score 6014 over 5900");
         let proper = "Alien.1979.PROPER.2160p.WEB-DL.x265-D";
-        let ranked = run_over("4k-web", &[(&a, 18 * GB, 5000), (proper, 18 * GB, 5)], None);
+        let ranked = run_over(
+            "uhd-web",
+            &[(&a, 18 * GB, 5000), (proper, 18 * GB, 5)],
+            None,
+        );
         assert_eq!(ranked[0].name, proper, "{ranked:#?}");
         assert_eq!(ranked[0].why, "best: Level 1, 2160p, on target, revision 2");
     }
 
     #[test]
     fn the_higher_score_wins_inside_its_level_only() {
-        let (id, compiled) = compiled("4k-web");
+        let (id, compiled) = compiled("uhd-web");
         let release = |name: &str, bytes: u64, seeders: u32| ReleaseInput {
             name: name.to_owned(),
             bytes: Some(bytes),
@@ -829,7 +833,7 @@ mod tests {
     #[test]
     fn says_whether_each_release_is_better_than_the_file_on_disk() {
         let ranked = run_over(
-            "1080p-web",
+            "hd-web",
             &[
                 ("Alien.1979.1080p.BluRay.x264-GRP", 6 * GB, 50),
                 ("Alien.1979.1080p.WEBRip.x264-GRP", 13_600_000_000, 50),
@@ -855,7 +859,7 @@ mod tests {
 
     #[test]
     fn an_upgrade_reads_the_files_language_and_the_titles_own() {
-        let (id, compiled) = compiled("1080p-web");
+        let (id, compiled) = compiled("hd-web");
         let explained = |on_disk: &str, release: &str| {
             let input = ReleaseExplainInput {
                 profile_id: id.clone(),
@@ -939,17 +943,17 @@ mod tests {
         assert!(!ranked[0].parsed.extras, "{ranked:#?}");
     }
 
-    /// 4k-web's 2160p Level prefers HDR. HDR off target, 1129, ranks first and says
+    /// uhd-web's 2160p Level prefers HDR. HDR off target, 1129, ranks first and says
     /// its score, and an SDR copy is not better than an HDR file off target.
     #[test]
     fn says_when_hdr_decided() {
         let hdr = "Alien.1979.2160p.WEB-DL.HDR10.x265-A";
         let sdr = "Alien.1979.2160p.WEB-DL.x265-B";
-        let ranked = run_over("4k-web", &[(sdr, 18 * GB, 50), (hdr, 25 * GB, 50)], None);
+        let ranked = run_over("uhd-web", &[(sdr, 18 * GB, 50), (hdr, 25 * GB, 50)], None);
         assert_eq!(names(&ranked), [hdr, sdr], "{ranked:#?}");
         assert_eq!(ranked[0].why, "best: Level 1, 2160p, score 6229 over 5933");
         let on_disk = Some(("Alien (1979) [WEBDL-2160p][HDR10].mkv", 30 * GB));
-        let ranked = run_over("4k-web", &[(sdr, 18 * GB, 50)], on_disk);
+        let ranked = run_over("uhd-web", &[(sdr, 18 * GB, 50)], on_disk);
         assert_eq!(ranked[0].why, "score_short · 6157 → 5933");
     }
 
@@ -959,9 +963,9 @@ mod tests {
             ("Alien.1979.1080p.BluRay.x264-AAA", 8 * GB, 50),
             ("Alien.1979.1080p.BluRay.x264-BBB", 8 * GB, 50),
         ];
-        let first = run_over("1080p-web", &names_given, None);
+        let first = run_over("hd-web", &names_given, None);
         assert!(first[0].why.ends_with("the lower release id"), "{first:#?}");
-        let mut reversed = run_over("1080p-web", &names_given, None);
+        let mut reversed = run_over("hd-web", &names_given, None);
         reversed.reverse();
         rank(&mut reversed, &|_| false);
         assert_eq!(first[0].name, reversed[0].name);

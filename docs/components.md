@@ -106,7 +106,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 </ButtonSecondary>
 ```
 
-- **`title` is the question, and names the thing:** "Delete profile 4k-web?", never "Are you sure?".
+- **`title` is the question, and names the thing:** "Delete profile 1080p-compressed?", never "Are you sure?".
 - **`text` names what is lost,** in one line without a full stop. Leave it out when the title says it all. Where files are deleted from disk it says "permanently".
 - **`action` repeats the title's verb:** `Delete`, `Remove and delete`, `Cancel all`. `doing` is what it reads while it runs.
 - **`cancel` is Cancel,** unless the action itself cancels something: then it is `KEEP_LABEL`.
@@ -151,6 +151,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | List menu | Two long lists on one page: a menu under the tabs shows one at a time, and the address holds which | `useListMenu` from `paged-list.tsx`, in a `FilterBar` |
 | Open and close list | A list with a chevron that opens over the page, eight rows then scroll | `TaskBar` from `task-bar.tsx`; `Tasks` is every task, a tab of Activity |
 | What an action will do | Groups, the hardest to undo first, so a delete leads; each is a table head with its figures, opening to its lines as table rows; plain rows for totals; a line that will not be done says why | `ActionList` from `action-list.tsx` |
+| Diff | What a save or an update did to each field: its name, then the lines gone and come; two places apart have "…" between them, and a long one opens | `Diff` from `diff-view.tsx`; its lines from `fieldDiff` and `valuesDiff` in `diff.ts` |
 | Changed cell | A column of an edited row: what it held struck out, then what it holds ([rule 78](design-language.md#lists-and-tables)) | `Changed` from `changed.tsx`; `ruleChanges` from `rule-changes.ts` says which rows of an ordered list changed, and how |
 
 ## Titles and names

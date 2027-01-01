@@ -1,6 +1,6 @@
 # Store
 
-Everything Bowerbird must remember is in one SQLite file, and every later build must be able to read it. Read this before you change a `tables.sql`, a stored struct, an index, or anything that opens the database or keeps a cache. Without it, a small change to a table makes the next start refuse the store and ask for a wipe.
+Everything Bowerbird must remember is in one SQLite file, and every later build must be able to read it. Read this before you change a `tables.sql`, a stored struct, an index, or anything that opens the database or keeps a cache. Without it, a small change to a table makes the next start refuse the store.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/store-dark.svg">
@@ -54,19 +54,19 @@ Each document kind has its own read and write functions, over `record::get` and 
 **Over:** a wipe at each shape change; no upgrade test.
 **Because:** an upgrade must never cost people their state. The fixture stands in for their stores: capturing it again hides the very change that would refuse them.
 
-A key in a config item or in `settings.yaml` is not a stored record: a removed or renamed one refuses the start unless the start rewrites it ([settings.md](settings.md#a-key-no-field-names-refuses-the-start)).
+A key in a config file is not a stored record: [a patch](config.md#a-release-changes-a-file-by-a-patch) renames or removes it.
 
 ### Open refuses a store whose tables differ
 **Chose:** at open, the files run in a fresh in-memory database, and each table there is compared with the store's by what SQLite's pragmas report.
 
 - Compared: each column's name, type, NOT NULL, default and primary key; UNIQUE constraints; foreign keys; STRICT.
 - Not compared: indexes, triggers and CHECKs. So a changed index or trigger needs a new name, or an old store keeps the old one.
-- The error names the first difference of each table, and each table no file defines, and says to wipe.
+- The error names the first difference of each table, and each table no file defines. It says that the database is from another version, and to start that version or to put back a copy of the state folder.
 - A table that no build needs any more is in `RETIRED` (`database.rs`), and the open drops it first. Only what no build can use may go there: a copy of what is kept elsewhere, or a mark on something that no longer works.
 - The check runs before the files do. Otherwise an index on a column an older table lacks would fail first, with SQLite's message in place of ours.
 
 **Over:** comparing the text in `sqlite_schema.sql`; no check.
-**Because:** a comment or whitespace edit must never ask for a wipe, and a changed table must never be used silently.
+**Because:** a comment or whitespace edit must never refuse a start, and a changed table must never be used silently.
 **Revisit if:** a CHECK or trigger change needs catching: the pragmas show neither.
 
 ### Append-only enforced by triggers

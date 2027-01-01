@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use bowerbird_automations::{Automation, AutomationForm, Trigger};
+use bowerbird_automations::{Actions, Automation, Combine, Trigger};
 use bowerbird_core::condition::{Condition, RuleFact, RuleTest};
 use bowerbird_core::{Kind, Tag, text_enum};
 use schemars::JsonSchema;
@@ -49,7 +49,7 @@ struct Choice {
     name: String,
 }
 
-/// One of a source's rules, and why it stays there when no form can say it.
+/// One of a source's rules, and why it stays there when no conditions can say it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SourceAutomation {
     /// Without conditions while `left_out` is set.
@@ -59,13 +59,13 @@ pub struct SourceAutomation {
 }
 
 text_enum! {
-    /// What a source's rule tests that a form cannot.
+    /// What a source's rule tests that conditions cannot.
     pub enum RuleLeftOut ("reason a rule is left out") {
         QualityProfile = "quality_profile",
         RootFolder = "root_folder",
         Monitored = "monitored",
         Runtime = "runtime",
-        /// Another test, or a mix of tests no one form says.
+        /// Another test, or a mix of tests no one set of conditions says.
         Other = "other",
     }
 }
@@ -87,30 +87,27 @@ pub(crate) fn rules(
             }
             let conditions = conditions(source, &one.specifications, labels);
             let left_out = conditions.as_ref().err().copied();
-            let mut form = AutomationForm {
-                conditions: conditions.unwrap_or_default(),
-                add,
-                ..AutomationForm::default()
-            };
-            let mut named = |form| Automation {
+            let mut automation = Automation {
                 name: own_name(&mut names, one.name.trim()),
                 enabled: true,
                 priority: 0,
                 triggers: [Trigger::TitleIdentified, Trigger::TitleMetadataRefreshed].into(),
-                form: Some(form),
+                combine: Combine::default(),
+                conditions: conditions.unwrap_or_default(),
+                actions: Actions {
+                    tag_add: add,
+                    ..Actions::default()
+                },
                 description: None,
                 webhook: None,
                 code: None,
             };
-            let refused = |form: &AutomationForm| {
-                (form.conditions.iter()).any(|one| !one.validate("").is_empty())
-            };
+            let refused = (automation.conditions.iter()).any(|one| !one.validate("").is_empty());
             // Such as a language Bowerbird does not know.
-            let left_out = left_out.or_else(|| refused(&form).then_some(RuleLeftOut::Other));
+            let left_out = left_out.or_else(|| refused.then_some(RuleLeftOut::Other));
             if left_out.is_some() {
-                form.conditions.clear();
+                automation.conditions.clear();
             }
-            let automation = named(form);
             Some(SourceAutomation {
                 automation,
                 left_out,
@@ -309,18 +306,18 @@ mod tests {
             ]),
         );
         assert_eq!(
-            rows[0]["automation"]["form"]["conditions"],
+            rows[0]["automation"]["conditions"],
             film(json!([
                 {"fact": "genre", "test": "is", "values": ["Family", "Animation"]},
                 {"fact": "keyword", "test": "is_not", "values": ["violence"]},
             ]))
         );
         assert_eq!(
-            rows[0]["automation"]["form"]["add"],
+            rows[0]["automation"]["actions"]["tag_add"],
             json!(["kids", "movie-night"])
         );
         assert_eq!(
-            rows[1]["automation"]["form"]["conditions"],
+            rows[1]["automation"]["conditions"],
             film(json!([
                 {"fact": "original_language", "test": "is", "values": ["japanese"]},
                 {"fact": "year", "test": "from", "values": ["1980"]},
@@ -340,7 +337,7 @@ mod tests {
             json!([{"name": "Kids", "tags": [1], "specifications": both}]),
         );
         assert_eq!(
-            rows[0]["automation"]["form"]["conditions"],
+            rows[0]["automation"]["conditions"],
             film(json!([
                 {"fact": "genre", "test": "is", "values": ["Family"]},
                 {"fact": "genre", "test": "is", "values": ["Animation"]},
@@ -349,7 +346,7 @@ mod tests {
         );
     }
 
-    /// A rule no form can say is listed with why, never brought in as something wider.
+    /// A rule no conditions can say is listed with why, never brought in as something wider.
     #[test]
     fn a_rule_that_cannot_be_said_is_left_out_with_its_reason() {
         let genre = || test("GenreSpecification", json!(["Family"]));

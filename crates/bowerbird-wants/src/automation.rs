@@ -1,7 +1,7 @@
-//! Automations at the steps of a Want: the stored copy of their Config items, what they read,
-//! and when each last ran.
+//! Automations at the steps of a Want: what they read, and when each last ran.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use bowerbird_automations::{
     AddSteps, Automation, AutomationEvent, ReleaseValues, Run, Sample, Step, Trigger, Webhook,
@@ -10,9 +10,10 @@ use bowerbird_automations::{
 use bowerbird_core::condition::{HeldFile, Known};
 use bowerbird_core::id::{AutomationId, TitleId, WebhookId};
 use bowerbird_core::plugin::TitleMetadata;
-use bowerbird_core::store::{StoreError, event_log, record};
+use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::{
-    Event, LoggedEvent, Tag, Title, WarningKind, WebhookSave, WebhookSaveChange, date,
+    ConfigKind as _, Event, KindReceiver, LoggedEvent, Tag, Title, WarningKind, WebhookSave,
+    WebhookSaveChange, date,
 };
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -73,69 +74,67 @@ struct RunRecord {
     at: String,
 }
 
+/// Gives the steps the Automations in force.
+pub fn read_from(store: &Store, automations: KindReceiver<Automation>) {
+    let source = move || serde_json::to_string(&**automations.borrow());
+    store.set_config(Automation::KEY, Arc::new(source));
+}
+
+/// By id, the disabled too.
+fn in_force(connection: &Connection) -> Result<BTreeMap<AutomationId, Automation>, StoreError> {
+    let json: Option<String> =
+        connection.query_row("SELECT config(?1)", [Automation::KEY], |row| row.get(0))?;
+    Ok(json.map_or_else(|| Ok(BTreeMap::new()), |json| serde_json::from_str(&json))?)
+}
+
 /// Every Automation, the disabled too, in the order they run.
 pub fn all(connection: &Connection) -> Result<Vec<(AutomationId, Automation)>, StoreError> {
-    let mut statement = connection.prepare("SELECT id, body FROM automation ORDER BY id")?;
-    let rows = statement.query_map([], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    })?;
-    let mut automations = Vec::new();
-    for row in rows {
-        let (id, body) = row?;
-        let automation: Automation = record::decode("automation", &id, &body)?;
-        automations.push((AutomationId::new(id), automation));
-    }
+    let mut automations: Vec<_> = in_force(connection)?.into_iter().collect();
     // Stable, so those of one priority stay by id.
     automations.sort_by_key(|(_, one)| one.priority);
     Ok(automations)
 }
 
-/// Makes `automations`, as Config loaded them, the stored ones.
-pub fn replace_all(
-    connection: &mut Connection,
-    automations: &BTreeMap<AutomationId, Automation>,
-) -> Result<(), StoreError> {
-    let transaction = connection.transaction()?;
-    transaction.execute("DELETE FROM automation", [])?;
-    for (id, automation) in automations {
-        record::put(&transaction, "automation", "id", id.as_str(), automation)?;
-    }
-    drop_unaddressed(&transaction)?;
-    Ok(transaction.commit()?)
+/// Forgets the webhooks nobody sends any more, as after an edit by hand before a start.
+pub fn started(connection: &Connection) -> Result<(), StoreError> {
+    drop_unaddressed(connection, &in_force(connection)?).map(drop)
 }
 
-/// Stores a saved one. What failed before the save is over.
-pub fn write(
+/// A save of `automation`, in its transaction. What failed before it is over.
+pub fn saved(
     connection: &Connection,
     id: &AutomationId,
     automation: &Automation,
 ) -> Result<(), StoreError> {
-    record::put(connection, "automation", "id", id.as_str(), automation)?;
     let change = match (automation.enabled, &automation.webhook) {
         (false, _) => WebhookSaveChange::TurnedOff,
         (true, None) => WebhookSaveChange::UrlRemoved,
         (true, Some(_)) => WebhookSaveChange::Saved,
     };
-    forgive(connection, id, change)
+    forgive(connection, id, Some(automation), change)
 }
 
-/// Drops the webhooks nobody sends any more, and closes both its Warnings.
+/// A delete, in its transaction.
+pub fn deleted(connection: &Connection, id: &AutomationId) -> Result<(), StoreError> {
+    record::delete(connection, "automation_run", "id", id.as_str())?;
+    forgive(connection, id, None, WebhookSaveChange::Deleted)
+}
+
+/// Drops the webhooks nobody sends once `id` is `now`, and closes both its Warnings.
 fn forgive(
     connection: &Connection,
     id: &AutomationId,
+    now: Option<&Automation>,
     change: WebhookSaveChange,
 ) -> Result<(), StoreError> {
-    let not_sent = drop_unaddressed(connection)?;
+    let mut automations = in_force(connection)?;
+    automations.remove(id);
+    automations.extend(now.map(|now| (id.clone(), now.clone())));
+    let not_sent = drop_unaddressed(connection, &automations)?;
     let saved = Some(WebhookSave { change, not_sent });
     warning::automation_fixed(connection, WarningKind::AutomationFailed, id, None)?;
     warning::automation_fixed(connection, WarningKind::WebhookFailed, id, saved)?;
     Ok(())
-}
-
-pub fn delete(connection: &Connection, id: &AutomationId) -> Result<(), StoreError> {
-    record::delete(connection, "automation", "id", id.as_str())?;
-    record::delete(connection, "automation_run", "id", id.as_str())?;
-    forgive(connection, id, WebhookSaveChange::Deleted)
 }
 
 /// What `trigger` runs now.
@@ -192,12 +191,17 @@ pub struct DueWebhook {
 
 /// Forgets the webhooks nobody sends any more: their Automation went, is off, or has no URL. How
 /// many.
-fn drop_unaddressed(connection: &Connection) -> Result<usize, StoreError> {
+fn drop_unaddressed(
+    connection: &Connection,
+    automations: &BTreeMap<AutomationId, Automation>,
+) -> Result<usize, StoreError> {
+    let sending: Vec<&AutomationId> = (automations.iter())
+        .filter(|(_, one)| one.enabled && one.webhook.is_some())
+        .map(|(id, _)| id)
+        .collect();
     Ok(connection.execute(
-        "DELETE FROM webhook WHERE automation_id NOT IN
-         (SELECT id FROM automation WHERE json_extract(body, '$.webhook') IS NOT NULL
-          AND json_extract(body, '$.enabled'))",
-        [],
+        "DELETE FROM webhook WHERE automation_id NOT IN (SELECT value FROM json_each(?1))",
+        [serde_json::to_string(&sending)?],
     )?)
 }
 
@@ -230,45 +234,43 @@ pub struct UnsentWebhook {
 
 /// Oldest first.
 pub fn unsent_webhooks(connection: &Connection) -> Result<Vec<UnsentWebhook>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT webhook.id, automation_id, json_extract(automation.body, '$.name')
-         FROM webhook JOIN automation ON automation.id = automation_id
-         ORDER BY webhook.id",
-    )?;
+    let automations = in_force(connection)?;
+    let mut statement = connection.prepare("SELECT id, automation_id FROM webhook ORDER BY id")?;
     let rows = statement.query_map([], |row| {
-        Ok(UnsentWebhook {
-            id: row.get(0)?,
-            automation_id: AutomationId::new(row.get::<_, String>(1)?),
-            automation_name: row.get(2)?,
-        })
+        Ok((row.get(0)?, AutomationId::new(row.get::<_, String>(1)?)))
     })?;
-    Ok(rows.collect::<Result<Vec<_>, _>>()?)
+    let mut unsent = Vec::new();
+    for row in rows {
+        let (id, automation_id) = row?;
+        if let Some(automation) = automations.get(&automation_id) {
+            unsent.push(UnsentWebhook {
+                id,
+                automation_name: automation.name.clone(),
+                automation_id,
+            });
+        }
+    }
+    Ok(unsent)
 }
 
 /// None once it was sent, or nobody has it any more.
 pub fn webhook(connection: &Connection, id: &WebhookId) -> Result<Option<DueWebhook>, StoreError> {
     let row = connection
         .query_row(
-            "SELECT automation_id, webhook.body, automation.body
-             FROM webhook JOIN automation ON automation.id = automation_id WHERE webhook.id = ?1",
+            "SELECT automation_id, body FROM webhook WHERE id = ?1",
             [id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                ))
-            },
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )
         .optional()?;
-    let Some((automation_id, waiting, automation)) = row else {
+    let Some((automation_id, waiting)) = row else {
         return Ok(None);
     };
     let waiting: WaitingWebhook = record::decode("webhook", id.as_str(), &waiting)?;
-    let automation: Automation = record::decode("automation", &automation_id, &automation)?;
-    Ok(automation.webhook.map(|to| DueWebhook {
+    let automation_id = AutomationId::new(automation_id);
+    let automation = in_force(connection)?.remove(&automation_id);
+    Ok(automation.and_then(|one| one.webhook).map(|to| DueWebhook {
         id: id.clone(),
-        automation_id: AutomationId::new(automation_id),
+        automation_id,
         to,
         headers: waiting.headers,
         content: waiting.content,
@@ -276,8 +278,7 @@ pub fn webhook(connection: &Connection, id: &WebhookId) -> Result<Option<DueWebh
 }
 
 fn name(connection: &Connection, id: &AutomationId) -> Result<Option<String>, StoreError> {
-    let automation: Option<Automation> = record::get(connection, "automation", "id", id.as_str())?;
-    Ok(automation.map(|automation| automation.name))
+    Ok(in_force(connection)?.remove(id).map(|one| one.name))
 }
 
 pub fn drop_webhook(connection: &Connection, id: &WebhookId) -> Result<bool, StoreError> {

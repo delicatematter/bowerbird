@@ -20,7 +20,7 @@ pub(crate) const FLAGS: [(&str, &str, &str); 4] = [
     (
         "state-folder",
         "/state",
-        "The database, config and settings.yaml",
+        "The database and the config files",
     ),
     (
         "secrets-folder",

@@ -6,10 +6,11 @@ use bowerbird_core::title::title_name;
 use bowerbird_core::{
     CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
     NotSearched, Nudge, Offset, Operation, OperationError, Page, Part, PartActivity, PartState,
-    Registry, RegistryError, Scope, Span, Tag, TagOrigin, ToolClass, Want, WantDetail, WantState,
-    Warning, WarningDetail, date,
+    Registry, RegistryError, Scope, Span, Tag, TagOrigin, Title, ToolClass, Want, WantDetail,
+    WantState, Warning, WarningDetail, date,
 };
 use bowerbird_profiles::{LanguagesOf, ProfileSummary, Profiles};
+use bowerbird_settings::config::ConfigFiles;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -37,6 +38,7 @@ pub fn register(
     adopt_kept_of: &want::AdoptKeptOf,
     pick_of: &want::PickOf,
     remove_refused_of: &bowerbird_core::RemoveRefusedOf<ProfileId>,
+    config: &ConfigFiles,
 ) -> Result<(), RegistryError> {
     registry
         .register(TitleCreate {
@@ -71,10 +73,12 @@ pub fn register(
         })?
         .register(WarningList {
             store: store.clone(),
+            config: config.clone(),
             served: served.clone(),
         })?
         .register(WarningGet {
             store: store.clone(),
+            config: config.clone(),
             served: served.clone(),
         })?
         .register(WarningDismiss {
@@ -246,7 +250,7 @@ impl Operation for TitleCreate {
                 // A Title with no Profile, as one set Locked, takes the caller's New
                 // Want Profile in `again`: check the pick under it.
                 let held = (input.profile_id.clone())
-                    .or_else(|| known.and_then(|want| want.title.profile_id));
+                    .or_else(|| known.and_then(|want| self.held_profile(&want.title).cloned()));
                 let profile_id = match held {
                     Some(profile_id) => profile_id,
                     None => self.new_want_profile(&context).await?,
@@ -332,6 +336,11 @@ impl TitleCreate {
     /// `no_tracker` and `not_matched` are left to say.
     fn not_searched(&self, want: &Want) -> Option<NotSearched> {
         NotSearched::of((self.served.is_searched)(&want.title), want.matched, None)
+    }
+
+    /// The Profile of `title` while it exists: one only removed Titles have can be deleted.
+    fn held_profile<'a>(&self, title: &'a Title) -> Option<&'a ProfileId> {
+        (title.profile_id.as_ref()).filter(|id| self.profiles.get(id).is_ok())
     }
 
     async fn new_want_profile(&self, context: &CallContext) -> Result<ProfileId, StoreError> {
@@ -454,10 +463,11 @@ impl TitleCreate {
             joined = !widened.unskipped.is_empty();
             want = widened.want;
         }
+        let held = self.held_profile(&want.title);
         let new_profile = match input.profile_id {
-            Some(to) => Some(to).filter(|to| want.title.profile_id.as_ref() != Some(to)),
+            Some(to) => Some(to).filter(|to| held != Some(to)),
             // A canceled Want's Title may since have been set Locked.
-            None if want.title.profile_id.is_none() => Some(self.new_want_profile(context).await?),
+            None if held.is_none() => Some(self.new_want_profile(context).await?),
             None => None,
         };
         // Asking is the sign it is wanted now: a reopened Want's held files its Profile wants
@@ -835,6 +845,7 @@ pub struct WarningListOutput {
 
 pub struct WarningList {
     store: Store,
+    config: ConfigFiles,
     served: want::Served,
 }
 
@@ -853,7 +864,7 @@ impl Operation for WarningList {
         _: CallContext,
         input: WarningListInput,
     ) -> Result<WarningListOutput, OperationError> {
-        let served = self.served.clone();
+        let (served, config) = (self.served.clone(), self.config.clone());
         let (warnings, total) = self
             .store
             .read(move |connection| {
@@ -867,7 +878,7 @@ impl Operation for WarningList {
                 let wants = title_wants(connection, &served, &warnings)?;
                 let warnings = warnings
                     .into_iter()
-                    .map(|warning| detail(warning, &wants))
+                    .map(|warning| detail(warning, &wants, &config))
                     .collect();
                 Ok((warnings, total))
             })
@@ -898,6 +909,7 @@ pub struct WarningDismissInput {
 
 pub struct WarningGet {
     store: Store,
+    config: ConfigFiles,
     served: want::Served,
 }
 
@@ -913,13 +925,13 @@ impl Operation for WarningGet {
         _: CallContext,
         input: WarningGetInput,
     ) -> Result<WarningDetail, OperationError> {
-        let served = self.served.clone();
+        let (served, config) = (self.served.clone(), self.config.clone());
         Ok(self
             .store
             .read(move |connection| {
                 let warning = warning::get(connection, &input.warning_id)?;
                 let wants = title_wants(connection, &served, std::slice::from_ref(&warning))?;
-                Ok(detail(warning, &wants))
+                Ok(detail(warning, &wants, &config))
             })
             .await?)
     }
@@ -941,16 +953,25 @@ fn title_wants(
     want::wants_of_titles(connection, served, &title_ids)
 }
 
-fn detail(warning: Warning, title_wants: &HashMap<TitleId, WantDetail>) -> WarningDetail {
+fn detail(
+    warning: Warning,
+    title_wants: &HashMap<TitleId, WantDetail>,
+    config: &ConfigFiles,
+) -> WarningDetail {
     let title_want = match &warning.title {
         Some(title) if warning.kind.links_title_want() => {
             title_wants.get(&title.id).map(|detail| detail.want.clone())
         }
         _ => None,
     };
+    let differing = (warning.item.as_ref())
+        .and_then(|item| config.differing(&item.kind, &item.id, item.field.as_deref()?));
+    let (yours, ours) = (differing.map(|differing| (differing.yours, differing.ours))).unzip();
     WarningDetail {
         warning,
         title_want,
+        yours,
+        ours,
     }
 }
 
@@ -969,10 +990,10 @@ pub struct WarningDismiss {
 
 impl Operation for WarningDismiss {
     const NAME: &'static str = "warning_dismiss";
-    const DESCRIPTION: &'static str = "Dismiss a warning: it leaves the warnings count, but \
+    const DESCRIPTION: &'static str = "Dismiss a warning: it leaves the count, but \
         stays open and can still be answered. Raising it again (its condition back, or another \
         of its kind about the same title or media path) clears this. One already as asked stays \
-        as it was.";
+        as is. An `update_conflict` takes `yours`.";
     const CLASS: ToolClass = ToolClass::Settings;
     type Input = WarningDismissInput;
     type Output = WarningDismissOutput;
@@ -1104,6 +1125,7 @@ mod tests {
         let listed = WarningList {
             store: store.clone(),
             served: testing::served(),
+            config: bowerbird_settings::testing::no_files(),
         }
         .call(
             context(),
@@ -1138,6 +1160,7 @@ mod tests {
         let got = WarningGet {
             store,
             served: testing::served(),
+            config: bowerbird_settings::testing::no_files(),
         }
         .call(
             context(),

@@ -294,7 +294,7 @@ async fn a_held_film_whose_audio_tracks_state_a_dub_is_judged_by_them_in_every_r
     }
 }
 
-/// Under `4k-web`'s 1080p Level `on_target` falls from 1000 at 3 GB/h to 0 at
+/// Under `uhd-web`'s 1080p Level `on_target` falls from 1000 at 3 GB/h to 0 at
 /// 1 below and at 10 above. The points of a size are `bowerbird-profiles`' tests; here every
 /// reader weighs both sides by them, and the Release is taken exactly when it is better.
 #[tokio::test]

@@ -55,9 +55,9 @@ pub const LONGEST: Span = Span::days(365);
 /// Why `when` cannot be a Schedule's, if it cannot.
 pub fn check(when: Span) -> Result<(), String> {
     if when < SHORTEST {
-        Err(format!("when: at least {SHORTEST}"))
+        Err(format!("at least {SHORTEST}"))
     } else if when > LONGEST {
-        Err(format!("when: at most {LONGEST}"))
+        Err(format!("at most {LONGEST}"))
     } else {
         Ok(())
     }
@@ -118,10 +118,7 @@ mod tests {
     #[test]
     fn more_than_a_year_is_refused() {
         assert!(check("365d".parse().unwrap()).is_ok());
-        assert_eq!(
-            check("366d".parse().unwrap()).unwrap_err(),
-            "when: at most 365d"
-        );
+        assert_eq!(check("366d".parse().unwrap()).unwrap_err(), "at most 365d");
         assert!(check("99999d".parse().unwrap()).is_err());
     }
 

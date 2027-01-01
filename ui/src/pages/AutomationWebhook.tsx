@@ -111,7 +111,7 @@ export function WebhookSent({ request, url, rows }: { request: WebhookRequest; u
   return (
     <>
       <span>
-        <ButtonLink onClick={() => setOpen(true)}>{ACTIONS.webhook}</ButtonLink>
+        <ButtonLink onClick={() => setOpen(true)}>{ACTIONS.webhook_send}</ButtonLink>
       </span>
       {open && (
         <Modal label="Webhook" className="why-tags" onClose={() => setOpen(false)}>

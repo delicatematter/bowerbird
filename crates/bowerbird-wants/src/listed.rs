@@ -357,17 +357,31 @@ mod tests {
     }
 
     /// Saves an Automation on `title.metadata_refreshed` under `id`.
-    fn saved(connection: &Connection, id: &str, form: serde_json::Value) {
-        let item =
-            serde_json::json!({"name": id, "triggers": ["title.metadata_refreshed"], "form": form});
+    fn saved(
+        connection: &Connection,
+        id: &str,
+        conditions: serde_json::Value,
+        actions: serde_json::Value,
+    ) {
+        let item = serde_json::json!({"name": id, "triggers": ["title.metadata_refreshed"],
+            "conditions": conditions, "actions": actions});
         let one = serde_json::from_value(item).unwrap();
-        automation::write(connection, &bowerbird_core::id::AutomationId::new(id), &one).unwrap();
+        crate::testing::save_automation(
+            connection,
+            &bowerbird_core::id::AutomationId::new(id),
+            &one,
+        )
+        .unwrap();
     }
 
     fn tags_friends(connection: &Connection) {
         let condition = serde_json::json!({"fact": "list", "test": "is", "values": ["friends"]});
-        let form = serde_json::json!({"add": ["friends"], "conditions": [condition]});
-        saved(connection, "friends", form);
+        saved(
+            connection,
+            "friends",
+            serde_json::json!([condition]),
+            serde_json::json!({"tag_add": ["friends"]}),
+        );
     }
 
     /// An Automation on a List tags a Title asked for from it, one had before that is found on it, and
@@ -520,7 +534,7 @@ mod tests {
             "webhook": {"url": "https://one.example/"},
         }));
         let id = bowerbird_core::id::AutomationId::new("one");
-        automation::write(c, &id, &one.unwrap()).unwrap();
+        crate::testing::save_automation(c, &id, &one.unwrap()).unwrap();
     }
 
     /// How many webhooks were asked for.
@@ -551,7 +565,8 @@ mod tests {
                 "name": name, "triggers": ["title.requested"], "webhook": webhook,
                 "code": r#"fn run(event) { [webhook_send(#{"x-title": event.title.name})] }"#,
             });
-            automation::write(c, &id, &serde_json::from_value(item).unwrap()).unwrap();
+            crate::testing::save_automation(c, &id, &serde_json::from_value(item).unwrap())
+                .unwrap();
         };
         let first = serde_json::json!({"url": "https://one.example/"});
         save(c, "Tell", first);
@@ -597,7 +612,7 @@ mod tests {
         let reed = unsent(c).pop().unwrap();
         let mut off = automation::all(c).unwrap().pop().unwrap().1;
         off.enabled = false;
-        automation::write(c, &id, &off).unwrap();
+        crate::testing::save_automation(c, &id, &off).unwrap();
         assert!(automation::webhook(c, &reed).unwrap().is_none(), "off");
         let third = serde_json::json!({"url": "https://two.example/"});
         save(c, "Tell", third);
@@ -605,7 +620,7 @@ mod tests {
         let rush = unsent(c).pop().unwrap();
         let rush = automation::webhook(c, &rush).unwrap().unwrap();
         automation::webhook_tried(c, &rush, Some("500")).unwrap();
-        automation::delete(c, &id).unwrap();
+        crate::testing::delete_automation(c, &id).unwrap();
         assert!(automation::webhook(c, &rush.id).unwrap().is_none() && unsent(c).is_empty());
         let logged = automation::webhook_tried(c, &rush, Some("500")).unwrap();
         assert!(logged.is_empty(), "nobody has it any more");
@@ -623,13 +638,12 @@ mod tests {
                 for name in ["one", "two"] {
                     let one = serde_json::from_value(serde_json::json!({
                         "name": name, "triggers": ["title.requested"],
-                        "form": {"webhook": true, "conditions": [
-                            {"fact": "tag", "test": "is", "values": ["movie-night"]},
-                        ]},
+                        "conditions": [{"fact": "tag", "test": "is", "values": ["movie-night"]}],
+                        "actions": {"webhook_send": true},
                         "webhook": {"url": "https://one.example/"},
                     }));
                     let id = bowerbird_core::id::AutomationId::new(name);
-                    automation::write(c, &id, &one.unwrap()).unwrap();
+                    crate::testing::save_automation(c, &id, &one.unwrap()).unwrap();
                 }
                 let tag = bowerbird_core::Tag::new("movie-night").unwrap();
                 let picked = Picked {
@@ -676,7 +690,7 @@ mod tests {
                 let item = serde_json::json!({"name": "One", "triggers": ["title.requested"],
                     "code": r#"fn run(event) { if event.title.name == "Salt" { throw "no" } [] }"#});
                 let one = serde_json::from_value(item).unwrap();
-                automation::write(c, &id, &one).unwrap();
+                crate::testing::save_automation(c, &id, &one).unwrap();
                 let bus = EventBus::default();
                 for (name, tmdb_id) in [("Salt", 1), ("Sand", 2)] {
                     want::add(c, &bus, film(name, tmdb_id), "a").unwrap();
@@ -687,7 +701,7 @@ mod tests {
                     crate::warning::open_of_kinds(c, &kind).unwrap().len()
                 };
                 assert_eq!((failed(c), open(c)), (true, 1), "the last one went well");
-                automation::write(c, &id, &one).unwrap();
+                crate::testing::save_automation(c, &id, &one).unwrap();
                 assert_eq!((failed(c), open(c)), (false, 0), "saved");
                 Ok(())
             })
@@ -786,7 +800,8 @@ mod tests {
         use bowerbird_core::{Tag, TagOrigin};
         let trigger = Trigger::TitleRequested;
         let bus = EventBus::default();
-        saved(c, "genre", serde_json::json!({"add_facts": ["genre"]}));
+        let actions = serde_json::json!({"tag_add_facts": ["genre"]});
+        saved(c, "genre", serde_json::json!([]), actions);
         let add = |c: &mut Connection, name: &str, tmdb_id| {
             let input = NewWant {
                 year: Some(1999),
@@ -838,7 +853,8 @@ mod tests {
         let outcomes = bowerbird_automations::test(&one, vec![sample]).unwrap();
         assert_eq!(outcomes[0].error, None);
 
-        automation::write(c, &bowerbird_core::id::AutomationId::new("one"), &one).unwrap();
+        crate::testing::save_automation(c, &bowerbird_core::id::AutomationId::new("one"), &one)
+            .unwrap();
         add(c, "Silt", 2).0.unwrap();
         (outcomes[0].actions.len() == 1, told(c) == 1)
     }
@@ -864,10 +880,10 @@ mod tests {
         let bus = EventBus::default();
         let one = serde_json::from_value(serde_json::json!({
             "name": "Tell", "triggers": ["title.identified", "title.metadata_refreshed"],
-            "form": {"webhook": true}, "webhook": {"url": "https://one.example/"},
+            "actions": {"webhook_send": true}, "webhook": {"url": "https://one.example/"},
         }));
         let id = bowerbird_core::id::AutomationId::new("one");
-        automation::write(c, &id, &one.unwrap()).unwrap();
+        crate::testing::save_automation(c, &id, &one.unwrap()).unwrap();
         let fired = |c: &Connection| -> Vec<String> {
             (automation::unsent_webhooks(c).unwrap().iter())
                 .map(|new| {
@@ -942,12 +958,11 @@ mod tests {
             .call_at_start(|c| {
                 let one = serde_json::from_value(serde_json::json!({
                     "name": "Kids", "triggers": ["title.requested"],
-                    "form": {"add": ["kids"], "conditions": [
-                        {"fact": "year", "test": "is", "values": ["1999"]},
-                    ]},
+                    "conditions": [{"fact": "year", "test": "is", "values": ["1999"]}],
+                    "actions": {"tag_add": ["kids"]},
                 }));
                 let id = bowerbird_core::id::AutomationId::new("one");
-                automation::write(c, &id, &one.unwrap()).unwrap();
+                crate::testing::save_automation(c, &id, &one.unwrap()).unwrap();
                 let kids = bowerbird_core::Tag::new("kids").unwrap();
                 let nowhere = {
                     let kids = kids.clone();
