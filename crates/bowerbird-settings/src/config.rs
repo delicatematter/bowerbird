@@ -17,7 +17,9 @@ mod secret_operations;
 mod upgrade;
 
 pub(crate) use file::SETTINGS;
-pub use file::{ConfigFiles, Content, Differing, FileError, FileProblem, KindFile, Upgrade};
+pub use file::{
+    ConfigFiles, Content, Differing, FileError, FileProblem, KindFile, REQUIRED, Upgrade,
+};
 pub use given_secret::{
     GivenSecret, InProwlarr, NO_KEY_THERE, SecretSource, SiteKeys, no_source, read_given,
 };
@@ -30,4 +32,4 @@ pub use operations::{
     SaveFieldError, SaveNote, register, register_save,
 };
 pub use secret_operations::{SecretEntry, SecretListOutput};
-pub use upgrade::{ConfigPatch, Conflict, Items};
+pub use upgrade::{Changed, ConfigPatch, Conflict, Items, Migrate, move_key};

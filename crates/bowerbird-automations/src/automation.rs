@@ -53,11 +53,11 @@ impl Trigger {
     }
 }
 
-/// At its triggers, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
-/// the code runs, and the form is what it was made from.
+/// At its triggers, a script says what Bowerbird does. Its `conditions` and `actions` make the
+/// script. Beside `code`, the code runs, and they are what it was made from.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["name", "enabled", "priority", "triggers", "form", "description", "webhook", "code"]))]
+#[schemars(extend("x-order" = ["name", "enabled", "priority", "triggers", "match", "conditions", "actions", "description", "webhook", "code"]))]
 pub struct Automation {
     /// What people call it.
     #[schemars(example = "Family films")]
@@ -70,9 +70,17 @@ pub struct Automation {
     pub priority: u32,
     /// When it runs: at each of these.
     pub triggers: BTreeSet<Trigger>,
-    /// What its code is made from.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub form: Option<AutomationForm>,
+    /// If all conditions must hold, or any one.
+    #[serde(rename = "match", default)]
+    pub combine: Combine,
+    /// What to test.
+    ///
+    /// With none, it always holds.
+    #[serde(default)]
+    pub conditions: Vec<Condition>,
+    /// What it does when they hold.
+    #[serde(default)]
+    pub actions: Actions,
     /// What it does, for people.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[schemars(example = "Tags films from the fifties")]
@@ -86,30 +94,22 @@ pub struct Automation {
     pub code: Option<String>,
 }
 
-/// What a person fills in. Bowerbird makes the script from it.
+/// Each key has the name of the script function it stands for.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-#[schemars(extend("x-order" = ["match", "conditions", "add", "add_facts", "remove", "cleanup_mark", "webhook"]))]
-pub struct AutomationForm {
-    /// If all conditions must hold, or any one.
-    #[serde(rename = "match", default)]
-    pub combine: Combine,
-    /// What to test.
-    ///
-    /// With none, it always holds.
-    #[serde(default)]
-    pub conditions: Vec<Condition>,
+#[schemars(extend("x-order" = ["tag_add", "tag_add_facts", "tag_remove", "cleanup_mark", "webhook_send"]))]
+pub struct Actions {
     /// Tags to add.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(example = ["family"])]
-    pub add: Vec<Tag>,
+    pub tag_add: Vec<Tag>,
     /// Facts to add as tags.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub add_facts: Vec<TagFact>,
+    pub tag_add_facts: Vec<TagFact>,
     /// Tags to remove.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     #[schemars(example = ["animation"])]
-    pub remove: Vec<Tag>,
+    pub tag_remove: Vec<Tag>,
     /// Mark the film, show or season for cleanup.
     ///
     /// Only at `title.enumerated` and `season.enumerated`.
@@ -117,7 +117,7 @@ pub struct AutomationForm {
     pub cleanup_mark: bool,
     /// Send the webhook.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-    pub webhook: bool,
+    pub webhook_send: bool,
 }
 
 /// [`RuleMatch`], all unless said.
@@ -136,47 +136,53 @@ fn enabled() -> bool {
 }
 
 impl Automation {
-    /// What runs: its code, else what its form makes.
+    /// What runs: its code, else what its conditions and actions make.
     pub fn source(&self) -> String {
-        match (&self.code, &self.form) {
-            (Some(code), _) => code.clone(),
-            (None, Some(form)) => code::generate(form),
-            (None, None) => String::new(),
-        }
+        (self.code.clone()).unwrap_or_else(|| code::generate(self))
     }
-}
 
-impl AutomationForm {
-    fn validate(&self, triggers: &BTreeSet<Trigger>) -> Vec<ValidationError> {
+    fn refused_actions(&self) -> Vec<ValidationError> {
+        let Actions {
+            tag_add,
+            tag_add_facts,
+            tag_remove,
+            cleanup_mark,
+            webhook_send,
+        } = &self.actions;
         let mut errors = Vec::new();
         let mut refuse = |field: &str, message: &str| {
-            errors.push(ValidationError::new(format!("form.{field}"), message));
+            errors.push(ValidationError::new(field, message));
         };
-        let tags = !(self.add.is_empty() && self.add_facts.is_empty() && self.remove.is_empty());
-        if !tags && !self.webhook && !self.cleanup_mark {
-            refuse("add", "an action");
+        let tags = !(tag_add.is_empty() && tag_add_facts.is_empty() && tag_remove.is_empty());
+        if !tags && !webhook_send && !cleanup_mark {
+            refuse("actions", "an action");
         }
-        if self.cleanup_mark && !triggers.iter().all(|one| one.is_enumerated()) {
-            refuse("cleanup_mark", run::MARKS_AT);
+        if *cleanup_mark && !self.triggers.iter().all(|one| one.is_enumerated()) {
+            refuse("actions.cleanup_mark", run::MARKS_AT);
         }
-        if self.add.iter().any(|tag| self.remove.contains(tag)) {
-            refuse("remove", "a tag it does not add");
+        if tag_add.iter().any(|tag| tag_remove.contains(tag)) {
+            refuse("actions.tag_remove", "a tag it does not add");
         }
-        for (field, tags) in [("add", &self.add), ("remove", &self.remove)] {
+        for (field, tags) in [
+            ("actions.tag_add", tag_add),
+            ("actions.tag_remove", tag_remove),
+        ] {
             if let Err(error) = Tag::check_added(tags) {
                 refuse(field, &error.message);
             }
         }
-        errors.extend(self.refused_conditions(triggers));
+        if *webhook_send && self.webhook.is_none() {
+            refuse("webhook.url", "required");
+        }
         errors
     }
 
-    /// Why a save refuses its conditions: each of `triggers` has to know what they test.
-    pub fn refused_conditions(&self, triggers: &BTreeSet<Trigger>) -> Vec<ValidationError> {
+    /// Why a save refuses its conditions: each trigger has to know what they test.
+    pub fn refused_conditions(&self) -> Vec<ValidationError> {
         let mut errors = Vec::new();
         for (i, condition) in self.conditions.iter().enumerate() {
-            let at = format!("form.conditions.{i}");
-            let unknown_at = triggers.iter().find(|one| !one.knows(condition.fact));
+            let at = format!("conditions.{i}");
+            let unknown_at = (self.triggers.iter()).find(|one| !one.knows(condition.fact));
             if let Some(trigger) = unknown_at {
                 let known: Vec<&str> = (RuleFact::ALL.iter())
                     .filter(|fact| trigger.knows(**fact))
@@ -215,17 +221,12 @@ impl ConfigKind for Automation {
         if self.triggers.is_empty() {
             errors.push(ValidationError::new("triggers", "at least one"));
         }
-        // Beside code, the form is only what Reset goes back to.
-        if let (Some(form), None) = (&self.form, &self.code) {
-            errors.extend(form.validate(&self.triggers));
-            if form.webhook && self.webhook.is_none() {
-                errors.push(ValidationError::new("webhook.url", "required"));
-            }
+        // Beside code, they are only what Reset goes back to.
+        if self.code.is_none() {
+            errors.extend(self.refused_actions());
+            errors.extend(self.refused_conditions());
         }
         errors.extend(self.webhook.iter().flat_map(Webhook::validate));
-        if self.form.is_none() && self.code.is_none() {
-            errors.push(ValidationError::new("code", "a form or code"));
-        }
         if !errors.is_empty() {
             return errors;
         }

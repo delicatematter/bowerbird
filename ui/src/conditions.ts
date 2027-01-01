@@ -1,9 +1,9 @@
-// What a form tests of a Title and does to its Tags, as every page edits and words it.
+// What is tested of a Title, as every page edits and words it.
 // node --test runs this file, and node needs the extension on a runtime import.
 import { gbOf, gbText, typedName } from "./words.ts";
 
 export type Condition = { fact: string; test: string; values: string[]; /** Why the page emptied it. It has no fact then, so no save sends it. */ cleared?: string };
-export type Rule = { match?: "all" | "any"; conditions?: Condition[]; add?: string[]; add_facts?: string[]; remove?: string[] };
+export type Rule = { match?: "all" | "any"; conditions?: Condition[] };
 
 /** The new priority of each of `ordered` that a move of `id` one place changes; none where it cannot move. */
 export function renumbered(ordered: { id: string; priority?: number }[], id: string, by: -1 | 1): Map<string, number> {
@@ -150,22 +150,16 @@ export function withFact(condition: Condition, fact: string): Condition {
 
 export const withTest = (condition: Condition, test: string): Condition => ({ ...condition, test, values: takesOne(test) ? condition.values.slice(0, 1) : condition.values });
 
-/** A form as its file holds it. The server leaves a refused value out, so each one a page reads gets a blank. */
+/** Conditions as their file holds them. The server leaves a refused value out, so each one a page reads gets a blank. */
 export function filledRule<T extends Rule>(rule: T): T {
   const condition = (one: Partial<Condition> | null): Condition => ({ ...one, fact: one?.fact ?? "", test: one?.test ?? "is", values: one?.values ?? [] });
   return { ...rule, ...(rule.conditions && { conditions: rule.conditions.map(condition) }) };
 }
 
-/** The Tags a rule both adds and removes, which no save takes. */
-export const addedAndRemoved = ({ add = [], remove = [] }: Pick<Rule, "add" | "remove">) => remove.filter((tag) => add.includes(tag));
-
-export const conditionsWhole = ({ conditions = [] }: Pick<Rule, "conditions">) => conditions.every((one) => one.fact !== "" && one.values.length > 0);
+export const conditionsWhole = ({ conditions = [] }: Rule) => conditions.every((one) => one.fact !== "" && one.values.length > 0);
 
 /** `rule` as it is saved: nothing empty is written. */
-export const trimmed = ({ match, conditions = [], add = [], add_facts = [], remove = [] }: Rule): Rule => ({
+export const trimmed = ({ match, conditions = [] }: Rule): Rule => ({
   ...(match === "any" && { match }),
   ...(conditions.length > 0 && { conditions }),
-  ...(add.length > 0 && { add }),
-  ...(add_facts.length > 0 && { add_facts }),
-  ...(remove.length > 0 && { remove }),
 });

@@ -38,7 +38,7 @@ import { TitlePick } from "../title-pick";
 import { useClientName } from "../settings";
 import { type Names, TrackerName, useNames } from "../tracker-names";
 import { homeOf } from "./SettingsBlocks";
-import { trackerPage, useConfigList } from "./Trackers";
+import { ADAPTERS_LIST, trackerPage, useConfigList } from "./Trackers";
 import { fieldDiff } from "../diff";
 import { Diff } from "../diff-view";
 import { adapterPage } from "./AdapterPage";
@@ -155,8 +155,8 @@ export function Warnings() {
         title="Warnings"
         actions={
           !dismissed &&
-          shown.some(dismissable) && (
-            <button type="button" onClick={() => send(shown.filter(dismissable).map((w) => w.id), {})}>
+          shown.length > 0 && (
+            <button type="button" onClick={() => send(shown.map((w) => w.id), {})}>
               Dismiss all
             </button>
           )
@@ -200,7 +200,7 @@ export function Warnings() {
                         <button type="button" aria-label={`Restore ${words}`} onClick={() => send([one.id], { warning_id: one.id, undo: true })}>
                           Restore
                         </button>
-                      ) : dismissable(one) && (
+                      ) : (
                         <button type="button" aria-label={`Dismiss ${words}`} onClick={() => send([one.id], { warning_id: one.id })}>
                           Dismiss
                         </button>
@@ -267,9 +267,6 @@ function ConflictDiff({ warning: { item, yours, ours } }: { warning: WarningDeta
   const version = info.status === "ready" ? ` ${info.value.version}` : "";
   return <Diff blocks={fieldDiff(item.field, yours, ours)} sides={{ "−": "Yours, in use now", "+": `Ours, from Bowerbird${version}` }} />;
 }
-
-/** Keep yours is what sets an `update_conflict` aside. */
-const dismissable = (warning: Warning) => warning.kind !== "update_conflict";
 
 /** Files or folders named in Found; the About column and the Warning's own page give the rest. */
 const NAMES_SHOWN = 3;
@@ -340,7 +337,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
   if (isAutomations(warning.kind)) return <Link to={automationPage(warning.reason ?? "")}>{failedAutomation(warning.message).name}</Link>;
   if (warning.kind === "unknown_key") return <code>{warning.reason}</code>;
-  if (warning.item) return <Link to={itemPage(warning.item)}>{itemWords(warning.item)}</Link>;
+  if (warning.item) return <Link to={itemPage(warning.item, warning.kind === "item_off")}>{itemWords(warning.item)}</Link>;
   if (warning.kind === "newer_file") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/storage">{unplacedWords(warning)}</Link>;
   if (warning.kind === "metadata_expired") return <Link to="/settings/metadata">{EXPIRED_SUBJECT}</Link>;
@@ -357,9 +354,9 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
 }
 
-/** Where a Config item is edited. */
-function itemPage({ kind, id }: AboutItem): string {
-  if (kind === "adapter") return adapterPage(id);
+/** Where a Config item is edited. An Adapter that is off has no page. */
+function itemPage({ kind, id }: AboutItem, off: boolean): string {
+  if (kind === "adapter") return off ? ADAPTERS_LIST : adapterPage(id);
   if (kind === "tracker") return trackerPage(id);
   if (kind === "automation") return automationPage(id);
   return kind === "profile" ? "/settings/tuner" : "/settings/connections";
@@ -435,19 +432,22 @@ export function WarningPill({ warning }: { warning: Warning }) {
 /** One Warning, whole, on its own page, whose head says what it is about. */
 export function WarningItem({ warning }: { warning: WarningDetail }) {
   const episodes = episodesLabel(partNumbers(warning.parts));
-  const answers = useAnswers(warning);
+  // Answered, it is closed and has no page.
+  const answers = useAnswers(warning, () => navigate(WARNINGS_PATH));
+  const { pending, error, run } = useAction();
   return (
     <li className="panel warning">
       <div className="panel-head">
         <h2>
           <WarningPill warning={warning} />
         </h2>
-        {(answers || warning.dismissed) && (
-          <div className="warning-row-actions">
-            {answers && !answers.panel && answers.buttons}
-            {warning.dismissed && <span className="pill">Dismissed</span>}
-          </div>
-        )}
+        <div className="warning-row-actions">
+          {warning.dismissed && <span className="pill">Dismissed</span>}
+          {answers && !answers.panel && answers.buttons}
+          <button type="button" disabled={pending} onClick={() => void run(() => call("warning_dismiss", { warning_id: warning.id, undo: !!warning.dismissed }))}>
+            {warning.dismissed ? "Restore" : "Dismiss"}
+          </button>
+        </div>
       </div>
       <dl className="facts">
         {warning.media_path_id && <MediaPathPath mediaPathId={warning.media_path_id} />}
@@ -505,6 +505,7 @@ export function WarningItem({ warning }: { warning: WarningDetail }) {
       <ConflictDiff warning={warning} />
       {answers?.panel}
       {answers?.error}
+      {error && <ErrorBox error={error} />}
     </li>
   );
 }
@@ -545,7 +546,7 @@ const NEWEST_RELEASE = "https://github.com/DelicateMatter/bowerbird/releases/lat
  * A Warning's answers, the same wherever it shows: its buttons, or in their place the panel an
  * answer opens. One sent shows at once; the list drops the Warning when the server agrees.
  */
-function useAnswers(warning: WarningDetail) {
+function useAnswers(warning: WarningDetail, onAnswered?: () => void) {
   const action = useAction();
   const [sent, setSent] = useState<WarningAnswer>();
   // Wanting a gone file again on a Title only a scan adopted asks for a Profile; an incomplete one takes the asker's.
@@ -560,7 +561,10 @@ function useAnswers(warning: WarningDetail) {
     setSent(choice);
     action.run(
       () => call("warning_answer", { warning_id: warning.id, answer: choice, profile_id }),
-      () => setChoosing(false),
+      () => {
+        setChoosing(false);
+        onAnswered?.();
+      },
     );
   };
   const [picking, setPicking] = useState(false);
@@ -599,7 +603,7 @@ function useAnswers(warning: WarningDetail) {
                 ...deleteOf(film ? nameAndYear(film.name, film.year) : episodes || "these episodes", "Remove"),
                 text: film ? want && "Its want is canceled" : "If nothing else is on disk, the show is removed too.",
               }}
-              onClick={() => call("warning_answer", { warning_id: warning.id, answer: choice }).then(() => setSent(choice))}
+              onClick={() => call("warning_answer", { warning_id: warning.id, answer: choice }).then(() => (setSent(choice), onAnswered?.()))}
             >
               {WARNING_ANSWER_LABEL.remove}…
             </ButtonSecondary>

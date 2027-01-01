@@ -225,7 +225,9 @@ fn expect_of(yields: &Value) -> Option<FixtureExpect> {
     (listings > 0).then(|| FixtureExpect::AtLeast(u32::try_from(listings).unwrap_or(u32::MAX)))
 }
 
-fn shipped_fixtures(adapter: &AdapterId) -> impl Iterator<Item = &'static AdapterFixture> {
+pub(crate) fn shipped_fixtures(
+    adapter: &AdapterId,
+) -> impl Iterator<Item = &'static AdapterFixture> {
     let adapter = adapter.clone();
     (SHIPPED.iter())
         .filter(move |(of, _)| *of == adapter)
@@ -382,7 +384,7 @@ pub fn delete_fixtures(c: &Connection, adapter: &AdapterId) -> Result<(), StoreE
     shipped_fixtures(adapter).try_for_each(|fixture| write(c, adapter, &fixture.name, None))
 }
 
-/// A save that makes `adapter` the shipped one brings back the shipped fixtures removed from it.
+/// A save of `adapter` as it ships brings back the shipped fixtures removed from it.
 pub fn restore_fixtures(
     c: &Connection,
     adapter: &AdapterId,

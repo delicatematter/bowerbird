@@ -21,11 +21,11 @@ const heading = (word, above = 28) => `() => { const { left, top } = [...documen
 
 /** The Automations a person made, by id, with the URL that takes their webhooks. */
 const automationsOf = (home) => ({
-  classics: { name: "Classics", triggers: ["title.metadata_refreshed"], description: "Puts them on one shelf", form: { conditions: [{ fact: "kind", test: "is", values: ["film"] }, { fact: "year", test: "to", values: ["1969"] }], add: ["classic"] } },
-  "now-downloading": { name: "Now downloading", triggers: ["title.download_started"], description: "Shows it on the hall screen", form: { webhook: true }, webhook: { url: `${home}/hall-screen` } },
-  "stalled-downloads": { name: "Stalled downloads", triggers: ["title.download_stalled"], form: { webhook: true }, webhook: { url: `${home}/stalled` } },
-  "movie-night": { name: "Movie night", triggers: ["title.placed"], description: "Blinks the living room lamp", form: { conditions: [{ fact: "kind", test: "is", values: ["film"] }], webhook: true }, webhook: { url: `${home}/lamp` } },
-  "new-shows": { name: "New shows", triggers: ["title.requested"], form: { conditions: [{ fact: "kind", test: "is", values: ["show"] }], webhook: true }, webhook: { url: `${home}/shows` } },
+  classics: { name: "Classics", triggers: ["title.metadata_refreshed"], description: "Puts them on one shelf", conditions: [{ fact: "kind", test: "is", values: ["film"] }, { fact: "year", test: "to", values: ["1969"] }], actions: { tag_add: ["classic"] } },
+  "now-downloading": { name: "Now downloading", triggers: ["title.download_started"], description: "Shows it on the hall screen", actions: { webhook_send: true }, webhook: { url: `${home}/hall-screen` } },
+  "stalled-downloads": { name: "Stalled downloads", triggers: ["title.download_stalled"], actions: { webhook_send: true }, webhook: { url: `${home}/stalled` } },
+  "movie-night": { name: "Movie night", triggers: ["title.placed"], description: "Blinks the living room lamp", conditions: [{ fact: "kind", test: "is", values: ["film"] }], actions: { webhook_send: true }, webhook: { url: `${home}/lamp` } },
+  "new-shows": { name: "New shows", triggers: ["title.requested"], conditions: [{ fact: "kind", test: "is", values: ["show"] }], actions: { webhook_send: true }, webhook: { url: `${home}/shows` } },
 });
 
 /** Puts them after the first of those that come with Bowerbird. */

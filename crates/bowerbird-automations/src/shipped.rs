@@ -1,7 +1,7 @@
 use bowerbird_settings::config::ConfigPatch;
 
-/// How `automations.yaml` changed since version 1. To change a shipped Automation, copy its file to
-/// `shipped/before/<version>/` and edit the shipped one.
+/// How `automations.yaml` changed since version 1. To change a shipped Automation, edit its file
+/// and add a patch with the `from` and `to` of each field.
 pub const PATCHES: &[ConfigPatch] = &[];
 
 /// The Automations a new install has in `automations.yaml`, in the order they run: an id and its

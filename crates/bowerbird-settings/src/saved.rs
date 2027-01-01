@@ -850,14 +850,11 @@ mod tests {
         assert_eq!(text(dir.path()), FILE, "nothing written");
     }
 
-    /// What a person puts in the file while it runs stays, unknown keys too.
+    /// What a person puts in the file while it runs stays.
     #[test]
     fn a_save_changes_its_own_keys_of_the_file_as_it_is() {
         let (dir, saved) = started(FILE);
-        write(
-            dir.path(),
-            "version: 3\ngone:\n  key: 1\nradarr:\n  url: http://edited\n  nmae: x\n",
-        );
+        write(dir.path(), "version: 3\nradarr:\n  url: http://edited\n");
         assert_eq!(
             saved.view().unwrap().values["radarr"]["url"],
             "http://edited"
@@ -866,8 +863,7 @@ mod tests {
         let written: Value = serde_saphyr::from_str(&text(dir.path())).unwrap();
         assert_eq!(written["version"], 3);
         assert!(written["edited_at"].is_string(), "{written}");
-        assert_eq!(written["gone"], json!({"key": 1}));
-        let radarr = json!({"url": "http://edited", "nmae": "x", "workers": 2});
+        let radarr = json!({"url": "http://edited", "workers": 2});
         assert_eq!(written["radarr"], radarr);
     }
 
@@ -877,6 +873,8 @@ mod tests {
             ("radarr: [\n", "config/settings.yaml: not valid YAML"),
             ("", "config/settings.yaml: empty"),
             ("radarr:\n  workers: many\n", "expected"),
+            ("radarr:\n  nmae: x\n", "unknown key"),
+            ("gone: 1\n", "unknown key"),
         ] {
             let (dir, saved) = started(FILE);
             write(dir.path(), held);

@@ -141,7 +141,7 @@ async fn a_refused_items_secret_field_is_not_answered() {
             }
         })
         .unwrap();
-    assert_eq!(loaded.borrow().len(), 1, "only `unknown` loads");
+    assert!(loaded.borrow().is_empty(), "one loads");
 
     let listed = config.list(None).unwrap();
     let answered = serde_json::to_string(&listed).unwrap();
@@ -193,6 +193,10 @@ async fn a_refused_items_secret_field_is_not_answered() {
     assert_eq!(
         items["userinfo"].item,
         Some(json!({"key": "hook.userinfo.key"}))
+    );
+    assert_eq!(
+        items["unknown"].errors,
+        [ValidationError::new("password", "unknown key")]
     );
     assert_eq!(
         items["variant"].errors,

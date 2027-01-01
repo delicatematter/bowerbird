@@ -1,0 +1,74 @@
+version: 1
+automations:
+  anime:
+    actions:
+      tag_add:
+      - anime
+    conditions:
+    - fact: kind
+      test: is
+      values:
+      - show
+    - fact: genre
+      test: is
+      values:
+      - anime
+      - animation
+    - fact: country
+      test: is
+      values:
+      - JP
+    enabled: true
+    match: all
+    name: Anime
+    priority: 4
+    triggers:
+    - title.identified
+    - title.metadata_refreshed
+  daily:
+    actions:
+      tag_add:
+      - daily
+    conditions:
+    - fact: show_type
+      test: is
+      values:
+      - talk_show
+      - news
+    enabled: true
+    match: all
+    name: Daily
+    priority: 3
+    triggers:
+    - title.identified
+    - title.metadata_refreshed
+  genres:
+    actions:
+      tag_add_facts:
+      - genre
+      - original_language
+      - decade
+    enabled: true
+    name: Genre, language, decade
+    priority: 1
+    triggers:
+    - title.identified
+    - title.metadata_refreshed
+  stand-up:
+    actions:
+      tag_add:
+      - standup
+    conditions:
+    - fact: genre_or_keyword
+      test: is
+      values:
+      - stand-up
+      - stand-up comedy
+      - stand-up special
+    enabled: true
+    match: all
+    name: Stand-up
+    priority: 2
+    triggers:
+    - title.identified
+    - title.metadata_refreshed

@@ -323,7 +323,7 @@ async fn a_tag_taken_off_in_add_judges_no_release() {
         plugins.metadata_source = Arc::new(FakeMetadataSource { titles: vec![film] });
         plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
     });
-    let french = json!({"name": "French", "triggers": ["title.metadata_refreshed"], "form": {"add": ["french"]}});
+    let french = json!({"name": "French", "triggers": ["title.metadata_refreshed"], "actions": {"tag_add": ["french"]}});
     rig.automate("french", french).await;
     let asked = |removed: Value| json!({"kind": "film", "ids": {"tmdb_id": TMDB}, "profile_id": "hd", "tags_removed": removed});
     let mut ruled_out = Vec::new();

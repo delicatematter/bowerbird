@@ -2,10 +2,10 @@ name: Daily
 enabled: true
 priority: 3
 triggers: [title.identified, title.metadata_refreshed]
-form:
-  match: all
-  conditions:
-    - fact: show_type
-      test: is
-      values: [talk_show, news]
-  add: [daily]
+match: all
+conditions:
+  - fact: show_type
+    test: is
+    values: [talk_show, news]
+actions:
+  tag_add: [daily]

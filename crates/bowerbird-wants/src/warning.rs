@@ -436,7 +436,7 @@ fn offered(
 /// Sets a Warning aside, or every open one when `id` is `None`, recording who and when; they
 /// stay open. With `undo`, restores dismissed ones. Logs `warning.dismissed` or
 /// `warning.restored` for each that changed, and answers those; one already as asked changes
-/// nothing. An `update_conflict` is never set aside: `yours` is that.
+/// nothing.
 pub fn dismiss(
     connection: &mut Connection,
     bus: &EventBus,
@@ -458,7 +458,7 @@ pub fn dismiss(
     let mut logged = Vec::new();
     for id in &ids {
         let mut record = read(&transaction, id)?;
-        if record.dismissed.is_some() != undo || record.kind == WarningKind::UpdateConflict {
+        if record.dismissed.is_some() != undo {
             continue;
         }
         record.dismissed = (!undo).then(|| Dismissal {

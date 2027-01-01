@@ -988,7 +988,8 @@ function describe(event: LoggedEvent, caller: Who) {
             parts={[
               <>Config updated by {who(event.by)}</>,
               <>
-                <code>{file}</code> version {from} → {to}
+                <code>{file}</code>
+                {from > 0 && from !== to && ` version ${from} → ${to}`}
               </>,
               ...notes,
               ...(held_back.length > 0 ? [<HeldFields key="held" held={held_back} />] : []),

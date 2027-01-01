@@ -1,0 +1,194 @@
+# Bowerbird rewrites this file on every settings save and keeps no comments.
+# BOWERBIRD_<SECTION>__<KEY> environment variables win over it.
+version: 1
+edited_at: 2027-01-01T12:00:00Z
+appearance:
+  theme: classic
+auth:
+  allowed_domains:
+  - example.com
+  allowed_emails:
+  - ada@example.com
+  aws:
+    load_balancer: >-
+      arn:aws:elasticloadbalancing:us-east-1:123456789012:loadbalancer/app/example/50dc6c495c0c9188
+  cloudflare_access:
+    audience: 4714c1358e65fe4b408ad6d432a5f878f08194bdb4752441fd56faefa9b2b6f2
+    team: example
+  google_iap:
+    audience: /projects/1/global/backendServices/2
+  oidc:
+    client_id: bowerbird
+    client_secret: auth.oidc.client_secret
+    issuer: https://accounts.example
+    provider_name: Example
+  password:
+    enabled: true
+    hourly_tries: 40/h
+    tries: 6/m
+  pomerium:
+    url: https://bowerbird.example
+  provider: oidc
+  token_lifetime: 80d
+cleanup:
+  auto_approve:
+    after: 8d
+    enabled: true
+  delete_at_most: 400GB/d
+  free_space_below: 300GB
+compare:
+  radarr:
+    api_key: compare.radarr.api_key
+    url: http://radarr:7878
+  sonarr:
+    api_key: compare.sonarr.api_key
+    url: http://sonarr:8989
+deluge:
+  category: mine
+  password: deluge.password
+  path_mappings:
+  - path_in_bowerbird: /data/downloads
+    path_in_client: /downloads
+  url: http://deluge:8112
+downloads:
+  client: qbittorrent
+  least_daily_progress: 7%
+  stuck_after: 3d
+engine:
+  languages:
+  - language: original
+    points: 90
+  - language: hungarian
+    points: 40
+feedback:
+  enabled: false
+http:
+  request_timeout: 45s
+matching:
+  refuse_film_under_half_length: false
+  refuse_names_in_other_languages: false
+  refuse_one_disc_of_a_set: false
+  refuse_replacement_of_other_length: false
+  refuse_unrelated_name: false
+metadata:
+  films: tmdb
+  relay_url: https://relay.example
+  shows: tvdb
+naming:
+  episode_file: "{title} - S{season}E{episode} [{quality}]"
+  film_file: "{title} ({year}) [{quality}]"
+  film_folder: "{title} ({year}) {id}"
+  rules:
+  - conditions:
+    - fact: tag
+      test: is
+      values:
+      - anime
+    format: "{title} - {absolute} - {episode_name}"
+    kind: show
+    match: any
+  season_folder: Season {season}
+  show_folder: "{title} ({year}) {plex_id}"
+  specials_folder: S00
+prowlarr:
+  api_key: prowlarr.api_key
+  url: http://prowlarr:9696
+pruning:
+  keep_activity: 200d
+  keep_jobs: 100d
+qbittorrent:
+  api_key: qbittorrent.api_key
+  category: mine
+  password: qbittorrent.password
+  path_mappings:
+  - path_in_bowerbird: /data/downloads
+    path_in_client: /downloads
+  url: http://qbittorrent:8080
+  username: mine
+rtorrent:
+  category: mine
+  password: rtorrent.password
+  path_mappings:
+  - path_in_bowerbird: /data/downloads
+    path_in_client: /downloads
+  url: http://rtorrent:8000/RPC2
+  username: mine
+schedules:
+  ask_if_still_wanted_after: 50d
+  enumerate:
+    enabled: true
+    when: 13h
+  library_scan:
+    enabled: true
+    when: 9h
+  list_sync:
+    when: 5h
+  new_releases:
+    enabled: true
+    when: 20m
+  prowlarr_sync:
+    when: 8h
+  pruning:
+    enabled: true
+    when: 25h
+  search_again:
+    enabled: true
+    when: 7h
+  stuck_downloads:
+    enabled: true
+    when: 11m
+  watch_sync:
+    when: 35m
+scoring:
+  dolby_vision: 15
+  films_upgrade_threshold: 90
+  full_season: 60
+  hdr: 110
+  hdr10_plus: 14
+  level: 900
+  on_target: 210
+  recorded_from_tv: -90
+  shows_upgrade_threshold: 95
+  upscaled: -900
+  wait_for_better: 5h
+security:
+  listed_size_tolerance: 9%
+  max_archive_entries: 9000
+  max_partial_download: 300MB
+  max_partial_piece_size: 30MB
+  max_unpacked_size: 180%
+  refuse_programs:
+    enabled: false
+server:
+  custom_certificate:
+    certificate_path: /certificates/fullchain.pem
+    enabled: false
+    key_path: /certificates/privkey.pem
+  listen: 127.0.0.1:7978
+  log_level: warn
+  metrics:
+    enabled: true
+  mode: shadow
+  public_url: https://bowerbird.example
+storage:
+  allow_unchecked_files: true
+  delete_files_of_removed_titles: true
+tmdb:
+  api_key: tmdb.api_key
+  rate_limit:
+    at_once: 9
+    calls: 30/s
+    daily: 90000/d
+transmission:
+  category: mine
+  password: transmission.password
+  path_mappings:
+  - path_in_bowerbird: /data/downloads
+    path_in_client: /downloads
+  url: http://transmission:9091
+  username: mine
+tvdb:
+  api_key: tvdb.api_key
+  pin: tvdb.pin
+webhook:
+  max_retry_duration: 9h

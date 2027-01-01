@@ -3,7 +3,7 @@
 An automation is one or more triggers, and a form or a script that says what to do at each. Read this before you add a trigger or an action, or change what fires one. Without it, the likely mistakes are a run nobody asked for, a memory of what an action did, and a step that waits for a script.
 
 - `bowerbird-script` runs Rhai with limits. Adapters use it too ([plugins.md](plugins.md#scripts)).
-- `bowerbird-automations` holds the config item, the form's code, what a script reads and answers, and the test events. It knows no store.
+- `bowerbird-automations` holds the config item, the code its conditions and actions make, what a script reads and answers, and the test events. It knows no store.
 - `bowerbird-wants/src/automation.rs` fires a trigger inside a transaction and notes each run.
 - `bowerbird-engine/src/automated.rs` fires the ones a job reaches.
 - `bowerbird/src/webhooks.rs` sends the webhooks they ask for.
@@ -219,10 +219,15 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 
 ## The form
 
-### The form's script is made from it each time
-**Chose:** a form stores only itself, and `generate` makes its code. Edited code is stored with the form it came from, so Reset can bring that back.
-**Over:** storing both always; reading a form out of code.
-**Because:** two copies can differ. Code that a person changed has no form in general.
+### The script is made from the conditions and actions each time
+**Chose:** an automation stores `match`, `conditions` and `actions`, and `generate` makes its code. Edited code is stored beside what it came from, so Reset can bring that back. Code with neither conditions nor actions has no form.
+**Over:** storing both always; reading conditions out of code.
+**Because:** two copies can differ. Code that a person changed fits no form in general.
+
+### What an automation does is one field each
+**Chose:** `triggers`, `match`, `conditions` and `actions` stand side by side in the item. A key in `actions` has the name of its script function: `tag_add`, `tag_remove`, `cleanup_mark`, `webhook_send`. `tag_add_facts` adds facts as tags.
+**Over:** one `form` with all of them in it.
+**Because:** an update compares each field on its own ([config.md](config.md#an-update-compares-each-field-with-what-was-shipped)). A person who added a tag to a shipped automation still gets its new conditions.
 
 ### A description belongs to the automation
 **Chose:** `description` is a field of its own, at one place in the form and above the code. Only edited code turns Switch to form off.

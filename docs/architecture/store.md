@@ -1,6 +1,6 @@
 # Store
 
-Everything Bowerbird must remember is in one SQLite file, and every later build must be able to read it. Read this before you change a `tables.sql`, a stored struct, an index, or anything that opens the database or keeps a cache. Without it, a small change to a table makes the next start refuse the store and ask for a wipe.
+Everything Bowerbird must remember is in one SQLite file, and every later build must be able to read it. Read this before you change a `tables.sql`, a stored struct, an index, or anything that opens the database or keeps a cache. Without it, a small change to a table makes the next start refuse the store.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/store-dark.svg">
@@ -61,12 +61,12 @@ A key in a config file is not a stored record: [a patch](config.md#a-release-cha
 
 - Compared: each column's name, type, NOT NULL, default and primary key; UNIQUE constraints; foreign keys; STRICT.
 - Not compared: indexes, triggers and CHECKs. So a changed index or trigger needs a new name, or an old store keeps the old one.
-- The error names the first difference of each table, and each table no file defines, and says to wipe.
+- The error names the first difference of each table, and each table no file defines. It says that the database is from another version, and to start that version or to put back a copy of the state folder.
 - A table that no build needs any more is in `RETIRED` (`database.rs`), and the open drops it first. Only what no build can use may go there: a copy of what is kept elsewhere, or a mark on something that no longer works.
 - The check runs before the files do. Otherwise an index on a column an older table lacks would fail first, with SQLite's message in place of ours.
 
 **Over:** comparing the text in `sqlite_schema.sql`; no check.
-**Because:** a comment or whitespace edit must never ask for a wipe, and a changed table must never be used silently.
+**Because:** a comment or whitespace edit must never refuse a start, and a changed table must never be used silently.
 **Revisit if:** a CHECK or trigger change needs catching: the pragmas show neither.
 
 ### Append-only enforced by triggers

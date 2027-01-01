@@ -76,7 +76,7 @@ An adapter only converts. It turns a question into a site request, and a site re
 
 - One that was removed stays removed. Add puts it back.
 - A `source` that a person edited and a release changed stays the person's, with a warning that shows both.
-- `differs_from_shipped` says that the two differ, and Restore default puts the shipped one back.
+- `differs_from_shipped` says that the two differ or that a shipped fixture is removed, and Restore default puts the shipped one back.
 - The recorded answers of a shipped adapter stay in the binary. The store holds the ones a person kept.
 
 **Over:** read-only definitions that the binary keeps beside config; a copy that names its source and its hash.

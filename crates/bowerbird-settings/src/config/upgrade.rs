@@ -1,9 +1,9 @@
 //! Brings the items of a config file to what this Bowerbird ships. Nothing here reads or writes.
 //!
-//! An item a release changed is compared once, however many versions behind the file is: what it
-//! was when the file's version shipped, what it is now, and what the person's file holds.
+//! The patches a file lacks run one after another, so a file many versions behind ends as one that
+//! took each release. No value inside a patch is ever converted.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde_json::{Map, Value};
 
@@ -15,11 +15,38 @@ pub type Items = Map<String, Value>;
 pub struct ConfigPatch {
     /// One line for Activity.
     pub note: &'static str,
-    /// Each shipped item it changed, by id, as its file was before; empty for one it adds.
-    pub before: &'static [(&'static str, &'static str)],
-    /// A key renamed or removed, or a new form of a value, in every item of the file. It always
-    /// applies, to a person's own items too.
-    pub shape: Option<fn(&mut Map<String, Value>)>,
+    /// What it changed in the shipped items.
+    pub changed: &'static [Changed],
+    /// It runs after what changed, on every item of the file, a person's own too.
+    pub migrate: Option<Migrate>,
+}
+
+/// Turns an item from the old format into the new one, such as `tolerance_percent: 10` into
+/// `tolerance: 10%`, or says what it cannot read. It runs at every start, on items in any format:
+/// docs/architecture/config.md has the rules, and [`move_key`] is the usual case.
+pub type Migrate = fn(&mut Map<String, Value>) -> Result<(), String>;
+
+impl ConfigPatch {
+    /// The id of each item with a changed field, once per field.
+    pub(crate) fn changed_items(&self) -> impl Iterator<Item = &'static str> {
+        self.changed.iter().filter_map(|change| match change {
+            Changed::Field { item, .. } => Some(*item),
+            Changed::NewItem(_) => None,
+        })
+    }
+}
+
+pub enum Changed {
+    /// Values in YAML. An empty text is a field that is not set.
+    Field {
+        item: &'static str,
+        field: &'static str,
+        from: &'static str,
+        /// The same as in the shipped file, until a later patch changes the field or its format.
+        to: &'static str,
+    },
+    /// The id of an item it adds.
+    NewItem(&'static str),
 }
 
 /// A field that a person and a release both changed: the person's stays until they pick.
@@ -31,394 +58,508 @@ pub struct Conflict {
     pub notes: Vec<&'static str>,
 }
 
-/// Brings `items` through `missing`, the patches their file lacks. `read` gives an item as its
-/// kind reads it, under the keys it has: what two items are compared by.
+/// Brings `items` to the newest version: what each patch after the first `applied` changed, and
+/// every `migrate`, as an item in an older format can get into a newer file. `read` gives an item
+/// as its kind reads it. Those in `held` keep each value: a person takes ours over by hand. Also
+/// answers each item that a `migrate` could not read, with why. It stays as it was.
 pub(crate) fn upgrade(
-    missing: &[ConfigPatch],
+    patches: &[ConfigPatch],
+    applied: usize,
     shipped: &Items,
     read: &dyn Fn(&Value) -> Value,
+    held: &BTreeSet<&str>,
     items: &mut Items,
-) -> Vec<Conflict> {
-    for item in items.values_mut() {
-        shape(missing, item);
+) -> (Vec<Conflict>, BTreeMap<String, String>) {
+    let missing = patches.get(applied..).unwrap_or_default();
+    let mut failed = BTreeMap::new();
+    // The same items with every `to`: what differs from it in the end is a value a person kept,
+    // under the name `migrate` gave it.
+    let mut changed = items.clone();
+    let mut new_items = Vec::new();
+    for (at, patch) in patches.iter().enumerate() {
+        for change in patch.changed.iter().filter(|_| at >= applied) {
+            let (item, field, from, to) = match change {
+                Changed::Field {
+                    item,
+                    field,
+                    from,
+                    to,
+                } => (item, field, from, to),
+                Changed::NewItem(id) => {
+                    new_items.push(*id);
+                    continue;
+                }
+            };
+            let (Some(Value::Object(yours)), Some(Value::Object(changed)), false) = (
+                items.get_mut(*item),
+                changed.get_mut(*item),
+                failed.contains_key(*item),
+            ) else {
+                continue; // Deleted or renamed by the person, or in an older format.
+            };
+            let (from, to) = (yaml(from), yaml(to));
+            let value = |value| read_field(read, shipped.get(*item), field, value);
+            if !held.contains(item) && value(yours.get(*field)) == value(from.as_ref()) {
+                set_field(yours, field, to.as_ref());
+            }
+            set_field(changed, field, to.as_ref());
+        }
+        if let Some(migrate) = patch.migrate {
+            for (id, item) in items.iter_mut() {
+                let (Value::Object(yours), false) = (item, failed.contains_key(id)) else {
+                    continue;
+                };
+                let mut migrated = yours.clone();
+                match migrate(&mut migrated) {
+                    Ok(()) => *yours = migrated,
+                    Err(message) => drop(failed.insert(id.clone(), message)),
+                }
+            }
+            for item in changed.values_mut().filter_map(Value::as_object_mut) {
+                // One that fails is not compared.
+                let _ = migrate(item);
+            }
+        }
+    }
+    for id in new_items {
+        if let Some(ours) = shipped.get(id) {
+            // An id the person uses stays theirs.
+            items.entry(id).or_insert_with(|| ours.clone());
+        }
     }
     let mut conflicts = Vec::new();
-    for (id, ours) in shipped {
-        let Some(was) = before(missing, id) else {
+    for (id, ours) in shipped.iter().filter(|(id, _)| !failed.contains_key(*id)) {
+        let (Some(Value::Object(yours)), Some(Value::Object(changed))) =
+            (items.get(id), changed.get(id))
+        else {
             continue;
         };
-        match items.get_mut(id) {
-            None if was.is_null() => {
-                items.insert(id.clone(), ours.clone());
-            }
-            Some(Value::Object(yours)) if !was.is_null() => {
-                let fields = merge(&read(&was), ours, yours, read);
-                conflicts.extend(fields.into_iter().map(|field| Conflict {
+        let fields: BTreeSet<&String> = yours.keys().chain(changed.keys()).collect();
+        for field in fields {
+            let value = |value| read_field(read, Some(ours), field, value);
+            let yours = value(yours.get(field));
+            if yours != value(changed.get(field)) && yours != value(ours.get(field)) {
+                conflicts.push(Conflict {
                     id: id.clone(),
-                    field,
+                    field: field.clone(),
                     notes: notes(missing, id),
-                }));
+                });
             }
-            // Deleted or renamed by the person, or a new one's id the person uses.
-            _ => {}
         }
     }
-    conflicts
+    (conflicts, failed)
 }
 
-/// Gives `yours` each field that only `ours` changed, whole, and names those both did.
-fn merge(
-    was: &Value,
-    ours: &Value,
-    yours: &mut Map<String, Value>,
-    read: &dyn Fn(&Value) -> Value,
-) -> Vec<String> {
-    let (ours_read, yours_read) = (read(ours), read(&Value::Object(yours.clone())));
-    let fields: BTreeSet<&String> = ([&ours_read, &yours_read].into_iter())
-        .filter_map(Value::as_object)
-        .flat_map(Map::keys)
-        .collect();
-    let mut conflicts = Vec::new();
-    for field in fields {
-        let (our, your) = (ours_read.get(field), yours_read.get(field));
-        if our == was.get(field) || our == your {
-            continue;
-        }
-        if your != was.get(field) {
-            conflicts.push(field.clone());
-        } else {
-            set_field(yours, field, ours.get(field));
-        }
+/// Moves the value of `from` to `to`, read by `convert`. Where both are set, `to` wins.
+pub fn move_key(
+    item: &mut Map<String, Value>,
+    from: &str,
+    to: &str,
+    convert: impl Fn(&Value) -> Option<Value>,
+) -> Result<(), String> {
+    let set = |key: &str| item.get(key).filter(|value| !value.is_null());
+    if let (Some(old), None) = (set(from), set(to)) {
+        let new = convert(old).ok_or_else(|| format!("{from}: cannot read {old}"))?;
+        item.insert(to.to_owned(), new);
     }
-    conflicts
+    item.remove(from);
+    Ok(())
+}
+
+fn yaml(text: &str) -> Option<Value> {
+    // A test reads every one.
+    crate::settings::read_yaml(text).ok()
+}
+
+/// `value` as the kind reads it in `field`: what two values are compared by. It is read inside
+/// the shipped item, so that no other field of the person's can spoil it. Null for none.
+pub(crate) fn read_field(
+    read: &dyn Fn(&Value) -> Value,
+    ours: Option<&Value>,
+    field: &str,
+    value: Option<&Value>,
+) -> Value {
+    let Some(value) = value.filter(|value| !value.is_null()) else {
+        return Value::Null;
+    };
+    let mut item = ours.cloned().unwrap_or_else(|| Map::new().into());
+    item[field] = value.clone();
+    read(&item).get(field).unwrap_or(value).clone()
 }
 
 fn notes(patches: &[ConfigPatch], id: &str) -> Vec<&'static str> {
     (patches.iter())
-        .filter(|patch| patch.before.iter().any(|(changed, _)| *changed == id))
+        .filter(|patch| patch.changed_items().any(|item| item == id))
         .map(|patch| patch.note)
         .collect()
 }
 
 /// Gives `item` the value `ours` has in `field`: none removes it.
 pub(crate) fn set_field(item: &mut Map<String, Value>, field: &str, ours: Option<&Value>) {
-    match ours {
+    match ours.filter(|value| !value.is_null()) {
         Some(value) => item.insert(field.to_owned(), value.clone()),
         None => item.remove(field),
     };
 }
 
-/// The shipped item `id` before the first of `patches` that changed it, in today's shape: null
-/// for one they add, `None` for one they leave alone.
-fn before(patches: &[ConfigPatch], id: &str) -> Option<Value> {
-    let (at, text) = patches.iter().enumerate().find_map(|(at, patch)| {
-        let (_, text) = patch.before.iter().find(|(changed, _)| *changed == id)?;
-        Some((at, *text))
-    })?;
-    // The tests read every one.
-    let mut was = crate::settings::read_yaml(text).unwrap_or_default();
-    shape(&patches[at..], &mut was);
-    Some(was)
-}
-
-fn shape(patches: &[ConfigPatch], item: &mut Value) {
-    if let Value::Object(item) = item {
-        for shape in patches.iter().filter_map(|patch| patch.shape) {
-            shape(item);
+/// Panics on a `from` or `to` that is not YAML, and on a last `to` that is not what ships. One
+/// that a `migrate` runs after is in an older format, and is not compared.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn assert_shipped(
+    patches: &[ConfigPatch],
+    shipped: &Items,
+    read: &dyn Fn(&Value) -> Value,
+) {
+    let (mut later, mut converted) = (BTreeSet::new(), false);
+    for patch in patches.iter().rev() {
+        converted |= patch.migrate.is_some();
+        for change in patch.changed {
+            let Changed::Field {
+                item,
+                field,
+                from,
+                to,
+            } = change
+            else {
+                continue;
+            };
+            assert!(
+                yaml(from).is_some() && yaml(to).is_some(),
+                "{item}.{field}: not YAML"
+            );
+            let Some(ours) = shipped.get(*item) else {
+                continue;
+            };
+            if later.insert((item, field)) && !converted {
+                let value = |value| read_field(read, Some(ours), field, value);
+                let (to, ships) = (value(yaml(to).as_ref()), value(ours.get(field)));
+                assert_eq!(
+                    to, ships,
+                    "{item}.{field}: the last `to` and the shipped file"
+                );
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::Profile;
+    use bowerbird_core::{Level, Percent};
+    use serde::{Deserialize, Serialize};
     use serde_json::json;
 
     use super::*;
-    use crate::config::file::KindFile;
-    use crate::settings::read_yaml;
+    use crate::testing::sample_items;
 
-    const PLAIN: ConfigPatch = ConfigPatch {
-        note: "",
-        before: &[],
-        shape: None,
-    };
-
-    /// `tolerance_percent: 10` became `tolerance: 10%`. Today's wins where both are there.
-    fn name_tolerance(profile: &mut Map<String, Value>) {
-        if let Some(percent) = profile.remove("tolerance_percent") {
-            (profile.entry("tolerance")).or_insert_with(|| json!(format!("{percent}%")));
+    const fn field(
+        item: &'static str,
+        field: &'static str,
+        from: &'static str,
+        to: &'static str,
+    ) -> Changed {
+        Changed::Field {
+            item,
+            field,
+            from,
+            to,
         }
     }
 
-    /// `range: 3-20` in a Level became `min` and `max`.
-    fn split_range(profile: &mut Map<String, Value>) {
-        let levels = profile.get_mut("levels").and_then(Value::as_array_mut);
-        for level in levels.into_iter().flatten() {
-            let level = level.as_object_mut().unwrap();
-            if let Some(range) = level.remove("range") {
-                let (min, max) = range.as_str().unwrap().split_once('-').unwrap();
-                level.insert("min".to_owned(), json!(format!("{min}GB/h")));
-                level.insert("max".to_owned(), json!(format!("{max}GB/h")));
-            }
-        }
+    /// A Profile of a made-up later format, where `tolerance` is `above` and `below`.
+    #[derive(Serialize, Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Later {
+        description: Option<String>,
+        #[serde(default)]
+        levels: Vec<Level>,
+        above: Option<Percent>,
+        below: Option<Percent>,
     }
 
+    fn read(item: &Value) -> Value {
+        let later = serde_json::from_value::<Later>(item.clone());
+        later.map_or_else(|_| item.clone(), |later| json!(later))
+    }
+
+    fn split_tolerance(profile: &mut Map<String, Value>) -> Result<(), String> {
+        if let Some(tolerance) = profile.get("tolerance").cloned() {
+            profile.entry("below").or_insert(tolerance);
+        }
+        move_key(profile, "tolerance", "above", |value| Some(value.clone()))
+    }
+
+    const WEB: [&str; 3] = [
+        "[{resolution: 2160p, min: 3GB/h, max: 23GB/h, target: 9GB/h, prefer_hdr: true}, {resolution: 1080p, min: 800MB/h, max: 30GB/h, target: 20GB/h}]",
+        "[{resolution: 2160p, min: 3GB/h, max: 25GB/h, target: 9GB/h}]",
+        "[{resolution: 2160p, min: 4GB/h, max: 25GB/h, target: 9GB/h}]",
+    ];
+    const SMALL: [&str; 2] = [
+        "[{resolution: 1080p, min: 800MB/h, max: 12GB/h, target: 3.3GB/h}, {resolution: 720p, min: 600MB/h, max: 6GB/h, target: 1.7GB/h}]",
+        "[{resolution: 1080p, min: 800MB/h, max: 12GB/h, target: 3GB/h}, {resolution: 720p, min: 600MB/h, max: 6GB/h, target: 1.7GB/h}]",
+    ];
+    const REMUX: [&str; 2] = [
+        "[{resolution: 1080p, min: 7GB/h, max: 30GB/h, target: 20GB/h}, {resolution: 1080p, min: 800MB/h, max: 12GB/h, target: 3.3GB/h}, {resolution: 720p, min: 600MB/h, max: 6GB/h, target: 1.7GB/h}]",
+        "[{resolution: 1080p, min: 7GB/h, max: 32GB/h, target: 20GB/h}]",
+    ];
+    const LOSSLESS: &str = "[{resolution: 2160p, min: 20GB/h, max: 70GB/h, target: 40GB/h, prefer_hdr: true}, {resolution: 2160p, min: 3GB/h, max: 23GB/h, target: 9GB/h, prefer_hdr: true}, {resolution: 1080p, min: 7GB/h, max: 30GB/h, target: 20GB/h}]";
+    const ANY: &str = "[{resolution: any, min: 0B/h, max: 200GB/h}]";
+    const COMPACT: [&str; 2] = [
+        "[{resolution: 720p, max: 2GB/h}]",
+        "[{resolution: 720p, max: 3GB/h}]",
+    ];
+
+    /// Made-up releases after that of the sample configs.
     const PATCHES: &[ConfigPatch] = &[
         ConfigPatch {
-            before: &[
-                (
-                    "web",
-                    "{tolerance_percent: 10, levels: [{resolution: 2160p, range: 3-20}]}",
-                ),
-                (
-                    "gone",
-                    "{tolerance_percent: 10, levels: [{resolution: sd}]}",
-                ),
+            note: "",
+            changed: &[
+                field("2160p-compressed", "levels", WEB[0], WEB[1]),
+                field("1080p-compressed", "levels", SMALL[0], SMALL[1]),
+                field("2160p-lossless", "levels", LOSSLESS, ANY),
+                field("any", "tolerance", "", "5%"),
             ],
-            ..PLAIN
+            migrate: None,
         },
         ConfigPatch {
-            shape: Some(name_tolerance),
-            ..PLAIN
+            note: "",
+            changed: &[Changed::NewItem("compact")],
+            migrate: Some(split_tolerance),
         },
         ConfigPatch {
-            shape: Some(split_range),
-            before: &[("new", "")],
-            ..PLAIN
-        },
-        ConfigPatch {
-            before: &[
-                (
-                    "web",
-                    "{tolerance: 10%, levels: [{resolution: 2160p, min: 3GB/h, max: 23GB/h}]}",
-                ),
-                ("new", "levels: [{resolution: 720p, max: 2GB/h}]"),
+            note: "",
+            changed: &[
+                field("2160p-compressed", "levels", WEB[1], WEB[2]),
+                field("1080p-lossless", "levels", REMUX[0], REMUX[1]),
+                field("any", "above", "5%", "8%"),
+                field("compact", "levels", COMPACT[0], COMPACT[1]),
             ],
-            ..PLAIN
-        },
-        ConfigPatch {
-            before: &[(
-                "web",
-                "{tolerance: 10%, levels: [{resolution: 2160p, min: 3GB/h, max: 25GB/h}]}",
-            )],
-            ..PLAIN
+            migrate: None,
         },
     ];
 
-    const WEB: &str = "{tolerance: 15%, levels: [{resolution: 2160p, min: 800MB/h, max: 25GB/h}]}";
-    const NEW: &str = "levels: [{resolution: 720p, max: 3GB/h}]";
-
-    fn items(text: &str) -> Items {
-        match read_yaml(text).unwrap() {
-            Value::Object(items) => items,
-            _ => Items::new(),
-        }
+    /// What ships after them. `2160p-lossless` does not.
+    fn shipped() -> Items {
+        let items = [
+            ("2160p-compressed", WEB[2]),
+            ("1080p-lossless", REMUX[1]),
+            ("1080p-compressed", SMALL[1]),
+            ("any", ANY),
+            ("compact", COMPACT[1]),
+        ];
+        let items = items.map(|(id, levels)| (id.to_owned(), json!({"levels": yaml(levels)})));
+        let mut items = Items::from_iter(items);
+        items["any"]["above"] = json!("8%");
+        items["any"]["below"] = json!("5%");
+        items
     }
 
-    /// Name, version, the file's items, those after, and `id.field` of each conflict. `{web}` and
-    /// `{new}` stand for what ships.
+    /// A sample, an item its file ends with, what it has in the fields that are not as shipped,
+    /// and the fields in conflict.
     type Case = (
         &'static str,
-        u32,
         &'static str,
         &'static str,
         &'static [&'static str],
     );
 
+    /// Every item of each sample named.
     const CASES: &[Case] = &[
-        // No edits.
+        // No edits, and two patches of one field.
+        ("new-install", "2160p-compressed", "{}", &[]),
+        ("new-install", "1080p-lossless", "{}", &[]),
+        ("new-install", "1080p-compressed", "{}", &[]),
+        // A new value, a new name and a new value again.
+        ("new-install", "any", "{}", &[]),
+        ("new-install", "compact", "{}", &[]),
+        // No longer shipped.
         (
-            "one behind",
-            5,
-            "{web: {tolerance: 10%, levels: [{resolution: 2160p, min: 3GB/h, max: 25GB/h}]}, new: {new}}",
-            "{web: {web}, new: {new}}",
+            "new-install",
+            "2160p-lossless",
+            "{levels: [{resolution: any, min: 0B/h, max: 200GB/h}]}",
             &[],
         ),
+        // A field no patch changes.
         (
-            "five behind",
-            1,
-            "web: {tolerance_percent: 10, levels: [{resolution: 2160p, range: 3-20}]}",
-            "{web: {web}, new: {new}}",
+            "tuned",
+            "2160p-lossless",
+            "{description: For the projector, levels: [{resolution: any, min: 0B/h, max: 200GB/h}]}",
             &[],
         ),
+        // A level edited.
         (
-            "the newest already",
-            6,
-            "{web: {web}, new: {new}}",
-            "{web: {web}, new: {new}}",
+            "tuned",
+            "2160p-compressed",
+            "{description: Mine, levels: [{resolution: 2160p, min: 3GB/h, max: 18GB/h, target: 9GB/h, prefer_hdr: true}, {resolution: 1080p, min: 800MB/h, max: 30GB/h, target: 20GB/h}]}",
+            &["levels"],
+        ),
+        // A level added.
+        (
+            "tuned",
+            "1080p-compressed",
+            "{levels: [{resolution: 1080p, min: 800MB/h, max: 12GB/h, target: 3.3GB/h}, {resolution: 720p, min: 600MB/h, max: 6GB/h, target: 1.7GB/h}, {resolution: sd}]}",
+            &["levels"],
+        ),
+        // The field removed.
+        (
+            "tuned",
+            "1080p-lossless",
+            "{description: Any size, levels: ~}",
+            &["levels"],
+        ),
+        // One value that becomes two.
+        (
+            "tuned",
+            "any",
+            "{above: 6%, below: 6%}",
+            &["above", "below"],
+        ),
+        ("tuned", "compact", "{}", &[]),
+        // The shipped ones not named here are deleted, and stay so. An id that a new one has too.
+        (
+            "own-items",
+            "compact",
+            "{description: For the phone, levels: [{resolution: 720p, max: 1GB/h, target: 700MB/h}]}",
+            &["levels"],
+        ),
+        // A shipped one that the person renamed.
+        (
+            "own-items",
+            "films-2160p",
+            "{levels: [{resolution: 2160p, min: 3GB/h, max: 23GB/h, target: 9GB/h, prefer_hdr: true}, {resolution: 1080p, min: 800MB/h, max: 30GB/h, target: 20GB/h}], above: 12%, below: 12%}",
             &[],
         ),
+        // `above` is as shipped.
+        ("own-items", "any", "{below: 8%}", &["below"]),
+        // Keys in another order and sizes in other units: as `from`, then as `to`.
+        ("by-hand", "2160p-compressed", "{}", &[]),
         (
-            "keys in another order",
-            5,
-            "{new: {new}, web: {levels: [{max: 25GB/h, min: 3GB/h, resolution: 2160p}], tolerance: 10%}}",
-            "{web: {web}, new: {new}}",
+            "by-hand",
+            "1080p-compressed",
+            "{levels: [{resolution: 1080p, min: 0.8GB/h, max: 12000MB/h, target: 3000MB/h}, {resolution: 720p, min: 0.6GB/h, max: 6000MB/h, target: 1700MB/h}]}",
             &[],
         ),
-        (
-            "the old size in another unit",
-            5,
-            "{web: {tolerance: 10%, levels: [{resolution: 2160p, min: 3000MB/h, max: 25GB/h}]}, new: {new}}",
-            "{web: {web}, new: {new}}",
-            &[],
-        ),
-        (
-            "our size in another unit stays as written",
-            5,
-            "{web: {tolerance: 10%, levels: [{resolution: 2160p, min: 0.8GB/h, max: 25GB/h}]}, new: {new}}",
-            "{web: {tolerance: 15%, levels: [{resolution: 2160p, min: 0.8GB/h, max: 25GB/h}]}, new: {new}}",
-            &[],
-        ),
-        // Edits.
-        (
-            "a field no patch changed",
-            5,
-            "{web: {description: x, tolerance: 10%, levels: [{resolution: 2160p, min: 3GB/h, max: 25GB/h}]}, new: {new}}",
-            "{web: {description: x, tolerance: 15%, levels: [{resolution: 2160p, min: 800MB/h, max: 25GB/h}]}, new: {new}}",
-            &[],
-        ),
-        (
-            "a field both changed holds back that field alone",
-            1,
-            "web: {tolerance_percent: 10, levels: [{resolution: 2160p, range: 5-20}]}",
-            "{web: {tolerance: 15%, levels: [{resolution: 2160p, min: 5GB/h, max: 20GB/h}]}, new: {new}}",
-            &["web.levels"],
-        ),
-        (
-            "a field set to ours",
-            1,
-            "web: {tolerance_percent: 15, levels: [{resolution: 2160p, range: 3-20}]}",
-            "{web: {web}, new: {new}}",
-            &[],
-        ),
-        (
-            "an own level",
-            5,
-            "{web: {tolerance: 10%, levels: [{resolution: 2160p, min: 3GB/h, max: 25GB/h}, {resolution: sd}]}, new: {new}}",
-            "{web: {tolerance: 15%, levels: [{resolution: 2160p, min: 3GB/h, max: 25GB/h}, {resolution: sd}]}, new: {new}}",
-            &["web.levels"],
-        ),
-        (
-            "a field removed",
-            5,
-            "{web: {levels: [{resolution: 2160p, min: 3GB/h, max: 25GB/h}]}, new: {new}}",
-            "{web: {levels: [{resolution: 2160p, min: 800MB/h, max: 25GB/h}]}, new: {new}}",
-            &["web.tolerance"],
-        ),
-        (
-            "a field kept before, changed again",
-            5,
-            "{web: {tolerance: 15%, levels: [{resolution: 2160p, min: 5GB/h, max: 20GB/h}]}, new: {new}}",
-            "{web: {tolerance: 15%, levels: [{resolution: 2160p, min: 5GB/h, max: 20GB/h}]}, new: {new}}",
-            &["web.levels"],
-        ),
-        // Items.
-        (
-            "a new one whose id is in use",
-            3,
-            "new: {levels: [{resolution: 1080p}]}",
-            "new: {levels: [{resolution: 1080p}]}",
-            &[],
-        ),
-        ("a deleted one", 4, "{}", "{}", &[]),
-        (
-            "a renamed one",
-            5,
-            "mine: {tolerance: 10%, levels: [{resolution: 2160p, min: 3GB/h, max: 25GB/h}]}",
-            "mine: {tolerance: 10%, levels: [{resolution: 2160p, min: 3GB/h, max: 25GB/h}]}",
-            &[],
-        ),
-        (
-            "a person's own gets the shape alone",
-            1,
-            "mine: {tolerance_percent: 5, levels: [{resolution: 2160p, range: 1-2}]}",
-            "{mine: {tolerance: 5%, levels: [{resolution: 2160p, min: 1GB/h, max: 2GB/h}]}, new: {new}}",
-            &[],
-        ),
-        (
-            "one no longer shipped",
-            1,
-            "gone: {tolerance_percent: 10, levels: [{resolution: sd}]}",
-            "{gone: {tolerance: 10%, levels: [{resolution: sd}]}, new: {new}}",
-            &[],
-        ),
-        (
-            "one this Bowerbird cannot read",
-            2,
-            "{mine: {tolerance_percent: 5, levels: 7}, web: null}",
-            "{mine: {tolerance: 5%, levels: 7}, web: null, new: {new}}",
-            &[],
-        ),
-        // Shape.
-        (
-            "the old and the new name both there",
-            2,
-            "mine: {tolerance_percent: 5, tolerance: 7%}",
-            "{mine: {tolerance: 7%}, new: {new}}",
-            &[],
-        ),
+        ("by-hand", "compact", "{}", &[]),
     ];
 
     #[test]
     fn a_file_is_brought_to_what_ships() {
-        let text = |text: &str| {
-            let item = |yaml: &str| serde_json::to_string(&read_yaml(yaml).unwrap()).unwrap();
-            items(&(text.replace("{web}", &item(WEB))).replace("{new}", &item(NEW)))
-        };
-        let profiles = KindFile::of::<Profile>(PATCHES, &[("web", WEB), ("new", NEW)]);
-        for (case, version, file, want, conflicts) in CASES {
-            let mut file = text(file);
-            let found = profiles.upgrade(*version, &mut file);
-            let found: Vec<String> = (found.iter())
+        let (shipped, none) = (shipped(), BTreeSet::new());
+        let run = |patches: &[ConfigPatch], applied: usize, items: &mut Items| {
+            let (conflicts, failed) = upgrade(patches, applied, &shipped, &read, &none, items);
+            assert!(failed.is_empty(), "{failed:?}");
+            (conflicts.into_iter())
                 .map(|found| format!("{}.{}", found.id, found.field))
-                .collect();
-            assert_eq!(file, text(want), "{case}");
-            assert_eq!(found, *conflicts, "{case}");
-            assert_eq!(profiles.upgrade(6, &mut file), [], "{case}: again");
-            assert_eq!(file, text(want), "{case}: again");
+                .collect::<BTreeSet<_>>()
+        };
+        assert_shipped(PATCHES, &shipped, &read);
+        let samples: BTreeSet<&str> = CASES.iter().map(|case| case.0).collect();
+        for sample in samples {
+            let (mut want, mut asked) = (Items::new(), BTreeSet::new());
+            for (_, id, fields, conflicts) in CASES.iter().filter(|case| case.0 == sample) {
+                let mut item = shipped.get(*id).cloned().unwrap_or_else(|| json!({}));
+                let item_fields = item.as_object_mut().unwrap();
+                for (field, value) in yaml(fields).unwrap().as_object().unwrap() {
+                    set_field(item_fields, field, Some(value));
+                }
+                want.insert((*id).to_owned(), item);
+                asked.extend(conflicts.iter().map(|field| format!("{id}.{field}")));
+            }
+            let mut file = sample_items(sample, "profiles");
+            let mut each = file.clone();
+            assert_eq!(run(PATCHES, 0, &mut file), asked, "{sample}");
+            assert_eq!(file, want, "{sample}");
+            for applied in 0..PATCHES.len() {
+                run(&PATCHES[..=applied], applied, &mut each);
+            }
+            assert_eq!(each, want, "{sample}: one release at a time");
+            assert!(run(PATCHES, PATCHES.len(), &mut file).is_empty());
+            assert_eq!(file, want, "{sample}: the next start");
+            assert!(run(PATCHES, 0, &mut file).is_subset(&asked), "{sample}");
+            assert_eq!(file, want, "{sample}: set back");
         }
     }
 
-    /// Texts this repository shipped: each side of one change to an adapter and to an automation.
+    /// In the newest file too, as after a paste. A `migrate` that fails halfway changes nothing.
     #[test]
-    fn a_shipped_script_is_replaced_or_kept_whole() {
-        const TORZNAB: [&str; 2] = [
-            include_str!("../../tests/fixtures/shipped/torznab.1.yaml"),
-            include_str!("../../tests/fixtures/shipped/torznab.2.yaml"),
-        ];
-        const GENRES: [&str; 2] = [
-            include_str!("../../tests/fixtures/shipped/genres.1.yaml"),
-            include_str!("../../tests/fixtures/shipped/genres.2.yaml"),
-        ];
-        const SCRIPTS: &[ConfigPatch] = &[ConfigPatch {
-            before: &[("torznab", TORZNAB[0]), ("genres", GENRES[0])],
-            ..PLAIN
+    fn an_item_in_an_older_format_is_migrated_or_stays_as_it_was() {
+        const PATCHES: &[ConfigPatch] = &[ConfigPatch {
+            note: "",
+            changed: &[],
+            migrate: Some(|profile| {
+                profile.insert("half".to_owned(), json!("done"));
+                move_key(profile, "tolerance", "above", |value| {
+                    let number: u8 = value.as_str()?.strip_suffix('%')?.parse().ok()?;
+                    (number > 10).then(|| number.into())
+                })
+            }),
         }];
-        for (id, [old, new], edited) in [("torznab", TORZNAB, "source"), ("genres", GENRES, "form")]
-        {
-            let (old, new) = (read_yaml(old).unwrap(), read_yaml(new).unwrap());
-            assert_ne!(old[edited], new[edited], "{id}");
-            let shipped = Items::from_iter([(id.to_owned(), new.clone())]);
-            let upgraded = |item: &Value| {
-                let mut file = Items::from_iter([(id.to_owned(), item.clone())]);
-                let conflicts = upgrade(SCRIPTS, &shipped, &Value::clone, &mut file);
-                let fields: Vec<String> = conflicts.into_iter().map(|one| one.field).collect();
-                (file[id].clone(), fields)
-            };
-            assert_eq!(upgraded(&old), (new.clone(), vec![]), "{id}");
-            let with = |item: &Value, key: &str| {
-                let mut item = item.clone();
-                item[key] = json!("mine");
-                item
-            };
-            assert_eq!(
-                upgraded(&with(&old, "own")),
-                (with(&new, "own"), vec![]),
-                "{id}"
-            );
-            let kept = (with(&new, edited), vec![edited.to_owned()]);
-            assert_eq!(upgraded(&with(&old, edited)), kept, "{id}");
+        let none = BTreeSet::new();
+        let before = sample_items("own-items", "profiles");
+        let mut items = before.clone();
+        let (_, failed) = upgrade(PATCHES, 1, &Items::new(), &read, &none, &mut items);
+        let want = [("any".to_owned(), "tolerance: cannot read \"8%\"".to_owned())];
+        assert_eq!(failed, BTreeMap::from(want));
+        assert_eq!(items["any"], before["any"]);
+        assert_eq!(items["films-2160p"]["above"], 12);
+    }
+
+    #[test]
+    fn the_value_under_the_new_key_wins_and_one_that_cannot_be_read_stays() {
+        let cases = [
+            (json!({"old": 1}), json!({"new": "1"}), true),
+            (json!({"new": "2"}), json!({"new": "2"}), true),
+            (json!({"old": 1, "new": "2"}), json!({"new": "2"}), true),
+            (json!({"old": "x", "new": "2"}), json!({"new": "2"}), true),
+            (json!({"old": 1, "new": null}), json!({"new": "1"}), true),
+            (json!({"old": null}), json!({}), true),
+            (json!({}), json!({}), true),
+            (json!({"old": "x"}), json!({"old": "x"}), false),
+        ];
+        for (item, want, read) in cases {
+            let mut item = item.as_object().unwrap().clone();
+            let to_text = |value: &Value| Some(value.as_u64()?.to_string().into());
+            let moved = move_key(&mut item, "old", "new", to_text);
+            assert_eq!(json!(item), want);
+            assert_eq!(moved.is_ok(), read, "{want}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "any.above")]
+    fn a_last_value_that_does_not_ship_is_found() {
+        let mut shipped = shipped();
+        shipped["any"]["above"] = json!("9%");
+        assert_shipped(PATCHES, &shipped, &read);
+    }
+
+    #[test]
+    fn a_script_is_replaced_unless_it_is_edited() {
+        const FROM: &str = r"|
+  fn feed_request(feed) {
+      #{ url: feed.url }
+  }
+
+  fn parse(response) {
+      #{ listings: [] }
+  }
+";
+        const TO: &str = "fn parse(response) { [] }";
+        const PATCHES: &[ConfigPatch] = &[ConfigPatch {
+            note: "",
+            changed: &[field("mine", "source", FROM, TO)],
+            migrate: None,
+        }];
+        let shipped = Items::from_iter([("mine".to_owned(), json!({"source": TO}))]);
+        for (sample, conflicts) in [("minimal", 0), ("full", 1)] {
+            let mut items = sample_items(sample, "adapters");
+            let mut want = items.clone();
+            if conflicts == 0 {
+                want["mine"]["source"] = json!(TO);
+            }
+            let none = BTreeSet::new();
+            let (found, _) = upgrade(PATCHES, 0, &shipped, &Value::clone, &none, &mut items);
+            assert_eq!(items, want, "{sample}");
+            assert_eq!(found.len(), conflicts, "{sample}");
         }
     }
 }

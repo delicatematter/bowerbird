@@ -305,8 +305,8 @@ impl Config {
         self.delete_owned.insert(K::KEY, Arc::new(delete_owned));
     }
 
-    /// Writes the store rows that come with a `K` item, in the transaction of the save that
-    /// writes it.
+    /// Writes the store rows that come with a `K` item, at each save of it: one that leaves the
+    /// item as it was too.
     pub fn save_with<K: ConfigKind>(
         &mut self,
         save_owned: impl Fn(&Connection, &ConfigItemId, &Value) -> Result<(), StoreError>
@@ -418,6 +418,9 @@ impl Config {
             };
             for (id, item) in &content.items {
                 let mut errors = match ConfigItemId::try_new(id) {
+                    Ok(id) if content.unread.contains_key(id.as_str()) => {
+                        vec![ValidationError::new("", &content.unread[id.as_str()])]
+                    }
                     Ok(id) => {
                         let mut item = item.clone();
                         any.settle(&mut item);
@@ -439,6 +442,40 @@ impl Config {
             }
         }
         failed
+    }
+
+    /// Keeps the person's values in each item whose update would make it, or an item that names
+    /// it, fail a check that it passes without. Each is tried by itself, so the rest is updated.
+    /// At the end of the patches: between two, no check can read an item. Blocks on file I/O.
+    pub fn hold_back_what_breaks(&self) {
+        let failing = || {
+            let failed = self.failed().into_iter();
+            failed
+                .map(|item| (item.kind, item.id))
+                .collect::<BTreeSet<_>>()
+        };
+        let updated = self.files.updated_items();
+        if updated.is_empty() || failing().is_empty() {
+            return;
+        }
+        for item in &updated {
+            self.files.hold_back(*item, true);
+        }
+        self.refresh();
+        let without = failing();
+        for item in updated {
+            self.files.hold_back(item, false);
+            self.refresh();
+            if !failing().is_subset(&without) {
+                tracing::warn!(
+                    file = item.0,
+                    item = item.1,
+                    "not updated: it would not work"
+                );
+                self.files.hold_back(item, true);
+                self.refresh();
+            }
+        }
     }
 
     /// Every item of `K`'s file that parses, whatever its checks say. Blocks on file I/O.
@@ -866,10 +903,7 @@ impl Config {
                     errors.push(error(field, UNSET_SECRET.to_owned()));
                 }
                 for unknown in any.drop_unknown(&mut item.clone()) {
-                    errors.push(error(
-                        &unknown.key,
-                        "no such field; config_schema has the kind's fields".to_owned(),
-                    ));
+                    errors.push(error(&unknown.key, unknown.message()));
                 }
             }
             let in_save = match &change.item {
@@ -1165,6 +1199,12 @@ impl Config {
         if let Some((settings, prepared)) = &settings {
             settings.can_commit(prepared)?;
         }
+        let owned: Vec<_> = (changes.iter())
+            .filter_map(|change| {
+                let save_owned = self.save_owned.get(change.kind.as_str())?;
+                Some((save_owned, change.id.clone(), change.item.clone()?))
+            })
+            .collect();
         let Work {
             writes,
             secrets,
@@ -1182,6 +1222,9 @@ impl Config {
             let logged = event_log::append(connection, &event)?;
             self.bus.publish(logged);
             saved_secrets.push(name);
+        }
+        for (save_owned, id, item) in owned {
+            save_owned(connection, &id, &item)?;
         }
         self.write(connection, &writes, by.clone(), edited)?;
         if refresh {
@@ -1327,11 +1370,6 @@ impl Config {
             }
         }
         for write in writes {
-            if let (Some(item), Some(save_owned)) =
-                (&write.item, self.save_owned.get(write.kind.as_str()))
-            {
-                save_owned(&transaction, &write.id, item)?;
-            }
             if let (Some(from), Some(rename)) =
                 (&write.renamed_from, self.rename.get(write.kind.as_str()))
             {
@@ -1637,9 +1675,10 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
             .filter(|(_, name)| !self.secrets.is_set(name))
             .map(|(field, _)| field)
             .collect();
-        let mut errors: Vec<ValidationError> = self
-            .check(id, item)
-            .into_iter()
+        let unknown = self.drop_unknown(&mut item.clone()).into_iter();
+        let mut errors: Vec<ValidationError> = unknown
+            .map(|unknown| ValidationError::new(&unknown.key, unknown.message()))
+            .chain(self.check(id, item))
             .filter(|error| !unset.contains(&error.field))
             .collect();
         errors.extend(
@@ -1700,14 +1739,6 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
     fn publish(&self, items: &[(ConfigItemId, Value)]) {
         let mut loaded = BTreeMap::new();
         for (id, item) in items {
-            for unknown in self.drop_unknown(&mut item.clone()) {
-                tracing::warn!(
-                    file = K::FILE,
-                    item = id.as_str(),
-                    key = unknown.key,
-                    "unknown key; left out"
-                );
-            }
             let parsed = match self.check_loaded(id, item) {
                 errors if errors.is_empty() => self.parse(id, item, &SaveItems::default()),
                 errors => Err(errors),
@@ -2340,9 +2371,7 @@ mod tests {
     fn a_library_under_another_id_is_refused_at_check_and_not_loaded() {
         let dir = TempDir::new().unwrap();
         let library = "media_paths: [{id: films, path: /films}]\n";
-        for id in ["library", "films"] {
-            write_item(dir.path(), "library", id, library);
-        }
+        write_item(dir.path(), "library", "library", library);
         let mut config = new_config(&dir);
         let libraries = config.kind::<bowerbird_core::Library>().unwrap();
         let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
@@ -2403,24 +2432,25 @@ mod tests {
         assert_eq!(libraries.borrow().len(), 1);
     }
 
-    /// The log names it, and the next save of the item drops it.
     #[tokio::test]
-    async fn an_unknown_key_is_left_out_and_a_save_of_its_item_drops_it() {
+    async fn an_item_with_an_unknown_key_is_off_until_a_save_of_it() {
         let dir = TempDir::new().unwrap();
         write(&dir, "films", "path: /films\nold_name: 1\n");
         write(&dir, "shows", "path: [1]\nold_name: 1\n");
         let (config, libraries) = config(&dir);
         let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
-        assert_eq!(loaded, ["films"]);
+        assert_eq!(loaded, Vec::<String>::new());
         let films = config.get("library", "films").unwrap();
-        assert_eq!(films.errors, []);
+        let unknown = ValidationError::new("old_name", "unknown key");
+        assert_eq!(films.errors, [unknown]);
         assert_eq!(films.item, Some(json!({"path": "/films"})));
         let shows = config.get("library", "shows").unwrap();
-        assert_eq!(shows.errors[0].field, "path", "{:?}", shows.errors);
+        let fields: Vec<_> = shows.errors.iter().map(|error| &error.field).collect();
+        assert_eq!(fields, ["old_name", "path"]);
         let failed = config.failed();
-        assert_eq!(failed.len(), 1);
+        assert_eq!(failed.len(), 2);
         assert_eq!(
-            (failed[0].id.as_str(), &failed[0].errors),
+            (failed[1].id.as_str(), &failed[1].errors),
             ("shows", &shows.errors)
         );
 

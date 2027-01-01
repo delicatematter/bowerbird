@@ -682,8 +682,7 @@ pub enum Event {
         when: Span,
         /// RFC 3339, UTC; absent while off.
         next_run_at: Option<String>,
-        /// What changed in settings.yaml. Empty in events logged by an older build.
-        #[serde(default)]
+        /// Each of `enabled` and `when` that changed.
         values: Vec<crate::config::ChangedValue>,
     },
     /// Onboarding was skipped.

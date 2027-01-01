@@ -440,13 +440,13 @@ async fn retiming_moves_the_next_run_and_it_runs_at_its_new_time() {
     let logged = h.events("schedule.changed").await;
     let changed = (h.store)
         .call(|c| {
-            let sql =
-                "SELECT payload ->> '$.values[0].key' FROM event WHERE name = 'schedule.changed'";
+            let sql = "SELECT payload ->> '$.values' FROM event WHERE name = 'schedule.changed'";
             Ok(c.query_row(sql, [], |row| row.get::<_, String>(0))?)
         })
         .await
         .unwrap();
-    assert_eq!(changed, "schedules.library_scan.when");
+    let value = r#"[{"from":"6h","key":"schedules.library_scan.when","to":"30m"}]"#;
+    assert_eq!(changed, value);
     let at = ScheduleRef::Id(scan.id.clone());
     let set = |on, when| h.schedules.set(&at, on, Some(when), "test".into());
     let (again, change) = set(Some(true), half_hour).await.unwrap();

@@ -385,8 +385,8 @@ pub fn validate_adapter(
     move |adapter, _: &SaveItems| check_source(&scripts, adapter)
 }
 
-/// How `adapters.yaml` changed since version 1. To change a shipped Adapter, copy its file to
-/// `adapters/before/<version>/<id>.yaml` and edit the shipped one.
+/// How `adapters.yaml` changed since version 1. To change a shipped Adapter, edit its file and add
+/// a patch with the `from` and `to` of each field.
 pub const PATCHES: &[ConfigPatch] = &[];
 
 /// What a new install has in `adapters.yaml`, each `adapters/<id>/adapter.yaml`.

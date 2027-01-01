@@ -6,7 +6,7 @@ A tracker, a profile and the library are not settings: each is a config item ([c
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/settings-dark.svg">
-  <img src="../diagrams/settings-light.svg" alt="At start a flag wins over an environment variable, which wins over settings.yaml, which wins over the default. The result is checked: a wrong value refuses the start, and a key no field names is left out and named in the log. A save builds the same check from the changed file. An error writes nothing. A save that passes is written, then applies at once, or restarts Bowerbird in place after 3 seconds when a changed key needs it.">
+  <img src="../diagrams/settings-light.svg" alt="At start a flag wins over an environment variable, which wins over settings.yaml, which wins over the default. The result is checked: a wrong value or an unknown key refuses the start. A save builds the same check from the changed file. An error writes nothing. A save that passes is written, then applies at once, or restarts Bowerbird in place after 3 seconds when a changed key needs it.">
 </picture>
 
 A start merges the sources and builds each crate's section from them. A save does the same with the changed file, so a save can never write what the next start would refuse. Most keys then apply at once. The few that need a restart are [in a table below](#a-save-applies-live-a-restart-is-declared-per-key).
@@ -34,16 +34,16 @@ A start merges the sources and builds each crate's section from them. A save doe
 **Over:** a single `_`.
 **Because:** keys contain `_` themselves.
 
-### A key no field names is left out and named in the log
-**Chose:** a field is one key as `settings_get` and `config_schema` serve it. A start goes on without these, one WARN line each, with the file or variable and the known key it resembles: the nearest by letters changed, at most a third of them.
+### A key no field names refuses the start
+**Chose:** a field is one key as `settings_get` and `config_schema` serve it. A key in `settings.yaml` that no field names is [a wrong value](config.md#an-unknown-key-is-a-wrong-value), for a start and for a save. The error names the known key it resembles: the nearest by letters changed, at most a third of them.
 
-- a key in a config file that no field names;
+A variable is left out instead, with one WARN line:
+
 - a `BOWERBIRD_*` variable with `__` that sets no key;
 - a setting's name typed with one `_` where `__` belongs.
 
-`settings_save` refuses such a key in its input. One in `settings.yaml` stays there through a save. One in a config item goes when that item is saved.
-**Over:** refusing the start; naming every `BOWERBIRD_*` variable, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
-**Because:** a file from a newer Bowerbird holds keys this one does not know, and a release never stops a working install. A key a release renames or removes is carried by [its patch](config.md#a-release-changes-a-file-by-a-patch).
+**Over:** leaving a key of the file out; naming every `BOWERBIRD_*` variable, since Kubernetes sets `BOWERBIRD_SERVICE_HOST` and `BOWERBIRD_PORT` for a Service named `bowerbird`.
+**Because:** a misspelled key is a value the person believes is set. A key a release renames or removes is carried by [its patch](config.md#a-release-changes-a-file-by-a-patch). Nothing rewrites a variable, so a renamed one would stop a working install.
 
 ### A setting that is only missing never stops the start
 **Chose:** `SettingsSection::needs` lists what each feature that is on lacks. A start goes on with the feature off, and a `setting_needed` warning names each key. A save that adds a need is refused; one there before refuses no save about something else. `validate` holds only what a value may be, and still stops a start.
@@ -111,9 +111,9 @@ A start merges the sources and builds each crate's section from them. A save doe
 **Because:** a person who learned one switch knows them all.
 
 ### A renamed key has no alias
-**Chose:** a key has one name. A release that renames one gives the file a patch whose `shape` moves the value ([config.md](config.md#a-release-changes-a-file-by-a-patch)). Stored records are read by `was` in `text_enum!` and `#[serde(alias)]`.
+**Chose:** a key has one name. A release that renames one gives the file a patch whose `migrate` moves the value ([config.md](config.md#a-release-changes-a-file-by-a-patch)). Stored records are read by `was` in `text_enum!` and `#[serde(alias)]`.
 **Over:** aliases in config; a table of old names.
-**Because:** an alias is a second name everyone must know forever. A patch runs once and keeps the values a person set.
+**Because:** an alias is a second name everyone must know forever. A `migrate` keeps the values a person set.
 **Revisit if:** a release renames a setting that the environment sets. No patch reaches a variable.
 
 ### Fields come from the JSON Schema, on the server

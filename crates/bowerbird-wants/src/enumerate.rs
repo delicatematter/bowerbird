@@ -466,15 +466,14 @@ mod tests {
         });
     }
 
-    /// One Automation with both triggers, by its form: a season is judged by its own facts.
+    /// One Automation with both triggers: a season is judged by its own facts.
     #[test]
-    fn a_form_on_both_triggers_reads_the_season_or_the_title() {
+    fn a_condition_on_both_triggers_reads_the_season_or_the_title() {
         with(|c| {
             let id = held_show(c);
             hold(c, &id, Some((1, 1)), "more.mkv", 4 * GB, NOW - 9 * DAY);
-            let form = json!({"match": "all", "cleanup_mark": true,
-                "conditions": [{"fact": "size_gb", "test": "from", "values": ["5.5"]}]});
-            let one = json!({"name": "Big", "form": form,
+            let one = json!({"name": "Big", "actions": {"cleanup_mark": true},
+                "conditions": [{"fact": "size_gb", "test": "from", "values": ["5.5"]}],
                 "triggers": ["title.enumerated", "season.enumerated"]});
             let one = serde_json::from_value(one).unwrap();
             crate::testing::save_automation(c, &AutomationId::new("big"), &one).unwrap();

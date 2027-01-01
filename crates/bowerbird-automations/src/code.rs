@@ -1,25 +1,27 @@
-//! The script a form makes. Nothing reads a script back into a form.
+//! The script that conditions and actions make. Nothing reads a script back into them.
 
 use bowerbird_core::Tag;
 use bowerbird_core::condition::{Condition, RuleFact, RuleMatch, RuleTest};
 
-use crate::automation::AutomationForm;
+use crate::automation::{Actions, Automation};
 
-pub fn generate(form: &AutomationForm) -> String {
-    let actions = actions(form);
-    let tests: Vec<String> = form.conditions.iter().map(condition).collect();
+/// Its `code` is not read.
+pub fn generate(automation: &Automation) -> String {
+    let conditions = &automation.conditions;
+    let actions = actions(&automation.actions);
+    let tests: Vec<String> = conditions.iter().map(condition).collect();
     let of_held = |one: &Condition| one.fact.is_of_what_is_held();
     let mut title = String::new();
-    if !form.add_facts.is_empty() || !form.conditions.iter().all(of_held) {
+    if !automation.actions.tag_add_facts.is_empty() || !conditions.iter().all(of_held) {
         title.push_str("    let title = event.title;\n");
     }
-    if form.conditions.iter().any(of_held) {
+    if conditions.iter().any(of_held) {
         title.push_str("    let item = event.season ?? event.title;\n");
     }
     if tests.is_empty() {
         return format!("fn run(event) {{\n{title}    {actions}\n}}\n");
     }
-    let joint = match form.combine.0 {
+    let joint = match automation.combine.0 {
         RuleMatch::All => "\n        && ",
         RuleMatch::Any => "\n        || ",
     };
@@ -30,17 +32,17 @@ pub fn generate(form: &AutomationForm) -> String {
 }
 
 /// What it removes comes first: a Tag it also gets from a fact stays.
-fn actions(form: &AutomationForm) -> String {
+fn actions(actions: &Actions) -> String {
     let named = |function: &str, tags: &[Tag]| -> Vec<String> {
         (tags.iter())
             .map(|tag| format!("{function}({})", text(tag.as_str())))
             .collect()
     };
-    let mut listed = named("tag_remove", &form.remove);
-    listed.extend(named("tag_add", &form.add));
-    listed.extend((form.add_facts.iter()).map(|fact| format!("tag_add(title.{fact})")));
-    listed.extend(form.cleanup_mark.then(|| "cleanup_mark()".to_owned()));
-    listed.extend(form.webhook.then(|| "webhook_send()".to_owned()));
+    let mut listed = named("tag_remove", &actions.tag_remove);
+    listed.extend(named("tag_add", &actions.tag_add));
+    listed.extend((actions.tag_add_facts.iter()).map(|fact| format!("tag_add(title.{fact})")));
+    listed.extend(actions.cleanup_mark.then(|| "cleanup_mark()".to_owned()));
+    listed.extend(actions.webhook_send.then(|| "webhook_send()".to_owned()));
     format!("[{}]", listed.join(", "))
 }
 

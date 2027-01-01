@@ -130,7 +130,7 @@ async fn an_input_that_does_more_needs_a_second_scope() {
         ),
         (
             "settings_save",
-            marking(json!({"form": {"cleanup_mark": true}})),
+            marking(json!({"actions": {"cleanup_mark": true}})),
             Some(Delete),
         ),
         (

@@ -5,7 +5,7 @@ import { call } from "../api";
 import { BinButton } from "../bin";
 import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
 import { SourceEditor } from "../source-editor";
-import { Empty, ErrorBox, Loading, When, failedRead, toOperationError, useAction, useLoad, type Loaded } from "../common";
+import { Empty, ErrorBox, Loading, When, failedRead, readBack, toOperationError, useAction, useLoad, type Loaded } from "../common";
 import { NotFound } from "../not-found";
 import { same } from "../draft";
 import { DraftProvider, FieldEditor, FieldError, HelpMark, useDraft, type Access } from "../fields";
@@ -13,6 +13,7 @@ import { FormPage } from "../form";
 import { Help, HintScope } from "../help";
 import { configApplied } from "../live";
 import { ListHead, SettingsGroup } from "../page-head";
+import { saveSettings } from "../settings-save";
 import { isSet } from "../rate-limit";
 import { RateLimitRows } from "../rate-limit-rows";
 import { at } from "../tree";
@@ -93,25 +94,32 @@ function AdapterForm({ id }: { id: string }) {
 
   const access: Access = own.access;
   const sourceText = typeof (item as { source?: unknown } | null)?.source === "string" ? (item as { source: string }).source : "";
-  const result: CheckResult = checked && same(checked.of, item) ? checked : { passes: saved.check.passes, total: saved.check.total, problems: saved.problems };
+  // What a check runs on.
+  const held = fixtures.status === "ready" ? fixtures.value.fixtures.map((fixture) => fixture.name) : [];
+  const result: CheckResult = checked && same(checked.of, [item, held]) ? checked : { passes: saved.check.passes, total: saved.check.total, problems: saved.problems };
   // `pressed`: by the button, whose cross then says it.
   const check = (pressed = false): Promise<Asked> =>
     call<AdapterCheckOutput>("adapter_check", { adapter: item, id }).then(
       (answer) => {
-        setChecked({ ...answer, of: item, pressed });
+        setChecked({ ...answer, of: [item, held], pressed });
         return answer.passes ? { ok: true } : { ok: false, reason: adapterCheckWords(answer) };
       },
       (error: unknown) => ({ ok: false, reason: shownError(toOperationError(error).message) }),
     );
-  // Drafted, so Save shows what it changes and Cancel keeps the person's own.
-  const restore = (): Promise<Asked | undefined> =>
-    call<AdapterContractOutput>("adapter_contract", { shipped: id }).then(
-      (answer) => {
-        own.replace(answer.shipped_item);
-        return undefined;
-      },
-      (error: unknown) => ({ ok: false, reason: shownError(toOperationError(error).message) }),
-    );
+  // Drafted, so Save shows what it changes and Cancel keeps the person's own. With only a fixture to bring back,
+  // there is no change to draft.
+  const restore = async (): Promise<Asked | undefined> => {
+    try {
+      const { shipped_item } = await call<AdapterContractOutput>("adapter_contract", { shipped: id });
+      own.replace(shipped_item);
+      if (!same(own.original, shipped_item)) return undefined;
+      await saveSettings({ config: [{ kind: KIND, id, item: shipped_item }] });
+      await readBack();
+      return undefined;
+    } catch (error) {
+      return { ok: false, reason: shownError(toOperationError(error).message) };
+    }
+  };
   const name = adapter.name ?? id;
   const written = draft.written.find((w) => w.kind === KIND && w.id === id);
   const head = {
@@ -121,7 +129,7 @@ function AdapterForm({ id }: { id: string }) {
     side: (clearSave: () => void) => (
       <>
         {adapter.differs_from_shipped && <ButtonSecondary label={`Restore default ${name}`} ask={() => (clearSave(), restore())}>Restore default</ButtonSecondary>}
-        <ButtonSecondary label={`Check ${name}`} ask={() => (clearSave(), check(true))}>Check</ButtonSecondary>
+        <ButtonSecondary key={held.join()} label={`Check ${name}`} ask={() => (clearSave(), check(true))}>Check</ButtonSecondary>
         <Help tip="adapter.check" about="Check" />
       </>
     ),

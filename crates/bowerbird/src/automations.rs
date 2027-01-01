@@ -105,7 +105,7 @@ struct AutomationCheckInput {
 
 #[derive(Debug, Serialize, JsonSchema)]
 struct AutomationCheckOutput {
-    /// What runs: `code`, or what `form` makes.
+    /// What runs: `code`, or what `conditions` and `actions` make.
     code: String,
     /// Why it cannot run at all.
     error: Option<ScriptError>,
@@ -129,13 +129,9 @@ impl Operation for AutomationCheck {
         input: AutomationCheckInput,
     ) -> Result<AutomationCheckOutput, OperationError> {
         let automation = input.draft;
-        if automation.code.is_none() && automation.form.is_none() {
-            let message = "form or code: one of them";
-            return Err(OperationError::new(ErrorKind::InvalidInput, message));
-        }
         let mut errors = (automation.webhook.as_ref()).map_or_else(Vec::new, Webhook::validate);
-        if let (Some(form), None) = (&automation.form, &automation.code) {
-            errors.extend(form.refused_conditions(&automation.triggers));
+        if automation.code.is_none() {
+            errors.extend(automation.refused_conditions());
         }
         if !errors.is_empty() {
             let errors: Vec<_> = (errors.iter())

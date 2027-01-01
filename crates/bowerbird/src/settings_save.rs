@@ -259,7 +259,7 @@ async fn an_empty_tracker_field_is_refused_as_required() {
 
 /// Saves an Automation that makes each genre a Tag.
 async fn tag_genres(app: &crate::App) {
-    let item = json!({"name": "Genres", "triggers": ["title.metadata_refreshed"], "form": {"add_facts": ["genre"]}});
+    let item = json!({"name": "Genres", "triggers": ["title.metadata_refreshed"], "actions": {"tag_add_facts": ["genre"]}});
     let save = json!({"config": [{"kind": "automation", "id": "genres", "item": item}]});
     let saved = call(app, "settings_save", save).await;
     assert_eq!(saved["errors"], json!([]), "{saved}");
@@ -1726,6 +1726,13 @@ async fn a_shipped_adapter_is_placed_once_then_edited_removed_and_put_back() {
     let shipped_fixtures = fixtures(&app, "example-token").await;
     assert!(shipped_fixtures > 5);
 
+    // The page tells by this whether Restore default changes the item or only its fixtures.
+    let held = call(&app, "config_list", json!({"kind": "adapter"})).await;
+    for one in held["kinds"][0]["items"].as_array().expect("items") {
+        let contract = call(&app, "adapter_contract", json!({"shipped": one["id"]})).await;
+        assert_eq!(contract["shipped_item"], one["item"]);
+    }
+
     let save = async |app: &crate::App, id: &str, item: Value| {
         let change = json!({"kind": "adapter", "id": id, "item": item});
         let answer = call(app, "settings_save", json!({"config": [change]})).await;
@@ -1802,8 +1809,17 @@ async fn an_edited_shipped_adapter_is_checked_on_its_fixtures_until_they_are_rem
     assert!(fixtures().await.is_empty());
 
     let back = json!({"config": [{"kind": "adapter", "id": id, "item": shipped}]});
+    call(&app, "settings_save", back.clone()).await;
+    assert_eq!(fixtures().await, names);
+
+    // One removed and nothing edited: the same save brings it back.
+    let fixture = json!({"adapter": id, "name": names[0]});
+    call(&app, "adapter_fixture_remove", fixture).await;
+    let differs = async || adapters_by_id(&app).await[id]["differs_from_shipped"].clone();
+    assert_eq!(differs().await, true);
     call(&app, "settings_save", back).await;
     assert_eq!(fixtures().await, names);
+    assert_eq!(differs().await, false);
 }
 
 /// A person's own text of a shipped Adapter is the one used, with no Warning, and one they

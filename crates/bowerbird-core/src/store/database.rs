@@ -46,7 +46,7 @@ pub enum StoreError {
         source: rusqlite::Error,
     },
     /// Made by a build whose tables differ from this one's.
-    #[error("the store at {} was made by another build and must be wiped: {differences}", path.display())]
+    #[error("the database at {} is from another version of Bowerbird: start that version, or put back a copy of the state folder that this one wrote ({differences})", path.display())]
     Outdated { path: PathBuf, differences: String },
     #[error("{table} {id} cannot be read ({source}); the store needs a wipe")]
     Record {
@@ -691,7 +691,7 @@ mod tests {
     }
 
     #[test]
-    fn a_table_of_an_older_shape_refuses_to_start_and_says_wipe() {
+    fn a_table_of_another_shape_refuses_to_start_and_names_the_way_back() {
         const NEW: Tables = Tables {
             area: "test",
             sql: "CREATE TABLE IF NOT EXISTS thing (
@@ -704,7 +704,10 @@ mod tests {
         let dir = TempDir::new().unwrap();
         opened(&dir, &[OLD]).unwrap();
         let refused = opened(&dir, &[NEW]).unwrap_err().to_string();
-        assert!(refused.contains("must be wiped"), "{refused}");
+        assert!(
+            refused.contains("is from another version of Bowerbird"),
+            "{refused}"
+        );
         assert!(
             refused.contains(
                 "table thing: the file has `column body TEXT NOT NULL`, the store has `UNIQUE (name)`"

@@ -102,8 +102,8 @@ const PATHS: (Pick<MediaPathStatus, "films" | "shows" | "tags"> & { id: string }
 
 const RATE = { calls: "10/m", at_once: 5 };
 
-const FAMILY: Omit<AutomationRow, "id" | "last_run"> = { name: "Family films", enabled: true, priority: 1, triggers: ["title.identified", "title.metadata_refreshed"], form: { match: "all", conditions: [{ fact: "genre", test: "is", values: ["Family"] }], add: ["family"] } };
-const LONG_SHOWS: Omit<AutomationRow, "id" | "last_run"> = { name: "Long shows", enabled: true, priority: 2, triggers: ["title.requested"], code: "// Sends each new show\nfn run(it) { [webhook_send()] }\n", webhook: { url: "https://receiver.example/" } };
+const FAMILY: Omit<AutomationRow, "id" | "last_run"> = { name: "Family films", enabled: true, priority: 1, triggers: ["title.identified", "title.metadata_refreshed"], match: "all", conditions: [{ fact: "genre", test: "is", values: ["Family"] }], actions: { tag_add: ["family"] } };
+const LONG_SHOWS: Omit<AutomationRow, "id" | "last_run"> = { name: "Long shows", enabled: true, priority: 2, triggers: ["title.requested"], match: "all", conditions: [], actions: {}, code: "// Sends each new show\nfn run(it) { [webhook_send()] }\n", webhook: { url: "https://receiver.example/" } };
 
 const ITEMS: Record<string, Record<string, unknown>> = {
   automation: { "family-films": FAMILY, "long-shows": LONG_SHOWS },

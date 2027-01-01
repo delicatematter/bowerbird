@@ -18,6 +18,24 @@ export type Action = {
   request: WebhookRequest;
 };
 
+/** Each key has the name of the script function it stands for. */
+export type Actions = {
+  /**
+   * Mark the film, show or season for cleanup.
+   * 
+   * Only at `title.enumerated` and `season.enumerated`.
+   */
+  cleanup_mark?: boolean;
+  /** Tags to add. */
+  tag_add?: Tag[];
+  /** Facts to add as tags. */
+  tag_add_facts?: TagFact[];
+  /** Tags to remove. */
+  tag_remove?: Tag[];
+  /** Send the webhook. */
+  webhook_send?: boolean;
+};
+
 /**
  * An adapter for a site's software or protocol, or for one site: a header of data and the
  * Rhai functions of the adapter protocol, in `config/adapters.yaml`. The header is
@@ -405,18 +423,26 @@ export type AudioTrack = {
 };
 
 /**
- * At its triggers, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
- * the code runs, and the form is what it was made from.
+ * At its triggers, a script says what Bowerbird does. Its `conditions` and `actions` make the
+ * script. Beside `code`, the code runs, and they are what it was made from.
  */
 export type Automation = {
+  /** What it does when they hold. */
+  actions: Actions;
   /** Rhai with `fn run(event)`, which answers a list of actions. */
   code?: string | null;
+  /**
+   * What to test.
+   * 
+   * With none, it always holds.
+   */
+  conditions: Condition[];
   /** What it does, for people. */
   description?: string | null;
   /** If it runs. */
   enabled: boolean;
-  /** What its code is made from. */
-  form?: AutomationForm | null;
+  /** If all conditions must hold, or any one. */
+  match: Combine;
   /** What people call it. */
   name: string;
   /** The lowest runs first of those on one trigger. */
@@ -427,58 +453,6 @@ export type Automation = {
   webhook?: Webhook | null;
 };
 
-/** What a person fills in. Bowerbird makes the script from it. */
-export type AutomationForm = {
-  /** Tags to add. */
-  add?: Tag[];
-  /** Facts to add as tags. */
-  add_facts?: TagFact[];
-  /**
-   * Mark the film, show or season for cleanup.
-   * 
-   * Only at `title.enumerated` and `season.enumerated`.
-   */
-  cleanup_mark?: boolean;
-  /**
-   * What to test.
-   * 
-   * With none, it always holds.
-   */
-  conditions: Condition[];
-  /** If all conditions must hold, or any one. */
-  match: Combine;
-  /** Tags to remove. */
-  remove?: Tag[];
-  /** Send the webhook. */
-  webhook?: boolean;
-};
-
-/** What a person fills in. Bowerbird makes the script from it. */
-export type AutomationFormInput = {
-  /** Tags to add. */
-  add?: Tag[];
-  /** Facts to add as tags. */
-  add_facts?: TagFact[];
-  /**
-   * Mark the film, show or season for cleanup.
-   * 
-   * Only at `title.enumerated` and `season.enumerated`.
-   */
-  cleanup_mark?: boolean;
-  /**
-   * What to test.
-   * 
-   * With none, it always holds.
-   */
-  conditions?: Condition[];
-  /** If all conditions must hold, or any one. */
-  match?: Combine;
-  /** Tags to remove. */
-  remove?: Tag[];
-  /** Send the webhook. */
-  webhook?: boolean;
-};
-
 /**
  * Its config item's name.
  * Its config item's name.
@@ -486,18 +460,26 @@ export type AutomationFormInput = {
 export type AutomationId = string;
 
 /**
- * At its triggers, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
- * the code runs, and the form is what it was made from.
+ * At its triggers, a script says what Bowerbird does. Its `conditions` and `actions` make the
+ * script. Beside `code`, the code runs, and they are what it was made from.
  */
 export type AutomationInput = {
+  /** What it does when they hold. */
+  actions?: Actions;
   /** Rhai with `fn run(event)`, which answers a list of actions. */
   code?: string | null;
+  /**
+   * What to test.
+   * 
+   * With none, it always holds.
+   */
+  conditions?: Condition[];
   /** What it does, for people. */
   description?: string | null;
   /** If it runs. */
   enabled?: boolean;
-  /** What its code is made from. */
-  form?: AutomationFormInput | null;
+  /** If all conditions must hold, or any one. */
+  match?: Combine;
   /** What people call it. */
   name: string;
   /** The lowest runs first of those on one trigger. */
@@ -509,21 +491,29 @@ export type AutomationInput = {
 };
 
 /**
- * At its triggers, a script says what Bowerbird does. It has a `form`, a `code`, or both: then
- * the code runs, and the form is what it was made from.
+ * At its triggers, a script says what Bowerbird does. Its `conditions` and `actions` make the
+ * script. Beside `code`, the code runs, and they are what it was made from.
  */
 export type AutomationRow = {
+  /** What it does when they hold. */
+  actions: Actions;
   /** Rhai with `fn run(event)`, which answers a list of actions. */
   code?: string | null;
+  /**
+   * What to test.
+   * 
+   * With none, it always holds.
+   */
+  conditions: Condition[];
   /** What it does, for people. */
   description?: string | null;
   /** If it runs. */
   enabled: boolean;
-  /** What its code is made from. */
-  form?: AutomationForm | null;
   id: AutomationId;
   /** `None` before its first run. */
   last_run: LastRun | null;
+  /** If all conditions must hold, or any one. */
+  match: Combine;
   /** What people call it. */
   name: string;
   /** The lowest runs first of those on one trigger. */
@@ -2382,7 +2372,7 @@ export type ListedAdapter = {
   check: ListedCheck;
   /**
    * Bowerbird ships an adapter of this id, and this one is not the same: a person edited
-   * it, or a later version changed what it ships.
+   * it or removed a fixture it came with, or a later version changed what it ships.
    */
   differs_from_shipped: boolean;
   hit_and_run_threshold: Percent | null;
@@ -3197,7 +3187,7 @@ export type LoggedEvent = {
   next_run_at: string | null;
   schedule: ScheduleName;
   schedule_id: ScheduleId;
-  /** What changed in settings.yaml. Empty in events logged by an older build. */
+  /** Each of `enabled` and `when` that changed. */
   values: ChangedValue[];
   when: Span;
 } | {
@@ -4147,7 +4137,7 @@ export type RuleDecision = {
 
 export type RuleFact = "kind" | "genre" | "keyword" | "genre_or_keyword" | "studio" | "network" | "original_language" | "country" | "show_type" | "status" | "year" | "rating" | "votes" | "list" | "tag" | "episodes_unplayed" | "size_gb" | "ongoing" | "wanted" | "new_episodes" | "episodes_in_library" | "episodes_total" | "episodes_played" | "days_since_played" | "days_since_added";
 
-/** What a source's rule tests that a form cannot. */
+/** What a source's rule tests that conditions cannot. */
 export type RuleLeftOut = "quality_profile" | "root_folder" | "monitored" | "runtime" | "other";
 
 export type RuleMatch = "all" | "any";
@@ -4727,7 +4717,7 @@ export type Slow = {
 
 export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv" | "web_dl" | "web_rip" | "blu_ray";
 
-/** One of a source's rules, and why it stays there when no form can say it. */
+/** One of a source's rules, and why it stays there when no conditions can say it. */
 export type SourceAutomation = {
   /** Without conditions while `left_out` is set. */
   automation: Automation;
@@ -6415,7 +6405,7 @@ export type AdapterListOutput = {
 };
 
 export type AutomationCheckOutput = {
-  /** What runs: `code`, or what `form` makes. */
+  /** What runs: `code`, or what `conditions` and `actions` make. */
   code: string;
   /** Why it cannot run at all. */
   error: ScriptError | null;

@@ -87,12 +87,7 @@ A record struct is stored as JSON in its row's `body` ([store.md](../architectur
 
 A file in `config/` is changed by [a patch](../architecture/config.md#a-release-changes-a-file-by-a-patch).
 
-- **A key added:** give it a default. No patch.
-- **A default changed:** a patch with only a `note`.
-- **A key renamed or removed, or a new form of its value:** a patch with a `shape`. Do not use the old name again.
-- **A shipped item changed:** copy its file to `before/<number>/`, edit the shipped file, and name it in the patch's `before`.
-
-A released patch is never edited or removed. Add a case to the table in `upgrade.rs` only for a rule it does not hold yet.
+[Step by step](../architecture/config.md#change-what-ships-step-by-step): a shipped item, a key, a default. Rename a key only when a feature needs it.
 
 ## Code shape
 

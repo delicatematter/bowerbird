@@ -1,5 +1,5 @@
-//! Automations: a trigger and a Rhai script that answers what to do. The form makes the
-//! script; [`docs/architecture/automations.md`] has the design.
+//! Automations: a trigger and a Rhai script that answers what to do. Conditions and
+//! actions make the script; [`docs/architecture/automations.md`] has the design.
 
 mod automation;
 mod code;
@@ -12,7 +12,7 @@ mod tests;
 mod webhook;
 mod webhook_key;
 
-pub use automation::{Automation, AutomationForm, Trigger};
+pub use automation::{Actions, Automation, Combine, Trigger};
 pub use code::generate;
 pub use event::{AutomationEvent, ReleaseValues};
 pub use run::{Action, AddSteps, FUNCTIONS, Run, Step, run, shown, too_long};

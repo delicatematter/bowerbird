@@ -17,11 +17,9 @@ import {
   errorLine,
   errorMarks,
   factsAt,
-  fittedForm,
   headerRows,
   isBarred,
   isWholeForm,
-  makesCode,
   needsUrl,
   NEW,
   nextPriority,
@@ -36,13 +34,13 @@ import {
   withActions,
   withHeaders,
   withTriggers,
+  type Actions,
   type Automation,
-  type AutomationForm as FormOf,
   type HeaderRow,
   type View,
 } from "../automations";
 import { ButtonSecondary, SwitchWord } from "../button";
-import { newItemId } from "../conditions";
+import { conditionsWhole, newItemId } from "../conditions";
 import { Checkbox } from "../checkbox";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, ItemTrouble, KindMark, Loading, readBack, toOperationError, useSettled } from "../common";
@@ -95,7 +93,7 @@ const Back = () => (
   </p>
 );
 
-type DraftForm = AutomationCheckInput["draft"]["form"];
+type DraftForm = Partial<AutomationCheckInput["draft"]>;
 
 const check = (input: AutomationCheckInput) => call<AutomationCheckOutput>("automation_check", input);
 
@@ -136,7 +134,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
 
   const from = draft?.from ?? saved ?? blank;
   const automation = draft?.automation ?? saved ?? blank;
-  const { triggers, form, description = "", webhook, code } = automation;
+  const { triggers, actions = {}, description = "", webhook, code } = automation;
   const rows = draft?.rows ?? headerRows(webhook);
   const changed = changedParts(automation, from, draft?.rows);
   const changes = countChanged(changed);
@@ -154,8 +152,8 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   }, [start, attempt]);
 
   // What the form makes: the unedited code, and what Reset goes back to.
-  const fitted = form && fittedForm(form, triggers);
-  const made = useCheck(view === "code" && makesCode(fitted) ? { draft: { name: "", triggers, form: trimmedForm(fitted) as DraftForm } } : undefined);
+  const reset = resetCode(automation);
+  const made = useCheck(view === "code" && state !== "own" && conditionsWhole(reset) ? { draft: { name: "", triggers, ...(trimmedForm(reset) as DraftForm) } } : undefined);
   const generated = made.value?.code;
   const text = code ?? generated;
   // Typed code is asked about once typing rests.
@@ -163,11 +161,11 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   const judged = useCheck((JSON.parse(typed) as AutomationCheckInput | null) ?? undefined);
   const cannotRun: ScriptError | undefined = (code !== undefined && judged.of === JSON.stringify({ draft: { name: "", triggers, code } }) && judged.value?.error) || undefined;
   // The test events depend on When and the Titles picked.
-  const events = useCheck({ draft: { name: "", triggers, form: {} }, title_ids: titles });
+  const events = useCheck({ draft: { name: "", triggers }, title_ids: titles });
 
   const url = webhook?.url ?? "";
   const testInput: AutomationCheckInput = {
-    draft: { name: automation.name.trim(), triggers, ...(code === undefined ? { form: trimmedForm(form ?? {}) as DraftForm } : { code }), ...(url.trim() !== "" && { webhook: { url: url.trim() } }) },
+    draft: { name: automation.name.trim(), triggers, ...(code === undefined ? (trimmedForm(automation) as DraftForm) : { code }), ...(url.trim() !== "" && { webhook: { url: url.trim() } }) },
     title_ids: titles,
   };
   const testKey = JSON.stringify(testInput);
@@ -229,8 +227,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
 
   const refusals = [...(draft ? [] : (file?.errors ?? [])), ...errors].map((error) => ({ ...error, message: runError(error.message) }));
   const errorsAt = (...fields: string[]) => refusals.filter((error) => fields.some((field) => error.field === field || error.field.startsWith(`${field}.`)));
-  const placed = errorsAt("name", "triggers", "description", "code", "form.add", "form.add_facts", "form.remove", "form.cleanup_mark", "form.webhook", "form.conditions", ...(shows ? ["webhook"] : []));
-  const setForm = (change: Partial<Automation["form"]>) => edit({ ...automation, form: { ...form, ...change } });
+  const placed = errorsAt("name", "triggers", "description", "code", "actions", "conditions", ...(shows ? ["webhook"] : []));
   const setActions = (change: Parameters<typeof withActions>[1]) => {
     const next = withActions(automation, change);
     edit(next, next.webhook ? draft?.rows : undefined);
@@ -238,7 +235,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   const webhookFields = (inAction?: boolean) => (
     <WebhookFields inAction={inAction} url={url} needed={urlNeeded} rows={rows} changed={changed} errorsAt={errorsAt} onUrl={(url) => edit({ ...automation, webhook: { ...webhook, url } })} onRows={(rows) => edit({ ...automation, webhook: { ...webhook, url } }, rows)} />
   );
-  const ready = (code !== undefined ? !cannotRun : isWholeForm(form) && !isBarred(form!, triggers)) && triggers.length > 0 && (!urlNeeded || url.trim() !== "") && areWholeHeaders(rows);
+  const ready = (code !== undefined ? !cannotRun : isWholeForm(automation) && !isBarred(automation)) && triggers.length > 0 && (!urlNeeded || url.trim() !== "") && areWholeHeaders(rows);
   const failing = (outcome?.events ?? []).flatMap((one) => (one.error ? [one.error] : []));
   const cannotSave = cannotRun || failing.length > 0 || errorsAt("code").length > 0 ? "automation.cannot_run" : !ready || hold.held ? "automation.finish_form" : undefined;
   return (
@@ -263,7 +260,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
             <>
               <SaveCancel className="page-head-save" saving={saving} off={cannotSave ? { tip: cannotSave } : undefined} idle={changes === 0} onSave={save} onCancel={() => (adding ? navigate(AUTOMATIONS_PATH) : reopen(from))} />
               {state === "form" && (
-                <ButtonSecondary off={makesCode(form) ? undefined : { tip: "automation.finish_conditions" }} onClick={() => setView("code")}>
+                <ButtonSecondary off={conditionsWhole(automation) ? undefined : { tip: "automation.finish_conditions" }} onClick={() => setView("code")}>
                   <SwitchWord shown="Switch to code" other="Switch to form" />
                 </ButtonSecondary>
               )}
@@ -299,15 +296,15 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
           <Row word="When" tip="automation.when" wide required changed={changed.triggers} errors={triggers.length === 0 ? [{ message: REQUIRED }] : errorsAt("triggers")}>
             <WordChips values={triggers} isNew={saved && ((one) => !saved.triggers.includes(one as Trigger))} of="trigger" words={TRIGGER_CHOICES} add="Add trigger" or onChange={(next) => edit(withTriggers(automation, next as Trigger[]))} />
           </Row>
-          {state === "form" && form && (
+          {state === "form" && (
             <>
               <Row word="If" wide changed={changed.conditions}>
                 <div className="rule-body">
-                  <Conditions match={form.match} conditions={form.conditions ?? []} was={saved?.form?.conditions} facts={factsAt(triggers)} onChange={setForm} refusedAt={(at) => errorsAt(`form.conditions.${at}`)} />
+                  <Conditions match={automation.match} conditions={automation.conditions ?? []} was={saved?.conditions} facts={factsAt(triggers)} onChange={(change) => edit({ ...automation, ...change })} refusedAt={(at) => errorsAt(`conditions.${at}`)} />
                 </div>
               </Row>
-              <ThenRow form={form} last={changes > 0 && automation.name.trim() !== "" && triggers.length > 0 && makesCode(form)} changed={changed.actions || changed.url || changed.headers} errors={errorsAt("form.add", "form.add_facts", "form.remove", "form.cleanup_mark", "form.webhook", "code")}>
-                <RuleChanges key={drawn} rule={form} triggers={triggers} was={saved?.form} webhook={webhookFields(true)} onChange={setActions} />
+              <ThenRow actions={actions} last={changes > 0 && automation.name.trim() !== "" && triggers.length > 0 && conditionsWhole(automation)} changed={changed.actions || changed.url || changed.headers} errors={errorsAt("actions", "code")}>
+                <RuleChanges key={drawn} rule={actions} triggers={triggers} was={saved && (saved.actions ?? {})} webhook={webhookFields(true)} onChange={setActions} />
               </ThenRow>
               {changed.code && (
                 <Row word="Code" wide changed>
@@ -329,7 +326,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
                         disabled={state === "unedited"}
                         onClick={() => {
                           setDrawn(drawn + 1);
-                          edit(resetCode(automation));
+                          edit(reset);
                         }}
                       />
                       <Help tip="automation.reset" about="Reset" />
@@ -347,8 +344,8 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
               <>
                 <SourceEditor text={text} marks={errorMarks([cannotRun, ...failing])} changed={changed.code || changed.conditions || changed.actions} onChange={(next) => edit(withCode(automation, next, generated))} />
                 {cannotRun && <FieldError>{errorLine(cannotRun)}</FieldError>}
-                {code === undefined && form && isBarred(form, triggers) && <FieldError>{`${ACTIONS.cleanup_mark}, ${barredAt(triggers, "cleanup_mark")}`}</FieldError>}
-                {!cannotRun && errorsAt("code", "form").map((error, at) => <FieldError key={at}>{error.message}</FieldError>)}
+                {code === undefined && isBarred(automation) && <FieldError>{`${ACTIONS.cleanup_mark}, ${barredAt(triggers, "cleanup_mark")}`}</FieldError>}
+                {!cannotRun && errorsAt("code", "conditions", "actions").map((error, at) => <FieldError key={at}>{error.message}</FieldError>)}
               </>
             )}
             {shows && webhookFields()}
@@ -392,9 +389,9 @@ function NameRow({ name, changed, errors, onChange }: { name: string; changed: b
 }
 
 /** `last`: the rest of the form is filled in, so a missing action is said at once. */
-function ThenRow({ form, last, changed, errors, children }: { form: FormOf; last: boolean; changed: boolean; errors: Pick<SaveFieldError, "message">[]; children: ReactNode }) {
-  const missing = doesNothing(form) ? REQUIRED : undefined;
-  const [said, leave] = useRefusal(missing, form);
+function ThenRow({ actions, last, changed, errors, children }: { actions: Actions; last: boolean; changed: boolean; errors: Pick<SaveFieldError, "message">[]; children: ReactNode }) {
+  const missing = doesNothing(actions) ? REQUIRED : undefined;
+  const [said, leave] = useRefusal(missing, actions);
   const refused = last ? missing : said;
   return (
     <Row word="Then" wide required changed={changed} errors={refused ? [{ message: refused }] : errors}>

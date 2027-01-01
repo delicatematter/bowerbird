@@ -175,9 +175,9 @@ async fn a_film_is_refused_only_when_its_tags_send_it_to_the_read_only_media_pat
                 titles: vec![film(0, genre)],
             });
         });
-        let family = json!({"name": "Kids", "triggers": ["title.metadata_refreshed"], "form": {
-            "conditions": [{"fact": "genre", "test": "is", "values": ["Family"]}], "add": ["kids"],
-        }});
+        let family = json!({"name": "Kids", "triggers": ["title.metadata_refreshed"],
+            "conditions": [{"fact": "genre", "test": "is", "values": ["Family"]}], "actions": {"tag_add": ["kids"]},
+        });
         rig.automate("kids", family).await;
         probed(&rig, read_only, true).await;
         let (name, year) = FILMS[0];

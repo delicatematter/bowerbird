@@ -130,18 +130,12 @@ fn a_fresh_start_makes_the_key_once_and_a_restart_loads_it() {
 }
 
 #[test]
-fn a_key_no_setting_has_starts_and_the_log_names_it() {
+fn a_variable_no_setting_has_starts_and_the_log_names_it() {
     let folders = Folders::new();
-    assert!(folders.start().served);
-    let settings = folders.path("state").join("config/settings.yaml");
-    let mut text = std::fs::read_to_string(&settings).unwrap();
-    text.push_str("gone: {at: 1}\n");
-    std::fs::write(&settings, text).unwrap();
     let started = folders.start_with(&[("BOWERBIRD_SERVER__LISTENS", "127.0.0.1:0")]);
     assert!(started.served, "{}", started.log);
-    for named in ["unknown key `gone.at`", "unknown key `server.listens`"] {
-        assert!(started.log.contains(named), "{named}: {}", started.log);
-    }
+    let named = started.log.contains("server.listens");
+    assert!(named, "{}", started.log);
 }
 
 #[test]

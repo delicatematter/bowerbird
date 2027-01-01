@@ -14,6 +14,7 @@ use bowerbird_settings::{Live, SavedSettings, SettingsSection as _};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 
@@ -686,13 +687,25 @@ impl Schedules {
             return Ok((self.schedule(schedule, default).await?, None));
         }
         let mut change: Vec<String> = Vec::new();
+        let mut values = Vec::new();
+        let mut changed = |field: &str, from: Value, to: Value| {
+            values.push(ChangedValue {
+                key: format!("{}.{}.{field}", ScheduleSettings::KEY, schedule.name),
+                from,
+                to,
+                secret: false,
+            });
+        };
         if let Some(on) = on {
             change.push(if on { "on" } else { "off" }.into());
+            changed("enabled", schedule.enabled.into(), on.into());
         }
         if let Some(when) = when {
             change.push(format!("every {when}"));
+            let (from, to) = (schedule.when.to_string(), when.to_string());
+            changed("when", from.into(), to.into());
         }
-        let values = self.save(schedule.name, on, when).await?;
+        self.save(&values).await?;
         let (schedule, _) = self.record(id).await?;
         let event = Event::ScheduleChanged {
             schedule_id: schedule.id.clone(),
@@ -714,17 +727,11 @@ impl Schedules {
         ))
     }
 
-    /// Writes what a person set of `name`, and answers what that changed.
-    async fn save(
-        &self,
-        name: ScheduleName,
-        on: Option<bool>,
-        when: Option<Span>,
-    ) -> Result<Vec<ChangedValue>, OperationError> {
-        let key = |field: &str| format!("{}.{name}.{field}", ScheduleSettings::KEY);
-        let on = on.map(|on| (key("enabled"), on.into()));
-        let when = when.map(|when| (key("when"), when.to_string().into()));
-        let set = on.into_iter().chain(when).collect();
+    /// Writes `values` to settings.yaml.
+    async fn save(&self, values: &[ChangedValue]) -> Result<(), OperationError> {
+        let set = (values.iter())
+            .map(|value| (value.key.clone(), value.to.clone()))
+            .collect();
         let saved = Arc::clone(&self.inner.saved);
         let saving = tokio::task::spawn_blocking(move || {
             let prepared = saved.prepare(set, Vec::new()).map_err(|refused| {
@@ -735,8 +742,8 @@ impl Schedules {
             })?;
             saved.commit(prepared).map_err(OperationError::from)
         });
-        let (_, values) = (saving.await).map_err(StoreError::from)??;
-        Ok(values)
+        (saving.await).map_err(StoreError::from)??;
+        Ok(())
     }
 
     /// Starts a run of a Schedule now, whether on or off, and answers it as started: a

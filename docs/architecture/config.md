@@ -19,7 +19,7 @@ A crate describes a kind, and the binary claims it. From then on the crate holds
 **Because:** agents manage config. They need checks and a history, and people need to be able to read it.
 
 ### One file per kind, with the version of its last patch
-**Chose:** `config/<name>.yaml`, where `name` is `ConfigKind::FILE`. All nine are always there:
+**Chose:** `config/<name>.yaml`, where `name` is `ConfigKind::FILE`. After a start, all nine are there:
 
 ```yaml
 version: 1
@@ -34,7 +34,7 @@ trackers:
 - The items are a map, and an item's key is its id. The library is one item, under `library:`. The settings' sections stand at the top.
 
 **Over:** a file per item; an `id` field inside the item; a version for all files together.
-**Because:** a version per file lets a backup of one file go back alone, and its patches apply to it alone. A missing file is a fault, never an empty kind.
+**Because:** a version per file lets a backup of one file go back alone, and its patches apply to it alone. A missing file is never read as an empty kind ([What is refused and what is off](#what-is-refused-and-what-is-off)).
 
 ### Disk is the truth; receivers refresh on a save
 **Chose:** `config_list` and a save's check read the files every time. A save changes its own items in the file as it is then. Receivers get new items only after a save or a restart.
@@ -48,6 +48,17 @@ trackers:
 **Because:** no maintained pure-Rust YAML library edits a document in place, and Bowerbird writes these files, not people. Sorted keys make a git diff show only what changed.
 **Revisit if:** people keep commenting config files by hand.
 
+### A setting is in the file only after a person set it
+**Chose:** `settings.yaml` holds no default ([settings.md](settings.md#a-value-is-in-the-file-only-after-a-person-set-it)). A release that changes one edits no file.
+
+| What the person did | In the file | Once a release turns the default from false to true |
+|---|---|---|
+| never set it, or reset it | no key | true |
+| set it to true | `true` | true |
+| set it to true, then to false | `false` | false |
+
+A shipped profile, adapter or automation is in its file whole, since a person can edit and delete it like their own. So an update of one needs a patch.
+
 ### A save can say what it read
 **Chose:** a change may carry `was`, the item as the caller read it. Then only the caller's own edits are put onto the item as it is now, and an edit to a part someone else changed since is refused by field. Without `was`, the item is replaced whole.
 **Over:** the last save wins, always; refusing any save of an item that changed at all.
@@ -56,45 +67,140 @@ trackers:
 ## Updates
 
 ### A release changes a file by a patch
-**Chose:** each file has a list of `ConfigPatch`, in the crate of its kind. A file at version 6 whose list has 7 entries runs the last one. To change a shipped item, copy its file to `before/<number>/`, edit the shipped file, and add:
+**Chose:** each file has its own list of `ConfigPatch`, in the crate of its kind; the settings' is in `start.rs`. A file at version 6 whose list has 7 entries lacks the last one. A new install writes the shipped files at the newest version. No patch reads another file.
 
 ```rust
 ConfigPatch {
     note: "Larger 2160p films pass",
-    before: &[("2160p-compressed", include_str!("../profiles/before/2/2160p-compressed.yaml"))],
-    shape: None,
+    changed: &[Changed::Field {
+        item: "2160p-compressed",
+        field: "levels",
+        from: "[{resolution: 2160p, max: 23GB/h}]",
+        to: "[{resolution: 2160p, max: 25GB/h}]",
+    }],
+    migrate: None,
 }
 ```
 
-- `note` is one line for Activity. A changed default has only this.
-- `before` holds each shipped item it changes, as its file was. An item it adds has an empty text there.
-- `shape` renames or removes a key, or rewrites a value, in every item of the file, a person's own too.
+- `note` is one line for Activity. A changed default of a setting has only this.
+- `changed` holds each shipped field that changed, as YAML, and `Changed::NewItem` with the id of each item the release adds. An adapter's `source` is a raw string with the whole block, from its `|`. A field that is not set has an empty text.
+- `migrate` is a function that turns an item from the old format into the new one, a person's own item too.
 
-A released patch is never edited or removed. The settings' patches are in `start.rs`.
 **Over:** storing the shipped items of every version; a table of hashes; a hand-written step per change.
-**Because:** the old text and the shipped file are all that a comparison needs, and the diff of a release shows both.
+**Because:** the diff of a release shows each old and new value, and a file can lack any number of patches.
+
+### Patches run one after another
+**Chose:** each patch a file lacks runs on what the one before it left: first its `changed`, then its `migrate`. New items come last, from the shipped file. At the end each of the person's values that is not what ships gets one warning.
+**Over:** one step from the oldest version to the newest.
+**Because:** each patch sees the file in the format it was written for. Take a release that changes a value, a second that renames its key, and a third that changes the value again. In one step, the first value has no key to be compared under. Run in order, an install that skips releases ends with the same file as one that took each.
 
 ### An update compares each field with what was shipped
-**Chose:** a shipped item that a patch names is compared once, field by field, from the file's version to this one. `levels` of a profile is one field, and so is the `source` of an adapter.
+**Chose:** the comparison is one level deep, the fields of an item: `levels` of a profile is one field, and so are the `source` of an adapter and the `conditions` of an automation. Values are compared as the kind reads them, so `3GB/h` is `3000MB/h` and the order of keys has no effect. A value that stays is not rewritten.
 
 | The person's field | After the update |
 |---|---|
-| is as it was shipped | the new one |
-| differs, and the release did not change it | theirs |
-| is already the new one | as it is |
-| differs, and the release changed it | theirs, with an `update_conflict` |
+| is `from` | `to` |
+| is `to` | as it is |
+| is neither | theirs, with an `update_conflict` unless it is what ships at the end |
+| is in no patch | theirs |
 
 | The item | After the update |
 |---|---|
 | new | added |
-| new, under an id the person uses | theirs; the new one is not added |
+| new, under an id the person uses | theirs; the new one is not added, and later patches of that id compare with theirs |
 | deleted or renamed by the person | stays so |
-| the person's own | only `shape` applies |
-| ships no more | stays |
+| the person's own | only `migrate` applies |
+| ships no more | stays; a new install does not get it |
+| ships under a new id | the new one is added, and the old one stays, since titles and trackers name it |
 
-An `update_conflict` shows the two values. Keep yours closes it, and Use ours saves the shipped value into that field and closes it, so it has no Dismiss. Until then the person's value is in use. A later release that changes the field again asks again.
+Bowerbird ships no trackers, lists, servers or media paths, so in those files and in the settings only `migrate` changes anything.
 **Over:** merging inside a field; holding back the whole item; never updating an edited item.
 **Because:** a line-by-line merge of a script can run and be wrong. A field is either the person's or ours, so nobody has to check a mix.
+
+### An update never stops an item that worked
+**Chose:** after the last patch, `hold_back_what_breaks` runs every check on the updated items. An item whose new values would make it fail, or an item that names it, keeps all of the person's values. Each of them that is not what ships gets its `update_conflict`. `migrate` still applies.
+**Over:** taking the new values and turning the item off.
+**Because:** an update can come at night, with nobody there. A tracker that worked goes on, and the person picks later.
+
+### A conflict keeps the person's value
+**Chose:** an `update_conflict` names the item and the field, and shows the two values. A profile's or a script's other fields are updated.
+
+| The person | Result |
+|---|---|
+| Keep yours | the warning closes |
+| Use ours | the field gets the shipped value by an ordinary save, and the warning closes. A value that would fail is refused with its error |
+| Dismiss, or nothing | theirs stays in use |
+
+A later release that changes the field again asks again.
+**Over:** ours first, with a way back.
+**Because:** a person's value is there on purpose, and a new profile can replace files.
+
+### `migrate` runs at every start, on every item
+**Chose:** the version of a file decides only which `changed` run. Every `migrate` of its list runs at every start, on the parsed YAML, before an item becomes a struct. A start that changes nothing writes nothing and logs nothing. No other code knows an old key.
+
+So a `migrate` has to be safe on an item in any format:
+
+| The item has | `migrate` |
+|---|---|
+| no old key | changes nothing and succeeds |
+| the old and the new key | keeps the new one and removes the old one |
+| a value it cannot read | returns an error that names the key and the value. It never panics |
+
+A value never changes its meaning under the same key: that is a new key. The name of a key that is gone is not used again in the same place. Otherwise the next start would convert a value that is already right.
+
+`move_key` does all of this for one key that becomes another, with a conversion. An item whose `migrate` returns an error stays as it was, and has failed its own check with that error. [What is refused and what is off](#what-is-refused-and-what-is-off) then decides.
+**Over:** running a `migrate` only on an older file; a mark per item.
+**Because:** an item in an old format gets into a new file: pasted from a backup or a forum, or saved by an older Bowerbird. The version of the file says nothing about it.
+
+### A key changes only when a feature needs it
+**Chose:** a key gets a new name or form only with a feature that cannot be read or written in the old one.
+**Over:** a better name whenever one is found.
+**Because:** each change is a `migrate` that stays forever and runs at every start, and a name that no one can use again. Notes, scripts and agents use the old name too.
+
+### Change what ships, step by step
+To change a field of a shipped item:
+
+1. Edit the item in its crate: a profile in `bowerbird-profiles/profiles/`, an adapter in `bowerbird-indexers/adapters/`, an automation in `bowerbird-automations/shipped/`.
+2. Add a `ConfigPatch` at the end of `PATCHES` beside it. `from` is the value before your edit, and `to` the value after it.
+
+To add an item, add its file and a patch with `Changed::NewItem`. To stop shipping one, delete its file, with no patch.
+
+To rename or remove a key, or to give its value a new form:
+
+1. Change the struct. Give the key a new name.
+2. Change the shipped items to the new format.
+3. Add a `ConfigPatch` with a `migrate`, with `move_key` where that is enough.
+4. Add a folder of samples in the new format, under the version of the release ([Samples](#patches-are-tested-on-whole-config-folders)). Do not edit those of a released version.
+
+To add a config file, add its kind to `kind_files` in `start.rs`. An older install gets it at its next start, as any missing file.
+
+To add a key, give it a default. To change the default of a setting, add a patch with only a `note`.
+
+A released patch is never edited or removed.
+
+### Patches are tested on whole config folders
+**Chose:** `crates/bowerbird-settings/tests/fixtures/config/<version>/` holds config folders with all nine files, in the format of that version. Every test of the patches starts from one.
+
+| Sample | Holds |
+|---|---|
+| `new-install` | what a new install has, with no edit |
+| `full` | every key set |
+| `minimal` | as few keys as possible |
+| `tuned` | changed levels, tolerance and points |
+| `own-script` | an adapter of the person's own, an edited one, and trackers |
+| `own-items` | the person's own profiles and automations |
+| `by-hand` | other units, another order of keys, and comments |
+
+`every_older_config_starts_and_keeps_what_the_person_set` starts on each folder of each version, then sets the version of its files back and starts again. It fails when:
+
+- a start is refused, or an item is off;
+- a value of the person is gone. One that a `migrate` converts is named in `REPLACED`;
+- the second start changes an item;
+- `new-install` does not end as what ships: a shipped item edited with no patch, a wrong `from`, a misspelled id;
+- the schema has a key that no sample sets.
+
+**Over:** configs made up in each test; code that still reads an old format.
+**Because:** a made-up config has only what its author thought of. The folders are what a person has on disk, and each goes through every patch that comes after it.
 
 ### The event comes before the file
 **Chose:** a start stores one `config.updated` for each file it changes, by `Bowerbird <version>`, with the versions, the notes, each changed value and each field held back with its warning. Then it writes the files. No file is written before every start check passed.
@@ -103,26 +209,59 @@ An `update_conflict` shows the two values. Keep yours closes it, and Use ours sa
 
 ## Starting
 
+### What is refused and what is off
+**Chose:** one question decides for a missing file, a wrong value and an unknown key: can Bowerbird run safely without it? `REQUIRED` in `file.rs` is the list of the files it cannot, each with its reason. The refused start prints the reason of a missing one.
+
+| File | Without it |
+|---|---|
+| `settings.yaml` | Bowerbird runs on values that nobody chose |
+| `library.yaml` | Bowerbird does not know where the media files are |
+| `profiles.yaml` | titles have no rules for the releases they take |
+
+| What is wrong | In one of these three | In any other file |
+|---|---|---|
+| the file is missing | refused | the file is made as a new install has it. Its `config.updated` says so |
+| a wrong value or an unknown key | refused | the item is off, with an `item_off` warning |
+| the file cannot be read, or its key is missing | refused | refused |
+
+A new install is one without a database: its start writes all nine files. With a database there, the setup is done and the table holds. All checks run on a file that was made new, so a tracker on an adapter that was only in the lost file refuses the start.
+
+A file that goes missing while Bowerbird runs is not made new: a save of its kind is refused, since it would put one item in the place of all the others.
+
+Across items:
+
+| What is wrong | The start |
+|---|---|
+| a title names a profile that is not there, or a tracker an adapter | refused |
+| a profile with no levels, no media path, a secret that is not set, a server that does not answer | goes on |
+
+**Over:** refusing the start for any error; starting on whatever can be read.
+**Because:** a tracker, adapter, list, automation or server that is off or gone does nothing, and the rest works. An update of ours can break such an item at night, and then there has to be a page to fix it on.
+
+### An unknown key is a wrong value
+**Chose:** a key that no field names, after every `migrate` ran, is an error of its item like any other. The error names the file, the key and the known key it looks like: `config/settings.yaml: server.lisen: unknown key, did you mean server.listen?`. A save refuses it too.
+**Over:** leaving the key out and logging it; a rule of its own.
+**Because:** a misspelled key is a value the person believes is set. An automation without one of its conditions holds for more titles, and it can delete files.
+
 ### A list of checks refuses a start
 **Chose:** `START_CHECKS` in `start.rs` is everything about config that refuses a start. Each is a function from the loaded sources to errors. All run, so one start names every fault, and a refused start writes nothing.
 
 | Check | Refuses |
 |---|---|
-| `files_are_readable` | a file that is missing, empty, not valid YAML or without the map of its kind (`trackers:`) |
-| `settings_are_valid` | a wrong value in `settings.yaml` or the environment |
-| `library_is_valid` | a library that fails its own check |
-| `profiles_are_valid` | a profile that fails its own check |
+| `files_are_readable` | a required file that is missing, and any file that is empty, not valid YAML or without the key of its kind (`trackers:`). A key with nothing under it holds no items |
+| `settings_are_valid` | a wrong value in `settings.yaml` or the environment, and `server.mode` missing |
+| `required_items_are_valid` | a library or a profile that fails its own check |
 | `titles_have_a_profile` | a title on a profile that is not there |
 | `trackers_have_an_adapter` | a tracker on an adapter that is not there |
 
 A file that cannot be written ends the start too, with the system's error.
 **Over:** a list of config paths that block; a `blocks_start` mark on a kind.
-**Because:** a check that reads what is there cannot name a path that moved. Without these the work itself would be wrong: a title with no rules, or a library with nowhere to put files.
+**Because:** a check that reads what is there cannot name a path that moved.
 
 ### A file from a newer Bowerbird starts
 **Chose:** a file whose version is higher than this build's runs no patch. It is read as it is, and a `newer_file` warning names the Bowerbird that wrote it.
 **Over:** refusing the start; patches that run backward.
-**Because:** going back a version is how a person gets away from a broken one. What this build cannot read is left out, or refuses the start by the checks above.
+**Because:** going back a version is how a person gets away from a broken one. A key that only the newer one knows is an unknown key, and [refuses the start or turns its item off](#an-unknown-key-is-a-wrong-value).
 
 ## Kinds and their checks
 
@@ -154,7 +293,7 @@ A file that cannot be written ends the start too, with the system's error.
 ## When something is wrong
 
 ### A bad item is skipped, not fatal
-**Chose:** an item that fails its check, or has a known key of the wrong type, is logged and left out of what receivers see. `config_list` shows it with its errors, and an `item_off` warning stands until it passes. The library and a profile [refuse the start](#a-list-of-checks-refuses-a-start) instead.
+**Chose:** an item that fails its check is logged and left out of what receivers see. `config_list` shows it with its errors, and an `item_off` warning stands until it passes. The library and a profile [refuse the start](#what-is-refused-and-what-is-off) instead.
 **Over:** failing the start for any error, as a wrong setting does.
 **Because:** agents repair config through the running process, and one broken tracker must not stop the others.
 
@@ -165,6 +304,7 @@ A file that cannot be written ends the start too, with the system's error.
 - A secret field that names no set secret says only `Secret is not set`, and hides the field's other errors.
 - A YAML error carries no snippet, and no message quotes the value.
 - One exception: an adapter's `source` error keeps Rhai's message, because the field is code and the error must point at the wrong token.
+- Another: `move_key` quotes the value it cannot convert. Move a secret field without a conversion.
 
 **Over:** the file's text beside the item; a marker in place of the value.
 **Because:** a hand-edited file can hold a secret where its name goes, in a URL, or under an unknown key, and every answer, page and log line would repeat it (invariant 6). The field and the reason are what a fix needs. The cost: a comment or an unknown key is seen only on disk, and a real secret name whose value was deleted shows as an empty field.

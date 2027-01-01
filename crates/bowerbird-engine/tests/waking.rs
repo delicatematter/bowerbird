@@ -206,7 +206,7 @@ async fn an_add_by_its_ids_fires_title_identified_once() {
             });
             let tell = serde_json::from_value(json!({
                 "name": "Tell", "triggers": ["title.identified"],
-                "form": {"webhook": true}, "webhook": {"url": "https://one.example/"},
+                "actions": {"webhook_send": true}, "webhook": {"url": "https://one.example/"},
             }));
             let tell: bowerbird_automations::Automation = tell.unwrap();
             let id = bowerbird_core::id::AutomationId::new("one");

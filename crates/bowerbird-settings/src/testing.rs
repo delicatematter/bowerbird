@@ -40,6 +40,26 @@ pub fn no_files() -> ConfigFiles {
     ConfigFiles::new(std::path::PathBuf::new(), Vec::new())
 }
 
+/// The config folders that tests of the patches start from, as `<release>/<sample>/`: whole, in the
+/// format of that release, and never edited once it is out.
+pub fn sample_releases() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/config")
+}
+
+/// A sample in today's format.
+pub fn sample(name: &str) -> std::path::PathBuf {
+    sample_releases().join("0.32.0").join(name)
+}
+
+/// The items of `<file>.yaml` in [`sample`] `name`.
+#[cfg(test)]
+pub(crate) fn sample_items(name: &str, file: &str) -> Map<String, Value> {
+    let text = std::fs::read_to_string(sample(name).join(format!("{file}.yaml"))).expect("text");
+    let mut top = crate::settings::read_yaml(&text).expect("YAML");
+    let items = top[file].as_object_mut().expect("items by id");
+    std::mem::take(items)
+}
+
 /// Writes `item`, YAML, as `id` in `config/<file>.yaml` of the state folder `state`, beside those
 /// there.
 pub fn write_item(state: &Path, file: &str, id: &str, item: &str) {

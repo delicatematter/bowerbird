@@ -1,0 +1,16 @@
+profiles:
+  # The TV.
+  2160p-compressed:
+    levels:
+      - max: 23000MB/h
+        min: 3000MB/h
+        target: 9GB/h
+        prefer_hdr: true
+        resolution: 2160p
+      - {target: 20000MB/h, resolution: "1080p", max: 30GB/h, min: 0.8GB/h}
+
+  1080p-compressed:   # the tablet
+    levels:
+      - {resolution: 1080p, min: 0.8GB/h, max: 12000MB/h, target: 3000MB/h}
+      - {resolution: 720p, min: 0.6GB/h, max: 6000MB/h, target: 1700MB/h}
+version: 1

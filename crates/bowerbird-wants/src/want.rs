@@ -9617,7 +9617,7 @@ mod tests {
         with_store(|connection| {
             let bus = EventBus::default();
             let genres = serde_json::json!({
-                "name": "Genres", "triggers": ["title.metadata_refreshed"], "form": {"add_facts": ["genre"]}
+                "name": "Genres", "triggers": ["title.metadata_refreshed"], "actions": {"tag_add_facts": ["genre"]}
             });
             let genres = serde_json::from_value(genres).unwrap();
             crate::testing::save_automation(connection, &AutomationId::new("genres"), &genres)?;
@@ -9679,11 +9679,8 @@ mod tests {
             let mine = |connection: &Connection, add: &str| {
                 let one = serde_json::from_value(serde_json::json!({
                     "name": "Mine", "triggers": ["title.metadata_refreshed", "title.placed"],
-                    "form": {
-                        "conditions": [{"fact": "genre", "test": "is", "values": ["Mystery"]}],
-                        "add": [add, "cozy"],
-                        "remove": ["drama"],
-                    }
+                    "conditions": [{"fact": "genre", "test": "is", "values": ["Mystery"]}],
+                    "actions": {"tag_add": [add, "cozy"], "tag_remove": ["drama"]},
                 }))
                 .unwrap();
                 crate::testing::save_automation(connection, &AutomationId::new("mine"), &one)

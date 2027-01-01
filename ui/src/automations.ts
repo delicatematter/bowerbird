@@ -1,7 +1,7 @@
 // Automations as their pages edit, order and test them.
 // node --test runs this file, and node needs the extension on a runtime import.
 import { same } from "./draft.ts";
-import { addedAndRemoved, conditionsWhole, factInfo, FACTS, filledRule, renumbered, trimmed, type Condition, type Rule } from "./conditions.ts";
+import { conditionsWhole, factInfo, FACTS, filledRule, renumbered, trimmed, type Condition, type Rule } from "./conditions.ts";
 import { REQUIRED } from "./words.ts";
 import type { Action, ScriptError, SettingsSaveInput, Trigger, WebhookRequest } from "./types";
 
@@ -12,10 +12,11 @@ export const AUTOMATIONS_PATH = "/settings/automations";
 export const NEW = "new";
 export const automationPage = (id: string) => `${AUTOMATIONS_PATH}/${encodeURIComponent(id)}`;
 
-export type AutomationForm = Rule & { cleanup_mark?: boolean; webhook?: boolean };
+/** What an Automation does, each by the name of its script function. Add tag holds its facts apart, in `tag_add_facts`. */
+export type Actions = { tag_add?: string[]; tag_add_facts?: string[]; tag_remove?: string[]; cleanup_mark?: boolean; webhook_send?: boolean };
 /** `headers`: the Secret each value is kept as, by the header's name. */
 export type Webhook = { url: string; headers?: Record<string, string> };
-export type Automation = { name: string; enabled?: boolean; priority?: number; triggers: Trigger[]; form?: AutomationForm; description?: string; webhook?: Webhook; code?: string };
+export type Automation = Rule & { name: string; enabled?: boolean; priority?: number; triggers: Trigger[]; actions?: Actions; description?: string; webhook?: Webhook; code?: string };
 /** An Automation with its id. */
 export type AutomationOf = { id: string; automation: Automation };
 
@@ -39,20 +40,20 @@ export const TRIGGER_WORDS: Record<Trigger, string> = {
 export const TRIGGER_CHOICES = Object.fromEntries(TRIGGERS.map((one) => [one, `${TRIGGER_WORDS[one]} · ${one}`]));
 
 /** What a form can do, by the name every page gives it, the likeliest first. */
-export const ACTIONS = { add: "Add tag", remove: "Remove tag", cleanup_mark: "Mark for cleanup", webhook: "Send webhook" };
+export const ACTIONS = { tag_add: "Add tag", tag_remove: "Remove tag", cleanup_mark: "Mark for cleanup", webhook_send: "Send webhook" };
 export type ActionName = keyof typeof ACTIONS;
 
 export const ACTION_NAMES = Object.keys(ACTIONS) as ActionName[];
 
 /** An action that is done or not, with no values of its own. */
-export const isSwitch = (action: ActionName): action is "cleanup_mark" | "webhook" => action === "cleanup_mark" || action === "webhook";
+export const isSwitch = (action: ActionName): action is "cleanup_mark" | "webhook_send" => action === "cleanup_mark" || action === "webhook_send";
 
-/** What a form does. Add Tag holds its facts apart, in `add_facts`. */
-export type Actions = Pick<AutomationForm, ActionName | "add_facts">;
+/** Whether `actions` say what `action` is to do. */
+export const doesAction = (actions: Actions, action: ActionName): boolean =>
+  isSwitch(action) ? actions[action] === true : [...(actions[action] ?? []), ...(action === "tag_add" ? (actions.tag_add_facts ?? []) : [])].length > 0;
 
-/** Whether `form` says what `action` is to do. */
-export const doesAction = (form: Actions, action: ActionName): boolean =>
-  isSwitch(action) ? form[action] === true : [...(form[action] ?? []), ...(action === "add" ? (form.add_facts ?? []) : [])].length > 0;
+/** The Tags that are both added and removed, which no save takes. */
+export const addedAndRemoved = ({ tag_add = [], tag_remove = [] }: Actions) => tag_remove.filter((tag) => tag_add.includes(tag));
 
 /** Whether a trigger is of one thing held, as `Trigger::is_enumerated`. */
 const isEnumerated = (trigger: Trigger) => trigger === "title.enumerated" || trigger === "season.enumerated";
@@ -72,17 +73,19 @@ export const factsAt = (triggers: Trigger[]): string[] => FACTS.flatMap(({ fact 
 export const barredAt = (triggers: Trigger[], action: ActionName): string | undefined =>
   action === "cleanup_mark" && !triggers.every(isEnumerated) ? `only at ${TRIGGER_WORDS["title.enumerated"]} or ${TRIGGER_WORDS["season.enumerated"]}` : undefined;
 
-/** Whether `form` does something its triggers cannot carry. */
-export const isBarred = (form: Actions, triggers: Trigger[]): boolean => ACTION_NAMES.some((action) => doesAction(form, action) && barredAt(triggers, action));
+/** Whether an Automation does something its triggers cannot carry. */
+export const isBarred = ({ actions = {}, triggers }: Pick<Automation, "actions" | "triggers">): boolean => ACTION_NAMES.some((action) => doesAction(actions, action) && barredAt(triggers, action));
 
 /** An Automation as its file holds it. The server leaves a refused value out, so each one a page reads gets a blank. */
 export function filledAutomation(item: object): Automation {
-  const { name, triggers, form, description, webhook, code, ...rest } = item as { [key in keyof Automation]?: Automation[key] | null };
+  const { name, triggers, match, conditions, actions, description, webhook, code, ...rest } = item as { [key in keyof Automation]?: Automation[key] | null };
   return {
     ...(rest as Pick<Automation, "enabled" | "priority">),
     name: name ?? "",
     triggers: triggers ?? [],
-    ...(form && { form: filledRule(form) }),
+    ...(match && { match }),
+    ...(conditions && filledRule({ conditions })),
+    ...(actions && { actions }),
     ...(description != null && { description }),
     ...(webhook && { webhook: { ...(webhook.headers && { headers: webhook.headers }), url: webhook.url ?? "" } }),
     ...(code != null && { code }),
@@ -114,51 +117,61 @@ export const nextPriority = (all: AutomationOf[]) => 1 + Math.max(0, ...all.map(
 
 // ---- The form
 
-export const blankAutomation = (priority: number): Automation => ({ name: "", enabled: true, priority, triggers: ["title.identified", "title.metadata_refreshed"], form: { conditions: [{ fact: "", test: "is", values: [] }] } });
+export const blankAutomation = (priority: number): Automation => ({ name: "", enabled: true, priority, triggers: ["title.identified", "title.metadata_refreshed"], conditions: [{ fact: "", test: "is", values: [] }] });
 
 /** With another When. A condition on a fact not known then says so and asks for one again: without it, the rest would hold for more Titles. */
 export function withTriggers(automation: Automation, triggers: Trigger[]): Automation {
-  const { form, code } = automation;
-  const inOrder = TRIGGERS.filter((one) => triggers.includes(one));
-  return { ...automation, triggers: inOrder, ...(form && { form: code === undefined ? fittedForm(form, inOrder) : form }) };
+  const next = { ...automation, triggers: TRIGGERS.filter((one) => triggers.includes(one)) };
+  return next.code === undefined ? fitted(next) : next;
 }
 
-/** `form` as `triggers` take it. Beside edited code a form stays as it was, so Reset fits it to a When changed since. */
-export function fittedForm(form: AutomationForm, triggers: Trigger[]): AutomationForm {
-  if (!form.conditions) return form;
+/** `automation` with conditions its triggers take. Beside edited code they stay as they were, so Reset fits them to a When changed since. */
+export function fitted(automation: Automation): Automation {
+  const { conditions, triggers } = automation;
+  if (!conditions) return automation;
   const fit = (one: Condition): Condition => {
     const unknowing = one.fact === "" ? undefined : triggers.find((trigger) => !knows(trigger, one.fact));
     return unknowing ? { fact: "", test: "is", values: [], cleared: `${factInfo(one.fact)?.word ?? one.fact} cleared: not known at ${TRIGGER_WORDS[unknowing]}` } : one;
   };
-  return { ...form, conditions: form.conditions.map(fit) };
+  return { ...automation, conditions: conditions.map(fit) };
 }
 
-/** `form` as it is sent: nothing empty is written. */
-export const trimmedForm = (form: AutomationForm): AutomationForm => ({ ...trimmed(form), ...(form.cleanup_mark && { cleanup_mark: true }), ...(form.webhook && { webhook: true }) });
+/** What the code is made from, as it is sent: nothing empty is written. */
+export function trimmedForm({ match, conditions, actions = {} }: Automation): Pick<Automation, "match" | "conditions" | "actions"> {
+  const { tag_add = [], tag_add_facts = [], tag_remove = [], cleanup_mark, webhook_send } = actions;
+  const held: Actions = {
+    ...(tag_add.length > 0 && { tag_add }),
+    ...(tag_add_facts.length > 0 && { tag_add_facts }),
+    ...(tag_remove.length > 0 && { tag_remove }),
+    ...(cleanup_mark && { cleanup_mark }),
+    ...(webhook_send && { webhook_send }),
+  };
+  return { ...trimmed({ match, conditions }), ...(!doesNothing(held) && { actions: held }) };
+}
 
-/** Whether the server can make code of `form`. */
-export const makesCode = (form: AutomationForm | undefined): form is AutomationForm => form !== undefined && conditionsWhole(form);
+export const doesNothing = (actions: Actions): boolean => !ACTION_NAMES.some((action) => doesAction(actions, action));
 
-export const doesNothing = (form: Actions): boolean => !ACTION_NAMES.some((action) => doesAction(form, action));
+/** Whether an Automation has a form: code alone has none. */
+export const hasForm = ({ code, conditions = [], actions = {} }: Automation): boolean => code === undefined || conditions.length > 0 || !doesNothing(actions);
 
 /** What a form needs before it is saved. */
-export const isWholeForm = (form: AutomationForm | undefined): boolean => makesCode(form) && addedAndRemoved(form).length === 0 && !doesNothing(form);
+export const isWholeForm = ({ conditions, actions = {} }: Pick<Automation, "conditions" | "actions">): boolean => conditionsWhole({ conditions }) && addedAndRemoved(actions).length === 0 && !doesNothing(actions);
 
 // ---- The webhook
 
 /** Whether its webhook has a place on the page: in a form it is one of the action's, and code can always send it. */
-export const showsWebhook = ({ form, webhook }: Automation, state: CodeState): boolean =>
-  state === "edited" || state === "own" || form?.webhook === true || (state === "unedited" && webhook !== undefined);
+export const showsWebhook = ({ actions, webhook }: Automation, state: CodeState): boolean =>
+  state === "edited" || state === "own" || actions?.webhook_send === true || (state === "unedited" && webhook !== undefined);
 
-/** With what a form does changed. A webhook goes with its action. */
+/** With what it does changed. A webhook goes with its action. */
 export function withActions(automation: Automation, change: Actions): Automation {
   const { webhook, ...rest } = automation;
-  const kept = webhook && !("webhook" in change && !change.webhook) ? { webhook } : {};
-  return { ...rest, ...kept, form: { ...automation.form, ...change } };
+  const kept = webhook && !("webhook_send" in change && !change.webhook_send) ? { webhook } : {};
+  return { ...rest, ...kept, actions: { ...automation.actions, ...change } };
 }
 
 /** Whether its webhook needs a URL. In code none is asked for: a `webhook_send()` without one is refused by the server. */
-export const needsUrl = ({ form, code }: Automation, rows: HeaderRow[]): boolean => (code === undefined && form?.webhook === true) || rows.length > 0;
+export const needsUrl = ({ actions, code }: Automation, rows: HeaderRow[]): boolean => (code === undefined && actions?.webhook_send === true) || rows.length > 0;
 
 /** A header as its row edits it. `secret`: what its stored value is kept as; `typed`: a new value. */
 export type HeaderRow = { name: string; secret?: string; typed: string };
@@ -206,33 +219,34 @@ export type View = "form" | "code";
 /** `unedited`: what the form makes. `edited`: it differs from that. `own`: there is no form. */
 export type CodeState = "form" | "unedited" | "edited" | "own";
 
-export function codeState({ form, code }: Automation, view: View): CodeState {
-  if (!form) return "own";
-  if (code !== undefined) return "edited";
+export function codeState(automation: Automation, view: View): CodeState {
+  if (!hasForm(automation)) return "own";
+  if (automation.code !== undefined) return "edited";
   return view === "form" ? "form" : "unedited";
 }
 
 /** Where an Automation opens, and how a list shows it. */
-export const opensIn = ({ form, code }: Automation): View => (form && code === undefined ? "form" : "code");
+export const opensIn = ({ code }: Automation): View => (code === undefined ? "form" : "code");
 
 /** With `text` typed: code is held only while it differs from what the form makes. */
-export function withCode({ code: _, ...automation }: Automation, text: string, generated: string | undefined): Automation {
-  return automation.form && text === generated ? automation : { ...automation, code: text };
+export function withCode(automation: Automation, text: string, generated: string | undefined): Automation {
+  const { code: _, ...form } = automation;
+  return hasForm(automation) && text === generated ? form : { ...form, code: text };
 }
 
-export const resetCode = ({ code: _, form, ...automation }: Automation): Automation => ({ ...automation, ...(form && { form: fittedForm(form, automation.triggers) }) });
+export const resetCode = ({ code: _, ...automation }: Automation): Automation => fitted(automation);
 
 // ---- A save
 
 /** What is saved. */
 export function toSave(automation: Automation): Automation {
-  const { name, enabled = true, priority = 0, triggers, form, description = "", webhook, code } = automation;
+  const { name, enabled = true, priority = 0, triggers, description = "", webhook, code } = automation;
   return {
     name: name.trim(),
     enabled,
     priority,
     triggers,
-    ...(form && { form: trimmedForm(form) }),
+    ...trimmedForm(automation),
     ...(description.trim() && { description: description.trim() }),
     ...(webhook && { webhook: { ...webhook, url: webhook.url.trim() } }),
     ...(code !== undefined && { code }),
@@ -253,8 +267,8 @@ const isObject = (value: unknown): value is Record<string, unknown> => value !==
 const isWords = (value: unknown) => value === undefined || (Array.isArray(value) && value.every((one) => typeof one === "string"));
 const isTriggers = (triggers: unknown): triggers is Trigger[] => Array.isArray(triggers) && triggers.length > 0 && triggers.every((one) => TRIGGERS.includes(one));
 const isWebhook = (webhook: unknown): webhook is Webhook => isObject(webhook) && typeof webhook.url === "string" && (webhook.headers === undefined || isObject(webhook.headers));
-const isForm = (form: unknown): boolean =>
-  isObject(form) && [form.add, form.add_facts, form.remove].every(isWords) && (form.conditions === undefined || (Array.isArray(form.conditions) && form.conditions.every((one) => isObject(one) && isWords(one.values))));
+const isConditions = (conditions: unknown): boolean => conditions === undefined || (Array.isArray(conditions) && conditions.every((one) => isObject(one) && isWords(one.values)));
+const isActions = (actions: unknown): boolean => isObject(actions) && [actions.tag_add, actions.tag_add_facts, actions.tag_remove].every(isWords);
 
 /** The Automation in an exported file; undefined when it is none. What it may say, the server judges. */
 export function importedFrom(text: string): Automation | undefined {
@@ -265,23 +279,23 @@ export function importedFrom(text: string): Automation | undefined {
     return undefined;
   }
   if (!isObject(read)) return undefined;
-  const { name, enabled = true, triggers, form, description, webhook, code } = read;
+  const { name, enabled = true, triggers, match, conditions, actions, description, webhook, code } = read;
   const isText = (value: unknown) => value === undefined || typeof value === "string";
-  const sound = typeof name === "string" && typeof enabled === "boolean" && isTriggers(triggers) && isText(description) && isText(code) && (webhook === undefined || isWebhook(webhook)) && (form === undefined ? code !== undefined : isForm(form));
-  return sound ? filledAutomation({ name, enabled, triggers, form, description, webhook: webhook && emptied(webhook as Webhook), code }) : undefined;
+  const sound = typeof name === "string" && typeof enabled === "boolean" && isTriggers(triggers) && isText(description) && isText(code) && (webhook === undefined || isWebhook(webhook)) && isConditions(conditions) && (actions === undefined ? code !== undefined : isActions(actions));
+  return sound ? filledAutomation({ name, enabled, triggers, match, conditions, actions, description, webhook: webhook && emptied(webhook as Webhook), code }) : undefined;
 }
 
 export type ChangedParts = Record<"name" | "enabled" | "triggers" | "conditions" | "actions" | "description" | "url" | "headers" | "code", boolean>;
 
 /** `rows`: the headers of `now` where they were edited. */
 export function changedParts(now: Automation, from: Automation, rows?: HeaderRow[]): ChangedParts {
-  const [a, b] = [trimmedForm(now.form ?? {}), trimmedForm(from.form ?? {})];
+  const [a, b] = [trimmedForm(now), trimmedForm(from)];
   return {
     name: now.name !== from.name,
     enabled: (now.enabled ?? true) !== (from.enabled ?? true),
     triggers: !same(now.triggers, from.triggers),
     conditions: !same([a.match, a.conditions], [b.match, b.conditions]),
-    actions: !same([a.add, a.add_facts, a.remove, a.cleanup_mark, a.webhook], [b.add, b.add_facts, b.remove, b.cleanup_mark, b.webhook]),
+    actions: !same(a.actions, b.actions),
     description: (now.description ?? "") !== (from.description ?? ""),
     url: (now.webhook?.url ?? "") !== (from.webhook?.url ?? ""),
     headers: !same(rows ?? headerRows(now.webhook), headerRows(from.webhook)),
@@ -295,8 +309,8 @@ export const countChanged = (changed: ChangedParts) => Object.values(changed).fi
 
 /** What the actions of one event come to. */
 export const outcomeOf = (actions: Action[]) => ({
-  add: actions.flatMap((one) => (one.action === "tag_add" ? [one.tag] : [])),
-  remove: actions.flatMap((one) => (one.action === "tag_remove" ? [one.tag] : [])),
+  tag_add: actions.flatMap((one) => (one.action === "tag_add" ? [one.tag] : [])),
+  tag_remove: actions.flatMap((one) => (one.action === "tag_remove" ? [one.tag] : [])),
   too_long: actions.flatMap((one) => (one.action === "tag_too_long" ? [one.tag] : [])),
   cleanup_mark: actions.some((one) => one.action === "cleanup_mark"),
   webhook: actions.flatMap((one): WebhookRequest[] => (one.action === "webhook_send" ? [one.request] : [])).at(0),

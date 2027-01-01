@@ -357,9 +357,14 @@ mod tests {
     }
 
     /// Saves an Automation on `title.metadata_refreshed` under `id`.
-    fn saved(connection: &Connection, id: &str, form: serde_json::Value) {
-        let item =
-            serde_json::json!({"name": id, "triggers": ["title.metadata_refreshed"], "form": form});
+    fn saved(
+        connection: &Connection,
+        id: &str,
+        conditions: serde_json::Value,
+        actions: serde_json::Value,
+    ) {
+        let item = serde_json::json!({"name": id, "triggers": ["title.metadata_refreshed"],
+            "conditions": conditions, "actions": actions});
         let one = serde_json::from_value(item).unwrap();
         crate::testing::save_automation(
             connection,
@@ -371,8 +376,12 @@ mod tests {
 
     fn tags_friends(connection: &Connection) {
         let condition = serde_json::json!({"fact": "list", "test": "is", "values": ["friends"]});
-        let form = serde_json::json!({"add": ["friends"], "conditions": [condition]});
-        saved(connection, "friends", form);
+        saved(
+            connection,
+            "friends",
+            serde_json::json!([condition]),
+            serde_json::json!({"tag_add": ["friends"]}),
+        );
     }
 
     /// An Automation on a List tags a Title asked for from it, one had before that is found on it, and
@@ -629,9 +638,8 @@ mod tests {
                 for name in ["one", "two"] {
                     let one = serde_json::from_value(serde_json::json!({
                         "name": name, "triggers": ["title.requested"],
-                        "form": {"webhook": true, "conditions": [
-                            {"fact": "tag", "test": "is", "values": ["movie-night"]},
-                        ]},
+                        "conditions": [{"fact": "tag", "test": "is", "values": ["movie-night"]}],
+                        "actions": {"webhook_send": true},
                         "webhook": {"url": "https://one.example/"},
                     }));
                     let id = bowerbird_core::id::AutomationId::new(name);
@@ -792,7 +800,8 @@ mod tests {
         use bowerbird_core::{Tag, TagOrigin};
         let trigger = Trigger::TitleRequested;
         let bus = EventBus::default();
-        saved(c, "genre", serde_json::json!({"add_facts": ["genre"]}));
+        let actions = serde_json::json!({"tag_add_facts": ["genre"]});
+        saved(c, "genre", serde_json::json!([]), actions);
         let add = |c: &mut Connection, name: &str, tmdb_id| {
             let input = NewWant {
                 year: Some(1999),
@@ -871,7 +880,7 @@ mod tests {
         let bus = EventBus::default();
         let one = serde_json::from_value(serde_json::json!({
             "name": "Tell", "triggers": ["title.identified", "title.metadata_refreshed"],
-            "form": {"webhook": true}, "webhook": {"url": "https://one.example/"},
+            "actions": {"webhook_send": true}, "webhook": {"url": "https://one.example/"},
         }));
         let id = bowerbird_core::id::AutomationId::new("one");
         crate::testing::save_automation(c, &id, &one.unwrap()).unwrap();
@@ -949,9 +958,8 @@ mod tests {
             .call_at_start(|c| {
                 let one = serde_json::from_value(serde_json::json!({
                     "name": "Kids", "triggers": ["title.requested"],
-                    "form": {"add": ["kids"], "conditions": [
-                        {"fact": "year", "test": "is", "values": ["1999"]},
-                    ]},
+                    "conditions": [{"fact": "year", "test": "is", "values": ["1999"]}],
+                    "actions": {"tag_add": ["kids"]},
                 }));
                 let id = bowerbird_core::id::AutomationId::new("one");
                 crate::testing::save_automation(c, &id, &one.unwrap()).unwrap();

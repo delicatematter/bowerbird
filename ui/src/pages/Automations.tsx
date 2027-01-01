@@ -247,8 +247,8 @@ const TriggerWords = ({ trigger }: { trigger: Trigger }) => (
 
 /** If and Then in words, or Code; with its description in If. */
 function Does({ automation }: { automation: Automation }) {
-  const { description, form } = automation;
-  if (!form || opensIn(automation) === "code") {
+  const { description } = automation;
+  if (opensIn(automation) === "code") {
     return (
       <td colSpan={2} data-label="If">
         <span className="media-line">
@@ -258,7 +258,7 @@ function Does({ automation }: { automation: Automation }) {
       </td>
     );
   }
-  const rule = trimmedForm(form);
+  const { actions, ...rule } = trimmedForm(automation);
   return (
     <>
       <td data-label="If">
@@ -266,7 +266,7 @@ function Does({ automation }: { automation: Automation }) {
         {description && <span className="cell-note">{description}</span>}
       </td>
       <td data-label="Then">
-        <RuleThen rule={rule} webhook={form.webhook && <span className="tone-info">{ACTIONS.webhook}</span>} />
+        <RuleThen rule={actions ?? {}} webhook={actions?.webhook_send && <span className="tone-info">{ACTIONS.webhook_send}</span>} />
       </td>
     </>
   );
@@ -274,7 +274,7 @@ function Does({ automation }: { automation: Automation }) {
 
 type Did = Omit<ReturnType<typeof outcomeOf>, "webhook">;
 
-export const isNothing = ({ add, remove, too_long, cleanup_mark }: Did) => add.length + remove.length + too_long.length === 0 && !cleanup_mark;
+export const isNothing = ({ tag_add, tag_remove, too_long, cleanup_mark }: Did) => tag_add.length + tag_remove.length + too_long.length === 0 && !cleanup_mark;
 
 /** What an event's actions come to: "Add Tag kids", "Nothing". */
 export function Outcome({ outcome }: { outcome: Did }) {

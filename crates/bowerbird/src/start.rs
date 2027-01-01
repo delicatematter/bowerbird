@@ -8,11 +8,11 @@ use std::path::Path;
 use bowerbird_automations::Automation;
 use bowerbird_core::id::{AdapterId, IndexerId, ProfileId};
 use bowerbird_core::store::{Store, StoreError, event_log};
-use bowerbird_core::{ConfigKind, Library, Profile, WarningItem};
+use bowerbird_core::{Library, Profile, WarningItem};
 use bowerbird_indexers::{Adapter, Tracker};
 use bowerbird_lists::List;
 use bowerbird_settings::config::{
-    Config, ConfigFiles, FailedItem, FileError, FileProblem, KindFile, Upgrade,
+    Config, ConfigFiles, FailedItem, FileError, FileProblem, KindFile, REQUIRED, Upgrade,
 };
 use bowerbird_settings::{Field, Origin, Settings, SettingsError};
 use bowerbird_wants::warning::{self, AboutItem};
@@ -25,17 +25,15 @@ pub(crate) const DATABASE: &str = "bowerbird.db";
 
 /// Every config file, as the one in `state` this Bowerbird reads and writes.
 pub(crate) fn config_files(state: &Path) -> ConfigFiles {
-    let profiles =
-        KindFile::of::<Profile>(bowerbird_profiles::PATCHES, bowerbird_profiles::SHIPPED);
-    config_files_with(state, profiles)
+    ConfigFiles::new(state.join("config"), kind_files())
 }
 
-fn config_files_with(state: &Path, profiles: KindFile) -> ConfigFiles {
+fn kind_files() -> Vec<KindFile> {
     let new = json!({"server": {"mode": "shadow"}});
-    let files = vec![
+    vec![
         KindFile::settings(&[], new),
         KindFile::of::<Library>(&[], &[]),
-        profiles,
+        KindFile::of::<Profile>(bowerbird_profiles::PATCHES, bowerbird_profiles::SHIPPED),
         KindFile::of::<Adapter>(bowerbird_indexers::PATCHES, bowerbird_indexers::SHIPPED),
         KindFile::of::<Automation>(
             bowerbird_automations::PATCHES,
@@ -45,8 +43,7 @@ fn config_files_with(state: &Path, profiles: KindFile) -> ConfigFiles {
         KindFile::of::<List>(&[], &[]),
         KindFile::of::<bowerbird::events::PlexServer>(&[], &[]),
         KindFile::of::<bowerbird::events::JellyfinSink>(&[], &[]),
-    ];
-    ConfigFiles::new(state.join("config"), files)
+    ]
 }
 
 /// Writes the files of a new install. Before the database is made, so a start that ends between
@@ -61,7 +58,7 @@ pub(crate) fn write_new(state: &Path, files: &ConfigFiles) -> anyhow::Result<()>
 /// What a start found, for [`START_CHECKS`].
 struct Sources<'a> {
     files: &'a [FileError],
-    settings: &'a [SettingsError],
+    settings: Vec<&'a SettingsError>,
     /// Every item that fails its own check.
     failed: &'a [FailedItem],
     /// Loaded or not. `None` when the file cannot be read, as for `adapters`.
@@ -86,8 +83,7 @@ impl StartError {
 const START_CHECKS: &[fn(&Sources<'_>) -> Vec<StartError>] = &[
     files_are_readable,
     settings_are_valid,
-    library_is_valid,
-    profiles_are_valid,
+    required_items_are_valid,
     titles_have_a_profile,
     trackers_have_an_adapter,
 ];
@@ -99,7 +95,7 @@ fn files_are_readable(from: &Sources<'_>) -> Vec<StartError> {
 
 fn settings_are_valid(from: &Sources<'_>) -> Vec<StartError> {
     let unread = (from.files.iter()).any(|error| error.name == "settings");
-    let in_file = |error: &&SettingsError| {
+    let in_file = |error: &SettingsError| {
         matches!(
             error,
             SettingsError::File(_)
@@ -115,16 +111,20 @@ fn settings_are_valid(from: &Sources<'_>) -> Vec<StartError> {
         .collect()
 }
 
-fn library_is_valid(from: &Sources<'_>) -> Vec<StartError> {
-    failed(from, Library::KEY, |_, error| {
-        StartError::new("library.yaml", error)
-    })
-}
-
-fn profiles_are_valid(from: &Sources<'_>) -> Vec<StartError> {
-    failed(from, Profile::KEY, |id, error| {
-        StartError::new("profiles.yaml", format!("{id}: {error}"))
-    })
+/// Any other item is off.
+fn required_items_are_valid(from: &Sources<'_>) -> Vec<StartError> {
+    (from.failed.iter())
+        .filter(|item| REQUIRED.iter().any(|(file, _)| *file == item.file))
+        .flat_map(|item| item.errors.iter().map(move |error| (item, error)))
+        .map(|(item, error)| {
+            let error = config_warnings::says(error);
+            let line = match item.id.as_str() {
+                id if id == item.kind => error, // The one item there is.
+                id => format!("{id}: {error}"),
+            };
+            StartError::new(&format!("{}.yaml", item.file), line)
+        })
+        .collect()
 }
 
 fn titles_have_a_profile(from: &Sources<'_>) -> Vec<StartError> {
@@ -160,19 +160,6 @@ fn trackers_have_an_adapter(from: &Sources<'_>) -> Vec<StartError> {
         .collect()
 }
 
-/// A line for each check the items of `kind` fail.
-fn failed(
-    from: &Sources<'_>,
-    kind: &str,
-    line: impl Fn(&str, String) -> StartError,
-) -> Vec<StartError> {
-    (from.failed.iter())
-        .filter(|item| item.kind == kind)
-        .flat_map(|item| item.errors.iter().map(|error| (&item.id, error)))
-        .map(|(id, error)| line(id, config_warnings::says(error)))
-        .collect()
-}
-
 /// The config of a start that no check refuses, before anything is written.
 pub(crate) struct Checked {
     upgrades: Vec<Upgrade>,
@@ -186,11 +173,13 @@ pub(crate) fn check(
     settings: &Settings,
     store: &Store,
 ) -> anyhow::Result<Checked> {
+    config.hold_back_what_breaks();
     let (upgrades, files) = config.files().upgrades();
     let off = config.failed();
+    let unknown = settings.unknown_in_file();
     let from = Sources {
         files: &files,
-        settings: settings.errors(),
+        settings: settings.errors().iter().chain(&unknown).collect(),
         failed: &off,
         profiles: config.ids_on_disk::<Profile>().ok(),
         adapters: config.ids_on_disk::<Adapter>().ok(),
@@ -204,7 +193,7 @@ pub(crate) fn check(
     if lines.is_empty() {
         return Ok(Checked { upgrades, off });
     }
-    let missing = |error: &FileError| matches!(error.problem, FileProblem::Missing);
+    let missing = |error: &FileError| matches!(error.problem, FileProblem::Missing(_));
     if files.iter().any(missing) {
         let fix = "Check that the config folder is mounted, or put the files back";
         lines.push(fix.to_owned());
@@ -280,10 +269,7 @@ impl Checked {
 
     /// Writes each file an update changed. Blocks on file I/O.
     pub(crate) fn write_files(&self, files: &ConfigFiles) -> Result<(), FileError> {
-        for upgrade in self.upgrades.iter().filter(|upgrade| upgrade.changes()) {
-            files.write(upgrade.name, &upgrade.after)?;
-        }
-        Ok(())
+        files.write_all(&self.upgrades)
     }
 }
 
@@ -303,8 +289,12 @@ mod tests {
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt as _;
 
-    use bowerbird_settings::config::ConfigPatch;
-    use bowerbird_settings::testing::{read_item, remove_item, write_item};
+    use bowerbird_core::id::UserId;
+    use bowerbird_core::{CallContext, Caller};
+    use bowerbird_settings::config::{Changed, ConfigPatch, Migrate, move_key};
+    use bowerbird_settings::testing::{
+        read_item, remove_item, sample, sample_releases, write_item,
+    };
     use serde_json::{Value, json};
 
     use super::*;
@@ -318,15 +308,45 @@ mod tests {
         crate::try_app_in(dir, SourceConstants::default())
     }
 
-    /// A start of a Bowerbird that ships `profile` as [`PROFILE`] after `patches`.
+    /// Today's config files in `folder` itself.
+    fn config_files_in(folder: &Path) -> ConfigFiles {
+        ConfigFiles::new(folder.to_owned(), kind_files())
+    }
+
+    /// The config files of a made-up release that has `file` in place of today's.
+    fn files_with(dir: &Path, file: KindFile) -> ConfigFiles {
+        let mut files = kind_files();
+        files.retain(|other| other.name() != file.name());
+        files.push(file);
+        ConfigFiles::new(dir.join("state/config"), files)
+    }
+
+    fn start_with(dir: &Path, file: KindFile) -> anyhow::Result<App> {
+        crate::try_app_on(dir, files_with(dir, file), SourceConstants::default())
+    }
+
+    /// A start of a Bowerbird that ships `levels` in [`PROFILE`] after `patches`.
     fn start_shipping(
         dir: &Path,
         patches: &'static [ConfigPatch],
-        profile: &str,
+        levels: &str,
     ) -> anyhow::Result<App> {
-        let profiles = KindFile::of::<Profile>(patches, &[(PROFILE, profile)]);
-        let files = config_files_with(&dir.join("state"), profiles);
-        crate::try_app_on(dir, files, SourceConstants::default())
+        let item = format!("levels: {levels}");
+        start_with(dir, KindFile::of::<Profile>(patches, &[(PROFILE, &item)]))
+    }
+
+    /// An install whose config folder is a copy of `folder`.
+    fn install_of(folder: &Path) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let config = dir.path().join("state/config");
+        std::fs::create_dir_all(&config).expect("the config folder");
+        for file in std::fs::read_dir(folder).expect("a sample") {
+            let file = file.expect("a file");
+            std::fs::copy(file.path(), config.join(file.file_name())).expect("copied");
+        }
+        // Else it is a new install.
+        std::fs::write(dir.path().join("state").join(DATABASE), "").expect("a database");
+        dir
     }
 
     /// An install with one title on [`PROFILE`].
@@ -388,10 +408,13 @@ mod tests {
     #[tokio::test]
     async fn each_fault_refuses_a_start_which_writes_nothing() {
         type Break = fn(&Path);
-        let cases: [(Break, &[&str]); 7] = [
+        let cases: [(Break, &[&str]); 10] = [
             (
                 |dir| std::fs::remove_file(dir.join("state/config/library.yaml")).expect("removed"),
-                &["config/library.yaml: missing", HINT],
+                &[
+                    "config/library.yaml: missing. Without it, Bowerbird does not know where",
+                    HINT,
+                ],
             ),
             (
                 |dir| {
@@ -434,6 +457,28 @@ mod tests {
                 },
                 &["config/trackers.yaml: btn: no adapter named btnn"],
             ),
+            (
+                |dir| write_settings(dir, "server: {mode: active, lisen: x}"),
+                &["config/settings.yaml: server.lisen: unknown key, did you mean `server.listen`?"],
+            ),
+            (
+                |dir| {
+                    let library = "{media_paths: [{id: films, path: /films, filsm: true}]}";
+                    write_item(&dir.join("state"), "library", "library", library);
+                },
+                &["config/library.yaml: media_paths.films.filsm: unknown key, did you mean"],
+            ),
+            (
+                |dir| {
+                    write_item(
+                        &dir.join("state"),
+                        "profiles",
+                        "any",
+                        "{levels: [], old: 1}",
+                    )
+                },
+                &["config/profiles.yaml: any: old: unknown key"],
+            ),
         ];
         let refused = async |breaks: &[Break], wanted: &[&str]| {
             let dir = install().await;
@@ -441,7 +486,10 @@ mod tests {
                 broken(dir.path());
             }
             let before = texts(dir.path());
-            let error = start(dir.path()).err().expect("refused").to_string();
+            let error = start(dir.path())
+                .err()
+                .unwrap_or_else(|| panic!("{wanted:?}"));
+            let error = error.to_string();
             let lines: Vec<&str> = error.split("\n       ").collect();
             assert_eq!(lines.len(), wanted.len(), "{error}");
             for (line, wanted) in lines.iter().zip(wanted) {
@@ -467,9 +515,51 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_missing_file_bowerbird_can_run_without_is_made_new() {
+        let dir = install().await;
+        let state = dir.path().join("state");
+        let file = |name: &str| state.join("config").join(name);
+        let new = texts(dir.path());
+        write_item(&state, "lists", "gone", "{name: Gone}");
+        let lost = [
+            "adapters.yaml",
+            "automations.yaml",
+            "lists.yaml",
+            "trackers.yaml",
+        ];
+        for name in lost {
+            std::fs::remove_file(file(name)).expect("removed");
+        }
+        let app = start(dir.path()).expect("started");
+        assert_eq!(texts(dir.path()), new);
+        assert_eq!(warnings(&app).await, Vec::<Value>::new());
+        let updates = updates(&app).await;
+        let mut named: Vec<&str> = (updates.iter())
+            .map(|event| {
+                let notes = json!(["The file was missing and was created"]);
+                assert_eq!(event["update"]["notes"], notes);
+                event["update"]["file"].as_str().expect("a file")
+            })
+            .collect();
+        named.sort_unstable();
+        assert_eq!(named, lost);
+
+        drop(app);
+
+        // Every check runs after it.
+        let tracker = "{adapter: mine, url: 'https://a.example/'}";
+        write_item(&state, "trackers", "site", tracker);
+        std::fs::remove_file(file("adapters.yaml")).expect("removed");
+        let error = start(dir.path()).err().expect("refused").to_string();
+        let wanted = "config/trackers.yaml: site: no adapter named mine";
+        assert!(error.starts_with(wanted), "{error}");
+        assert!(!file("adapters.yaml").exists());
+    }
+
+    #[tokio::test]
     async fn config_that_lacks_something_starts_without_a_warning() {
         type Write = fn(&Path);
-        let cases: [(&str, Write); 4] = [
+        let cases: [(&str, Write); 3] = [
             ("no media path", |dir| {
                 write_item(&dir.join("state"), "library", "library", "media_paths: []");
             }),
@@ -484,10 +574,6 @@ mod tests {
                     write_item(&dir.join("state"), "jellyfin_sinks", "home", server);
                 },
             ),
-            ("a key no item has", |dir| {
-                let profile = "{levels: [], from_a_newer_one: 1}";
-                write_item(&dir.join("state"), "profiles", "mine", profile);
-            }),
         ];
         for (name, edit) in cases {
             let dir = install().await;
@@ -521,46 +607,286 @@ mod tests {
         drop(app);
 
         remove_item(&state, "trackers", "site");
+        let automation = "{name: Mine, triggers: [title.placed], conditions: [{fact: kind, test: is, values: [film], not: true}], actions: {tag_add: [mine]}}";
+        write_item(&state, "automations", "mine", automation);
+        let app = start(dir.path()).expect("started");
+        let open = warnings(&app).await;
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0]["reason"], "conditions.0.not: unknown key");
+        drop(app);
+
+        remove_item(&state, "automations", "mine");
         let app = start(dir.path()).expect("started");
         assert_eq!(warnings(&app).await, Vec::<Value>::new());
     }
 
-    const LEVELS: [&str; 3] = ["20GB/h", "23GB/h", "25GB/h"];
+    /// The levels of [`PROFILE`] as the samples and two made-up releases after them ship them.
+    const LEVELS: [&str; 3] = [
+        "[{resolution: 2160p, min: 3GB/h, max: 23GB/h, target: 9GB/h, prefer_hdr: true}, {resolution: 1080p, min: 800MB/h, max: 30GB/h, target: 20GB/h}]",
+        "[{resolution: 2160p, max: 25GB/h}]",
+        "[{resolution: 2160p, max: 27GB/h}]",
+    ];
+    const MAX: [&str; 3] = ["23GB/h", "25GB/h", "27GB/h"];
 
-    /// [`PROFILE`] as version 1, 2 or 3 ships it.
-    const V1: &str = "levels: [{resolution: 2160p, max: 20GB/h}]";
-    const V2: &str = "levels: [{resolution: 2160p, max: 23GB/h}]";
-    const V3: &str = "levels: [{resolution: 2160p, max: 25GB/h}]";
+    const fn field(
+        item: &'static str,
+        field: &'static str,
+        from: &'static str,
+        to: &'static str,
+    ) -> Changed {
+        Changed::Field {
+            item,
+            field,
+            from,
+            to,
+        }
+    }
+
     static PATCHES: [ConfigPatch; 2] = [
         ConfigPatch {
             note: "Larger 2160p films pass",
-            before: &[(PROFILE, V1)],
-            shape: None,
+            changed: &[field(PROFILE, "levels", LEVELS[0], LEVELS[1])],
+            migrate: None,
         },
         ConfigPatch {
             note: "Larger ones still",
-            before: &[(PROFILE, V2)],
-            shape: None,
+            changed: &[field(PROFILE, "levels", LEVELS[1], LEVELS[2])],
+            migrate: None,
         },
     ];
+
+    const fn migrating(migrate: Migrate) -> [ConfigPatch; 1] {
+        [ConfigPatch {
+            note: "",
+            changed: &[],
+            migrate: Some(migrate),
+        }]
+    }
+
+    /// Else an update leaves a new install and an old one with different values.
+    #[test]
+    fn the_last_value_of_every_patched_field_is_what_ships() {
+        config_files(Path::new("")).assert_shipped();
+    }
+
+    /// Each value in the samples that a release replaces or drops.
+    const REPLACED: [&str; 0] = [];
+
+    /// Every item by its kind and id, as its file has it.
+    fn items_in(files: &ConfigFiles) -> BTreeMap<(&'static str, String), Value> {
+        let (read, errors) = files.upgrades();
+        assert!(errors.is_empty(), "{errors:?}");
+        (read.into_iter())
+            .flat_map(|file| {
+                (file.before.into_iter()).map(move |(id, item)| ((file.kind, id), item))
+            })
+            .collect()
+    }
+
+    /// Each text, number and switch in `value`.
+    fn values_in(value: &Value) -> Vec<String> {
+        match value {
+            Value::Object(keys) => keys.values().flat_map(values_in).collect(),
+            Value::Array(items) => items.iter().flat_map(values_in).collect(),
+            Value::String(text) => vec![text.clone()],
+            value => vec![value.to_string()],
+        }
+    }
+
+    /// Those of `values` that `other` lacks.
+    fn without(mut values: Vec<String>, other: Option<&Value>) -> Vec<String> {
+        for found in other.map(values_in).unwrap_or_default() {
+            if let Some(at) = values.iter().position(|value| *value == found) {
+                values.swap_remove(at);
+            }
+        }
+        values
+    }
+
+    /// The keys of `fields`, and of those under them, that none of `items` sets.
+    fn unset(whose: &str, fields: &Value, items: &[&Value]) -> Vec<String> {
+        let mut missing = Vec::new();
+        for field in fields.as_array().expect("fields") {
+            let key = field["key"].as_str().expect("a key");
+            let at = format!("/{}", key.replace('.', "/"));
+            let set: Vec<&Value> = match key {
+                "*" => continue, // Its adapter names them.
+                "" => items.to_vec(),
+                _ => items.iter().filter_map(|item| item.pointer(&at)).collect(),
+            };
+            let whose = format!("{whose} {key}");
+            if set.is_empty() {
+                missing.push(whose);
+                continue;
+            }
+            missing.extend(unset(&whose, &field["fields"], items));
+            if field["item"].is_object() {
+                let inner = set.iter().flat_map(|set| match set {
+                    Value::Object(values) => values.values().collect(),
+                    Value::Array(values) => values.iter().collect(),
+                    _ => Vec::new(),
+                });
+                let item = json!([field["item"]]);
+                missing.extend(unset(&whose, &item, &inner.collect::<Vec<_>>()));
+            }
+        }
+        missing
+    }
+
+    /// Starts on each sample of each release with the `files` of a later one, then again with the
+    /// version of each file set back. Answers each refused start, item that is off, value of the
+    /// person that is gone, item that the second start changes, key that no sample sets and item
+    /// of an install nobody edited that is not as shipped.
+    async fn faults_on_the_samples(files: fn(&Path) -> ConfigFiles) -> Vec<String> {
+        let (mut faults, mut all, mut fields) = (Vec::new(), Vec::new(), json!({}));
+        let folders = |folder: &Path| {
+            let folders = std::fs::read_dir(folder).expect("a folder");
+            let mut folders: Vec<_> = folders.map(|one| one.expect("one").path()).collect();
+            folders.sort();
+            folders
+        };
+        let new_install = tempfile::tempdir().expect("temp dir");
+        let ships = files(new_install.path());
+        ships.write_missing().expect("written");
+        for release in folders(&sample_releases()) {
+            let unedited = items_in(&config_files_in(&release.join("new-install")));
+            for folder in folders(&release) {
+                let name = folder.file_name().unwrap_or_default().to_string_lossy();
+                let dir = install_of(&folder);
+                let files = files(dir.path());
+                let before = items_in(&files);
+                let mut started = Vec::new();
+                for _ in 0..2 {
+                    let sources = SourceConstants::default();
+                    let app = match crate::try_app_on(dir.path(), files.clone(), sources) {
+                        Ok(app) => app,
+                        Err(error) => {
+                            faults.push(format!("{name}: {error}"));
+                            break;
+                        }
+                    };
+                    let open = warnings(&app).await.into_iter();
+                    let off = open.filter(|open| open["kind"] == "item_off");
+                    faults.extend(off.map(|open| format!("{name}: {}", open["message"])));
+                    started.push(items_in(&files));
+                    fields = call(&app, "config_schema", json!({})).await["fields"].take();
+                    fields["settings"] =
+                        call(&app, "settings_get", json!({})).await["fields"].take();
+                    for file in files.names() {
+                        let path = files.path(file);
+                        let text = std::fs::read_to_string(&path).expect("text");
+                        let lines = text.lines().filter(|line| !line.starts_with("version:"));
+                        std::fs::write(path, lines.collect::<Vec<_>>().join("\n"))
+                            .expect("written");
+                    }
+                }
+                let [first, second] = &started[..] else {
+                    continue;
+                };
+                for ((kind, id), item) in first {
+                    let key = &(*kind, id.clone());
+                    if second.get(key) != Some(item) {
+                        faults.push(format!("{name}: {kind} {id} is another the second time"));
+                    }
+                    let theirs = before.get(key).map(values_in).unwrap_or_default();
+                    let theirs = without(theirs, unedited.get(key));
+                    let gone = without(theirs, Some(item)).into_iter();
+                    let gone = gone.filter(|value| !REPLACED.contains(&value.as_str()));
+                    faults.extend(gone.map(|value| format!("{name}: {kind} {id} lost {value}")));
+                }
+                if name == "new-install" {
+                    let others = items_in(&ships).into_iter();
+                    let others = others.filter(|(key, item)| first.get(key) != Some(item));
+                    faults.extend(
+                        others.map(|((kind, id), _)| {
+                            format!("{name}: {kind} {id} is not as shipped")
+                        }),
+                    );
+                }
+                all.extend(started.swap_remove(0));
+            }
+        }
+        for (kind, fields) in fields.as_object().expect("fields by kind") {
+            let items = all.iter().filter(|((of, _), _)| of == kind);
+            let items: Vec<&Value> = items.map(|(_, item)| item).collect();
+            let missing = unset(kind, fields, &items).into_iter();
+            faults.extend(missing.map(|key| format!("no sample sets {key}")));
+        }
+        faults
+    }
+
+    #[tokio::test]
+    async fn every_older_config_starts_and_keeps_what_the_person_set() {
+        let files = |dir: &Path| config_files(&dir.join("state"));
+        assert_eq!(faults_on_the_samples(files).await, Vec::<String>::new());
+    }
+
+    #[tokio::test]
+    async fn a_patch_that_breaks_a_config_is_found() {
+        fn settings(patches: &'static [ConfigPatch]) -> KindFile {
+            KindFile::settings(patches, json!({"server": {"mode": "shadow"}}))
+        }
+        // Drops a value.
+        static LOSES: [ConfigPatch; 1] = migrating(|settings| {
+            settings.remove("http");
+            Ok(())
+        });
+        let found = faults_on_the_samples(|dir| files_with(dir, settings(&LOSES))).await;
+        let want = [
+            "by-hand: settings settings lost 90s",
+            "full: settings settings lost 45s",
+            "no sample sets settings http",
+        ];
+        assert_eq!(found, want);
+
+        // Makes another value every time.
+        static REPEATS: [ConfigPatch; 1] = migrating(|settings| {
+            let scoring = settings.get_mut("scoring").and_then(Value::as_object_mut);
+            if let Some(hdr) = scoring.and_then(|scoring| scoring.get_mut("hdr")) {
+                *hdr = json!(hdr.as_i64().unwrap_or_default() * 10);
+            }
+            Ok(())
+        });
+        let found = faults_on_the_samples(|dir| files_with(dir, settings(&REPEATS))).await;
+        let want = [
+            "full: settings settings is another the second time",
+            "full: settings settings lost 110",
+            "tuned: settings settings is another the second time",
+            "tuned: settings settings lost 50",
+        ];
+        assert_eq!(found, want);
+
+        // Leaves settings that no start takes.
+        static REFUSED: [ConfigPatch; 1] = migrating(|settings| {
+            if let Some(server) = settings.get_mut("server").and_then(Value::as_object_mut) {
+                server.remove("mode");
+            }
+            Ok(())
+        });
+        let found = faults_on_the_samples(|dir| files_with(dir, settings(&REFUSED))).await;
+        assert!(found[0].contains("server.mode: missing"), "{found:?}");
+
+        // A shipped file edited with no patch.
+        let found = faults_on_the_samples(|dir| {
+            let mut shipped = bowerbird_profiles::SHIPPED.to_vec();
+            shipped[0].1 = "levels: [{resolution: 2160p}]";
+            files_with(dir, KindFile::of::<Profile>(&[], &shipped))
+        });
+        let id = bowerbird_profiles::SHIPPED[0].0;
+        let want = format!("new-install: profile {id} is not as shipped");
+        assert_eq!(found.await, [want]);
+    }
 
     fn max(dir: &Path) -> Value {
         let item = read_item(&dir.join("state"), "profiles", PROFILE).expect("the profile");
         item["levels"][0]["max"].clone()
     }
 
-    /// An install on version 1 whose person has `profile`.
-    async fn on_version_1(profile: &str) -> tempfile::TempDir {
-        let dir = install().await;
-        write_item(&dir.path().join("state"), "profiles", PROFILE, profile);
-        dir
-    }
-
     #[tokio::test]
     async fn an_update_is_in_activity_with_its_notes_and_diff() {
-        let dir = on_version_1(V1).await;
-        let app = start_shipping(dir.path(), &PATCHES, V3).expect("started");
-        assert_eq!(max(dir.path()), LEVELS[2]);
+        let dir = install_of(&sample("new-install"));
+        let app = start_shipping(dir.path(), &PATCHES, LEVELS[2]).expect("started");
+        assert_eq!(max(dir.path()), MAX[2]);
         let events = updates(&app).await;
         assert_eq!(events.len(), 1, "{events:?}");
         let update = json!({"file": "profiles.yaml", "from": 1, "to": 3, "held_back": [],
@@ -569,21 +895,21 @@ mod tests {
         let by = events[0]["by"].as_str().expect("by");
         assert!(by.starts_with("Bowerbird "), "{by}");
         let change = &events[0]["changes"][0]["values"][0];
-        assert_eq!(change["from"][0]["max"], LEVELS[0], "{change}");
-        assert_eq!(change["to"][0]["max"], LEVELS[2], "{change}");
+        assert_eq!(change["from"][0]["max"], MAX[0], "{change}");
+        assert_eq!(change["to"][0]["max"], MAX[2], "{change}");
         assert_eq!(warnings(&app).await, Vec::<Value>::new());
         drop(app);
-        let app = start_shipping(dir.path(), &PATCHES, V3).expect("started");
+        let app = start_shipping(dir.path(), &PATCHES, LEVELS[2]).expect("started");
         assert_eq!(updates(&app).await.len(), 1, "one event for one update");
     }
 
     #[tokio::test]
     async fn a_conflict_keeps_yours_until_ours_is_picked_and_each_update_asks_again() {
-        const MINE: &str = "{description: Mine, levels: [{resolution: 2160p, max: 21GB/h}]}";
+        const MINE: &str = "18GB/h";
         for answer in ["yours", "ours"] {
-            let dir = on_version_1(MINE).await;
-            let app = start_shipping(dir.path(), &PATCHES[..1], V2).expect("started");
-            assert_eq!(max(dir.path()), "21GB/h", "{answer}");
+            let dir = install_of(&sample("tuned"));
+            let app = start_shipping(dir.path(), &PATCHES[..1], LEVELS[1]).expect("started");
+            assert_eq!(max(dir.path()), MINE, "{answer}");
             let open = warnings(&app).await;
             assert_eq!(open.len(), 1, "{open:?}");
             assert_eq!(open[0]["kind"], "update_conflict");
@@ -595,44 +921,166 @@ mod tests {
                 "field": "levels", "warning_id": id});
             assert_eq!(*held, json!([field]));
             call(&app, "warning_dismiss", json!({})).await;
-            assert!(warnings(&app).await[0]["dismissed"].is_null());
             let shown = call(&app, "warning_get", json!({"warning_id": id})).await;
-            assert_eq!(shown["yours"][0]["max"], "21GB/h", "{shown}");
-            assert_eq!(shown["ours"][0]["max"], LEVELS[1], "{shown}");
+            assert_eq!(shown["yours"][0]["max"], MINE, "{shown}");
+            assert_eq!(shown["ours"][0]["max"], MAX[1], "{shown}");
 
             // Not picked: a restart asks once still.
             drop(app);
-            let app = start_shipping(dir.path(), &PATCHES[..1], V2).expect("started");
-            assert_eq!(warnings(&app).await.len(), 1, "{answer}");
+            let app = start_shipping(dir.path(), &PATCHES[..1], LEVELS[1]).expect("started");
+            let open = warnings(&app).await;
+            assert_eq!(open.len(), 1, "{answer}");
+            assert!(open[0]["dismissed"].is_object(), "{open:?}");
+            assert_eq!(max(dir.path()), MINE, "dismissed: yours stays");
 
             let pick = json!({"warning_id": id, "answer": answer});
             call(&app, "warning_answer", pick).await;
             assert_eq!(warnings(&app).await, Vec::<Value>::new(), "{answer}");
-            let kept = if answer == "ours" {
-                LEVELS[1]
-            } else {
-                "21GB/h"
-            };
+            let kept = if answer == "ours" { MAX[1] } else { MINE };
             assert_eq!(max(dir.path()), kept, "{answer}");
             let item = read_item(&dir.path().join("state"), "profiles", PROFILE).expect("there");
             assert_eq!(item["description"], "Mine", "the other edit stays");
             drop(app);
 
-            let app = start_shipping(dir.path(), &PATCHES, V3).expect("started");
+            let app = start_shipping(dir.path(), &PATCHES, LEVELS[2]).expect("started");
             let (now, asks) = if answer == "ours" {
-                (LEVELS[2], 0)
+                (MAX[2], 0)
             } else {
-                ("21GB/h", 1)
+                (MINE, 1)
             };
             assert_eq!(max(dir.path()), now, "{answer}");
             assert_eq!(warnings(&app).await.len(), asks, "{answer}");
         }
     }
 
+    /// BEHAVIORS 9.52: a value that would refuse the start is left to the person, and a save of it
+    /// is refused too. The other items are updated.
+    #[tokio::test]
+    async fn an_update_that_would_refuse_the_start_is_left_out() {
+        static WIDER: [ConfigPatch; 1] = [ConfigPatch {
+            note: "Wider",
+            changed: &[
+                field(PROFILE, "tolerance", "", "100%"),
+                field("any", "tolerance", "", "30%"),
+            ],
+            migrate: None,
+        }];
+        let dir = install_of(&sample("new-install"));
+        let shipped = [(PROFILE, "tolerance: 100%"), ("any", "tolerance: 30%")];
+        let file = KindFile::of::<Profile>(&WIDER, &shipped);
+        let app = start_with(dir.path(), file).expect("started");
+        let open = warnings(&app).await;
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0]["item"]["id"], PROFILE);
+        assert_eq!(open[0]["item"]["field"], "tolerance");
+        let any = read_item(&dir.path().join("state"), "profiles", "any").expect("there");
+        assert_eq!(any["tolerance"], "30%");
+        let pick = json!({"warning_id": open[0]["id"], "answer": "ours"});
+        let caller = Caller::User(UserId::generate());
+        let refused = (app.registry)
+            .call(CallContext { caller }, "warning_answer", pick)
+            .await
+            .expect_err("refused");
+        assert!(format!("{refused:?}").contains("under 100%"), "{refused:?}");
+        assert_eq!(warnings(&app).await.len(), 1);
+    }
+
+    /// The adapter passes its own check, and its tracker does not.
+    #[tokio::test]
+    async fn an_update_that_would_turn_another_item_off_is_left_out() {
+        static PIN: [ConfigPatch; 1] = [ConfigPatch {
+            note: "Needs a pin",
+            changed: &[field(
+                "rss-search",
+                "variables",
+                "",
+                "[{name: pin, label: Pin}]",
+            )],
+            migrate: None,
+        }];
+        let dir = install_of(&sample("own-script"));
+        let adapter = || read_item(&dir.path().join("state"), "adapters", "rss-search");
+        let was = adapter().expect("there");
+        let ours = [("rss-search", "variables: [{name: pin, label: Pin}]")];
+        let file = KindFile::of::<Adapter>(&PIN, &ours);
+        let open = warnings(&start_with(dir.path(), file).expect("started")).await;
+        assert_eq!(open.len(), 1, "{open:?}");
+        assert_eq!(open[0]["kind"], "update_conflict");
+        assert_eq!(open[0]["item"]["field"], "variables");
+        assert_eq!(adapter(), Some(was));
+    }
+
+    /// At every start. The rules are those of an item that fails its own check.
+    #[tokio::test]
+    async fn a_value_that_migrate_cannot_read_stays_and_refuses_the_start_or_turns_the_item_off() {
+        static UNREADABLE: [ConfigPatch; 1] = migrating(|item| {
+            for key in ["server", "levels", "film_points"] {
+                move_key(item, key, "other", |_| None)?;
+            }
+            Ok(())
+        });
+        let refused = [
+            (
+                KindFile::settings(&UNREADABLE, json!({})),
+                "config/settings.yaml: server: cannot read ",
+            ),
+            (
+                KindFile::of::<Profile>(&UNREADABLE, &[]),
+                "config/profiles.yaml: any: levels: cannot read ",
+            ),
+        ];
+        for (file, want) in refused {
+            let dir = install_of(&sample("own-script"));
+            let before = texts(dir.path());
+            let error = start_with(dir.path(), file).err().expect("refused");
+            assert!(error.to_string().contains(want), "{error}");
+            assert_eq!(texts(dir.path()), before, "{want}");
+        }
+
+        let dir = install_of(&sample("own-script"));
+        let tracker = || read_item(&dir.path().join("state"), "trackers", "lantern");
+        let was = tracker();
+        for _ in 0..2 {
+            let file = KindFile::of::<Tracker>(&UNREADABLE, &[]);
+            let open = warnings(&start_with(dir.path(), file).expect("started")).await;
+            assert_eq!(open.len(), 1, "{open:?}");
+            let message = open[0]["message"].as_str().expect("a message");
+            let want = "lantern is off: film_points: cannot read 20";
+            assert!(message.starts_with(want), "{message}");
+            assert_eq!(tracker(), was);
+        }
+    }
+
+    /// Put in by hand, or saved by an older Bowerbird. A start with nothing to migrate writes and
+    /// logs nothing.
+    #[tokio::test]
+    async fn an_item_in_an_older_format_is_migrated_in_a_file_of_the_newest_version() {
+        static RENAMED: [ConfigPatch; 1] = migrating(|tracker| {
+            move_key(tracker, "film_points", "show_points", |points| {
+                Some(points.clone())
+            })
+        });
+        let start =
+            |dir: &Path| start_with(dir, KindFile::of::<Tracker>(&RENAMED, &[])).expect("started");
+        let dir = install_of(&sample("own-script"));
+        let state = dir.path().join("state");
+        let old = read_item(&state, "trackers", "lantern").expect("there");
+        drop(start(dir.path()));
+        write_item(&state, "trackers", "pasted", &old.to_string());
+        let app = start(dir.path());
+        let pasted = read_item(&state, "trackers", "pasted").expect("there");
+        assert_eq!(pasted["show_points"], 20, "{pasted}");
+        assert_eq!(updates(&app).await.len(), 2);
+        drop(app);
+        let before = texts(dir.path());
+        assert_eq!(updates(&start(dir.path())).await.len(), 2);
+        assert_eq!(texts(dir.path()), before);
+    }
+
     /// The event is stored first, so this is a start that stops between the two as well.
     #[tokio::test]
     async fn a_file_that_cannot_be_written_ends_the_start_and_the_next_one_updates_it() {
-        let dir = on_version_1(V1).await;
+        let dir = install_of(&sample("new-install"));
         let folder = dir.path().join("state/config");
         let allow = |mode: u32| {
             let mode = std::fs::Permissions::from_mode(mode);
@@ -640,7 +1088,7 @@ mod tests {
         };
         allow(0o555);
         let before = texts(dir.path());
-        let error = start_shipping(dir.path(), &PATCHES, V3)
+        let error = start_shipping(dir.path(), &PATCHES, LEVELS[2])
             .err()
             .expect("refused");
         allow(0o755);
@@ -649,17 +1097,17 @@ mod tests {
         assert!(error.contains("ermission denied"), "{error}");
         assert_eq!(texts(dir.path()), before);
 
-        let app = start_shipping(dir.path(), &PATCHES, V3).expect("started");
-        assert_eq!(max(dir.path()), LEVELS[2]);
+        let app = start_shipping(dir.path(), &PATCHES, LEVELS[2]).expect("started");
+        assert_eq!(max(dir.path()), MAX[2]);
         assert_eq!(updates(&app).await.len(), 2, "both starts told of it");
     }
 
     #[tokio::test]
     async fn a_newer_file_starts_unchanged_with_a_warning_until_bowerbird_is_as_new() {
-        let dir = on_version_1(V1).await;
-        drop(start_shipping(dir.path(), &PATCHES, V3).expect("started"));
+        let dir = install_of(&sample("new-install"));
+        drop(start_shipping(dir.path(), &PATCHES, LEVELS[2]).expect("started"));
         let before = texts(dir.path());
-        let app = start_shipping(dir.path(), &PATCHES[..1], V2).expect("started");
+        let app = start_shipping(dir.path(), &PATCHES[..1], LEVELS[1]).expect("started");
         assert_eq!(texts(dir.path()), before);
         let open = warnings(&app).await;
         assert_eq!(open.len(), 1, "{open:?}");
@@ -670,7 +1118,7 @@ mod tests {
             "{message}"
         );
         drop(app);
-        let app = start_shipping(dir.path(), &PATCHES, V3).expect("started");
+        let app = start_shipping(dir.path(), &PATCHES, LEVELS[2]).expect("started");
         assert_eq!(warnings(&app).await, Vec::<Value>::new());
     }
 }
