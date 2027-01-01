@@ -1362,7 +1362,10 @@ export type ExplainedRelease = {
   quality: Quality;
   /** 1-based. */
   rank: number;
-  /** One per rule, in chain order. */
+  /**
+   * One per rule, in chain order. Before them, for a title in the library, what rules the
+   * release out whatever the rules say, such as `refused` or `left_out`.
+   */
   rules: RuleDecision[];
   /** What ranks it inside its level; absent when it meets no level. */
   score: Score | null;
@@ -1698,9 +1701,12 @@ export type FolderLooked = {
   refused: string | null;
 };
 
-/** A metadata source's title, and whether Bowerbird already has it. */
+/** A metadata source's title, and whether Bowerbird has or had it. */
 export type Found = {
-  /** Set when it is a title Bowerbird has; title_create would change that title. */
+  /**
+   * Set for a title Bowerbird has or had; title_create would change that title, and brings
+   * back a `removed` one.
+   */
   known: Known | null;
   /**
    * A Search row unless the source searches whole: no parts and no overview. A film found
@@ -3495,7 +3501,7 @@ export type NotDeleted = "shadow" | "over_limit" | "limit_reached" | "not_loaded
  * Why no job searches for a title, named as the [`WantState`] it shows as; Quota spent
  * shows beside its state.
  */
-export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "not_loaded" | "no_place" | "canceled" | "quota_spent" | "rate_limited";
+export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "not_loaded" | "no_place" | "canceled" | "quota_spent" | "rate_limited" | "unanswered";
 
 /** How the setup and sign-in pages draw the OIDC button. */
 export type OidcButton = "absent" | "disabled" | "enabled";

@@ -111,14 +111,15 @@ pub struct MetadataSearchOutput {
     pub fit: Option<Fit>,
 }
 
-/// A metadata source's title, and whether Bowerbird already has it.
+/// A metadata source's title, and whether Bowerbird has or had it.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct Found {
     /// A Search row unless the source searches whole: no parts and no overview. A film found
     /// by id or looked up for `running` has its whole part. From a `local` search, a title's
     /// own fields: no overview or original name.
     pub title: TitleMetadata,
-    /// Set when it is a title Bowerbird has; title_create would change that title.
+    /// Set for a title Bowerbird has or had; title_create would change that title, and brings
+    /// back a `removed` one.
     pub known: Option<Known>,
 }
 
@@ -191,7 +192,8 @@ impl Operation for MetadataSearch {
     const DESCRIPTION: &'static str = "Search the metadata source for films or shows. Same-named \
         results differ in year and original_name. Pass the chosen one's ids (tmdb_id, or tvdb_id \
         for a show the source knows only by it) to metadata_lookup and title_create. `known` is set \
-        when it is a title Bowerbird has, and its `held` when it is in the library.";
+        for a title Bowerbird has or had: `held` when it is in the library, `removed` when it was \
+        taken out of it.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = MetadataSearchInput;

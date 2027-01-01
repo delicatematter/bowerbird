@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use bowerbird_core::{
     CallContext, Comparison, DownloadLink, ExternalIds, Facts, Kind, Language, LanguagePoints,
-    Languages, Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage, Score,
-    Size, Span, Tag, Title, words,
+    Languages, Operation, OperationError, ParsedRelease, Quality, Release, ReleaseLanguage,
+    RuledOut, Score, Size, Span, Tag, Title, words,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -121,6 +121,9 @@ pub struct ExplainedRelease {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub category: Option<String>,
     pub parsed: ParsedRelease,
+    /// [`Decided::turned_down`]'s reason.
+    #[serde(skip)]
+    turned_down: Option<String>,
     /// Why it meets no level.
     #[serde(skip)]
     lacked: Option<String>,
@@ -176,6 +179,9 @@ pub struct Decided {
     /// Size per Part it is measured over.
     pub quality: Quality,
     pub measured: Measured,
+    /// Ruled out before its Level and the Rules are read, and why: by a Refusal, or by the Parts
+    /// it holds.
+    pub turned_down: Option<(RuledOut, String)>,
     /// Against a held file it would replace: the one it does not better when Decide refuses
     /// it for that, else the first it betters; absent when Decide compared it with none.
     pub upgrade: Option<Comparison>,
@@ -465,7 +471,7 @@ pub fn judge(
             };
             Rank::new(profile, scored, listed)
         });
-        let decision = ChainDecision::of(&Candidate {
+        let mut decision = ChainDecision::of(&Candidate {
             release: &release,
             parsed: &parsed,
             title,
@@ -474,6 +480,10 @@ pub fn judge(
             allow_unchecked_files: settings.allow_unchecked_files,
             names: settings.names,
         });
+        let turned_down = decided.and_then(|decided| decided.turned_down.as_ref());
+        if let Some((by, reason)) = turned_down {
+            decision.reject_first(*by, reason);
+        }
         let upgrade = match decided {
             Some(decided) => decided.upgrade.clone(),
             None => fit.ok().and_then(|fit| {
@@ -525,6 +535,7 @@ pub fn judge(
                 .ok()
                 .map(|fit| profile.fit_words(&fit))
                 .unwrap_or_default(),
+            turned_down: turned_down.map(|(_, reason)| reason.clone()),
             facts: ranked.as_ref().zip(fit.ok()).map(|(ranked, fit)| {
                 profile.offered_facts((&quality, &fit, spoken), None, ranked.score.clone())
             }),
@@ -598,7 +609,9 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
         // Decide reads these before the Level.
         let title_first =
             release.decision.rejects_whole() || release.decision.rejects_at_any_size();
-        release.why = if let (Some(lacked), false) = (&release.lacked, title_first) {
+        release.why = if let Some(reason) = &release.turned_down {
+            format!("turned down: {reason}")
+        } else if let (Some(lacked), false) = (&release.lacked, title_first) {
             format!("meets no level: {}, {lacked}", release.quality)
         } else if release.decision.verdict == Verdict::Reject {
             let reasons: Vec<String> = release

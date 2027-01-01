@@ -222,6 +222,54 @@ async fn a_pack_listed_before_the_show_was_added_is_picked() {
     }
 }
 
+/// A show removed, or canceled, and asked for again with a pack of two seasons: the pack, listed
+/// for the first season, is taken as it is for a show never added. Until it is asked for, its
+/// list leaves no episode out by hand (BEHAVIORS.md 1.7, 4.8).
+#[tokio::test(start_paused = true)]
+async fn a_pack_of_two_seasons_is_picked_for_a_show_asked_for_again() {
+    const BOTH: &str = "Fernhollow.S01-S02.1080p.WEB-DL-GRP";
+    for (case, ended_by, scope) in [
+        ("never added", None, Some(json!([1, 2]))),
+        ("removed", Some("title_delete"), Some(json!([1, 2]))),
+        (
+            "removed, the whole show asked for",
+            Some("title_delete"),
+            None,
+        ),
+        ("canceled", Some("title_cancel"), Some(json!([1, 2]))),
+    ] {
+        let h = Harness::new();
+        let ids = json!({"tmdb_id": SHOW});
+        if let Some(end) = ended_by {
+            let title = h.wanted().await["want"]["title"]["id"].clone();
+            h.call(end, json!({ "title_id": title })).await;
+        }
+        h.find(&[BOTH]);
+        let input = json!({"kind": "show", "ids": ids, "profile_id": "hd", "season": 1});
+        let listed = h.call("title_list_releases", input).await;
+        let row = &listed["releases"][0];
+        if ended_by != Some("title_cancel") {
+            assert_eq!(
+                row["reason"], "also holds S02E01, which is skipped",
+                "{case}"
+            );
+        }
+
+        h.find(&[]);
+        let mut input = json!({
+            "kind": "show", "name": "Fernhollow", "year": 2021, "ids": ids, "profile_id": "hd",
+            "release_name": BOTH,
+        });
+        if let Some(seasons) = scope {
+            input["scope"] = json!({"selection": {"seasons": seasons}, "future": false});
+        }
+        let added = h.call("title_create", input).await;
+        assert_eq!(added["picked"], true, "{case}: {added:#}");
+        h.minutes(now(), 0..=1).await;
+        assert_eq!(h.taken(), [BOTH], "{case}");
+    }
+}
+
 /// A pick by name with no list kept searches the episode its name gives, and takes it. A list
 /// for that episode then reads the running Job's Release Running (BEHAVIORS.md 1.24).
 #[tokio::test(start_paused = true)]

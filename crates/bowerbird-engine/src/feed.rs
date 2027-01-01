@@ -65,6 +65,10 @@ pub(crate) struct FeedRecord {
     /// [`unanswered`] and [`answered`].
     #[serde(default, with = "date::stored_option")]
     pub unanswered_since: Option<i64>,
+    /// When the last of those calls did: a search it owes an answer waits [`RETRY_SECONDS`]
+    /// from it.
+    #[serde(default, with = "date::stored_option")]
+    pub unanswered_at: Option<i64>,
     /// When the first of its calls since its last answer was asked to wait: kept by
     /// [`refused`] and [`answered`].
     #[serde(default, with = "date::stored_option")]
@@ -246,24 +250,25 @@ pub(crate) fn get(
         failed_at: None,
         failing_cause: None,
         unanswered_since: None,
+        unanswered_at: None,
         refused_since: None,
         worked_at: None,
     }))
 }
 
-/// Records a call at `now` that went unanswered. Returns since when none has answered.
+/// Records a call at `now` that went unanswered, `at` by the clock its searches wait on.
+/// Returns since when none has answered.
 pub(crate) fn unanswered(
     connection: &Connection,
     indexer_id: &IndexerId,
     now: i64,
+    at: i64,
 ) -> Result<i64, StoreError> {
     let mut stored = get(connection, indexer_id)?;
-    if let Some(since) = stored.unanswered_since {
-        return Ok(since);
-    }
-    stored.unanswered_since = Some(now);
+    let since = *stored.unanswered_since.get_or_insert(now);
+    stored.unanswered_at = Some(at);
     write(connection, &stored)?;
-    Ok(now)
+    Ok(since)
 }
 
 /// Records a call at `now` the site asked to wait. Once every call was for `lasting` seconds,
@@ -291,6 +296,7 @@ pub(crate) fn answered(
 ) -> Result<bool, StoreError> {
     let mut stored = get(connection, indexer_id)?;
     let unanswered = stored.unanswered_since.take().is_some();
+    stored.unanswered_at = None;
     if stored.refused_since.take().is_some() || unanswered {
         write(connection, &stored)?;
     }
@@ -345,6 +351,7 @@ pub(crate) fn forget_calls(
 ) -> Result<(), StoreError> {
     let mut stored = get(connection, indexer_id)?;
     stored.unanswered_since = None;
+    stored.unanswered_at = None;
     stored.refused_since = None;
     stored.worked_at = None;
     stored.row.error = None;

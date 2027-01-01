@@ -1,7 +1,7 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { ColumnTable, type Columns } from "../columns";
+import { ColumnTable, type Columns, WHEN_WIDTH } from "../columns";
 import { anyLoading, ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPaths, Waiting, When } from "../common";
 import { FieldError, judged, UnitInput, useDraft } from "../fields";
 import { useRefusal } from "../form-hold";
@@ -39,7 +39,7 @@ export const schedulesChanged = (change: LiveMessage) =>
 export const loadSchedules = () => call<ScheduleListOutput>("schedule_list");
 
 /** Fixed, so a Run now's new times move no column (rule 34); each as narrow as its content, as Last run holds the most. */
-const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["10.5rem", "5.25rem", "10.25rem", null, "9.75rem", "6.75rem"] };
+const SCHEDULE_COLUMNS: Columns = { name: "schedules", widths: ["10.5rem", "5.25rem", "10.25rem", null, WHEN_WIDTH, "6.75rem"] };
 
 /** Each row edits in place; the page's Save sends what changed. */
 export function Schedules() {

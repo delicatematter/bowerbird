@@ -190,6 +190,9 @@ text_enum! {
         /// Every Tracker used for it asked for a pause or has no free turn soon: its
         /// `search_at` is when the first takes a search again.
         RateLimited = "rate_limited",
+        /// The Trackers still to ask gave no answer: said of a queued search alone, asked again
+        /// at its `waits`.
+        Unanswered = "unanswered",
     }
 }
 
@@ -205,9 +208,12 @@ impl NotSearched {
         unplaceable
     }
 
-    /// Whether the search waits for its Trackers' limits and goes on by itself.
+    /// Whether the search waits for its Trackers and goes on by itself.
     pub const fn waits(self) -> bool {
-        matches!(self, Self::QuotaSpent | Self::RateLimited)
+        matches!(
+            self,
+            Self::QuotaSpent | Self::RateLimited | Self::Unanswered
+        )
     }
 
     /// As an Event's `change` says it.
@@ -221,11 +227,13 @@ impl NotSearched {
             Self::Canceled => "canceled",
             Self::QuotaSpent => "quota spent",
             Self::RateLimited => "rate limited",
+            Self::Unanswered => "not answering",
         }
     }
 }
 
-/// A Tracker takes no search now, by its limits: why, and until when, Unix seconds.
+/// A Tracker takes no search now, by its limits or because it gave no answer: why, and until
+/// when, Unix seconds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SearchWait {
     pub why: NotSearched,

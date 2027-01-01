@@ -393,3 +393,83 @@ async fn a_search_made_meanwhile_answers_for_the_waiting_one() {
     assert_eq!(h.states().await, ["done"]);
     assert_eq!(h.trackers[0].searches(), 1);
 }
+
+/// No Tracker answers a search: its Job fails, and the Title is searched again by itself, over
+/// a restart. A Tracker that stays silent is asked every ten minutes by the searches that run at
+/// once, three, and not by every Title that waits for it. Once it answers, each Title is searched
+/// once, and what it has is downloaded.
+#[tokio::test(start_paused = true)]
+async fn a_search_no_tracker_answers_is_made_once_one_does() {
+    let mut h = Harness::new(1);
+    *h.trackers[0].down.lock().unwrap() = true;
+    *h.trackers[0].found.lock().unwrap() = vec![dune("tracker-0")];
+    let want = h.film("Dune").await;
+    for n in 1..5 {
+        let other = h.film(&format!("Film {n}")).await;
+        h.engine.search(other.id).await.unwrap();
+    }
+    let jobs = h.engine.search(want.id.clone()).await.unwrap();
+    h.engine.tick().await.unwrap();
+    let (job, steps) = h.job(&h.engine, &jobs[0]).await;
+    assert_eq!(job.state, JobState::Failed, "{steps:#?}");
+    let got = h.want(&want).await;
+    assert_eq!(got["missed"][0]["unsearched"], json!(["tracker-0"]));
+    assert_eq!(got["missed"][0]["terms"][0]["failed"], "unanswered");
+
+    h.restart().await;
+    h.work(300).await;
+    let waiting = h.tasks().await;
+    assert_eq!(waiting.len(), 5);
+    for task in &waiting {
+        assert_eq!(
+            (&task["state"], &task["waits"]["why"]),
+            (&json!("queued"), &json!("unanswered"))
+        );
+    }
+    let next = h.want(&want).await["search_at"].clone();
+    assert!(
+        (waiting.iter()).any(|task| task["waits"]["until"] == next),
+        "{next}: {waiting:#?}"
+    );
+    let asked = h.trackers[0].searches();
+    h.work(3600).await;
+    let more = h.trackers[0].searches() - asked;
+    assert!((6..=18).contains(&more), "{more} calls in an hour");
+
+    *h.trackers[0].down.lock().unwrap() = false;
+    let asked = h.trackers[0].searches();
+    h.work(720).await;
+    assert!(h.states().await.iter().all(|state| state == "done"));
+    assert_eq!(h.trackers[0].searches() - asked, 5, "each title once");
+    let of_want = json!({"title_id": want.title.id});
+    let found = h.call("job_list", of_want).await["items"][0].clone();
+    assert_eq!(found["last_step"]["step"], "download client", "{found:#}");
+    h.no_failure().await;
+}
+
+/// One Tracker answers, one gives no answer: what the first has is judged now, and the silent
+/// one alone is asked later, as soon as another call to it is answered.
+#[tokio::test(start_paused = true)]
+async fn a_search_with_one_tracker_silent_asks_only_that_one_later() {
+    let h = Harness::of(vec![FakeFeed::new(false), FakeFeed::new(true)]);
+    let want = h.film("Dune").await;
+    h.engine.follow(now()).await;
+    let fed = h.trackers[1].searches();
+    *h.trackers[1].down.lock().unwrap() = true;
+    h.engine.search(want.id.clone()).await.unwrap();
+    h.work(60).await;
+    assert_eq!(h.trackers[0].searches(), 1);
+    let waiting = h.tasks().await;
+    assert!(
+        (waiting.iter()).any(|task| task["waits"]["why"] == "unanswered"),
+        "{waiting:#?}"
+    );
+
+    *h.trackers[1].down.lock().unwrap() = false;
+    *h.trackers[1].found.lock().unwrap() = vec![dune("tracker-1")];
+    h.engine.follow(now() + HOUR).await;
+    h.work(120).await;
+    assert_eq!(h.trackers[0].searches(), 1, "answered already");
+    assert_eq!(h.trackers[1].searches() - fed, 2, "silent, then answered");
+    assert!(h.downloads().await);
+}

@@ -206,8 +206,8 @@ async fn a_flagged_title_is_searched_once_its_download_is_placed() {
     assert_eq!(d.search_again().await, 0, "a day later");
 }
 
-/// The flag stays while any Tracker asked is down, so the next run searches again and takes the
-/// better Release once it is back.
+/// The flag stays while any Tracker asked is down. The search waits for it, so the next run queues
+/// no other, and it takes the better Release once the Tracker is back.
 #[tokio::test(start_paused = true)]
 async fn a_flag_stays_until_every_tracker_asked_has_answered() {
     for (case, others) in [("its only tracker", false), ("one of two", true)] {
@@ -223,15 +223,16 @@ async fn a_flag_stays_until_every_tracker_asked_has_answered() {
         let lost = second.as_ref().unwrap_or(&d.tracker);
         lost.find(vec![release_gb(BETTER, 8)]);
         *lost.down.lock().unwrap() = true;
-        for run in 1..=2 {
-            assert_eq!(d.search_again().await, 1, "{case}: {run}");
+        for (run, queued) in [(1, 1), (2, 0)] {
+            assert_eq!(d.search_again().await, queued, "{case}: {run}");
             d.tick().await;
             assert_eq!(d.taken(), [FIRST], "{case}: {run}");
             assert_eq!(d.flags().await, json!(["search_again"]), "{case}: {run}");
         }
 
         *lost.down.lock().unwrap() = false;
-        assert_eq!(d.search_again().await, 1, "{case}: back");
+        tokio::time::advance(std::time::Duration::from_secs(601)).await;
+        assert_eq!(d.search_again().await, 0, "{case}: back");
         d.tick().await;
         assert_eq!(d.taken(), [FIRST, BETTER], "{case}: back");
         assert_eq!(d.flags().await, Value::Null, "{case}: back");

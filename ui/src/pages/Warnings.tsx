@@ -32,7 +32,7 @@ import { pickAtParts } from "../release-pick";
 import { isWantable } from "../rematch";
 import { Link, navigate, useLocation } from "../router";
 import { ScanButton, refusalWords } from "../scan";
-import { ColumnTable, type Columns } from "../columns";
+import { ColumnTable, type Columns, WHEN_WIDTH } from "../columns";
 import { TableRow } from "../table-row";
 import { TitlePick } from "../title-pick";
 import { useClientName } from "../settings";
@@ -213,7 +213,7 @@ export function Warnings() {
   );
 }
 
-const WARNING_COLUMNS: Columns = { name: "warnings", widths: ["20%", "206px", null, "124px", "292px"], narrow: ["20%", "27%", null, "17%", "19%"] };
+const WARNING_COLUMNS: Columns = { name: "warnings", widths: ["20%", "206px", null, WHEN_WIDTH, "292px"], narrow: ["20%", "27%", null, "17%", "19%"] };
 
 /** A Warning in one line: what it is about, what was found, and its answer at the end of the row. */
 function WarningLine({ warning, control }: { warning: WarningDetail; control: ReactNode }) {

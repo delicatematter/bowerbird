@@ -949,11 +949,12 @@ async fn a_newer_build_reads_every_kept_row() {
     );
     assert!(fixture["by"]["name"].is_string(), "its keeper: {fixtures}");
     // Its one Task's kind word, `move`, has no handler: only the start's scan and the look-up
-    // of the Want not matched are listed.
+    // of the Want not matched are listed, and the searches that wait for the dead Tracker.
     let tasks = bowerbird
         .call("task_list", json!({"without_background": true}))
         .await;
     let mut kinds: Vec<&Value> = (tasks["items"].as_array().unwrap().iter())
+        .filter(|task| task["waits"].is_null())
         .map(|task| &task["change"]["kind"])
         .collect();
     kinds.sort_by_key(|kind| kind.as_str());
@@ -1125,7 +1126,8 @@ async fn scan_refusal_closed(bowerbird: &Bowerbird) -> Vec<Value> {
     panic!("a scan still refused after 30 s");
 }
 
-/// Waits until no Task is queued or running, but a look-up put off since no source answers here.
+/// Waits until no Task is queued or running, but a look-up put off and a search that waits, since
+/// no source and no Tracker answers here.
 async fn tasks_settled(bowerbird: &Bowerbird) {
     let mut every = tokio::time::interval(std::time::Duration::from_millis(100));
     for _ in 0..300 {
@@ -1134,7 +1136,10 @@ async fn tasks_settled(bowerbird: &Bowerbird) {
             .call("task_list", json!({"without_background": true}))
             .await;
         let put_off = (tasks["items"].as_array().unwrap().iter())
-            .filter(|task| task["change"]["kind"] == "title.lookup" && !task["reason"].is_null())
+            .filter(|task| {
+                let look_up = task["change"]["kind"] == "title.lookup";
+                look_up && !task["reason"].is_null() || !task["waits"].is_null()
+            })
             .count();
         if tasks["queued"] == put_off && tasks["running"] == json!([]) {
             return;

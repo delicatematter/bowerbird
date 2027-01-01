@@ -252,8 +252,8 @@ function WaitingRow({ task, now }: { task: Task; now: number }) {
   );
 }
 
-/** What it works on; its change; its state; when it last moved. */
-const TASK_COLUMNS: Columns = { name: "tasks", widths: [null, "20%", "264px", "126px"] };
+/** What it works on; its change; its state; when it last moved, in smaller text than [`WHEN_WIDTH`] is for. */
+const TASK_COLUMNS: Columns = { name: "tasks", widths: [null, "20%", "238px", "152px"] };
 /** Activity's: the last column holds When, or Run now and Cancel, so its tables line up. */
 const QUEUE_COLUMNS: Columns = { name: "queue", widths: [null, "18%", "200px", "250px"] };
 

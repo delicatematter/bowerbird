@@ -2143,6 +2143,31 @@ pub(crate) fn answered_later(
     Ok(())
 }
 
+/// The last Trackers the Job's search waited for answered: it is the one a flag asked for, unless
+/// another Tracker failed it.
+pub(crate) fn answered_at_last(
+    connection: &Connection,
+    job_id: &JobId,
+    title_id: &TitleId,
+    parts: &[PartId],
+) -> Result<(), StoreError> {
+    let waits = [
+        SearchFailure::Unanswered,
+        SearchFailure::RateLimited,
+        SearchFailure::QuotaSpent,
+    ];
+    let failed = (steps(connection, job_id)?.iter())
+        .filter_map(|step| match &step.detail {
+            Some(StepDetail::Searched { failed, .. }) => *failed,
+            _ => None,
+        })
+        .any(|failure| !waits.contains(&failure));
+    if failed {
+        return Ok(());
+    }
+    want::clear_flag(connection, title_id, TitleFlag::SearchAgain, parts)
+}
+
 pub(crate) fn record_step(
     connection: &Connection,
     job_id: &JobId,

@@ -7,6 +7,9 @@ import { Help } from "./help";
  */
 export type Columns = { name: string; widths: readonly (string | null)[]; narrow?: readonly (string | null)[] };
 
+/** A column of times: a date of another year, like "30 Sep 2026, 07:38", is the longest. */
+export const WHEN_WIDTH = "176px";
+
 /** A table whose columns keep their widths whatever a row holds, so tables drawn with the same `Columns` line up. */
 export function ColumnTable({ columns, className, children }: { columns: Columns; className?: string; children: ReactNode }) {
   return (

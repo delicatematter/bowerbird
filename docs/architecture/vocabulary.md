@@ -492,11 +492,11 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Feed | `Feed`, `IndexerProtocol::feed_page` | `feed`, `feed_list`, `new_releases` | An indexer's list of its newest releases, polled by the `new_releases` schedule. |
 | Cursor | `Cursor` | `cursor` | The newest release a feed's last complete poll processed, passing over those dated ahead of now. |
 | Gap | `FeedRow::gap_opened_at`, `FEED_GAP_LABEL` | `gap_open` | A poll that did not reach its cursor, so releases may have been missed. [trackers.md](trackers.md). |
-| Staggered search | `Engine::missing_searches`, `queue_missing`, `missing_starts`, `OwedSearch::missing_only`, `FeedRow::missing_searched_at` | Task kind `title.search_missing` | One search of everything missing on one tracker, a minute apart, after it is added or has a gap. [searching.md](searching.md). |
+| Staggered search | `Engine::missing_searches`, `queue_missing`, `task::search_starts`, `OwedSearch::missing_only`, `FeedRow::missing_searched_at` | Task kind `title.search_missing` | One search of everything missing on one tracker, a minute apart, after it is added or has a gap. [searching.md](searching.md). |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A release id a feed showed: not judged again for 14 days. `feed_release` keeps the whole release as long, for a tracker that is cross-seeded to. |
 | Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A feed's release turned down for a title with an open want. Not a refusal. |
 | Daily quota | `RateLimit::daily`, `Quota`, `QuotaToday` | `daily`, `quota`, `used`, `reserved`, `left`, `kept_for_feed`, `resets_at`, `quota_resets_at` | Calls a tracker may take from 00:00 UTC to the next, searches and feed polls together. |
-| Waiting | `SearchWait`, `NotSearched::waits`, `TaskWait`, `OwedSearch` | `waits`, `rate_limited`, `quota_spent` | A queued search that every one of its trackers refuses for now: a pause the site asked for, no free turn soon, or a spent quota. It goes on by itself. |
+| Waiting | `SearchWait`, `NotSearched::waits`, `TaskWait`, `OwedSearch` | `waits`, `rate_limited`, `quota_spent`, `unanswered` | A queued search that none of its trackers takes for now: a pause the site asked for, no free turn soon, a spent quota, or no answer to the last call. It goes on by itself. |
 | Category | `Release::category`, `Listing::category` | `categories`, `site_categories`, `every_category`, `category` | A site's own word in an adapter's header, mapped to a kind and sometimes to an audio language. A release keeps the one it was listed under. |
 
 ## Parsing

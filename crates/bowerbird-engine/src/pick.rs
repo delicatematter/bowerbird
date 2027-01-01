@@ -16,9 +16,9 @@ use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::store::Store;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    Caller, ChosenWhy, Comparison, ErrorKind, ExternalIds, Facts, Kind, Languages, Nudge,
-    OperationError, Part, PartNumber, PartState, Quality, Release, SearchTerms, Size, Tag, Title,
-    blocking, date, languages_words,
+    Announced, Caller, ChosenWhy, Comparison, ErrorKind, ExternalIds, Facts, Kind, Languages,
+    Nudge, OperationError, Part, PartNumber, PartState, Quality, Release, SearchTerms, Size, Tag,
+    Title, blocking, date, languages_words,
 };
 use bowerbird_library::{media_file, media_path_storage};
 use bowerbird_profiles::{
@@ -1028,6 +1028,10 @@ fn decided(judged: Judged) -> Decided {
         quality: judged.quality,
         measured: judged.measured,
         upgrade: judged.against().cloned(),
+        // With no Rule read, Decide ruled it out before them.
+        turned_down: (judged.ruled_out)
+            .filter(|_| judged.decision.is_none())
+            .map(|by| (by, judged.reason)),
     }
 }
 
@@ -1041,6 +1045,10 @@ pub(crate) fn stored(
     let title = want::title(c, title_id)?;
     let parts = want::parts(c, title_id)?;
     let mut inputs = decide_inputs_at(c, &parts, held_at)?;
+    if title.removed {
+        // Its episodes are out because it is, not left out by anybody.
+        inputs.left_out.clear();
+    }
     for part_id in job::shadow_parts(c, &title.id)? {
         inputs.holders.remove(&part_id);
     }
@@ -1678,6 +1686,7 @@ impl Engine {
             tags,
             tags_removed,
             name,
+            scope,
             by_person,
         } = check;
         if ids.is_empty() {
@@ -1708,6 +1717,13 @@ impl Engine {
         }
         // Judged as `pick` judges it: the pick reopens what the Want leaves out.
         subject.unskip_asked(&asked);
+        if let Some(scope) = scope {
+            let wanted: Vec<PartId> = (subject.parts.iter())
+                .filter(|part| scope.includes(part, Announced::Before))
+                .map(|part| part.id.clone())
+                .collect();
+            subject.unskip_asked(&wanted);
+        }
         let profile = self.inner.plugins.profiles.compiled(&profile_id)?;
         let copies = match copies {
             Some(copies) => copies,

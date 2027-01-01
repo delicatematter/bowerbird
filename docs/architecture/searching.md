@@ -20,7 +20,7 @@ No timer searches for what is missing, and none looks for a better file but the 
 ## When a search starts
 
 ### Follow feeds; search on add
-**Chose:** a part is searched once when it becomes missing, or when its title takes a new profile. After that a feed brings it, or a search a person or an agent starts. No timer searches, and neither a failed search nor a failed feed poll starts one.
+**Chose:** a part is searched once when it becomes missing, or when its title takes a new profile. After that a feed brings it, or a search a person or an agent starts. No timer searches, and neither a failed search nor a failed feed poll starts one. A tracker that gave no answer is the exception: its part of the search waits for it ([trackers.md](trackers.md)).
 
 A tracker whose feed is off is not monitored. Only an ask and a part's first search reach it. Every other job is `followed_only` and leaves it out.
 **Over:** a search every 15 minutes over everything missing, each part once a day; a daily search while a feed fails; a wait that grows with a part's age; a separate timer for upgrades.
