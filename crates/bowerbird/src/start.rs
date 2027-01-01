@@ -771,7 +771,7 @@ mod tests {
     /// version of each file set back. Answers each refused start, item that is off, value of the
     /// person that is gone, secret that is dropped, item that the second start changes, key, choice
     /// or limit that no sample sets and item of an install nobody edited that is not as shipped.
-    async fn faults_on_the_samples(files: fn(&Path) -> ConfigFiles) -> Vec<String> {
+    fn faults_on_the_samples(files: fn(&Path) -> ConfigFiles) -> Vec<String> {
         let (mut faults, mut all, mut fields) = (Vec::new(), Vec::new(), json!({}));
         let folders = |folder: &Path| {
             let folders = std::fs::read_dir(folder).expect("a folder");
@@ -790,32 +790,37 @@ mod tests {
                 let files = files(dir.path());
                 let before = items_in(&files);
                 let mut started = Vec::new();
-                for _ in 0..2 {
-                    let sources = SourceConstants::default();
-                    let app = match crate::try_app_on(dir.path(), files.clone(), sources) {
-                        Ok(app) => app,
-                        Err(error) => {
-                            faults.push(format!("{name}: {error}"));
-                            break;
+                // Its end closes the files that the tasks of both starts hold.
+                let runtime = tokio::runtime::Runtime::new().expect("a runtime");
+                runtime.block_on(async {
+                    for _ in 0..2 {
+                        let sources = SourceConstants::default();
+                        let app = match crate::try_app_on(dir.path(), files.clone(), sources) {
+                            Ok(app) => app,
+                            Err(error) => {
+                                faults.push(format!("{name}: {error}"));
+                                break;
+                            }
+                        };
+                        let open = warnings(&app).await.into_iter();
+                        let off = open.filter(|open| open["kind"] == "item_off");
+                        faults.extend(off.map(|open| format!("{name}: {}", open["message"])));
+                        let lost = app.saved.running().not_secret_names.keys();
+                        faults.extend(lost.map(|key| format!("{name}: {key} lost its secret")));
+                        started.push(items_in(&files));
+                        fields = call(&app, "config_schema", json!({})).await["fields"].take();
+                        fields["settings"] =
+                            call(&app, "settings_get", json!({})).await["fields"].take();
+                        for file in files.names() {
+                            let path = files.path(file);
+                            let text = std::fs::read_to_string(&path).expect("text");
+                            let lines = text.lines().filter(|line| !line.starts_with("version:"));
+                            std::fs::write(path, lines.collect::<Vec<_>>().join("\n"))
+                                .expect("written");
                         }
-                    };
-                    let open = warnings(&app).await.into_iter();
-                    let off = open.filter(|open| open["kind"] == "item_off");
-                    faults.extend(off.map(|open| format!("{name}: {}", open["message"])));
-                    let lost = app.saved.running().not_secret_names.keys();
-                    faults.extend(lost.map(|key| format!("{name}: {key} lost its secret")));
-                    started.push(items_in(&files));
-                    fields = call(&app, "config_schema", json!({})).await["fields"].take();
-                    fields["settings"] =
-                        call(&app, "settings_get", json!({})).await["fields"].take();
-                    for file in files.names() {
-                        let path = files.path(file);
-                        let text = std::fs::read_to_string(&path).expect("text");
-                        let lines = text.lines().filter(|line| !line.starts_with("version:"));
-                        std::fs::write(path, lines.collect::<Vec<_>>().join("\n"))
-                            .expect("written");
                     }
-                }
+                });
+                drop(runtime);
                 let [first, second] = &started[..] else {
                     continue;
                 };
@@ -853,10 +858,10 @@ mod tests {
         faults
     }
 
-    #[tokio::test]
-    async fn every_older_config_starts_and_keeps_what_the_person_set() {
+    #[test]
+    fn every_older_config_starts_and_keeps_what_the_person_set() {
         let files = |dir: &Path| config_files(&dir.join("state"));
-        assert_eq!(faults_on_the_samples(files).await, Vec::<String>::new());
+        assert_eq!(faults_on_the_samples(files), Vec::<String>::new());
     }
 
     /// It is how a later edit of a released patch is found, or a change in their order: the install
@@ -885,8 +890,8 @@ mod tests {
         }
     }
 
-    #[tokio::test]
-    async fn a_patch_that_breaks_a_config_is_found() {
+    #[test]
+    fn a_patch_that_breaks_a_config_is_found() {
         fn settings(patches: &'static [ConfigPatch]) -> KindFile {
             KindFile::settings(patches, json!({"server": {"mode": "shadow"}}))
         }
@@ -895,7 +900,7 @@ mod tests {
             settings.remove("http");
             Ok(())
         });
-        let found = faults_on_the_samples(|dir| files_with(dir, settings(&LOSES))).await;
+        let found = faults_on_the_samples(|dir| files_with(dir, settings(&LOSES)));
         let want = [
             "by-hand: settings settings lost 90s",
             "full: settings settings lost 45s",
@@ -913,7 +918,7 @@ mod tests {
             }
             Ok(())
         });
-        let found = faults_on_the_samples(|dir| files_with(dir, settings(&REPEATS))).await;
+        let found = faults_on_the_samples(|dir| files_with(dir, settings(&REPEATS)));
         let want = [
             "full: settings settings is another the second time",
             "full: settings settings lost 110",
@@ -929,7 +934,7 @@ mod tests {
             }
             Ok(())
         });
-        let found = faults_on_the_samples(|dir| files_with(dir, settings(&REFUSED))).await;
+        let found = faults_on_the_samples(|dir| files_with(dir, settings(&REFUSED)));
         assert!(found[0].contains("server.mode: missing"), "{found:?}");
 
         // A shipped file edited with no patch.
@@ -940,7 +945,7 @@ mod tests {
         });
         let id = bowerbird_profiles::SHIPPED[0].0;
         let want = format!("new-install: profile {id} is not as shipped");
-        assert_eq!(found.await, [want]);
+        assert_eq!(found, [want]);
     }
 
     fn max(dir: &Path) -> Value {
