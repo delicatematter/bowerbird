@@ -42,7 +42,7 @@ Bowerbird needs every library folder and every download folder, where qBittorren
 <details open>
 <summary>Docker</summary>
 
-Make four folders for Bowerbird first, then give them to the user that owns your media. Change `1000:1000` to that user's ids, which `id` prints, here and in `user:` or `--user` below.
+Make three folders for Bowerbird first, then give them to the user that owns your media. Change `1000:1000` to that user's ids, which `id` prints, here and in `user:` or `--user` below.
 
 ```sh
 mkdir state secrets cache key
@@ -72,10 +72,8 @@ services:
       - "7979:7979"
     # What Bowerbird keeps, and your media.
     volumes:
-      # The database and your settings. Back it up.
-      - ./state:/state
-      # Your passwords and API keys, encrypted. Back it up.
-      - ./secrets:/secrets
+      # The database, your settings, and your passwords and API keys, encrypted. Back it up.
+      - ./config:/config
       # Copies of answers from other services. Safe to delete.
       - ./cache:/cache
       # The key that opens the secrets. Back it up apart from them.
@@ -96,8 +94,7 @@ docker run -d --name bowerbird --restart unless-stopped \
   --cap-drop ALL \
   --security-opt no-new-privileges \
   -p 7979:7979 \
-  -v "$PWD/state:/state" \
-  -v "$PWD/secrets:/secrets" \
+  -v "$PWD/config:/config" \
   -v "$PWD/cache:/cache" \
   -v "$PWD/key:/key" \
   -v /mnt:/mnt \
@@ -201,10 +198,9 @@ Then start it, now and at each boot:
 sudo systemctl enable --now bowerbird
 ```
 
-Bowerbird's own four folders stay when you update it or remove it:
+Bowerbird's own three folders stay when you update it or remove it:
 
-- `/var/lib/bowerbird/state`: the database and your settings. Back it up.
-- `/var/lib/bowerbird/secrets`: your passwords and API keys, encrypted. Back it up.
+- `/var/lib/bowerbird/config`: the database, your settings, and your passwords and API keys, encrypted. Back it up.
 - `/var/cache/bowerbird`: copies of answers from other services. Safe to delete.
 - `/var/lib/bowerbird/key`: the key that opens the secrets. Back it up apart from them.
 

@@ -17,7 +17,7 @@ const media = join(folder, "media");
 // The first start makes the database and the account.
 await (await startApp(binary, folder)).stop();
 writeConfig(folder, "library", { library: configOf(media) });
-seed(join(folder, "state/bowerbird.db"), media);
+seed(join(folder, "config/bowerbird.db"), media);
 // The Titles are made up, so no metadata service is asked about them.
 writeConfig(folder, "settings", { server: { mode: "active", listen: "127.0.0.1:7980" }, metadata: { relay_url: NOWHERE } });
 

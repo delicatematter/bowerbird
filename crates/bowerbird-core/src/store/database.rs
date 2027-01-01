@@ -46,7 +46,7 @@ pub enum StoreError {
         source: rusqlite::Error,
     },
     /// Made by a build whose tables differ from this one's.
-    #[error("the database at {} is from another version of Bowerbird: start that version, or put back a copy of the state folder that this one wrote ({differences})", path.display())]
+    #[error("the database at {} is from another version of Bowerbird: start that version, or put back a copy of the config folder that this one wrote ({differences})", path.display())]
     Outdated { path: PathBuf, differences: String },
     #[error("{table} {id} cannot be read ({source}); the store needs a wipe")]
     Record {
@@ -84,10 +84,10 @@ impl From<StoreError> for OperationError {
             StoreError::NotFound(_) => Self::new(ErrorKind::NotFound, error.to_string()),
             StoreError::Conflict(_) => Self::new(ErrorKind::Conflict, error.to_string()),
             StoreError::Open { .. } => Self::new(ErrorKind::Unavailable, error.to_string())
-                .with_hint("check that the state folder is writable"),
+                .with_hint("check that the config folder is writable"),
             StoreError::Outdated { .. } | StoreError::Record { .. } => {
                 Self::new(ErrorKind::Unavailable, error.to_string()).with_hint(
-                    "stop Bowerbird and delete bowerbird.db, bowerbird.db-wal and bowerbird.db-shm in the state folder",
+                    "stop Bowerbird and delete bowerbird.db, bowerbird.db-wal and bowerbird.db-shm in the config folder",
                 )
             }
             StoreError::Poisoned => Self::new(ErrorKind::Unavailable, error.to_string()),

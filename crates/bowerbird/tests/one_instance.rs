@@ -1,4 +1,4 @@
-//! One Bowerbird runs on a state folder at a time (BEHAVIORS 9.38), through the built binary.
+//! One Bowerbird runs on a config folder at a time (BEHAVIORS 9.38), through the built binary.
 #![allow(
     clippy::disallowed_methods,
     reason = "tests set up and read their own files"
@@ -74,9 +74,9 @@ async fn answers(running: &Running) -> bool {
         .is_ok_and(|r| r.status().is_success())
 }
 
-/// Every file of the state folder with its bytes.
-fn state_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
-    let mut files: Vec<_> = std::fs::read_dir(dir.join("state"))
+/// Every file of the config folder with its bytes.
+fn config_files(dir: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut files: Vec<_> = std::fs::read_dir(dir.join("config"))
         .unwrap()
         .map(|entry| entry.unwrap())
         .filter(|entry| entry.path().is_file())
@@ -96,19 +96,19 @@ async fn a_second_serve_on_one_folder_ends_naming_it_and_the_first_keeps_answeri
     let dir = tempfile::tempdir().unwrap();
     write_settings(dir.path(), "");
     let first = start(dir.path()).await;
-    let before = state_files(dir.path());
+    let before = config_files(dir.path());
 
     let second = start_refused(dir.path());
 
     assert!(!second.status.success(), "{:?}", second.status);
     let log = String::from_utf8_lossy(&second.stderr);
-    let state = dir.path().join("state");
+    let state = dir.path().join("config");
     assert!(log.contains(&state.display().to_string()), "{log}");
     assert_eq!(log.trim().lines().count(), 1, "{log}");
     assert!(answers(&first).await);
     let names = |files: &[(String, Vec<u8>)]| files.iter().map(|f| f.0.clone()).collect::<Vec<_>>();
     assert_eq!(
-        names(&state_files(dir.path())),
+        names(&config_files(dir.path())),
         names(&before),
         "the second made a file"
     );
@@ -118,14 +118,14 @@ async fn a_second_serve_on_one_folder_ends_naming_it_and_the_first_keeps_answeri
 async fn a_refused_serve_writes_nothing() {
     let dir = tempfile::tempdir().unwrap();
     write_settings(dir.path(), "");
-    let lock = std::fs::File::create(dir.path().join("state/bowerbird.lock")).unwrap();
+    let lock = std::fs::File::create(dir.path().join("config/bowerbird.lock")).unwrap();
     lock.lock().unwrap();
-    let before = state_files(dir.path());
+    let before = config_files(dir.path());
 
     let second = start_refused(dir.path());
 
     assert!(!second.status.success(), "{:?}", second.status);
-    assert_eq!(state_files(dir.path()), before);
+    assert_eq!(config_files(dir.path()), before);
 }
 
 #[tokio::test]
@@ -142,7 +142,7 @@ async fn a_serve_killed_without_a_clean_end_leaves_nothing_that_stops_the_next()
 }
 
 #[tokio::test]
-async fn two_state_folders_run_side_by_side() {
+async fn two_config_folders_run_side_by_side() {
     let one = tempfile::tempdir().unwrap();
     let two = tempfile::tempdir().unwrap();
     write_settings(one.path(), "");

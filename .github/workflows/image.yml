@@ -185,10 +185,10 @@ jobs:
               install -m 0755 "$RUNNER_TEMP/built/$bin-$arch/$bin" "$root/$bin"
               install -m 0644 "$RUNNER_TEMP/built/$bin-$arch/THIRD-PARTY-NOTICES" "$root/"
               tar --owner=0 --group=0 --numeric-owner -cf "$layer" -C "$root" "$bin" THIRD-PARTY-NOTICES
-              # The four folders the binary defaults to, empty and the runtime user's alone.
-              mkdir -p "$root/state" "$root/secrets" "$root/cache" "$root/key"
+              # The three folders the binary defaults to, empty and the runtime user's alone.
+              mkdir -p "$root/config" "$root/cache" "$root/key"
               tar --owner=65534 --group=65534 --numeric-owner --mode=0700 -rf "$layer" \
-                -C "$root" state secrets cache key
+                -C "$root" config cache key
               # An empty base is FROM scratch. TLS roots are compiled in, so no CA file.
               crane append --oci-empty-base -f "$layer" -t "$build:$arch-layer" >&2
               crane mutate "$build:$arch-layer" -t "$build:$arch" \

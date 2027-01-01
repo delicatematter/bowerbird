@@ -18,6 +18,6 @@ test("a key under a marked group does not repeat its group's mark", () => {
 // A key read from a file says so in its `?`; a default says nothing.
 test("a field's origin mark", () => {
   assert.equal(originMark(false, null), undefined);
-  assert.deepEqual(originMark(false, "file /state/settings.yaml"), { origin: "File", why: "/state/settings.yaml" });
-  assert.equal(originMark(true, "file /state/settings.yaml"), undefined, "an edit no longer reads from the file");
+  assert.deepEqual(originMark(false, "file /config/settings.yaml"), { origin: "File", why: "/config/settings.yaml" });
+  assert.equal(originMark(true, "file /config/settings.yaml"), undefined, "an edit no longer reads from the file");
 });

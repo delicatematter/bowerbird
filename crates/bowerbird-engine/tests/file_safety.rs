@@ -92,7 +92,7 @@ fn lib_reading(
         }
     });
     let own_folders =
-        OwnFolders::state(world.dir.path()).with("the cache folder", world.path("cache"));
+        OwnFolders::config(world.dir.path()).with("the cache folder", world.path("cache"));
     world.library_config = world.library_config.clone().with_own_folders(own_folders);
     world.storage.delete_files_of_removed_titles = delete_removed;
     let feed = FakeFeed::finding(Vec::new());

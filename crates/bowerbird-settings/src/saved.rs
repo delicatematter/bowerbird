@@ -616,7 +616,6 @@ mod tests {
     const FILE: &str = "version: 1\nradarr:\n  url: http://file\n  client: http://client\n";
 
     fn write(dir: &Path, text: &str) {
-        fs::create_dir_all(dir.join("config")).unwrap();
         fs::write(dir.join(SETTINGS_FILE), text).unwrap();
     }
 
@@ -708,7 +707,7 @@ mod tests {
         );
         drop(restart);
         assert!(!saved.view().unwrap().restarting, "no serve holds it");
-        let names: Vec<String> = fs::read_dir(dir.path().join("config"))
+        let names: Vec<String> = fs::read_dir(dir.path())
             .unwrap()
             .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
             .collect();

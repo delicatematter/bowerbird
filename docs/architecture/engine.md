@@ -157,8 +157,8 @@ The cost: the wants crate reads the engine's tables, so its tests create every a
 
 ### Unpack into the media path, then move
 **Chose:** a processor reads the download's files where they seed. It writes what it makes into the job's unpack folder, at the root of the media path the title goes to. Place then renames each made file into the library. It places the download's loose files straight from the download. [file-safety.md](file-safety.md) says when the folder is removed.
-**Over:** copying the download into a folder to unpack in; unpacking beside the archives; a folder under the state folder.
-**Because:** the archives keep seeding, untouched. The media path is the one place sure to share a filesystem with the destination, so the video is written once. Beside the archives, Bowerbird would write into a folder the client owns, often on another filesystem, and write the video twice. The state folder is usually another filesystem too. The folder is hidden, so a scan never adopts it, and a crash's leftover is removed at startup.
+**Over:** copying the download into a folder to unpack in; unpacking beside the archives; a folder under the config folder.
+**Because:** the archives keep seeding, untouched. The media path is the one place sure to share a filesystem with the destination, so the video is written once. Beside the archives, Bowerbird would write into a folder the client owns, often on another filesystem, and write the video twice. The config folder is usually another filesystem too. The folder is hidden, so a scan never adopts it, and a crash's leftover is removed at startup.
 **Revisit if:** a processor needs to change a download's file rather than make new ones.
 
 ### Process and `place` run apart from the round, one job at a time

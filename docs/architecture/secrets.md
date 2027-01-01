@@ -7,7 +7,7 @@ How Bowerbird keeps keys and passwords, so that [invariant 6](../../INVARIANTS.m
   <img src="../diagrams/secrets-light.svg" alt="At start, a key that opens every sealed file lets Bowerbird serve; a key that does not, or a missing key with sealed files, refuses the start. With no key and no sealed files, an empty writable key folder gets a new key. Later, a value is sealed into its file, opened at each use, and sent only to the address it was given for.">
 </picture>
 
-**What is protected.** A copy of the secrets folder without the key, such as a backup, opens nothing. It still shows how many secrets there are, their names and how long each value is, because values are not padded. A screenshot, a log or an answer never shows a value.
+**What is protected.** A copy of the config folder without the key, such as a backup, opens no secret. It still shows how many secrets there are, their names and how long each value is, because values are not padded. A screenshot, a log or an answer never shows a value.
 
 **What is not.** Anyone who can read the key folder, or Bowerbird's memory, reads every value.
 
@@ -15,19 +15,21 @@ How Bowerbird keeps keys and passwords, so that [invariant 6](../../INVARIANTS.m
 
 | Mount at `/key` | What happens |
 |---|---|
-| A folder that holds the key | The key is used. Keep it apart from the secrets folder and its backups. |
+| A folder that holds the key | The key is used. Keep it apart from the config folder and its backups. |
 | An empty, writable folder | The first start writes the key there. Back it up. |
 | Nothing | The key lives in the container and is lost with it. The next start then refuses the secrets it cannot open. |
 
 ## Storage
 
-### Four folders, each a fixed path and one flag
-**Chose:** `/state` (database and config), `/secrets`, `/cache` and `/key`. The flags `--state-folder`, `--secrets-folder`, `--cache-folder` and `--key-folder` move them. No setting does.
-**Over:** one data folder with paths under it, and a settings file anywhere.
-**Because:** each needs different care. The key and the secrets must not share a backup, and the cache may be lost. A setting cannot say where the folder with the settings is.
+### Three folders, each a fixed path and one flag
+**Chose:** `/config` (the database, the config files and, in `secrets/`, the sealed secrets), `/cache` and `/key`. The flags `--config-folder`, `--cache-folder` and `--key-folder` move them. No setting does.
+**Over:** a fourth folder for the secrets; one folder for everything; a settings file anywhere.
+**Because:** each needs different care. The config folder is backed up. The key must not be in that backup, since it opens the secrets in it. The cache can be lost. Sealed secrets need the same care as the rest of the config, so a mount of their own protects nothing. A setting cannot say where the folder with the settings is.
+
+A first start makes `secrets/`, mode 700. Once there is a database, a missing `secrets/` refuses the start. Put the key folder outside the config folder. No check refuses it inside.
 
 ### One AES-256-GCM-SIV key
-**Chose:** 32 random bytes in `<key>/key`. Each secret is `<secrets>/<name>.sealed`: a new random 96-bit nonce, then the ciphertext and tag. The secret's name is the associated data, so a file moved to another name does not open. The code is `aws_lc_rs`, which is already linked for TLS.
+**Chose:** 32 random bytes in `<key>/key`. Each secret is `<config>/secrets/<name>.sealed`: a new random 96-bit nonce, then the ciphertext and tag. The secret's name is the associated data, so a file moved to another name does not open. The code is `aws_lc_rs`, which is already linked for TLS.
 **Over:** `age`; plain AES-256-GCM.
 **Because:** `age` brought 74 crates for one small job. A symmetric key needs no post-quantum scheme. Random 96-bit nonces are safe far past the few thousand seals an install makes. If one repeats, GCM-SIV shows only that the same value was sealed under the same name.
 **Given up:** nobody can seal a secret without the key. It is set through the page, or on the machine with `bowerbird secret set`.

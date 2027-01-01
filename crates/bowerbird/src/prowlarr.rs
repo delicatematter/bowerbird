@@ -466,7 +466,7 @@ async fn a_tracker_imported_from_prowlarr_reads_its_site_without_it() {
     assert!(!saved.to_string().contains("made-up-site-key"), "{saved}");
     let name = SecretName::try_new("tracker.harbor.api_key").unwrap();
     let folders = crate::Folders::under(dir.path());
-    let secrets = Secrets::open(&folders.key, &folders.secrets).unwrap();
+    let secrets = Secrets::open(&folders.key, &folders.secrets()).unwrap();
     let sealed = secrets.peek(&name).unwrap();
     assert!(sealed == Plaintext::new("made-up-site-key".to_owned()));
     assert_eq!(sync(&app).await["outcome"], "1 tracker");

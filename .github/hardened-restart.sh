@@ -47,7 +47,7 @@ jq --arg root "$root" --argjson args "$entrypoint" --slurpfile env <(jq '.config
   | .mounts |= map(if .destination == "/proc"
       then {destination: "/proc", type: "bind", source: "/proc", options: ["rbind", "nosuid", "noexec", "nodev"]}
       else . end)
-  | .mounts += [("/state", "/secrets", "/cache", "/key") | {destination: ., type: "tmpfs", source: "tmpfs",
+  | .mounts += [("/config", "/cache", "/key") | {destination: ., type: "tmpfs", source: "tmpfs",
       options: ["nosuid", "nodev", "mode=0700", "uid=\($cuid)", "gid=\($cgid)"]}]
 ' "$work/served/config.json" > "$work/config.json"
 mv "$work/config.json" "$work/served/config.json"

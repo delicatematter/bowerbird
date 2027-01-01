@@ -10,6 +10,7 @@ mod automations;
 mod caller_events;
 mod client_switch;
 mod client_test;
+mod config_lock;
 mod config_warnings;
 mod custom_certificate;
 #[cfg(test)]
@@ -72,7 +73,6 @@ mod settings_needed;
 #[cfg(test)]
 mod settings_save;
 mod start;
-mod state_lock;
 mod system;
 #[cfg(test)]
 mod test_router;
@@ -176,10 +176,10 @@ fn app(
     let mut script_host = ScriptHost::new(bowerbird_indexers::script::ScriptLimits::default());
     bowerbird_indexers::register_host_functions(script_host.engine_mut());
     let scripts = Arc::new(script_host);
-    let database = folders.state.join(start::DATABASE);
-    let own_folders = bowerbird_library::OwnFolders::state(&folders.state)
+    let database = folders.config.join(start::DATABASE);
+    let own_folders = bowerbird_library::OwnFolders::config(&folders.config)
         .with("the cache folder", folders.cache.clone())
-        .with("the secrets folder", folders.secrets.clone())
+        .with("the secrets folder", folders.secrets())
         .with("the key folder", folders.key.clone())
         .with("the database", database.clone());
     let caches = bowerbird_http::cache::Caches::new(folders.cache.clone());
@@ -200,7 +200,7 @@ fn app(
         store.clone(),
         schedule_settings.clone(),
     )));
-    let install = install_id::kept(&folders.state)?;
+    let install = install_id::kept(&folders.config)?;
     let list_addresses = sources.lists.take().unwrap_or_default();
     let (metadata_source, relay, routing) = metadata_source(
         &mut settings,
@@ -230,7 +230,6 @@ fn app(
     let security = settings.section::<bowerbird_engine::SecuritySettings>();
     let cleanup_settings = settings.section::<bowerbird_engine::CleanupSettings>();
     let storage_settings = settings.section::<bowerbird_engine::StorageSettings>();
-    let own_folders = own_folders.with("the config folder", files.dir().to_owned());
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config =
         bowerbird_settings::config::Config::new(files, store.clone(), bus.clone(), secrets.clone());
@@ -551,7 +550,7 @@ fn app(
     // `app` also runs in plain tests, outside any runtime.
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         runtime.spawn(install_id::renew_monthly(
-            folders.state.clone(),
+            folders.config.clone(),
             install.clone(),
         ));
         runtime.spawn(routing.clone().follow(store.clone(), bus.clone()));
@@ -611,7 +610,7 @@ fn app(
         &config,
         routing,
         install,
-        &folders.state,
+        &folders.config,
         custom_certificate.clone(),
     )?;
     automations::register(&mut registry, &store)?;
@@ -914,16 +913,16 @@ async fn run() -> anyhow::Result<Exit> {
         return Ok(Exit::Done);
     }
     let not_written = folders.check_writable()?;
-    // Before any file in the state folder is read or written; held until the process ends.
-    let _state_lock = state_lock::StateLock::take(&folders.state)?;
+    // Before any file in the config folder is read or written; held until the process ends.
+    let _config_lock = config_lock::ConfigLock::take(&folders.config)?;
     // Before any Secret is in memory.
     bowerbird_secrets::forbid_core_dumps().context("turning core dumps off")?;
-    let files = start::config_files(&folders.state);
-    let (state, new) = (folders.state.clone(), files.clone());
-    tokio::task::spawn_blocking(move || start::write_new(&state, &new)).await??;
+    let files = start::config_files(&folders.config);
+    let (making, new) = (folders.clone(), files.clone());
+    tokio::task::spawn_blocking(move || start::write_new(&making, &new)).await??;
     let opening = folders.clone();
     let secrets =
-        tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets))
+        tokio::task::spawn_blocking(move || Secrets::open(&opening.key, &opening.secrets()))
             .await??;
     let (reading_from, reading) = (files.clone(), secrets.clone());
     let Loaded { server, settings } = tokio::task::spawn_blocking(move || {
@@ -1048,7 +1047,7 @@ pub(crate) fn app_offline(dir: &std::path::Path) -> App {
 /// [`app_with_sources`], or why the start refused.
 #[cfg(test)]
 pub(crate) fn try_app_in(dir: &std::path::Path, sources: SourceConstants) -> anyhow::Result<App> {
-    try_app_on(dir, start::config_files(&dir.join("state")), sources)
+    try_app_on(dir, start::config_files(&dir.join("config")), sources)
 }
 
 /// [`try_app_in`] with config `files` of a Bowerbird that ships other ones.
@@ -1070,8 +1069,8 @@ pub(crate) fn try_app_on(
     });
     logs::install();
     let folders = Folders::under(dir);
-    let secrets = Secrets::open(&folders.key, &folders.secrets)?;
-    if !folders.state.join(start::DATABASE).exists() {
+    let secrets = Secrets::open(&folders.key, &folders.secrets())?;
+    if folders.is_new_install()? {
         testing::new_install(dir);
     }
     let loaded = Loaded::new(Settings::load(&files).with_secrets(secrets.clone()));

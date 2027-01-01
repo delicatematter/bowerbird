@@ -219,7 +219,7 @@ updates() {
 removes() {
   case $heading in Debian*) on <<<'apt-get remove bowerbird' ;; *) on <<<'dnf remove bowerbird' ;; esac && on <<'END'
 ! systemctl is-active bowerbird
-[ -s /var/lib/bowerbird/state/bowerbird.db ]
+[ -s /var/lib/bowerbird/config/bowerbird.db ]
 END
 }
 

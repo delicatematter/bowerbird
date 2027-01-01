@@ -178,8 +178,8 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 | Path | Starts from | Can touch | Held by |
 |---|---|---|---|
 | **Caches:** `FileCache` `put`, `remove`, `sweep`, `clear` | every cached fetch, and the worker's sweep | files in the cache folder | `confined`; only names the cache gives (64 hex digits, `.tmp-`), so a cache set to any other folder deletes nothing there |
-| **Config writes:** `write_atomically`, item removal | `settings_save` | `<config>/<kind>/<id>.yaml` | `confined`; ids are validated names |
-| **Secrets:** `Secrets::set`, `set_blocking`, `delete` | `settings_save` (it deletes those it leaves unnamed), `secret_remove`, `bowerbird secret`, the signing key's first start | `<secrets>/<name>.sealed` | names in `[a-z0-9._-]`; a temporary `.<name>.sealed.<random>.tmp`, `create_new`, mode 600, synced, renamed |
+| **Config writes:** `write_whole` | a start, `settings_save` | `<config>/<name>.yaml` | nine fixed names; a temporary `.<name>.yaml.tmp`, mode 600, synced, renamed by `confined` |
+| **Secrets:** `Secrets::set`, `set_blocking`, `delete` | `settings_save` (it deletes those it leaves unnamed), `secret_remove`, `bowerbird secret`, the signing key's first start | `<config>/secrets/<name>.sealed` | names in `[a-z0-9._-]`; a temporary `.<name>.sealed.<random>.tmp`, `create_new`, mode 600, synced, renamed |
 | **The key:** `Secrets::open` | any start with no key, an empty key folder and no `.sealed` file | `<key>/key` | `create_new`, mode 600; never while a secret exists |
 
 ## When a disk is not mounted
@@ -347,9 +347,9 @@ An upgrade does the same with each file it placed, or found placed before a rest
 
 | Pair | Decision | Why |
 |---|---|---|
-| A media path and the config, secrets, cache or key folder, or the database, either inside the other | refused | a scan would adopt their files, and clearing a cache would delete library files |
-| A media path that holds the state folder | refused | it holds most of the above |
-| A media path inside the state folder, beside those folders | allowed | nothing removes anything in the state folder itself, only in the folders above |
+| A media path and the secrets, cache or key folder, or the database, either inside the other | refused | a scan would adopt their files, and clearing a cache would delete library files |
+| A media path that holds the config folder | refused | it holds the config files, and most of the above |
+| A media path inside the config folder, beside those folders | allowed | in the config folder itself, Bowerbird changes only files of its own, each by name |
 | A media path inside or equal to another media path | refused | the outer one's scan adopts the inner's files a second time, under another path |
 | a media path's `download_folder` and a media path, either inside the other | refused at `settings_save` | a person learns at the save, not when a download fails |
 

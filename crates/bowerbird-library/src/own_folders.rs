@@ -23,16 +23,17 @@ pub struct OwnFolders {
 struct OwnFolder {
     name: &'static str,
     path: PathBuf,
-    /// The state folder only holds the others: a Media path inside it, beside them, is fine.
+    /// The config folder: a Media path inside it, beside the others, is fine. Bowerbird changes only
+    /// files of its own right in it, each by name.
     may_hold_media_paths: bool,
 }
 
 impl OwnFolders {
-    /// The state folder: no Media path may hold it.
-    pub fn state(path: impl Into<PathBuf>) -> Self {
+    /// The config folder: no Media path may hold it.
+    pub fn config(path: impl Into<PathBuf>) -> Self {
         Self {
             folders: vec![OwnFolder {
-                name: "the state folder",
+                name: "the config folder",
                 path: path.into(),
                 may_hold_media_paths: true,
             }],
@@ -200,7 +201,7 @@ impl Overlap {
     }
 
     /// What a refused folder's field takes, given `other` in the way:
-    /// "A folder that does not hold the state folder (/state)".
+    /// "A folder that does not hold the config folder (/config)".
     pub fn takes(self, other: &str) -> String {
         let apart = match self {
             Self::Holds => "that does not hold",
@@ -374,15 +375,14 @@ mod tests {
     }
 
     fn own(data: &Path) -> OwnFolders {
-        OwnFolders::state(data)
-            .with("the config folder", data.join("config"))
+        OwnFolders::config(data)
             .with("the secrets folder", data.join("secrets"))
             .with("the cache folder", data.join("cache"))
             .with("the database", data.join("bowerbird.db"))
     }
 
     /// Each pair, with every own folder there or not yet: refused, naming the own folder's
-    /// path resolved; a Media path beside them, inside the state folder, is fine.
+    /// path resolved; a Media path beside them, inside the config folder, is fine.
     #[test]
     fn a_media_path_overlapping_an_own_folder_or_another_media_path_is_refused() {
         let temp = tempfile::tempdir().unwrap();
@@ -405,11 +405,10 @@ mod tests {
                 "is the same folder as the secrets folder",
             ),
             (data.join("secrets/x"), "is inside the secrets folder"),
-            (data.join("config/films"), "is inside the config folder"),
             (data.join("cache/a"), "is inside the cache folder"),
-            (data.clone(), "holds the state folder"),
-            (base.clone(), "holds the state folder"),
-            (PathBuf::from("/"), "holds the state folder"),
+            (data.clone(), "holds the config folder"),
+            (base.clone(), "holds the config folder"),
+            (PathBuf::from("/"), "holds the config folder"),
         ];
         for (path, why) in cases {
             let found = refused(&[("films", path.clone())]);
@@ -475,7 +474,7 @@ mod tests {
         assert_eq!(
             refusal(data.join("shows"), None),
             None,
-            "inside the state folder is fine"
+            "inside the config folder is fine"
         );
     }
 
@@ -495,12 +494,12 @@ mod tests {
         };
         let path = |id: &str| format!("media_paths.{id}.path");
 
-        let state = format!("the state folder ({})", data.display());
+        let config = format!("the config folder ({})", data.display());
         assert_eq!(
             takes(&[("films", base.clone())]),
             [(
                 path("films"),
-                format!("A folder that does not hold {state}")
+                format!("A folder that does not hold {config}")
             )]
         );
         let cache = format!("the cache folder ({})", data.join("cache").display());
@@ -538,7 +537,7 @@ mod tests {
         let warned = own.overlaps(&library(&[("films", base.clone())]));
         assert_eq!(
             warned[&MediaPathId::new("films")],
-            format!("Media path films holds {state}")
+            format!("Media path films holds {config}")
         );
     }
 

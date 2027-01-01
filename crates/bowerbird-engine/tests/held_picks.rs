@@ -65,7 +65,7 @@ async fn lib(wanted: bool) -> Lib {
 async fn lib_beside(wanted: bool, others: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Lib {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let own_folders =
-        OwnFolders::state(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
+        OwnFolders::config(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
     world.library_config = world.library_config.clone().with_own_folders(own_folders);
     world.storage.allow_unchecked_files = false;
     let tracker = Arc::new(FakeFeed {

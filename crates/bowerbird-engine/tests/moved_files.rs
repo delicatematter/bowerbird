@@ -89,7 +89,7 @@ impl Lib {
         let mut world = World::with_media_paths(|dir| {
             vec![("films", dir.join("films")), ("other", dir.join("other"))]
         });
-        let own_folders = OwnFolders::state(world.dir.path())
+        let own_folders = OwnFolders::config(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
         let media_paths = [
             ("films", world.path("films")),

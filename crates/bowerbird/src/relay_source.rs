@@ -937,7 +937,7 @@ async fn the_install_id_changes_after_a_month() {
     let aged = |days: u64| {
         let file = std::fs::File::options()
             .write(true)
-            .open(folders.state.join("install_id"))
+            .open(folders.config.join("install_id"))
             .expect("the id's file");
         let age = std::time::Duration::from_secs(days * 86_400);
         file.set_modified(std::time::SystemTime::now() - age)
@@ -957,10 +957,10 @@ async fn the_install_id_changes_after_a_month() {
 
     aged(30);
     let sent = bowerbird_http::InstallId::parse(second.as_str().expect("id")).expect("an id");
-    crate::install_id::renew(&folders.state, &sent).expect("renewed");
+    crate::install_id::renew(&folders.config, &sent).expect("renewed");
     let third = sent.get();
     assert_ne!(second, third, "30 days old while it runs");
-    crate::install_id::renew(&folders.state, &sent).expect("looked");
+    crate::install_id::renew(&folders.config, &sent).expect("looked");
     assert_eq!(sent.get(), third, "a new id is young");
 }
 

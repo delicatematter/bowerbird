@@ -1,4 +1,4 @@
-# Copy to ~/.config/bowerbird-local/state/config/settings.yaml before the first start, which
+# Copy to ~/.config/bowerbird-local/config/settings.yaml before the first start, which
 # writes the other config files beside it (local/README.md).
 version: 1
 qbittorrent:

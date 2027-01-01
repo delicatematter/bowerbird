@@ -1,5 +1,5 @@
 //! What Shadow recorded survives a restart: each restart stops the whole app, Engine
-//! and store, and starts it again on the same state folder, as a new build would.
+//! and store, and starts it again on the same config folder, as a new build would.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"

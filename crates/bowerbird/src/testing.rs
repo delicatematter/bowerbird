@@ -41,11 +41,11 @@ pub(crate) async fn first_user(app: &crate::App) -> Caller {
 /// Writes each config file missing under `dir` as a new install has it, but Active: most tests are
 /// about what Bowerbird fetches.
 pub(crate) fn new_install(dir: &Path) {
-    let state = dir.join("state");
-    if !state.join(bowerbird_settings::SETTINGS_FILE).exists() {
+    let config = dir.join("config");
+    if !config.join(bowerbird_settings::SETTINGS_FILE).exists() {
         write_settings(dir, "");
     }
-    (crate::start::config_files(&state).write_missing()).expect("the config files");
+    (crate::start::config_files(&config).write_missing()).expect("the config files");
 }
 
 /// Writes `sections`, YAML, as the settings of the app under `dir`, Active where they name no
@@ -63,5 +63,5 @@ pub(crate) fn write_settings(dir: &Path, sections: &str) {
         .entry("mode"))
     .or_insert_with(|| json!("active"));
     let text = serde_saphyr::to_string(&settings).expect("YAML");
-    bowerbird_settings::testing::write_settings(&dir.join("state"), &text);
+    bowerbird_settings::testing::write_settings(&dir.join("config"), &text);
 }

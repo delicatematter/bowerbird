@@ -5928,7 +5928,7 @@ mod tests {
         let store = store_in(dir.path());
         let media_paths = [("films", films), ("linked", link.clone())];
         let scan = scanner(&store, &media_paths, Tagged(BTreeMap::new()));
-        let own = OwnFolders::state(dir.path()).with("the cache folder", &cache);
+        let own = OwnFolders::config(dir.path()).with("the cache folder", &cache);
         let scan = LibraryScan {
             library_config: scan.library_config.clone().with_own_folders(own),
             ..scan

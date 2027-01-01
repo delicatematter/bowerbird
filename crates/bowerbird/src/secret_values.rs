@@ -42,7 +42,7 @@ fn typed(text: &str) -> Value {
 }
 
 fn settings_file(dir: &Path) -> std::path::PathBuf {
-    dir.join("state").join(bowerbird_settings::SETTINGS_FILE)
+    dir.join("config").join(bowerbird_settings::SETTINGS_FILE)
 }
 
 /// What every read a page or agent has answers, joined.
@@ -148,8 +148,8 @@ async fn a_value_in_a_config_items_secret_field_is_never_answered_or_logged() {
             "username": format!("tracker.{id}.username"),
             "password": typed(value),
         });
-        let state = dir.path().join("state");
-        bowerbird_settings::testing::write_item(&state, "trackers", &id, &item.to_string());
+        let config = dir.path().join("config");
+        bowerbird_settings::testing::write_item(&config, "trackers", &id, &item.to_string());
     }
     let logs = Logs::capture();
     let app = crate::app_in(dir.path());

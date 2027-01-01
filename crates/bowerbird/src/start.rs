@@ -20,12 +20,13 @@ use rusqlite::Connection;
 use serde_json::json;
 
 use crate::config_warnings;
+use crate::folders::Folders;
 
 pub(crate) const DATABASE: &str = "bowerbird.db";
 
-/// Every config file, as the one in `state` this Bowerbird reads and writes.
-pub(crate) fn config_files(state: &Path) -> ConfigFiles {
-    ConfigFiles::new(state.join("config"), kind_files())
+/// Every config file, as the one in folder `config` this Bowerbird reads and writes.
+pub(crate) fn config_files(config: &Path) -> ConfigFiles {
+    ConfigFiles::new(config.to_owned(), kind_files())
 }
 
 fn kind_files() -> Vec<KindFile> {
@@ -46,10 +47,11 @@ fn kind_files() -> Vec<KindFile> {
     ]
 }
 
-/// Writes the files of a new install. Before the database is made, so a start that ends between
-/// the two is one again. Blocks on file I/O.
-pub(crate) fn write_new(state: &Path, files: &ConfigFiles) -> anyhow::Result<()> {
-    if !state.join(DATABASE).try_exists()? {
+/// Makes the secrets folder and writes the files of a new install. Before the database is made,
+/// so a start that ends between the two is one again. Blocks on file I/O.
+pub(crate) fn write_new(folders: &Folders, files: &ConfigFiles) -> anyhow::Result<()> {
+    if folders.is_new_install()? {
+        folders.make_secrets()?;
         files.write_missing()?;
     }
     Ok(())
@@ -318,7 +320,7 @@ mod tests {
         let mut files = kind_files();
         files.retain(|other| other.name() != file.name());
         files.push(file);
-        ConfigFiles::new(dir.join("state/config"), files)
+        ConfigFiles::new(dir.join("config"), files)
     }
 
     fn start_with(dir: &Path, file: KindFile) -> anyhow::Result<App> {
@@ -338,14 +340,14 @@ mod tests {
     /// An install whose config folder is a copy of `folder`.
     fn install_of(folder: &Path) -> tempfile::TempDir {
         let dir = tempfile::tempdir().expect("temp dir");
-        let config = dir.path().join("state/config");
+        let config = dir.path().join("config");
         std::fs::create_dir_all(&config).expect("the config folder");
         for file in std::fs::read_dir(folder).expect("a sample") {
             let file = file.expect("a file");
             std::fs::copy(file.path(), config.join(file.file_name())).expect("copied");
         }
         // Else it is a new install.
-        std::fs::write(dir.path().join("state").join(DATABASE), "").expect("a database");
+        std::fs::write(dir.path().join("config").join(DATABASE), "").expect("a database");
         dir
     }
 
@@ -360,10 +362,11 @@ mod tests {
 
     /// Every config file's text.
     fn texts(dir: &Path) -> BTreeMap<String, String> {
-        let files = std::fs::read_dir(dir.join("state/config")).expect("the config folder");
+        let files = std::fs::read_dir(dir.join("config")).expect("the config folder");
         files
+            .map(|file| file.expect("a file"))
+            .filter(|file| file.path().extension().is_some_and(|ends| ends == "yaml"))
             .map(|file| {
-                let file = file.expect("a file");
                 let text = std::fs::read_to_string(file.path()).expect("text");
                 (file.file_name().to_string_lossy().into_owned(), text)
             })
@@ -388,21 +391,30 @@ mod tests {
     #[test]
     fn a_new_install_starts_in_shadow_with_what_ships_and_an_old_one_gets_no_file() {
         let dir = tempfile::tempdir().expect("temp dir");
-        let state = dir.path().join("state");
-        std::fs::create_dir_all(&state).expect("the state folder");
-        let files = config_files(&state);
-        write_new(&state, &files).expect("written");
+        let folders = Folders {
+            config: dir.path().join("config"),
+            cache: dir.path().join("cache"),
+            key: dir.path().join("key"),
+        };
+        let config = &folders.config;
+        std::fs::create_dir(config).expect("the config folder");
+        let files = config_files(config);
+        write_new(&folders, &files).expect("written");
+        let secrets = std::fs::metadata(folders.secrets()).expect("the secrets folder");
+        assert_eq!(secrets.permissions().mode() & 0o777, 0o700);
         let texts = texts(dir.path());
         assert_eq!(texts.len(), files.names().count());
         assert!(texts["settings.yaml"].contains("mode: shadow"), "{texts:?}");
         for (id, _) in bowerbird_profiles::SHIPPED {
-            assert!(read_item(&state, "profiles", id).is_some(), "{id}");
+            assert!(read_item(config, "profiles", id).is_some(), "{id}");
         }
 
-        std::fs::write(state.join(DATABASE), "").expect("a database");
-        std::fs::remove_file(state.join("config/profiles.yaml")).expect("removed");
-        write_new(&state, &files).expect("nothing to do");
-        assert!(!state.join("config/profiles.yaml").exists());
+        std::fs::write(config.join(DATABASE), "").expect("a database");
+        std::fs::remove_file(config.join("profiles.yaml")).expect("removed");
+        std::fs::remove_dir(folders.secrets()).expect("removed");
+        write_new(&folders, &files).expect("nothing to do");
+        assert!(!config.join("profiles.yaml").exists());
+        assert!(!folders.secrets().exists());
     }
 
     #[tokio::test]
@@ -410,17 +422,14 @@ mod tests {
         type Break = fn(&Path);
         let cases: [(Break, &[&str]); 10] = [
             (
-                |dir| std::fs::remove_file(dir.join("state/config/library.yaml")).expect("removed"),
+                |dir| std::fs::remove_file(dir.join("config/library.yaml")).expect("removed"),
                 &[
                     "config/library.yaml: missing. Without it, Bowerbird does not know where",
                     HINT,
                 ],
             ),
             (
-                |dir| {
-                    std::fs::write(dir.join("state/config/lists.yaml"), "lists: [")
-                        .expect("written")
-                },
+                |dir| std::fs::write(dir.join("config/lists.yaml"), "lists: [").expect("written"),
                 &["config/lists.yaml: "],
             ),
             (
@@ -431,7 +440,7 @@ mod tests {
                 |dir| {
                     let paths = "[{id: tv, path: tv, shows: true}]";
                     write_item(
-                        &dir.join("state"),
+                        &dir.join("config"),
                         "library",
                         "library",
                         &format!("media_paths: {paths}"),
@@ -442,18 +451,18 @@ mod tests {
             (
                 |dir| {
                     let levels = "levels: [{resolution: 1080p, min: 9GB/h, max: 2GB/h}]";
-                    write_item(&dir.join("state"), "profiles", "any", levels);
+                    write_item(&dir.join("config"), "profiles", "any", levels);
                 },
                 &["config/profiles.yaml: any: levels.0.min: "],
             ),
             (
-                |dir| remove_item(&dir.join("state"), "profiles", PROFILE),
+                |dir| remove_item(&dir.join("config"), "profiles", PROFILE),
                 &["config/profiles.yaml: no profile named 2160p-compressed, used by 1 title"],
             ),
             (
                 |dir| {
                     let tracker = "{adapter: btnn, url: 'https://a.example/'}";
-                    write_item(&dir.join("state"), "trackers", "btn", tracker);
+                    write_item(&dir.join("config"), "trackers", "btn", tracker);
                 },
                 &["config/trackers.yaml: btn: no adapter named btnn"],
             ),
@@ -464,14 +473,14 @@ mod tests {
             (
                 |dir| {
                     let library = "{media_paths: [{id: films, path: /films, filsm: true}]}";
-                    write_item(&dir.join("state"), "library", "library", library);
+                    write_item(&dir.join("config"), "library", "library", library);
                 },
                 &["config/library.yaml: media_paths.films.filsm: unknown key, did you mean"],
             ),
             (
                 |dir| {
                     write_item(
-                        &dir.join("state"),
+                        &dir.join("config"),
                         "profiles",
                         "any",
                         "{levels: [], old: 1}",
@@ -514,13 +523,32 @@ mod tests {
         refused(&all, &lines).await;
     }
 
+    /// Else a scan adopts their files.
+    #[tokio::test]
+    async fn a_media_path_on_a_folder_of_bowerbirds_own_refuses_a_start() {
+        let dir = install().await;
+        for (folder, refusal) in [
+            ("config/secrets", "apart from the secrets folder"),
+            ("cache", "apart from the cache folder"),
+            ("key", "apart from the key folder"),
+            ("config", "does not hold the config folder"),
+        ] {
+            let path = dir.path().join(folder);
+            let library = json!({"media_paths": [{"id": "own", "path": path}]});
+            let config = dir.path().join("config");
+            write_item(&config, "library", "library", &library.to_string());
+            let error = start(dir.path()).err().expect("refused").to_string();
+            assert!(error.contains(refusal), "{folder}: {error}");
+        }
+    }
+
     #[tokio::test]
     async fn a_missing_file_bowerbird_can_run_without_is_made_new() {
         let dir = install().await;
-        let state = dir.path().join("state");
-        let file = |name: &str| state.join("config").join(name);
+        let config = dir.path().join("config");
+        let file = |name: &str| config.join(name);
         let new = texts(dir.path());
-        write_item(&state, "lists", "gone", "{name: Gone}");
+        write_item(&config, "lists", "gone", "{name: Gone}");
         let lost = [
             "adapters.yaml",
             "automations.yaml",
@@ -548,7 +576,7 @@ mod tests {
 
         // Every check runs after it.
         let tracker = "{adapter: mine, url: 'https://a.example/'}";
-        write_item(&state, "trackers", "site", tracker);
+        write_item(&config, "trackers", "site", tracker);
         std::fs::remove_file(file("adapters.yaml")).expect("removed");
         let error = start(dir.path()).err().expect("refused").to_string();
         let wanted = "config/trackers.yaml: site: no adapter named mine";
@@ -561,17 +589,17 @@ mod tests {
         type Write = fn(&Path);
         let cases: [(&str, Write); 3] = [
             ("no media path", |dir| {
-                write_item(&dir.join("state"), "library", "library", "media_paths: []");
+                write_item(&dir.join("config"), "library", "library", "media_paths: []");
             }),
             ("a profile with no levels", |dir| {
-                write_item(&dir.join("state"), "profiles", PROFILE, "levels: []");
+                write_item(&dir.join("config"), "profiles", PROFILE, "levels: []");
             }),
             (
                 "a secret not set, and a server that does not answer",
                 |dir| {
                     let server =
                         "{url: 'http://127.0.0.1:9/', api_key: jellyfin_sink.home.api_key}";
-                    write_item(&dir.join("state"), "jellyfin_sinks", "home", server);
+                    write_item(&dir.join("config"), "jellyfin_sinks", "home", server);
                 },
             ),
         ];
@@ -589,9 +617,9 @@ mod tests {
     #[tokio::test]
     async fn an_item_that_fails_its_own_check_is_off_with_a_warning_until_it_passes() {
         let dir = install().await;
-        let state = dir.path().join("state");
+        let config = dir.path().join("config");
         write_item(
-            &state,
+            &config,
             "trackers",
             "site",
             "{name: Site, adapter: example-key, url: 'https://a.example/'}",
@@ -606,16 +634,16 @@ mod tests {
         assert!(message.starts_with("Site is off: "), "{message}");
         drop(app);
 
-        remove_item(&state, "trackers", "site");
+        remove_item(&config, "trackers", "site");
         let automation = "{name: Mine, triggers: [title.placed], conditions: [{fact: kind, test: is, values: [film], not: true}], actions: {tag_add: [mine]}}";
-        write_item(&state, "automations", "mine", automation);
+        write_item(&config, "automations", "mine", automation);
         let app = start(dir.path()).expect("started");
         let open = warnings(&app).await;
         assert_eq!(open.len(), 1, "{open:?}");
         assert_eq!(open[0]["reason"], "conditions.0.not: unknown key");
         drop(app);
 
-        remove_item(&state, "automations", "mine");
+        remove_item(&config, "automations", "mine");
         let app = start(dir.path()).expect("started");
         assert_eq!(warnings(&app).await, Vec::<Value>::new());
     }
@@ -860,7 +888,7 @@ mod tests {
 
     #[test]
     fn every_older_config_starts_and_keeps_what_the_person_set() {
-        let files = |dir: &Path| config_files(&dir.join("state"));
+        let files = |dir: &Path| config_files(&dir.join("config"));
         assert_eq!(faults_on_the_samples(files), Vec::<String>::new());
     }
 
@@ -949,7 +977,7 @@ mod tests {
     }
 
     fn max(dir: &Path) -> Value {
-        let item = read_item(&dir.join("state"), "profiles", PROFILE).expect("the profile");
+        let item = read_item(&dir.join("config"), "profiles", PROFILE).expect("the profile");
         item["levels"][0]["max"].clone()
     }
 
@@ -1010,7 +1038,7 @@ mod tests {
             assert_eq!(warnings(&app).await, Vec::<Value>::new(), "{answer}");
             let kept = if answer == "ours" { MAX[1] } else { MINE };
             assert_eq!(max(dir.path()), kept, "{answer}");
-            let item = read_item(&dir.path().join("state"), "profiles", PROFILE).expect("there");
+            let item = read_item(&dir.path().join("config"), "profiles", PROFILE).expect("there");
             assert_eq!(item["description"], "Mine", "the other edit stays");
             drop(app);
 
@@ -1045,7 +1073,7 @@ mod tests {
         assert_eq!(open.len(), 1, "{open:?}");
         assert_eq!(open[0]["item"]["id"], PROFILE);
         assert_eq!(open[0]["item"]["field"], "tolerance");
-        let any = read_item(&dir.path().join("state"), "profiles", "any").expect("there");
+        let any = read_item(&dir.path().join("config"), "profiles", "any").expect("there");
         assert_eq!(any["tolerance"], "30%");
         let pick = json!({"warning_id": open[0]["id"], "answer": "ours"});
         let caller = Caller::User(UserId::generate());
@@ -1071,7 +1099,7 @@ mod tests {
             migrate: None,
         }];
         let dir = install_of(&sample("own-script"));
-        let adapter = || read_item(&dir.path().join("state"), "adapters", "rss-search");
+        let adapter = || read_item(&dir.path().join("config"), "adapters", "rss-search");
         let was = adapter().expect("there");
         let ours = [("rss-search", "variables: [{name: pin, label: Pin}]")];
         let file = KindFile::of::<Adapter>(&PIN, &ours);
@@ -1110,7 +1138,7 @@ mod tests {
         }
 
         let dir = install_of(&sample("own-script"));
-        let tracker = || read_item(&dir.path().join("state"), "trackers", "lantern");
+        let tracker = || read_item(&dir.path().join("config"), "trackers", "lantern");
         let was = tracker();
         for _ in 0..2 {
             let file = KindFile::of::<Tracker>(&UNREADABLE, &[]);
@@ -1140,12 +1168,12 @@ mod tests {
             events.filter(of_trackers).count()
         };
         let dir = install_of(&sample("own-script"));
-        let state = dir.path().join("state");
-        let old = read_item(&state, "trackers", "lantern").expect("there");
+        let config = dir.path().join("config");
+        let old = read_item(&config, "trackers", "lantern").expect("there");
         drop(start(dir.path()));
-        write_item(&state, "trackers", "pasted", &old.to_string());
+        write_item(&config, "trackers", "pasted", &old.to_string());
         let app = start(dir.path());
-        let pasted = read_item(&state, "trackers", "pasted").expect("there");
+        let pasted = read_item(&config, "trackers", "pasted").expect("there");
         assert_eq!(pasted["show_points"], 20, "{pasted}");
         assert_eq!(told(&app).await, 2);
         drop(app);
@@ -1158,20 +1186,16 @@ mod tests {
     #[tokio::test]
     async fn a_file_that_cannot_be_written_ends_the_start_and_the_next_one_updates_it() {
         let dir = install_of(&sample("new-install"));
-        let folder = dir.path().join("state/config");
-        let allow = |mode: u32| {
-            let mode = std::fs::Permissions::from_mode(mode);
-            std::fs::set_permissions(&folder, mode).expect("permissions");
-        };
-        allow(0o555);
+        // The temporary file's name is taken by a folder, so creating it fails.
+        let taken = dir.path().join("config/.profiles.yaml.tmp");
+        std::fs::create_dir(&taken).expect("made");
         let before = texts(dir.path());
         let error = start_shipping(dir.path(), &PATCHES, LEVELS[2])
             .err()
             .expect("refused");
-        allow(0o755);
+        std::fs::remove_dir(&taken).expect("removed");
         let error = error.to_string();
         assert!(error.starts_with("config/profiles.yaml: "), "{error}");
-        assert!(error.contains("ermission denied"), "{error}");
         assert_eq!(texts(dir.path()), before);
 
         let app = start_shipping(dir.path(), &PATCHES, LEVELS[2]).expect("started");

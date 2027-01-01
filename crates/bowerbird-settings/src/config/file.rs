@@ -1,4 +1,4 @@
-//! The config files: `config/<name>.yaml` in the state folder, one per kind and one for the
+//! The config files: `<name>.yaml` in the config folder, one per kind and one for the
 //! settings. Each holds the version of the last [`ConfigPatch`] applied to it, when a person or an
 //! agent saved it last, and its items.
 
@@ -217,7 +217,7 @@ struct Folder {
 }
 
 impl ConfigFiles {
-    /// `dir` is `config/` in the state folder.
+    /// `dir` is the config folder.
     pub fn new(dir: PathBuf, files: Vec<KindFile>) -> Self {
         Self(Arc::new(Folder {
             dir,
@@ -228,10 +228,6 @@ impl ConfigFiles {
 
     pub fn names(&self) -> impl Iterator<Item = &'static str> {
         self.0.files.iter().map(|file| file.name)
-    }
-
-    pub fn dir(&self) -> &Path {
-        &self.0.dir
     }
 
     pub fn path(&self, name: &str) -> PathBuf {

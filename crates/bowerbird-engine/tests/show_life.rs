@@ -191,7 +191,7 @@ impl Show {
     /// with nothing out yet.
     async fn new(episodes: u32, specials: bool) -> Self {
         let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
-        let own_folders = OwnFolders::state(world.dir.path())
+        let own_folders = OwnFolders::config(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
         world.library_config = world.library_config.clone().with_own_folders(own_folders);
         let indexer = FakeFeed::new(true);

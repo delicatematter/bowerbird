@@ -136,7 +136,7 @@ async fn a_reset_removes_its_key_from_settings_yaml_and_keeps_the_others() {
     let dir = tempfile::tempdir().expect("temp dir");
     let file = dir
         .path()
-        .join("state")
+        .join("config")
         .join(bowerbird_settings::SETTINGS_FILE);
     let text = "qbittorrent:\n  url: http://127.0.0.1:1\n  username: admin\n";
     crate::testing::write_settings(dir.path(), text);
@@ -730,7 +730,7 @@ async fn https_cannot_be_turned_on_without_the_dns_name() {
 /// Config written by hand, as a save refuses one naming an unset Secret.
 fn hand_written(dir: &Path, file: &str, id: &str, text: &str) {
     crate::testing::new_install(dir);
-    bowerbird_settings::testing::write_item(&dir.join("state"), file, id, text);
+    bowerbird_settings::testing::write_item(&dir.join("config"), file, id, text);
 }
 
 /// A Secret's value typed where its name goes, which a TMDB v3 key fits, is refused in a
@@ -1365,7 +1365,7 @@ async fn the_adapter_of_a_tracker_with_a_wrong_value_cannot_be_removed() {
     call(&app, "settings_save", json!({"config": saved})).await;
     drop(app);
     let tracker = "{name: Site, adapter: example, url: 'http://127.0.0.1:1/', pages_per_search: 0}";
-    bowerbird_settings::testing::write_item(&dir.path().join("state"), "trackers", "off", tracker);
+    bowerbird_settings::testing::write_item(&dir.path().join("config"), "trackers", "off", tracker);
 
     let app = start(dir.path());
     let listed = call(&app, "tracker_list", json!({})).await;
@@ -3076,7 +3076,7 @@ async fn the_chosen_client_is_the_one_asked() {
 fn sealed_before(dir: &Path, values: &[(&str, &str)]) {
     let folders = crate::folders::Folders::under(dir);
     let secrets =
-        bowerbird_secrets::Secrets::open(&folders.key, &folders.secrets).expect("secrets");
+        bowerbird_secrets::Secrets::open(&folders.key, &folders.secrets()).expect("secrets");
     for (name, value) in values {
         let name = bowerbird_secrets::SecretName::try_new(*name).expect("a name");
         let value = bowerbird_secrets::Plaintext::new((*value).to_owned());

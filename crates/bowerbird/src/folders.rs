@@ -1,69 +1,82 @@
-//! The four folders Bowerbird writes in. Each has a fixed path, the one the image
+//! The three folders Bowerbird writes in. Each has a fixed path, the one the image
 //! declares, and one flag to move it; nothing in settings places them.
 
+use std::io;
+use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
+use anyhow::Context as _;
 use bowerbird_files::owner;
 use rustix::fs::Access;
 use rustix::io::Errno;
 
+use crate::start::DATABASE;
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Folders {
-    pub(crate) state: PathBuf,
-    pub(crate) secrets: PathBuf,
+    pub(crate) config: PathBuf,
     pub(crate) cache: PathBuf,
     pub(crate) key: PathBuf,
 }
 
 /// Each folder's flag, default and help, in [`Folders`] order.
-pub(crate) const FLAGS: [(&str, &str, &str); 4] = [
+pub(crate) const FLAGS: [(&str, &str, &str); 3] = [
     (
-        "state-folder",
-        "/state",
-        "The database and the config files",
-    ),
-    (
-        "secrets-folder",
-        "/secrets",
-        "One <name>.sealed file per secret",
+        "config-folder",
+        "/config",
+        "The database, the config files and the secrets",
     ),
     ("cache-folder", "/cache", "What can be fetched again"),
     ("key-folder", "/key", "The key that opens the secrets"),
 ];
 
 impl Folders {
-    /// Refuses a start that cannot work: the state folder is written at once, and so is a key
+    /// One `<name>.sealed` file per secret.
+    pub(crate) fn secrets(&self) -> PathBuf {
+        self.config.join("secrets")
+    }
+
+    pub(crate) fn is_new_install(&self) -> io::Result<bool> {
+        Ok(!self.config.join(DATABASE).try_exists()?)
+    }
+
+    /// For a new install: the secrets folder, its owner's alone. In any other a missing one refuses
+    /// the start, since its secrets are gone.
+    pub(crate) fn make_secrets(&self) -> anyhow::Result<()> {
+        let folder = self.secrets();
+        match std::fs::DirBuilder::new().mode(0o700).create(&folder) {
+            Err(error) if error.kind() != io::ErrorKind::AlreadyExists => Err(error)
+                .with_context(|| format!("making the secrets folder {}", folder.display())),
+            _ => Ok(()),
+        }
+    }
+
+    /// Refuses a start that cannot work: the config folder is written at once, and so is a key
     /// folder with no key yet. The others that cannot be written are returned, to be logged.
     /// It only asks the kernel. A folder that is not there is for whoever opens it to say.
     pub(crate) fn check_writable(&self) -> anyhow::Result<Vec<String>> {
-        if let Some(why) = unwritable("state", &self.state) {
+        if let Some(why) = unwritable("config", &self.config) {
             anyhow::bail!(why);
         }
         let key = unwritable("key", &self.key);
         if let Some(why) = key.filter(|_| !self.key.join(bowerbird_secrets::KEY_FILE).exists()) {
             anyhow::bail!(why);
         }
-        Ok([("secrets", &self.secrets), ("cache", &self.cache)]
+        Ok([("secrets", &self.secrets()), ("cache", &self.cache)]
             .into_iter()
             .filter_map(|(name, folder)| unwritable(name, folder))
             .collect())
     }
 
-    /// The four as folders of `dir`, made.
+    /// The three as folders of `dir`, made.
     #[cfg(test)]
     pub(crate) fn under(dir: &std::path::Path) -> Self {
         let folders = Self {
-            state: dir.join("state"),
-            secrets: dir.join("secrets"),
+            config: dir.join("config"),
             cache: dir.join("cache"),
             key: dir.join("key"),
         };
-        for folder in [
-            &folders.state,
-            &folders.secrets,
-            &folders.cache,
-            &folders.key,
-        ] {
+        for folder in [&folders.secrets(), &folders.cache, &folders.key] {
             #[allow(clippy::expect_used, reason = "test setup")]
             std::fs::create_dir_all(folder).expect("a test folder");
         }
@@ -108,7 +121,7 @@ mod tests {
     #[test]
     fn a_wrong_owner_is_told_from_a_read_only_mount() {
         let dir = tempfile::tempdir().unwrap();
-        let said = |refused| refusal("state", dir.path(), refused);
+        let said = |refused| refusal("config", dir.path(), refused);
         let owner = said(Errno::ACCESS).unwrap();
         assert!(owner.contains(&owner::runs_as()), "{owner}");
         let mount = said(Errno::ROFS).unwrap();
@@ -137,9 +150,9 @@ mod tests {
         std::fs::write(folders.key.join(bowerbird_secrets::KEY_FILE), "key").unwrap();
         mode(&folders.key, 0o555);
         assert_eq!(folders.check_writable().unwrap().len(), 1, "a key is there");
-        mode(&folders.state, 0o555);
-        assert!(folders.check_writable().is_err(), "state");
-        for folder in [&folders.state, &folders.key, &folders.cache] {
+        mode(&folders.config, 0o555);
+        assert!(folders.check_writable().is_err(), "config");
+        for folder in [&folders.config, &folders.key, &folders.cache] {
             mode(folder, 0o755);
         }
     }

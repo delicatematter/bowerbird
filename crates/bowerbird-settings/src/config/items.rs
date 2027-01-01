@@ -1968,7 +1968,7 @@ mod tests {
     }
 
     fn file(dir: &TempDir) -> String {
-        fs::read_to_string(dir.path().join("config/libraries.yaml")).unwrap()
+        fs::read_to_string(dir.path().join("libraries.yaml")).unwrap()
     }
 
     fn write(dir: &TempDir, id: &str, text: &str) {
@@ -2328,7 +2328,7 @@ mod tests {
         let (config, _) = config(&dir);
         write(&dir, "films", "path: /media/films\n");
         // The temporary file's name is taken by a folder, so creating it fails.
-        fs::create_dir_all(dir.path().join("config/.libraries.yaml.tmp/x")).unwrap();
+        fs::create_dir_all(dir.path().join(".libraries.yaml.tmp/x")).unwrap();
         let failed = save(
             &config,
             vec![change("films", Some(json!({"path": "/pool/films"})))],
@@ -2509,7 +2509,7 @@ mod tests {
         let dir = TempDir::new().unwrap();
         write(&dir, "films", "path: /films\n");
         let (config, libraries) = config(&dir);
-        let path = dir.path().join("config/libraries.yaml");
+        let path = dir.path().join("libraries.yaml");
         for broken in ["", "libraries: [\n", "libraries: 5\n"] {
             fs::write(&path, broken).unwrap();
             config.refresh();
