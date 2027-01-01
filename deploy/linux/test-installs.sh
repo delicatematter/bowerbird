@@ -209,7 +209,7 @@ END
 # The drop-in's lines for another address, with their # taken off.
 listens() {
   on <<'END' && answers && on <<<'! curl -fsS -m 5 -o /dev/null "$(cat /tmp/outside)"'
-echo "http://$(getent hosts "$HOSTNAME" | cut -d ' ' -f 1):7979/" >/tmp/outside
+echo "http://$(getent ahostsv4 "$HOSTNAME" | awk "NR == 1 {print \$1}"):7979/" >/tmp/outside
 curl -fsS -o /dev/null "$(cat /tmp/outside)"
 sed -i 's/^# \(ExecStart=\)/\1/; s/^#   --/  --/' /etc/systemd/system/bowerbird.service.d/override.conf
 systemctl daemon-reload
