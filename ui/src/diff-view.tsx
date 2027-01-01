@@ -26,13 +26,15 @@ export function Diff({ blocks, about, sides }: { blocks: DiffBlock[]; about?: st
 
 function Block({ block: { of, lines }, about }: { block: DiffBlock; about?: string }) {
   const [whole, setWhole] = useState(false);
+  // A field's key has no space; the name of an entry of its list follows one.
+  const [key, ...entry] = of.split(" ");
   const more = whole ? 0 : Math.max(0, lines.length - LINES_SHOWN);
   return (
     <div>
       <div className="tone-info">
         {about && `${about}, `}
-        {/* A field's key has no space; "levels 2160p" names an entry of a list. */}
-        {of.includes(" ") ? of : <code>{of}</code>}
+        <code>{key}</code>
+        {entry.length > 0 && ` ${entry.join(" ")}`}
         {lines.length === 0 && " changed"}
       </div>
       {lines.slice(0, lines.length - more).map(({ sign, text }, index) => (
