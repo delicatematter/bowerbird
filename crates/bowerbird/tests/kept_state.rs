@@ -268,25 +268,7 @@ fn seal_moved_secrets(dir: &Path) {
 
 /// Starts this build on `dir` and signs in as the fixture's user.
 async fn started(dir: &Path, log: &Arc<Mutex<Vec<String>>>) -> Bowerbird {
-    started_with(dir, log, &[]).await
-}
-
-/// [`started`], with `envs` too.
-async fn started_with(
-    dir: &Path,
-    log: &Arc<Mutex<Vec<String>>>,
-    envs: &[(&str, &str)],
-) -> Bowerbird {
-    // Port 0: the fixture's settings.yaml sets no listen address. TMDB with no key refuses
-    // before calling, so matching the fixture's Titles reaches no real metadata service.
-    let mut all = vec![
-        ("BOWERBIRD_SERVER__LISTEN", "127.0.0.1:0"),
-        ("BOWERBIRD_METADATA__FILMS", "tmdb"),
-        ("BOWERBIRD_METADATA__SHOWS", "tmdb"),
-    ];
-    all.extend_from_slice(envs);
-    let mut command = Command::new(env!("CARGO_BIN_EXE_bowerbird"));
-    command.envs(all);
+    let command = Command::new(env!("CARGO_BIN_EXE_bowerbird"));
     let (child, url, _) = serve(command, dir, log).await;
     let http = reqwest::Client::new();
     let response = http
@@ -1079,12 +1061,16 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
     let trackers = dir.path().join("config/trackers.yaml");
     std::fs::write(trackers, "version: 1\ntrackers: {}\n").unwrap();
     let log = Arc::new(Mutex::new(Vec::new()));
-    let shadow = [("BOWERBIRD_SERVER__MODE", "shadow")];
+    let settings = dir.path().join("config/settings.yaml");
+    let active = std::fs::read_to_string(&settings).unwrap();
+    let shadow = active.replace("mode: active", "mode: shadow");
+    assert_ne!(shadow, active);
+    std::fs::write(&settings, shadow).unwrap();
     let lantern_harbor = "Lantern.Harbor.2022.2160p.WEB-DL.DDP5.1.HDR.H.265-GRP";
     let quiet_meadow = "Quiet.Meadow.2019.1080p.BluRay.x264-GRP";
     let mut kept = None;
     for _ in 0..2 {
-        let bowerbird = started_with(dir.path(), &log, &shadow).await;
+        let bowerbird = started(dir.path(), &log).await;
         let info = bowerbird.call("system_info", json!({})).await;
         assert_eq!(info["mode"], "shadow", "{info}");
         after_a_round(&bowerbird).await;
@@ -1103,6 +1089,7 @@ async fn shadow_picks_wait_across_restarts_and_active_decides_afresh() {
         .collect();
     assert_eq!(waiting, [lantern_harbor, quiet_meadow]);
 
+    std::fs::write(&settings, active).unwrap();
     let bowerbird = started(dir.path(), &log).await;
     after_a_round(&bowerbird).await;
     let jobs = bowerbird.call("job_list", json!({})).await;

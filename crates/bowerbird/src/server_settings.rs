@@ -1,4 +1,3 @@
-use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use bowerbird_core::{Mode, ValidationError, url_field};
@@ -9,9 +8,9 @@ use serde::{Deserialize, Serialize};
 use crate::observability::LogLevel;
 
 /// How this process is reached and what it tells about itself.
-#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
-#[schemars(extend("x-order" = ["public_url", "custom_certificate", "listen", "mode", "log_level", "metrics"]))]
+#[schemars(extend("x-order" = ["public_url", "custom_certificate", "mode", "log_level", "metrics"]))]
 pub struct ServerSettings {
     /// The address people open Bowerbird at.
     ///
@@ -20,11 +19,8 @@ pub struct ServerSettings {
     /// provider. Only a signed-in person changes it, never a token.
     #[schemars(example = "https://bowerbird.example")]
     pub public_url: Option<String>,
-    /// HTTPS on `listen`, with a certificate another tool renews.
+    /// HTTPS, with a certificate another tool renews.
     pub custom_certificate: CustomCertificateSettings,
-    /// The address and port to serve pages, REST and MCP on.
-    #[schemars(example = "127.0.0.1:7979")]
-    pub listen: SocketAddr,
     /// In shadow, Bowerbird chooses releases but fetches nothing.
     pub mode: Mode,
     /// The lowest level Bowerbird writes to its own log.
@@ -59,8 +55,8 @@ pub struct CustomCertificateSettings {
     /// Serve HTTPS with the two files.
     ///
     /// It needs `public_url` at `https://`, both files, and a certificate that covers the host.
-    /// Plain HTTP is then redirected to HTTPS. Off, `listen` serves plain HTTP. Only a signed-in
-    /// person changes it, never a token.
+    /// Plain HTTP is then redirected to HTTPS. Off, Bowerbird serves plain HTTP. Only a
+    /// signed-in person changes it, never a token.
     pub enabled: bool,
     /// The file with the certificate, then its issuers, as PEM.
     ///
@@ -76,19 +72,6 @@ pub struct CustomCertificateSettings {
     pub key_path: Option<PathBuf>,
 }
 
-impl Default for ServerSettings {
-    fn default() -> Self {
-        Self {
-            public_url: None,
-            custom_certificate: CustomCertificateSettings::default(),
-            listen: SocketAddr::from(([127, 0, 0, 1], 7979)),
-            mode: Mode::default(),
-            log_level: LogLevel::default(),
-            metrics: MetricsSettings::default(),
-        }
-    }
-}
-
 impl SettingsSection for ServerSettings {
     const KEY: &'static str = "server";
     const REQUIRED: &'static [&'static str] = &["mode"];
@@ -96,7 +79,6 @@ impl SettingsSection for ServerSettings {
         ("mode", "Shadow is read once at start"),
         ("public_url", "Built once at start"),
     ];
-    const PINNED: &'static [(&'static str, &'static str)] = &[("listen", "could leave no way in")];
 
     fn validate(&self) -> Vec<ValidationError> {
         let url = (self.public_url.as_deref())

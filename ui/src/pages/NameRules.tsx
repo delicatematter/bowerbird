@@ -5,9 +5,9 @@ import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Changed } from "../changed";
 import { ColumnTable, Th, type Columns } from "../columns";
 import { ErrorBox, KindMark, KindTag, toOperationError } from "../common";
-import { capitalized, kindWord, REQUIRED } from "../words";
+import { kindWord, REQUIRED } from "../words";
 import { same } from "../draft";
-import { FieldError, LockedWhy, errorLookup, useDraft } from "../fields";
+import { FieldError, errorLookup, useDraft } from "../fields";
 import { Dialog } from "../form";
 import { useRefusal } from "../form-hold";
 import { Help } from "../help";
@@ -44,7 +44,6 @@ export function NameRules() {
   const rules = read("rules") as NameRule[];
   const marks = nameChanges(rules, was).rows;
   const setRules = (next: NameRule[]) => draft.setSetting(NAME_RULES, next, was);
-  const pinned = (key: string) => fieldAt(fields, key)?.pinned ?? undefined;
   const errors = errorLookup(draft.errors.filter((error) => error.kind == null));
   const shift = (at: number, by: -1 | 1) => {
     const next = ruleMoved(rules, at, by);
@@ -62,11 +61,9 @@ export function NameRules() {
           </>
         }
         add={
-          !pinned(NAME_RULES) && (
-            <ButtonPrimary onClick={() => setOpen({})}>
-              Add name
-            </ButtonPrimary>
-          )
+          <ButtonPrimary onClick={() => setOpen({})}>
+            Add name
+          </ButtonPrimary>
         }
       />
       <ColumnTable columns={COLUMNS} className="stack">
@@ -91,7 +88,7 @@ export function NameRules() {
               </span>
             );
             return (
-              <TableRow key={at} rowStyle={refused.length + refusedIf.length > 0 ? "invalid" : changed ? "changed" : "plain"} opens={pinned(NAME_RULES) ? undefined : () => setOpen({ at })}>
+              <TableRow key={at} rowStyle={refused.length + refusedIf.length > 0 ? "invalid" : changed ? "changed" : "plain"} opens={() => setOpen({ at })}>
                 <td className="figure" data-label="Order">
                   <Changed on={!before || order !== undefined} was={order}>
                     {at + 1}
@@ -105,17 +102,13 @@ export function NameRules() {
                     <FieldError key={field}>{message}</FieldError>
                   ))}
                 </td>
-                <Named changed={before?.format !== rule.format} was={before?.format} format={rule.format} example={ruleExample(rule)} why={pinned(NAME_RULES)} refused={refused} />
+                <Named changed={before?.format !== rule.format} was={before?.format} format={rule.format} example={ruleExample(rule)} refused={refused} />
                 <td className="row-actions">
-                  {!pinned(NAME_RULES) && (
-                    <>
-                      {rules.length > 1 && <MoveArrows name={name} up={shift(at, -1)} down={shift(at, 1)} moved={moving?.at === at ? moving : undefined} onFocused={() => setMoving(undefined)} />}
-                      <ButtonSecondary label={`Edit ${name}`} onClick={() => setOpen({ at })}>
-                        Edit
-                      </ButtonSecondary>
-                      <BinButton what={name} onDelete={() => setRules(rules.filter((_, index) => index !== at))} />
-                    </>
-                  )}
+                  {rules.length > 1 && <MoveArrows name={name} up={shift(at, -1)} down={shift(at, 1)} moved={moving?.at === at ? moving : undefined} onFocused={() => setMoving(undefined)} />}
+                  <ButtonSecondary label={`Edit ${name}`} onClick={() => setOpen({ at })}>
+                    Edit
+                  </ButtonSecondary>
+                  <BinButton what={name} onDelete={() => setRules(rules.filter((_, index) => index !== at))} />
                 </td>
               </TableRow>
             );
@@ -123,7 +116,7 @@ export function NameRules() {
           {others.map(({ kind, key, format }) => {
             const refused = refusals(key);
             return (
-              <TableRow key={kind} data-key={key} rowStyle={refused.length > 0 ? "invalid" : key in draft.settings ? "changed" : "plain"} opens={pinned(key) ? undefined : () => setOpen({ at: kind })}>
+              <TableRow key={kind} data-key={key} rowStyle={refused.length > 0 ? "invalid" : key in draft.settings ? "changed" : "plain"} opens={() => setOpen({ at: kind })}>
                 <td />
                 <td data-label="If">
                   <span className="kind">
@@ -131,13 +124,11 @@ export function NameRules() {
                     {rest(kind)}
                   </span>
                 </td>
-                <Named changed={key in draft.settings} was={String(stored[fileName(kind)])} format={format} example={nameExample(fileName(kind), format)} why={pinned(key)} refused={refused} />
+                <Named changed={key in draft.settings} was={String(stored[fileName(kind)])} format={format} example={nameExample(fileName(kind), format)} refused={refused} />
                 <td className="row-actions">
-                  {!pinned(key) && (
-                    <ButtonSecondary label={`Edit ${rest(kind).toLowerCase()}`} onClick={() => setOpen({ at: kind })}>
-                      Edit
-                    </ButtonSecondary>
-                  )}
+                  <ButtonSecondary label={`Edit ${rest(kind).toLowerCase()}`} onClick={() => setOpen({ at: kind })}>
+                    Edit
+                  </ButtonSecondary>
                 </td>
               </TableRow>
             );
@@ -178,17 +169,12 @@ const ruleName = ({ kind }: NameRule, at: number) => `${kind} name ${at + 1}`;
 
 const ofConditions = (field: string) => /\.conditions\b/.test(field);
 
-function Named({ changed, was, format, example, why, refused }: { changed: boolean; was?: string; format: string; example?: string; /** Why it cannot be changed. */ why?: string; refused: string[] }) {
+function Named({ changed, was, format, example, refused }: { changed: boolean; was?: string; format: string; example?: string; refused: string[] }) {
   return (
     <td data-label="Name">
       <Changed lines on={changed} was={was && <code>{was}</code>}>
         <code>{format}</code>
       </Changed>
-      {why && (
-        <div>
-          <LockedWhy>{capitalized(why)}</LockedWhy>
-        </div>
-      )}
       {refused.length > 0 ? refused.map((message) => <FieldError key={message}>{message}</FieldError>) : example !== undefined && <span className="cell-note">{example}</span>}
     </td>
   );

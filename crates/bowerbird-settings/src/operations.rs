@@ -31,10 +31,9 @@ impl Operation for SettingsGet {
     const NAME: &'static str = "settings_get";
     const AS_WRITTEN: bool = true;
     const DESCRIPTION: &'static str = "Every setting: `fields` (each key's YAML path, shape, \
-        default, choices or range, description, `pinned` with why no save may change it, and \
-        `restarts` with why a save that changes it restarts `serve`), `values` as the next start \
-        reads them, `origins` (where each value that is not a default came from), and whether \
-        `serve` is restarting to apply a save. Change one with settings_save.";
+        default, choices or range, description, and `restarts` with why a save that changes \
+        it restarts `serve`), `values` as the next start reads them, and whether `serve` is \
+        restarting to apply a save. Change one with settings_save.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = SettingsView;

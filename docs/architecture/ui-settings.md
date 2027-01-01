@@ -58,8 +58,8 @@ Nothing on a Settings page is written until Save, with two exceptions. A confirm
 **Over:** serde_json's `preserve_order`.
 **Because:** that feature would change the order of every map Bowerbird writes.
 
-### A key says where its value comes from only in its `?`
-**Chose:** a row or a group has one `?`, beside its key. It holds the key's help, then a line per state: `File: <path>`, `Restarts: <reason>` (`StateMarks`, `originMark`). A value from the environment or a flag pins its key, which says why under its value. A default says nothing. An edited value no longer says File.
+### A key says that it restarts only in its `?`
+**Chose:** a row or a group has one `?`, beside its key. It holds the key's help, then `Restarts: <reason>` on a key whose save restarts Bowerbird (`StateMarks`).
 **Over:** a caption beside the input; a word beside the key; a `?` for each fact.
 **Because:** a caption wrapped under the input and moved it. The reason for a restart comes from `settings_get`, so a person and an agent read the same words.
 
@@ -74,9 +74,9 @@ Nothing on a Settings page is written until Save, with two exceptions. A confirm
 **Because:** a blank field says nothing about the form it takes.
 
 ### A required value has an asterisk
-**Chose:** a value the person must give has an asterisk after its key, but not in a list's column heads. `mustGive` decides: the schema's `required`, with no default, not nullable and not pinned.
+**Chose:** a value the person must give has an asterisk after its key, but not in a list's column heads. `mustGive` decides: the schema's `required`, with no default and not nullable.
 **Over:** an asterisk on everything the schema requires.
-**Because:** a key with a default or a pin has its value already.
+**Because:** a key with a default has its value already.
 
 ### A secret is one masked field
 **Chose:** the one secret field (design rules 19 and 20, BEHAVIORS.md 9.19). A password typed to sign in or to change it is a plain password input.

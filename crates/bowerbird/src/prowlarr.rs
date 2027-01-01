@@ -238,7 +238,7 @@ async fn a_test_of_a_typed_prowlarr_stores_nothing() {
     assert_eq!(half.unwrap_err(), "give `url` and `api_key` together");
 }
 
-/// A start without the address, which the environment set before, is no removal: the Trackers stay.
+/// A start without the address, which an edit of the file took out, is no removal: the Trackers stay.
 #[tokio::test]
 async fn half_a_connection_removes_no_tracker() {
     let dir = tempfile::tempdir().unwrap();

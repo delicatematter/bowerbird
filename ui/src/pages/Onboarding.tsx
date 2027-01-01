@@ -25,7 +25,7 @@ import { ARR_SOURCES, ImportStep, importRunChanged, loadImport } from "./ImportS
 import { MediaPathsStep } from "./MediaPathsStep";
 import { ScanStep } from "./ScanStep";
 import { SetupTrackersStep } from "./SetupTrackersStep";
-import { fieldAt, useSettings } from "./SettingsBlocks";
+import { useSettings } from "./SettingsBlocks";
 
 export const onboardingChanged = (change: LiveMessage) =>
   change.kind === "event" && ["config.updated", "onboarding.skipped"].includes(change.event.name);
@@ -186,7 +186,6 @@ function useBringIn() {
 /** The one way to end setup, which opens the other pages. In Shadow both ways out end it: one opens Switch to Active. */
 function CompleteStep({ mode, ended }: { mode?: Mode; ended: boolean }) {
   const finish = useAction();
-  const settings = useSettings();
   const [leads, setLeads] = useState<string>();
   // There only once `onboarding_get` reads it ended: before that every page but setup is closed.
   useEffect(() => {
@@ -196,7 +195,6 @@ function CompleteStep({ mode, ended }: { mode?: Mode; ended: boolean }) {
   }, [leads, ended]);
   const off = finish.pending || leads !== undefined;
   const end = (to: string) => void finish.run(() => call<OnboardingSkipOutput>("onboarding_skip"), () => setLeads(to));
-  const pinned = settings.status === "ready" && fieldAt(settings.value.fields, "server.mode")?.pinned != null;
   return (
     <>
       {mode !== undefined && inShadow(mode) ? (
@@ -208,7 +206,7 @@ function CompleteStep({ mode, ended }: { mode?: Mode; ended: boolean }) {
             <b>In shadow,</b> Bowerbird downloads nothing. The Compare page shows its picks beside those of Radarr and Sonarr.
           </p>
           <p className="actions">
-            <ButtonPrimary disabled={off || pinned} onClick={() => end(`${SWITCH_PATH}?${FROM_SETUP}`)}>
+            <ButtonPrimary disabled={off} onClick={() => end(`${SWITCH_PATH}?${FROM_SETUP}`)}>
               {SWITCH_TO_ACTIVE}…
             </ButtonPrimary>
             <ButtonSecondary disabled={off} onClick={() => end("/")}>

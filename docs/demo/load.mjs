@@ -19,6 +19,6 @@ await (await startApp(binary, folder)).stop();
 writeConfig(folder, "library", { library: configOf(media) });
 seed(join(folder, "config/bowerbird.db"), media);
 // The Titles are made up, so no metadata service is asked about them.
-writeConfig(folder, "settings", { server: { mode: "active", listen: "127.0.0.1:7980" }, metadata: { relay_url: NOWHERE } });
+writeConfig(folder, "settings", { server: { mode: "active" }, metadata: { relay_url: NOWHERE } });
 
-console.log(`Start it:\n  ${[binary, ...FOLDERS.flatMap((name) => [`--${name}-folder`, join(folder, name)])].map((word) => (/^[\w./-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)).join(" ")}\nThen open http://127.0.0.1:7980 and sign in as ${WHO.email} with the password "${WHO.password}".`);
+console.log(`Start it:\n  ${[binary, "--listen", "127.0.0.1:7980", ...FOLDERS.flatMap((name) => [`--${name}-folder`, join(folder, name)])].map((word) => (/^[\w.:/-]+$/.test(word) ? word : `'${word.replaceAll("'", "'\\''")}'`)).join(" ")}\nThen open http://127.0.0.1:7980 and sign in as ${WHO.email} with the password "${WHO.password}".`);

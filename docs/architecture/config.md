@@ -259,7 +259,7 @@ Across items:
 **Because:** a tracker, adapter, list, automation or server that is off or gone does nothing, and the rest works. An update of ours can break such an item at night, and then there has to be a page to fix it on.
 
 ### An unknown key is a wrong value
-**Chose:** a key that no field names, after every `migrate` ran, is an error of its item like any other. The error names the file, the key and the known key it looks like: `config/settings.yaml: server.lisen: unknown key, did you mean server.listen?`. A save refuses it too.
+**Chose:** a key that no field names, after every `migrate` ran, is an error of its item like any other. The error names the file, the key and the known key it looks like: `config/settings.yaml: server.mod: unknown key, did you mean server.mode?`. A save refuses it too.
 **Over:** leaving the key out and logging it; a rule of its own.
 **Because:** a misspelled key is a value the person believes is set. An automation without one of its conditions holds for more titles, and it can delete files.
 
@@ -269,7 +269,7 @@ Across items:
 | Check | Refuses |
 |---|---|
 | `files_are_readable` | a required file that is missing, and any file that is empty, not valid YAML or without the key of its kind (`trackers:`). A key with nothing under it holds no items |
-| `settings_are_valid` | a wrong value or an unknown key in `settings.yaml` or the environment, and `server.mode` missing |
+| `settings_are_valid` | a wrong value in `settings.yaml`, and `server.mode` missing |
 | `required_items_are_valid` | a library or a profile that fails its own check |
 | `titles_have_a_profile` | a title on a profile that is not there |
 | `trackers_have_an_adapter` | a tracker on an adapter that is not there |

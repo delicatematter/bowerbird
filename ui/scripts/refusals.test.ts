@@ -9,7 +9,7 @@ import type { Field, SaveFieldError } from "../src/types.ts";
 import { A_NUMBER, REQUIRED } from "../src/words.ts";
 
 const field = (key: string, more: Partial<Field> = {}): Field =>
-  ({ key, shape: "text", fields: [], choices: [], item: null, pinned: null, required: false, nullable: false, default: null, expects: `a ${key}`, ...more }) as Field;
+  ({ key, shape: "text", fields: [], choices: [], item: null, required: false, nullable: false, default: null, expects: `a ${key}`, ...more }) as Field;
 
 test("a value is refused by its shape and its bounds", () => {
   const count = field("at_once", { shape: "integer", minimum: 1, maximum: 9 });
@@ -54,11 +54,10 @@ test("a refusal inside a list or a map is keyed at its own row", () => {
   assert.deepEqual(refusalsIn(map, { film: "6h", show: "x" }), [{ field: "waits.show", message: A_NUMBER }]);
 });
 
-test("a required key left out is refused in a new item only; a pinned one never", () => {
+test("a required key left out is refused in a new item only", () => {
   const url = field("url", { required: true });
   assert.deepEqual(refusalsIn(url, undefined), []);
   assert.deepEqual(refusalsIn(url, undefined, true), [{ field: "url", message: REQUIRED }]);
-  assert.deepEqual(refusalsIn({ ...url, pinned: "Set by a flag" }, undefined, true), []);
 });
 
 test("a wrong value says why once typing pauses; an empty one waits to be left", () => {

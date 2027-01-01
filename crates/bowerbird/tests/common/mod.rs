@@ -13,15 +13,15 @@ const WITHIN: Duration = Duration::from_secs(20);
 
 pub const FOLDERS: [&str; 3] = ["config", "cache", "key"];
 
-/// The three folders under `dir`, with a `settings.yaml` serving on a port the system picks,
-/// plus the `server` keys in `more`, as `, key: value`.
+/// The three folders under `dir`, with a `settings.yaml` in Active, plus the `server` keys in
+/// `more`, as `, key: value`.
 pub fn write_settings(dir: &Path, more: &str) {
     for folder in FOLDERS {
         std::fs::create_dir_all(dir.join(folder)).unwrap();
     }
     bowerbird_settings::testing::write_settings(
         &dir.join("config"),
-        &format!("server: {{listen: '127.0.0.1:0', mode: active{more}}}\n"),
+        &format!("server: {{mode: active{more}}}\n"),
     );
 }
 
@@ -41,6 +41,7 @@ pub async fn serve(
             .arg(dir.join(folder));
     }
     let mut child = command
+        .args(["--listen", "127.0.0.1:0"])
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()

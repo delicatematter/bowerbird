@@ -19,7 +19,7 @@ import { Link, redirect, useLocation } from "../router";
 import { RULE_KINDS, TAG_MAX_CHARS, addedId, kindSwitched, kindsWord, lacking, lastFor, libraryChanges, libraryWithout, movedPast, needsTag, put, sharedKinds, shares, stepPast, tagEntries, tagsFitting, tagTooLong, tagsOf, tagsText, takes, withEveryKind, withTags, type RuleKind } from "../placement-rules";
 import { refusalLabel, refusalWords as scanRefusalWords } from "../scan";
 import { AddressCell } from "../address-cell";
-import { DraftProvider, FieldEditor, Input, LockedWhy, PlainRow, PinnedText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
+import { DraftProvider, FieldEditor, Input, LockedWhy, PlainRow, CopyText, useSecretList, FieldError, FieldKey, HelpMark, RequiredMark, SecretNamesUnder, errorLookup, useDraft, type Access } from "../fields";
 import { defaults, lastKey, same, typedSecrets, withEdit } from "../draft";
 import { nameExample, nameValues } from "../naming";
 import { inShadow } from "../nav";
@@ -237,7 +237,7 @@ export function nameTip(key: string): ReactNode {
 }
 
 /** How `page`'s fields read and write the draft of the settings. */
-function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnType<typeof useDraft>, page: SettingsPage): Access {
+function settingsAccess({ values, fields }: SettingsGetOutput, draft: ReturnType<typeof useDraft>, page: SettingsPage): Access {
   const read = (key: string) => {
     const original = at(values, key);
     const above = Object.keys(draft.settings).find((k) => key === k || key.startsWith(`${k}.`));
@@ -250,12 +250,14 @@ function settingsAccess({ values, origins }: SettingsGetOutput, draft: ReturnTyp
       const name = field.key.startsWith("naming.") && typeof value === "string" ? nameExample(field.key.slice("naming.".length), value) : undefined;
       return name && <span className="field-example">{name}</span>;
     },
-    // A key with no origin holds its default, so a reset of it is no change.
-    write: (key, value) => draft.setSetting(key, value, value === undefined && !origins[key] ? undefined : at(values, key)),
-    pinned: (key) => !!origins[key]?.startsWith("file ") && !(key in draft.settings),
+    write: (key, value) => {
+      const held = at(values, key);
+      // A reset of a key at its default is no change.
+      const unchanged = value === undefined && same(held ?? null, fieldAt(fields, key)?.default ?? null);
+      draft.setSetting(key, value, unchanged ? undefined : held);
+    },
     ...errorLookup(draft.errors.filter((error) => error.kind == null)),
     shows: (field) => homedOn(field, page),
-    origin: (key) => origins[key] ?? null,
   };
 }
 
@@ -363,7 +365,7 @@ function RedirectUrl({ publicUrl }: { publicUrl: unknown }) {
   return (
     <div className="field">
       <FieldKey plain name="Redirect URL" />
-      <div className="field-value">{address ? <PinnedText name="Redirect URL" text={address} copy /> : <span className="muted">{NOT_SET}</span>}</div>
+      <div className="field-value">{address ? <CopyText name="Redirect URL" text={address} /> : <span className="muted">{NOT_SET}</span>}</div>
     </div>
   );
 }
@@ -381,7 +383,7 @@ export function Server() {
     <SettingsGroup title="Server" data-section="server">
       {/* The metrics' one switch needs no head of its own. */}
       {section.fields.flatMap((field) => (field.key === METRICS ? field.fields : [field])).map((field) =>
-        field.key === CUSTOM_CERTIFICATE ? null : field.key === MODE && !field.pinned && inShadow(at(loaded.value.values, MODE) as Mode) ? (
+        field.key === CUSTOM_CERTIFICATE ? null : field.key === MODE && inShadow(at(loaded.value.values, MODE) as Mode) ? (
           <LeaveShadow key={field.key} />
         ) : (
           <FieldEditor key={field.key} field={field} access={access} />
@@ -548,8 +550,8 @@ function FilePath({ path }: { path: string }) {
   const at = path.lastIndexOf("/");
   return (
     <span className="file-path" title={path}>
-      <span className="pinned-value">{path.slice(0, at)}</span>
-      <span className="pinned-value">{path.slice(at)}</span>
+      <span className="text-value">{path.slice(0, at)}</span>
+      <span className="text-value">{path.slice(at)}</span>
     </span>
   );
 }
@@ -706,7 +708,7 @@ export function useItemAccess(props: { kind: string; id: string; fields: Field[]
     // A new item has nothing to differ from: none of its fields reads as changed.
     read: (key) => ({ value: at(item, key), original: at(original === undefined ? item : original, key) }),
     write: (key, value) => replace(withEdit(fields, item, original, key, value)),
-    pinned: (key) => at(item, key) !== undefined,
+    stored: (key) => at(item, key) !== undefined,
     // A refusal of the file on disk stands at its field until that field, or the Secret it names, is edited.
     ...errorLookup([
       ...errors,
@@ -1628,7 +1630,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const access: Access = {
     read: (key) => ({ value: at(value, key), original: at(adding ? value : before, key) }),
     write: (key, next) => write(withAt(value, key, next) as Record<string, unknown>),
-    pinned: (key) => at(value, key) !== undefined,
+    stored: (key) => at(value, key) !== undefined,
     fresh: adding,
     given: (key) => (key === DOWNLOAD_FOLDER ? downloads !== "" : undefined),
     ...lookup,

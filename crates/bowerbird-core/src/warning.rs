@@ -201,10 +201,6 @@ text_enum! {
         /// In Shadow, a read of Sonarr's or Radarr's history failed: one per source, named in
         /// `reason`, the cause in `message`. It takes no answer: the source's next read closes it.
         HistoryUnreadable = "history_unreadable",
-        /// The environment sets a Secret field, which it may not, so a start left it out: one
-        /// per key, `reason` naming it, as `environment: tmdb.api_key`. It takes no answer: a
-        /// start that no longer finds it closes it. An older build raised it for a file's key too.
-        UnknownKey = "unknown_key",
         /// An older build raised it for Titles whose stored metadata was past six months old.
         /// Nothing raises it now, and a start closes it; the log still names it.
         MetadataExpired = "metadata_expired",
@@ -323,7 +319,6 @@ impl WarningKind {
             | Self::NotMerged
             | Self::TrackerUnavailable
             | Self::HistoryUnreadable
-            | Self::UnknownKey
             | Self::MetadataExpired
             | Self::RelayTooOld
             | Self::SavePathOverlap

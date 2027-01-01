@@ -637,7 +637,6 @@ impl Operation for SettingsSave {
                 notes.extend(said);
             }
         }
-        // A Secret field is never pinned, also inside a pinned group.
         for (name, value) in &secrets {
             let message = if own.iter().any(|(own, _)| own == name) {
                 format!("{name} is Bowerbird's own secret: it is never set")
@@ -766,8 +765,6 @@ mod tests {
 
     impl SettingsSection for Auth {
         const KEY: &'static str = "auth";
-        const PINNED: &'static [(&'static str, &'static str)] =
-            &[("oidc", "could lock everyone out")];
     }
 
     const OIDC: &str = "auth.oidc.client_secret";
@@ -1034,10 +1031,8 @@ mod tests {
         }
     }
 
-    /// The fixture's own `auth` section pins `oidc`, and the Secret its client secret
-    /// names is still set and sealed: a Secret is filled on the page.
     #[tokio::test]
-    async fn a_secret_a_pinned_group_names_is_set_and_sealed() {
+    async fn a_secret_a_setting_names_is_set_and_sealed() {
         for caller in callers() {
             let fixture = fixture();
             let saved = call(

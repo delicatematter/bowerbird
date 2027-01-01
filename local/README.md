@@ -51,7 +51,7 @@ The binary keeps its files at `/config`, `/cache` and `/key` unless you say wher
 ```sh
 (cd ui && pnpm install && pnpm build)
 D=~/.config/bowerbird-local
-BOWERBIRD_SERVER__LISTEN=127.0.0.1:7979 cargo run --release -p bowerbird -- \
+cargo run --release -p bowerbird -- \
   --config-folder $D/config --cache-folder $D/cache --key-folder $D/key
 ```
 

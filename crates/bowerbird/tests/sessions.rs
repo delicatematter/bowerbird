@@ -489,27 +489,16 @@ async fn a_saved_setting_restarts_the_binary_in_place() {
     );
 }
 
-/// An environment variable for a Secret field is left out at start, logged by its
-/// key, and raises the `unknown_key` Warning; the start goes on. A client secret sealed
-/// before keeps OIDC on with no variable for it, and its field reads not pinned
-/// though the environment pins the rest of the group.
+/// Invariant 9.
 #[tokio::test]
-async fn the_environment_sets_no_secret_and_one_sealed_before_keeps_working() {
+async fn a_variable_sets_no_secret_and_no_other_setting() {
     const TYPED: &str = "typed-into-the-environment-c0ffee";
     let dir = tempfile::tempdir().unwrap();
-    write_settings(dir.path(), &format!(", public_url: '{PUBLIC_URL}'"));
-    let folder = dir.path().join("config/secrets");
-    std::fs::create_dir(&folder).unwrap();
-    let secrets = bowerbird_secrets::Secrets::open(&dir.path().join("key"), &folder).unwrap();
-    let name = bowerbird_secrets::SecretName::try_new("auth.oidc.client_secret").unwrap();
-    let value = bowerbird_secrets::Plaintext::new(SECRET.to_owned());
-    secrets.set_blocking(&name, &value).unwrap();
+    write_settings(dir.path(), "");
     let mut command = Command::new(env!("CARGO_BIN_EXE_bowerbird"));
     command.envs([
-        ("BOWERBIRD_AUTH__PROVIDER", "oidc"),
-        ("BOWERBIRD_AUTH__OIDC__ISSUER", "http://127.0.0.1:9"),
-        ("BOWERBIRD_AUTH__OIDC__CLIENT_ID", "bowerbird"),
         ("BOWERBIRD_TMDB__API_KEY", TYPED),
+        ("BOWERBIRD_SERVER__MODE", "shadow"),
     ]);
     let log: Arc<Mutex<Vec<String>>> = Arc::default();
     let (child, url, serving) = serve(command, dir.path(), &log).await;
@@ -522,59 +511,17 @@ async fn the_environment_sets_no_secret_and_one_sealed_before_keeps_working() {
         log,
         answers: Mutex::default(),
     };
-    let state = bowerbird
-        .http
-        .get(format!("{}/auth/session", bowerbird.url));
-    let state: Value = state.send().await.unwrap().json().await.unwrap();
-    assert_eq!(state["oidc"], json!("single sign-on"), "{state}");
-
-    let warned = bowerbird.log.lock().unwrap().iter().any(|line| {
-        line.contains("left out")
-            && line.contains("tmdb.api_key")
-            && line.contains("BOWERBIRD_TMDB__API_KEY")
-    });
-    assert!(warned, "no WARN line names tmdb.api_key");
     let session = bowerbird.session("/auth/setup", "first horse").await;
-    let path = "/api/v1/operations/warning_list";
-    let (status, body) = bowerbird.post(path, Some(&session), json!({})).await;
-    assert_eq!(status, StatusCode::OK, "{body}");
-    let warnings: Value = serde_json::from_str(&body).unwrap();
-    let reasons: Vec<&Value> = (warnings["items"].as_array().unwrap().iter())
-        .filter(|warning| warning["kind"] == "unknown_key")
-        .map(|warning| &warning["reason"])
-        .collect();
-    assert_eq!(reasons, [&json!("environment: tmdb.api_key")], "{body}");
-
     let path = "/api/v1/operations/settings_get";
     let (status, body) = bowerbird.post(path, Some(&session), json!({})).await;
     assert_eq!(status, StatusCode::OK, "{body}");
     let view: Value = serde_json::from_str(&body).unwrap();
-    let mut pinned = Vec::new();
-    pinned_keys(&view["fields"], &mut pinned);
-    assert!(
-        pinned.contains(&"auth.oidc.issuer".to_owned()),
-        "{pinned:?}"
-    );
-    assert!(
-        !pinned
-            .iter()
-            .any(|key| key.contains("secret") || key == "tmdb.api_key"),
-        "{pinned:?}"
-    );
-    assert_eq!(
-        view["values"]["auth"]["oidc"]["client_secret"],
-        json!("auth.oidc.client_secret")
-    );
     assert!(view["values"]["tmdb"]["api_key"].is_null(), "{body}");
-    bowerbird.assert_nowhere(&session, &[TYPED, SECRET]).await;
-}
-
-/// Every Field key under `fields` that reads pinned.
-fn pinned_keys(fields: &Value, out: &mut Vec<String>) {
-    for field in fields.as_array().into_iter().flatten() {
-        if !field["pinned"].is_null() {
-            out.push(field["key"].as_str().unwrap().to_owned());
-        }
-        pinned_keys(&field["fields"], out);
-    }
+    // `settings_get` answers from the file; this is the mode in force.
+    let path = "/api/v1/operations/system_info";
+    let (status, body) = bowerbird.post(path, Some(&session), json!({})).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let info: Value = serde_json::from_str(&body).unwrap();
+    assert_eq!(info["mode"], "active", "{body}");
+    bowerbird.assert_nowhere(&session, &[TYPED]).await;
 }

@@ -62,7 +62,7 @@ export type Refusal = { field: string; message: string };
  * key. `whole`: a key left out is judged too, as in a new item. A Secret is judged by its own input, which knows what is stored.
  */
 export function refusalsIn(field: Field, value: unknown, whole = false, key = field.key): Refusal[] {
-  if (field.pinned != null || field.shape === "secret") return [];
+  if (field.shape === "secret") return [];
   const under = (item: Field, held: unknown, place: string): Refusal[] =>
     item.shape === "group" ? item.fields.flatMap((child) => refusalsIn(child, at(held, child.key), true, `${place}.${child.key}`)) : refusalsIn(item, held, true, place);
   const item = field.item;

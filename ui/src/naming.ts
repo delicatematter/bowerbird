@@ -137,7 +137,7 @@ export const nameChanges = (rules: NameRule[], from: NameRule[]) =>
 export const isWholeName = ({ conditions, format }: NameRule) => conditions.length > 0 && conditions.every((one) => one.values.length > 0) && format.trim() !== "";
 
 type Source = "radarr" | "sonarr";
-type Shown = Pick<SettingsGetOutput, "values" | "origins" | "fields">;
+type Shown = Pick<SettingsGetOutput, "values" | "fields">;
 
 /** The Tag whose rule takes this name; the others are a setting each. */
 const TAG_OF: Partial<Record<SourceName["name"], string>> = { daily_episode_file: "daily", anime_episode_file: "anime" };
@@ -145,7 +145,10 @@ const TAG_OF: Partial<Record<SourceName["name"], string>> = { daily_episode_file
 const key = (one: SourceName) => (TAG_OF[one.name] ? NAME_RULES : `naming.${one.name}`);
 const naming = ({ values }: Shown) => (values as Record<string, Record<string, unknown> | undefined>).naming;
 const rulesNow = (settings: Shown) => (naming(settings)?.rules ?? []) as NameRule[];
-const rulesShipped = ({ fields }: Shown) => (fields.find((field) => field.key === "naming")?.fields.find((field) => field.key === NAME_RULES)?.default ?? []) as NameRule[];
+const shippedAt = ({ fields }: Shown, key: string) => fields.find((field) => field.key === "naming")?.fields.find((field) => field.key === key)?.default;
+const rulesShipped = (settings: Shown) => (shippedAt(settings, NAME_RULES) ?? []) as NameRule[];
+/** Whether a name is another than the shipped one: a person or an import set it. */
+const isSet = (settings: Shown, one: SourceName) => (TAG_OF[one.name] ? !same(rulesNow(settings), rulesShipped(settings)) : naming(settings)?.[one.name] !== shippedAt(settings, key(one)));
 const formatOf = (rules: NameRule[], tag: string) => rules.find((rule) => isFor(rule, tag))?.format;
 const now = (settings: Shown, one: SourceName) => {
   const tag = TAG_OF[one.name];
@@ -169,14 +172,11 @@ export function usedInstead(settings: Shown, one: SourceName): string {
   return nameExample(tag ? "episode_file" : one.name, format, tag) ?? format;
 }
 
-/** Whether one of an app's names can be ticked: it can be written here, and no environment variable pins the setting. */
-export const canTickName = ({ origins }: Shown, one: SourceName): boolean => !!one.format && !origins[key(one)]?.startsWith("environment ");
-
 /** Whether one of an app's names comes in: as ticked, else as it is here once a person set it or an import before (`read`) offered it, else yes. */
 export function nameTicked({ names }: Pick<Arr, "names">, settings: Shown, source: Source, one: SourceName, read?: Arr["found"] | null): boolean {
-  const is = !!one.format && now(settings, one) === one.format;
-  if (!canTickName(settings, one)) return is;
-  const settled = !!settings.origins[key(one)] || !!read?.[source]?.names?.some(({ name }) => name === one.name);
+  const is = now(settings, one) === one.format;
+  if (!one.format) return false;
+  const settled = isSet(settings, one) || !!read?.[source]?.names?.some(({ name }) => name === one.name);
   return names?.[source]?.[one.name] ?? (is || !settled);
 }
 
@@ -188,7 +188,7 @@ export function namesSave(arr: Pick<Arr, "names">, found: ImportCheckOutput | nu
   let rules = rulesNow(settings);
   for (const source of ["radarr", "sonarr"] as const) {
     for (const one of found?.[source]?.names ?? []) {
-      if (!one.format || !canTickName(settings, one)) continue;
+      if (!one.format) continue;
       const is = now(settings, one) === one.format;
       const tag = TAG_OF[one.name];
       const ticked = nameTicked(arr, settings, source, one, read);
@@ -197,7 +197,7 @@ export function namesSave(arr: Pick<Arr, "names">, found: ImportCheckOutput | nu
         if (format !== undefined) rules = named(rules, tag, format);
       } else if (ticked) {
         if (!is) values[key(one)] = one.format;
-      } else if (is && settings.origins[key(one)]) reset.push(key(one));
+      } else if (is && isSet(settings, one)) reset.push(key(one));
     }
   }
   if (!same(rules, rulesNow(settings))) {

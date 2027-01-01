@@ -14,7 +14,7 @@ import { saveSettings } from "../settings-save";
 import { TableRow } from "../table-row";
 import { useNames } from "../tracker-names";
 import type { ProwlarrTestOutput } from "../types";
-import { SettingRows, fieldAt, useSettings } from "./SettingsBlocks";
+import { SettingRows, useSettings } from "./SettingsBlocks";
 import { useConfigList } from "./Trackers";
 
 /** Its address and key, as the add form and Edit ask for them. */
@@ -53,12 +53,10 @@ export function ProwlarrConnection() {
   if (settings.status === "failed") return <ErrorBox error={settings.error} />;
   if (settings.status === "loading") return <Loading />;
   const url = prowlarrUrl(settings.value.values);
-  if (url === undefined) return null;
-  const pinned = PROWLARR_KEYS.map((key) => fieldAt(settings.value.fields, key)?.pinned).find(Boolean) ?? undefined;
-  return <Connection url={url} pinned={pinned} />;
+  return url === undefined ? null : <Connection url={url} />;
 }
 
-function Connection({ url, pinned }: { url: string; pinned?: string }) {
+function Connection({ url }: { url: string }) {
   const { answer, testing, failed, test } = useReachTest<ProwlarrTestOutput>("prowlarr_test");
   const [editing, setEditing] = useState(false);
   return (
@@ -83,7 +81,6 @@ function Connection({ url, pinned }: { url: string; pinned?: string }) {
             id="prowlarr"
             name={PROWLARR}
             url={url}
-            pinned={pinned}
             connect={{ connect: askRow(test, (answer) => answer.prowlarr), known: reachedAsked(answer?.prowlarr, failed, testing) }}
             onEdit={() => setEditing(true)}
             bin={<ProwlarrBin />}

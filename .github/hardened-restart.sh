@@ -5,10 +5,10 @@
 set -euo pipefail
 root=$1 config=$2 profile=$3
 
-entrypoint=$(jq -ec '.config.Entrypoint' "$config")
+args=$(jq -ec '.config.Entrypoint + .config.Cmd' "$config")
 user=$(jq -er '.config.User' "$config")
-listen=$(jq -r '.config.Env[]? | select(startswith("BOWERBIRD_SERVER__LISTEN=")) | sub(".*=";"")' "$config")
-[ -n "$listen" ] || { echo "the image sets no BOWERBIRD_SERVER__LISTEN"; exit 1; }
+listen=$(jq -r '(index("--listen") // empty) as $at | .[$at + 1]' <<<"$args")
+[ -n "$listen" ] || { echo "the image gives no --listen"; exit 1; }
 url="http://127.0.0.1:${listen##*:}"
 subuid=$(awk -F: -v u="$(id -un)" '$1 == u {print $2; exit}' /etc/subuid)
 subgid=$(awk -F: -v u="$(id -un)" '$1 == u {print $2; exit}' /etc/subgid)
@@ -34,7 +34,7 @@ jq --arg arch "$arch" --arg scmp "$scmp" '{
 # subordinate id. The pod's /proc has masked entries, so a new procfs is refused: bind it.
 mkdir "$work/served" "$work/hidden"
 runc spec --rootless --bundle "$work/served"
-jq --arg root "$root" --argjson args "$entrypoint" --slurpfile env <(jq '.config.Env // []' "$config") \
+jq --arg root "$root" --argjson args "$args" --slurpfile env <(jq '.config.Env // []' "$config") \
   --argjson uid "$(id -u)" --argjson gid "$(id -g)" --argjson subuid "$subuid" --argjson subgid "$subgid" \
   --argjson cuid "${user%%:*}" --argjson cgid "${user##*:}" --slurpfile seccomp "$work/seccomp.json" '
   .root = {path: $root, readonly: true}

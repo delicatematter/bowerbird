@@ -114,7 +114,7 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **5. A setting row is its full key, its control and at most one `?`.** The key is shown as it is, though it is code (D4). It has a base and a name that says what the setting does (`scoring.wait_for_better`). Settings that do the same kind of thing use the same word for it. A row for something that is no setting has a plain name: a user's Username and Password, a read-only Redirect URL, the Relay switch over two keys, the add dialogs' Name and App.
   Code: `FieldEditor`, `FieldKey` (`fields.tsx`).
 - **23. Beside a key stand its control and its `?` and nothing else:** no badge, no tag, no second label. A title is the thing's own name (`animation`, not `Media path animation`). A name says what the thing does (`pruning`, not `retention`).
-  Code: `FieldKey`, `StateMarks` (`fields.tsx`). A key read from a file and one a save restarts for say so in the key's `?`. A pinned key says why under its value (`LockedWhy`).
+  Code: `FieldKey`, `StateMarks` (`fields.tsx`). A key whose save restarts Bowerbird says so in its `?`.
 
 ## Fields and values
 

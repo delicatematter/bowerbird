@@ -19,7 +19,8 @@ use crate::config::upgrade::{ConfigPatch, Conflict, Items, read_field, upgrade};
 pub(crate) const SETTINGS: &str = "settings";
 const VERSION: &str = "version";
 const EDITED_AT: &str = "edited_at";
-const SETTINGS_HEADER: &str = "# Bowerbird rewrites this file on every settings save and keeps no comments.\n# BOWERBIRD_<SECTION>__<KEY> environment variables win over it.\n";
+const SETTINGS_HEADER: &str =
+    "# Bowerbird rewrites this file on every settings save and keeps no comments.\n";
 
 /// The files an install cannot run safely without, each with the reason. A start is refused when
 /// one is missing or an item in it fails its check. Any other file is made new, and an item that

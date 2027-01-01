@@ -1,4 +1,4 @@
-//! `server.listen`'s connections. With the custom certificate on, one that opens with a TLS hello is
+//! The connections to `--listen`'s address. With the custom certificate on, one that opens with a TLS hello is
 //! TLS and any other plain HTTP, so one port takes both. Once a
 //! certificate is served, plain HTTP gets only a redirect ([`door`]). Off, every connection goes
 //! straight to HTTP.

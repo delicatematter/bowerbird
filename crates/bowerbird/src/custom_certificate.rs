@@ -1,5 +1,5 @@
 //! The custom certificate: a certificate and key another tool gets and renews, served on
-//! `server.listen` ([`crate::https`]). Both files are checked at a save and read again every minute;
+//! the one port ([`crate::https`]). Both files are checked at a save and read again every minute;
 //! a pair that fails the checks leaves the last good one in use.
 //!
 //! The key is the exception to invariant 9: another tool's file, never typed in. Bowerbird never
@@ -63,7 +63,7 @@ bowerbird_core::text_enum! {
     }
 }
 
-/// What `server.listen` answers a TLS hello with.
+/// What a TLS hello is answered with.
 pub(crate) struct Certificates {
     settings: Live<ServerSettings>,
     served: RwLock<Option<Usable>>,

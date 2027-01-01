@@ -45,8 +45,8 @@ Bowerbird needs every library folder and every download folder, where qBittorren
 Make three folders for Bowerbird first, then give them to the user that owns your media. Change `1000:1000` to that user's ids, which `id` prints, here and in `user:` or `--user` below.
 
 ```sh
-mkdir state secrets cache key
-sudo chown -R 1000:1000 state secrets cache key
+mkdir config cache key
+sudo chown -R 1000:1000 config cache key
 ```
 
 One mount of `/mnt` gives Bowerbird all three folders and lets it hardlink. From one mount to another it copies each file. The client must see its download folder at the same path, or you set `path_mappings` in Settings > Downloads.
@@ -187,9 +187,13 @@ Group=1000
 # The folder that holds /mnt/films, /mnt/shows and /mnt/downloads. Bowerbird hardlinks inside
 # one line.
 BindPaths=/mnt
-# Only to change where it listens. On a server on the internet, 127.0.0.1:7979 with an SSH
-# tunnel, Tailscale or Cloudflare Tunnel.
-# Environment=BOWERBIRD_SERVER__LISTEN=0.0.0.0:7979
+# Only to change where it listens: the unit's ExecStart, with another address. On a server on
+# the internet, 127.0.0.1:7979 with an SSH tunnel, Tailscale or Cloudflare Tunnel.
+# ExecStart=
+# ExecStart=bowerbird --listen 127.0.0.1:7979 \
+#   --config-folder /var/lib/bowerbird/config \
+#   --key-folder /var/lib/bowerbird/key \
+#   --cache-folder /var/cache/bowerbird
 ```
 
 Then start it, now and at each boot:
@@ -220,7 +224,7 @@ There is no macOS version. Run Bowerbird in Docker: follow the Docker steps in T
 
 </details>
 
-qBittorrent, Transmission (4.0 or later), Deluge (2.0 or later, with its Label plugin on) or rTorrent (0.9.8 or later, with a web server for its XML-RPC) must already run beside Bowerbird. Bowerbird must be able to write every folder you give it: its own four, each media path and each download folder. The simplest is one user that owns your media and runs the client too.
+qBittorrent, Transmission (4.0 or later), Deluge (2.0 or later, with its Label plugin on) or rTorrent (0.9.8 or later, with a web server for its XML-RPC) must already run beside Bowerbird. Bowerbird must be able to write every folder you give it: its own three, each media path and each download folder. The simplest is one user that owns your media and runs the client too.
 
 Then open `http://<machine>:7979`, create your account and walk through setup.
 

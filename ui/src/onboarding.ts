@@ -186,11 +186,11 @@ export function markOf(done: boolean | undefined, past: boolean, failed?: string
 
 /**
  * The mode Import leaves setup in; undefined to leave it as it is. Shadow is there to compare with a Radarr or Sonarr:
- * giving the first one turns it on, and going on with none kept turns it off. A mode the environment pins stays, and so
- * does the mode of a setup that ended.
+ * giving the first one turns it on, and going on with none kept turns it off. The
+ * mode of a setup that ended stays.
  */
-export function modeAfterImport(from: { given: boolean; kept: boolean; shadow: boolean; pinned: boolean; ended: boolean }): Mode | undefined {
-  if (from.pinned || from.ended) return undefined;
+export function modeAfterImport(from: { given: boolean; kept: boolean; shadow: boolean; ended: boolean }): Mode | undefined {
+  if (from.ended) return undefined;
   if (from.given) return from.shadow || from.kept ? undefined : "shadow";
   return from.shadow && !from.kept ? "active" : undefined;
 }

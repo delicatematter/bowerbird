@@ -1826,9 +1826,6 @@ export const REQUIRED = "Required";
 /** What a Media path still needs, by what it lacks. Setup's Next waits for it. */
 export const LACKS = { download_folder: REQUIRED, kind: "films, shows or both", tags: "at least one tag" };
 
-/** The one mark beside a Field's key. */
-export type FieldMark = "File" | "Prowlarr";
-
 export const CONFIG_ACTION_LABEL: Record<ConfigAction, string> = {
   create: "added",
   update: "changed",
@@ -1968,7 +1965,6 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   not_merged: "Not merged",
   tracker_unavailable: "Not answering",
   history_unreadable: "History not read",
-  unknown_key: "Unknown",
   metadata_expired: "Expired",
   relay_too_old: "Too old",
   save_path_overlap: "Overlap",
@@ -1994,7 +1990,6 @@ export const WARNING_FOUND_LABEL: Partial<Record<WarningKind, string>> = {
   still_wanted: "No release found",
   read_only: "Takes no new files",
   client_unavailable: "No downloads start",
-  unknown_key: "Left out at start",
   password_sign_in: "On along with a provider",
   provider_allows_no_one: "No allowed emails or domains",
 };
@@ -2037,7 +2032,6 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   not_imported: "closed",
   tracker_unavailable: "closed",
   history_unreadable: "read again",
-  unknown_key: "gone",
   metadata_expired: "closed",
   relay_too_old: "closed",
   save_path_overlap: "no longer overlaps",

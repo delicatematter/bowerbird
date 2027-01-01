@@ -1,6 +1,5 @@
-//! Settings: `settings.yaml` in the config folder, which `settings_save` rewrites, under
-//! `BOWERBIRD_<SECTION>__<KEY>` environment variables, which win and pin their keys. Each
-//! crate owns a [`SettingsSection`] and claims it with [`Settings::section`].
+//! Settings: `settings.yaml` in the config folder, which `settings_save` rewrites. Each crate
+//! owns a [`SettingsSection`] and claims it with [`Settings::section`].
 
 pub mod config;
 mod deserialize_error;
@@ -19,5 +18,5 @@ pub use field::{
 pub use operations::{SettingsGet, register};
 pub use saved::{NO_SUCH_SETTING, Prepared, SaveError, SavedSettings, SettingsView, seconds_until};
 pub use settings::{
-    Effective, Live, Need, Origin, SETTINGS_FILE, Settings, SettingsError, SettingsSection,
+    Effective, Live, Need, SETTINGS_FILE, Settings, SettingsError, SettingsSection,
 };

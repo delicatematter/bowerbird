@@ -18,14 +18,12 @@ import type { CompareTestOutput, Field, SecretListOutput, SettingsGetOutput } fr
 import { SettingRows, fieldAt, useSettings } from "./SettingsBlocks";
 
 /** A stored connection as `settings_get` and `secret_list` give it. */
-type Stored = Kept & { source: Source; name: string; pinned?: string };
+type Stored = Kept & { source: Source; name: string };
 
 function storedOf(settings: SettingsGetOutput, secrets: SecretListOutput): Stored[] {
   return SOURCES.flatMap(({ source, name }) => {
     const kept = keptConnection(settings.values, secrets.secrets, source);
-    if (!kept) return [];
-    const pinned = connectionKeys(source).map((key) => fieldAt(settings.fields, key)?.pinned).find(Boolean) ?? undefined;
-    return [{ ...kept, source, name, pinned }];
+    return kept ? [{ ...kept, source, name }] : [];
   });
 }
 
@@ -74,7 +72,6 @@ export function CompareConnections() {
                 id={connection.source}
                 name={connection.name}
                 url={connection.url}
-                pinned={connection.pinned}
                 connect={{ connect: askRow(test, (answer) => answer[connection.source]), known: reachedAsked(reached?.[connection.source], failed, testing) }}
                 onEdit={() => setOpen({ source: connection.source })}
                 bin={

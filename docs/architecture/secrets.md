@@ -89,7 +89,6 @@ The one secret that is not sealed here: [https.md](https.md#the-certificate-is-t
 **Chose:** a config item names only secrets under `<kind>.<id>.`, and a setting only those under its section (`qbittorrent.`). Both are checked at save and at load.
 - A config item that breaks this at load is left out and named in `config_list`. A setting is left empty ([settings.md](settings.md)).
 - In a kind with a secret field, a new id may not nest under another: no `site.access` beside `site`.
-- The environment sets no secret field ([settings.md](settings.md)).
 
 **Over:** naming any secret, or a list of Bowerbird's own that no field may name.
 **Because:** any caller, a token included, can point an item at an address of its choice. If it could name another item's secret, or the session signing key, that secret would be sent there.

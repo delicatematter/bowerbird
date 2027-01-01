@@ -676,7 +676,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Script host | `ScriptHost`, `ScriptLimits` | `script_host` | Compiles scripts and runs them under limits. |
 | Host function | `host_functions`, `HOST_FUNCTIONS` | | A Rust function the script host hands to scripts: their only way to reach outside. |
 | Entry function | `ScriptFunction` | `function` | The script function a caller names. |
-| Settings | `Settings` | `settings` | How the process runs: `settings.yaml`, then the environment, which wins over it, then `--log-level`, which wins over both. [settings.md](settings.md). |
+| Settings | `Settings` | `settings` | How the process runs: the keys of `settings.yaml`. [settings.md](settings.md). |
 | Settings section | `SettingsSection`, `<Area>Settings` | | Part of the Settings under its own top-level key. |
 | Matching settings | `MatchingSettings` | `matching` | The switches of the checks that refuse a wrong release or file, each on unless set. Matching by id, name and year has none. Not the match or the matcher. |
 | Security settings | `SecuritySettings`, `UnpackLimits` | `security` | Whether a program refuses a torrent, and the limits on what an archive or a torrent may ask for before it is refused. Not sign-in, which is `auth`. |
@@ -689,16 +689,14 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Secret input | | `writeOnly` | An operation input sent, never answered back. |
 | URL field | `url_field::check` | `url`, `qbittorrent.url`, `server.public_url`, `auth.oidc.issuer` | An address held in config or settings: http or https, no userinfo, query or fragment. |
 | Effective settings | `Effective` | | The Settings after every section is claimed. |
-| Origin | `Origin`, `Settings::set_by_flag`; UI `originMark`, `StateMarks` | `origin`, `origins` | Where a setting's value came from: default, file, environment or flag. A form shows Default, File, or Pinned for the last two. |
-| Pinned | `Field::pinned`, `Effective::pinned`, `SettingsSection::PINNED`; UI `PinnedText` | `pinned` | A setting the environment or a flag sets: no save changes it. Not the title's Locked. |
 | Saved settings | `SavedSettings`, `SETTINGS_FILE`, `Event::ConfigUpdated`, `Exit::Restart` | `settings_get`, `settings_save`, `settings.yaml`, `config.updated`, `restarting` | Settings, config and secrets changed through `settings_save`. |
 | Restart hold | `RESTART_HOLD`, `Nudge::Restarting`, `SavedSettings::restart_in` | `restart_in`, `restarting` (nudge), `started_at` (`system_info`) | The 3 seconds between a save that needs a restart and the restart, counted down on every open page. |
 | Restart line | `RestartWatch`, `useRestartLine`, `restarted` (UI) | | The line under the header on every open page while Bowerbird restarts: the countdown, "Connecting…", "Offline" and "Back online". |
-| Unknown key | `UnknownKey`, `drop_unknown` | | A key no field names, in a file or a `BOWERBIRD_*` name. In a file it is a wrong value. A variable is left out, and the log names it. |
+| Unknown key | `UnknownKey`, `drop_unknown` | | A key of a config file that no field names. It is a wrong value. |
 | Needed setting | `Need`, `SettingsSection::needs`, `SettingsNeeded`, `WarningKind::SettingNeeded` | `setting_needed` | A setting that a feature which is on lacks. The feature stays off, and a warning names the key. |
 | Live section | `Live`, `Settings::section` | | A settings section's value in force. A save changes it at once, unless it changes a restart key. |
 | Restart key | `SettingsSection::RESTART`, `Field::restarts` | `restarts` | A setting that only a restart of `serve` applies, with why. |
-| Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `pinned`, `restarts`, `description`, `example`, `x-order` | One key of a settings section or config kind as an input sees it. |
+| Field | `Field`, `Shape`, `fields_of` | `fields`, `shape`, `restarts`, `description`, `example`, `x-order` | One key of a settings section or config kind as an input sees it. |
 | Draft | `DraftProvider`, `useDraft`, `ui/src/draft.ts`, `OwnEdit` (UI) | | The unsaved edits of a Settings subpage or a list item's form. An `OwnEdit` is one the page saves by its own operation. |
 | Item form | `Dialog`, `DraftDialog`, `FormPage`, `DraftPage` (UI) | `/settings/trackers/<id>` | What a list's Add and Edit open: a dialog for a few fields, or a page for a thing with sections. |
 | Store | `Store` | `store` | The one SQLite file holding state and the event log. |
@@ -721,7 +719,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Config action | `ConfigAction` | `action` | `create`, `update` or `delete`. `reset` is only in older events. |
 | Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field. |
 | Observability | `Observability`, `LogLevel` | `server.log_level`, `server.metrics.enabled` | Logs and metrics. |
-| Log level | `LogLevel` | `log_level`, `--log-level` | The lowest level of Bowerbird's own lines written: `debug`, `info`, `warn`, `error` or `fatal`. Not a profile's level. |
+| Log level | `LogLevel` | `log_level` | The lowest level of Bowerbird's own lines written: `debug`, `info`, `warn`, `error` or `fatal`. Not a profile's level. |
 | Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set` | `/metrics` | Metrics read from the store or memory at each scrape. [metrics.md](../metrics.md). |
 | Metrics switch | `ServerSettings::metrics`, `MetricsSettings` | `server.metrics.enabled` | Whether `/metrics` serves; off, it answers 404. |
 | Health probe | | `/livez`, `/health` | Unauthenticated liveness and store checks. |

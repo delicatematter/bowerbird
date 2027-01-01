@@ -79,7 +79,6 @@ export const HINTS: Record<string, string> = {
   "metadata.relay_url": "The relay to ask when a source is set to `relay`.",
   "pruning.keep_activity": "How long to keep activity, or 0 to keep it forever.",
   "pruning.keep_jobs": "How long to keep finished jobs, or 0 to keep them forever.",
-  "server.listen": "The address and port Bowerbird listens on.",
   "server.mode": "In shadow, Bowerbird picks releases but downloads nothing.",
   "tmdb.api_key": "On TMDB: Settings → API → API Key.",
   "tmdb.rate_limit": "Limit on how often we can ask TMDB.",

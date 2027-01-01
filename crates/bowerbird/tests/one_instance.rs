@@ -49,6 +49,7 @@ fn start_refused(dir: &Path) -> Output {
             .arg(dir.join(folder));
     }
     let child = command
+        .args(["--listen", "127.0.0.1:0"])
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()

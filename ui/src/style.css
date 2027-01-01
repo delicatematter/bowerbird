@@ -372,7 +372,7 @@ button.fold,
 td > input:is(.text-long, [type="password"]),
 .secret input,
 .map-row input:not(.map-key),
-.pinned-value,
+.text-value,
 .token-dialog textarea,
 .folder-crumbs,
 .folder-crumbs button.link,
@@ -4553,7 +4553,7 @@ td .download .bar {
   --value-col: 290px;
 }
 
-.settings-form:has(.field-value > :is(input[type="text"]:not(.tuner-number), .secret, .profile-select, .pinned-value, code)) {
+.settings-form:has(.field-value > :is(input[type="text"]:not(.tuner-number), .secret, .profile-select, .text-value, code)) {
   --value-col: 420px;
 }
 
@@ -4870,17 +4870,13 @@ select {
   padding-top: var(--space-5);
 }
 
-/* A switch and a pinned value are lower than an input. */
+/* A switch is lower than an input. */
 .field:has(> .field-value > .field-example):has(> .field-value > .switch) .field-key {
   padding-top: var(--space-2);
 }
 
-.field:has(> .field-value > .field-example):has(> .field-value > .pinned-value) .field-key {
-  padding-top: 0;
-}
-
 /* One line, cut with an ellipsis; the title holds the whole value. */
-.pinned-value {
+.text-value {
   min-width: 0;
   max-width: 100%;
   overflow: hidden;
@@ -4888,11 +4884,11 @@ select {
   white-space: nowrap;
 }
 
-.field-value:has(> .pinned-value):not(:has(> :is(.field-example, .field-error))) {
+.field-value:has(> .text-value) {
   flex-wrap: nowrap;
 }
 
-.field-value > .pinned-value + button {
+.field-value > .text-value + button {
   flex: none;
 }
 
