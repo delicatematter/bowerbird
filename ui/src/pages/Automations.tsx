@@ -18,7 +18,7 @@ import { useSettings } from "../settings";
 import { TableRow } from "../table-row";
 import { useNames, type Names } from "../tracker-names";
 import { at } from "../tree";
-import type { AutomationListOutput, ConfigListOutput, Item, LastRun, OperationError, Trigger } from "../types";
+import type { AutomationListOutput, ConfigListOutput, Item, LastRun, OperationError, SettingsSaveOutput, Trigger } from "../types";
 import { runErrors } from "../words";
 import { SettingValues } from "./SettingsBlocks";
 
@@ -27,6 +27,14 @@ let brought: Automation | undefined;
 export const broughtAutomation = () => brought;
 
 const NOT_EXPORTED: OperationError = { kind: "invalid_input", message: "Not an exported automation" };
+
+/** The keys of an exported file that no Automation has, as one in automations.yaml is refused. */
+async function unknownKeys(text: string): Promise<OperationError | undefined> {
+  const config = [{ kind: AUTOMATION, id: "import", item: JSON.parse(text) as unknown }];
+  const { errors } = await call<SettingsSaveOutput>("settings_save", { config, plan: true });
+  const unknown = errors.filter((error) => error.message.startsWith("unknown key"));
+  return unknown.length > 0 ? { kind: "invalid_input", message: unknown.map((error) => `\`${error.field}\` ${error.message}`).join("; ") } : undefined;
+}
 
 /** Picks the file of an exported Automation and opens the add page for it. */
 function Import({ onFailed }: { onFailed: (error: OperationError | undefined) => void }) {
@@ -40,8 +48,11 @@ function Import({ onFailed }: { onFailed: (error: OperationError | undefined) =>
   }, [bringing]);
   const read = async (picked: File | undefined) => {
     onFailed(undefined);
-    const read = picked && importedFrom(await picked.text());
+    const text = (await picked?.text()) ?? "";
+    const read = importedFrom(text);
     if (picked && !read) return onFailed(NOT_EXPORTED);
+    const refused = read && (await unknownKeys(text).catch(toOperationError));
+    if (refused) return onFailed(refused);
     brought = read;
     setBringing(read !== undefined);
   };

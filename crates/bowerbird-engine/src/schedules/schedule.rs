@@ -10,7 +10,7 @@ use bowerbird_core::id::{IndexerId, ScheduleId, ScheduleRunId};
 use bowerbird_core::schedule::{self, RunCause, ScheduleName};
 use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date};
-use bowerbird_settings::{Live, SavedSettings, SettingsSection as _};
+use bowerbird_settings::{Live, SaveError, SavedSettings, SettingsSection as _};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -729,18 +729,24 @@ impl Schedules {
 
     /// Writes `values` to settings.yaml.
     async fn save(&self, values: &[ChangedValue]) -> Result<(), OperationError> {
-        let set = (values.iter())
+        let set: BTreeMap<String, Value> = (values.iter())
             .map(|value| (value.key.clone(), value.to.clone()))
             .collect();
         let saved = Arc::clone(&self.inner.saved);
         let saving = tokio::task::spawn_blocking(move || {
-            let prepared = saved.prepare(set, Vec::new()).map_err(|refused| {
-                let refused: Vec<String> = (refused.iter())
-                    .map(|error| format!("{}: {}", error.field, error.message))
-                    .collect();
-                OperationError::new(ErrorKind::InvalidInput, refused.join("; "))
-            })?;
-            saved.commit(prepared).map_err(OperationError::from)
+            loop {
+                let prepared = saved.prepare(set.clone(), Vec::new()).map_err(|refused| {
+                    let refused: Vec<String> = (refused.iter())
+                        .map(|error| format!("{}: {}", error.field, error.message))
+                        .collect();
+                    OperationError::new(ErrorKind::InvalidInput, refused.join("; "))
+                })?;
+                match saved.commit(prepared) {
+                    // One of another Schedule: the page sends each edited one on its own.
+                    Err(SaveError::Conflict) => {}
+                    saved => break saved.map_err(OperationError::from),
+                }
+            }
         });
         (saving.await).map_err(StoreError::from)??;
         Ok(())

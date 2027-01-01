@@ -1987,6 +1987,47 @@ async fn removing_a_profile_a_title_has_is_refused_and_the_title_keeps_it() {
     assert_eq!(answer["config"][0]["action"], "delete", "{answer}");
 }
 
+/// The Schedules page sends each edited Schedule on its own, all at once.
+#[tokio::test(flavor = "multi_thread")]
+async fn schedules_saved_at_once_are_all_kept() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let names = [
+        "enumerate",
+        "library_scan",
+        "search_again",
+        "stuck_downloads",
+    ];
+    for when in ["3d", "4d", "5d"] {
+        let set = |name| json!({"schedule_id": name, "when": when});
+        futures::future::join_all(names.map(|name| call(&app, "schedule_set", set(name)))).await;
+        let view = call(&app, "settings_get", json!({})).await;
+        for name in names {
+            let saved = &view["values"]["schedules"][name]["when"];
+            assert_eq!(saved, when, "{name}: {view}");
+        }
+    }
+}
+
+/// Import of an automation's file plans a save, and shows the refusals that start so.
+#[tokio::test]
+async fn a_plan_refuses_an_automations_unknown_key() {
+    let dir = tempfile::tempdir().expect("temp dir");
+    let app = start(dir.path());
+    let item = json!({"name": "Odd", "triggers": ["title.identified"], "conditionz": [],
+        "actions": {"tag_ad": ["x"]}});
+    let change = json!({"kind": "automation", "id": "import", "item": item});
+    let save = json!({"config": [change], "plan": true});
+    let refused = refusals(&call(&app, "settings_save", save).await);
+    for (key, like) in [
+        ("conditionz", "conditions"),
+        ("actions.tag_ad", "actions.tag_add"),
+    ] {
+        let message = format!("unknown key, did you mean `{like}`?");
+        assert!(refused.contains(&(key.to_owned(), message)), "{refused:?}");
+    }
+}
+
 /// A removed Title holds on to no Profile, so its own can be gone once it is asked for again.
 #[tokio::test]
 async fn a_removed_title_asked_for_again_is_on_a_profile_that_exists() {
