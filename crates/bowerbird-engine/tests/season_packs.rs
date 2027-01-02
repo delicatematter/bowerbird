@@ -538,6 +538,88 @@ async fn a_season_arriving_one_by_one_takes_the_pack_once() {
     }
 }
 
+/// A better season pack arrives while 720p singles download, of every episode or of two of four.
+/// Some are placed before it is sent, and the rest before it is done. Every episode ends with the
+/// pack's file, the pack is downloaded once, and no single leaves the client before the pack is
+/// in it.
+#[tokio::test]
+async fn a_better_pack_replaces_the_singles_still_downloading_and_those_placed() {
+    const SINGLES: [&str; 4] = ["S10E01.720p", "S10E02.720p", "S10E03.720p", "S10E04.720p"];
+    for (running, done) in [
+        (4, 0),
+        (4, 1),
+        (4, 2),
+        (4, 3),
+        (4, 4),
+        (2, 0),
+        (2, 1),
+        (2, 2),
+    ] {
+        for restart in [false, true] {
+            let case = format!("{running} singles, {done} placed first, restart {restart}");
+            let singles = &SINGLES[..running];
+            let script = Script {
+                episodes: 4,
+                ..Script::default()
+            };
+            let mut run = script.start().await;
+            for single in singles {
+                run.feed(&[single]).await;
+            }
+            run.feed(&["S10.1080p"]).await;
+            if restart {
+                run.engine = run.restarted();
+            }
+            run.finish_first(done).await;
+            let sent = run.taken().iter().any(|taken| taken == "S10.1080p");
+            assert!(
+                sent || run.client.removed().is_empty(),
+                "{case}: removed early"
+            );
+            run.finish_first(running - done).await;
+            run.half_an_hour().await;
+            run.took_once(&case, singles, "S10.1080p", 4).await;
+        }
+    }
+}
+
+/// A better pack comes while the singles of two of four episodes download. Their Jobs judge it
+/// apart while the Job of the other two chooses it. A single stays in the client until its own Job
+/// has the pack, which is taken for it there with no second download.
+#[tokio::test]
+async fn a_single_leaves_the_client_only_once_its_job_has_the_pack() {
+    let script = Script {
+        episodes: 4,
+        ..Script::default()
+    };
+    let mut run = script.start().await;
+    let singles = ["S10E01.720p", "S10E02.720p"];
+    for single in singles {
+        run.feed(&[single]).await;
+    }
+    run.indexer.publish([release("S10.1080p")]);
+    run.now += 16 * MINUTE;
+    run.engine.follow(run.now).await;
+    for _ in 0..30 {
+        run.engine.round_at(run.now).await.unwrap();
+        let removed = run.client.removed();
+        let watched = run.watched().await;
+        assert!(
+            watched.iter().all(|id| !removed.contains(id)),
+            "{watched:?} of {removed:?}"
+        );
+    }
+    let pack = ClientDownloadId::new("fake-3");
+    let watched = run.watched().await;
+    assert_eq!(
+        watched,
+        [pack.clone(), pack.clone(), pack],
+        "all have the pack"
+    );
+    run.took_once("judged apart", &singles, "S10.1080p", 4)
+        .await;
+}
+
 /// A 720p episode, a 1080p episode, then a 720p pack, each from a Feed while the
 /// Jobs collect. The first Job chooses the pack and takes episode 2 from the Job still
 /// waiting on the 1080p single. Once the pack is placed, that single betters episode 2, even
@@ -822,8 +904,14 @@ impl Run {
 
     /// Every Download added since the last finish completes, a file per episode it names.
     async fn finish(&mut self) {
+        self.finish_first(usize::MAX).await;
+    }
+
+    /// The same for the first `count` of them.
+    async fn finish_first(&mut self, count: usize) {
         let added = self.client.added();
-        for (index, release) in added.iter().enumerate().skip(self.finished) {
+        let until = added.len().min(self.finished.saturating_add(count));
+        for (index, release) in added.iter().enumerate().take(until).skip(self.finished) {
             let files = episode_files(&release.name, self.metadata.parts.len())
                 .into_iter()
                 .map(|file| DownloadFile {
@@ -834,7 +922,7 @@ impl Run {
             let id = ClientDownloadId::new(format!("fake-{}", index + 1));
             self.client.complete(&id, files);
         }
-        self.finished = added.len();
+        self.finished = until;
         self.tick().await;
     }
 
@@ -897,6 +985,26 @@ impl Run {
             live.iter().all(|f| f.contains(resolution)),
             "{case}: {live:#?}"
         );
+    }
+
+    /// The Downloads that running Jobs wait for.
+    async fn watched(&self) -> Vec<ClientDownloadId> {
+        self.store
+            .call(|c| {
+                let mut ids = c.prepare(
+                    "SELECT json_extract(body, '$.client_download_id') FROM job
+                     WHERE json_extract(body, '$.state') = 'running'",
+                )?;
+                let ids = ids.query_map([], |row| row.get::<_, Option<String>>(0))?;
+                let ids = ids.collect::<Result<Vec<_>, _>>()?;
+                Ok(ids
+                    .into_iter()
+                    .flatten()
+                    .map(ClientDownloadId::new)
+                    .collect())
+            })
+            .await
+            .unwrap()
     }
 
     /// Running Jobs at Search or Decide.

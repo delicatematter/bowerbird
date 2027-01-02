@@ -68,7 +68,7 @@ A locked title gets no upgrade (BEHAVIORS.md 2.10). An upgrade running when Lock
 - missing parts and held files are searched, every season of a show
 
 `title_update` refuses a profile for a title with no want and no file, and names `title_create`. Turning Locked off searches at once too, but only for held files: Locked never stopped the search for what is missing (BEHAVIORS.md 2.10).
-A season turned on searches that season alone. A repeated `title_create` that brings parts into a done want searches those, not the files it holds.
+A season turned on searches that season alone, its held files too. A film turned on does the same. A repeated `title_create` that brings parts into a done want searches those, not the files it holds.
 **Over:** leaving held files to the feeds; a profile on a title nobody asked for.
 **Because:** changing the profile is asking (BEHAVIORS.md 2.8). A title has one want for life, so its profile is that want's. One path judges and searches: a repeated `title_create` reaches the engine through `want::AskAgainOf`, which it gives the store area at startup.
 **Revisit if:** a title nobody asked for should still be upgraded.
@@ -132,11 +132,17 @@ A search that a tracker's limits hold back [waits as a task](trackers.md#a-searc
 **Because:** a tracker that hangs held every other tracker's downloads. In one line, a paced search would hold back a release already chosen. Judged apart, the first feed to answer would win over a better release on the next. A stored link would hold a passkey, and asking again after a restart costs one call.
 **Revisit if:** one slow feed holds back what the others brought too often.
 
-### An anime season is searched by name
-**Chose:** a season job of a show tagged `anime` asks by name alone, with no season. Decide and the matcher match its releases and files to parts by absolute number.
+### An anime season is searched as the whole show
+**Chose:** a season job of a show tagged `anime` asks with no season: by id where the tracker takes one, else by name. Decide and the matcher match its releases and files to parts by absolute number.
 **Over:** asking for `S01`, as other shows do; searching each episode by its absolute number.
 **Because:** anime batches are named like `(01-12)`, so an `S01` search misses them. One search per episode costs a season's worth of quota and still misses the batch.
-**Revisit if:** a long show's name search returns so many releases that the season's fall past the pages read.
+**Revisit if:** a long show's search returns so many releases that the season's fall past the pages read.
+
+### An anime not found is asked once more by its other name
+**Chose:** while no release found holds the parts, a tracker is asked once more by `Title::other_name`, with no id. That is the first name in the original language, else the first alias the source tags with no language. For one episode it comes after `SxxEyy` and before another order's numbers.
+**Over:** a request for every alias; the first alias alone; asking both names at once.
+**Because:** sites list an anime by its English name or by the one in its original language. An id finds it only on a tracker whose rows carry the id. The first alias is often an abbreviation, such as `SNK`. A season costs one request where the first answer holds it, and two where it does not.
+**Revisit if:** seasons stay missing that a tracker lists by a third name.
 
 ### One anime episode: absolute number first, `SxxEyy` only if needed
 **Chose:** a job for one episode of a show tagged `anime` asks each tracker by its absolute number. It asks that tracker again as `SxxEyy` only when no release found holds the episode (`decide::held`).

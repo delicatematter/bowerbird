@@ -52,19 +52,24 @@ source: |
   fn show(query) {
       let params = #{ t: "tvsearch", cat: "5000" };
       let tag = episode_tag(query);
-      if query.air_date != () || query.absolute != () || query.season == () {
-          params.t = "search";
-          params.q = if tag == () { query.name } else { query.name + " " + tag };
-          return ask(query, params, params.q);
-      }
-      params.season = query.season;
-      params.ep = query.number;
-      if query.variables.show_by == "TVDB id" && query.ids.tvdb_id != () {
+      let numbered = query.air_date == () && query.absolute == ();
+      if numbered && query.variables.show_by == "TVDB id" && query.ids.tvdb_id != () {
           params.tvdbid = query.ids.tvdb_id;
-          return ask(query, params, "tvdbid=" + query.ids.tvdb_id + " " + tag);
+          params.season = query.season;
+          params.ep = query.number;
+          let terms = "tvdbid=" + query.ids.tvdb_id;
+          return ask(query, params, if tag == () { terms } else { terms + " " + tag });
       }
-      params.q = query.name;
-      ask(query, params, query.name + " " + tag)
+      let words = if tag == () { query.name } else { query.name + " " + tag };
+      if numbered && query.season != () {
+          params.season = query.season;
+          params.ep = query.number;
+          params.q = query.name;
+      } else {
+          params.t = "search";
+          params.q = words;
+      }
+      ask(query, params, words)
   }
 
   fn ask(input, params, terms) {

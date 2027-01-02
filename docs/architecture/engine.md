@@ -90,19 +90,21 @@ A multi-episode file is one media file row per part. It is deleted only when no 
 **Revisit if:** a partly skipped season is often offered only as a pack, or the media file key (media path, path, part) gets in a rescan's way.
 
 ### A full season wins, but never for one missing episode
-**Chose:** a season pack is taken only when it fills or betters at least two episodes of a season, or when the client still has its finished download and an episode is missing: that one costs no download. It takes every missing episode, and of those with a file only the ones it betters.
+**Chose:** a season pack is taken only when it fills or betters at least two episodes of a season, or when it is in the client already, finished or running: that one costs no download. It takes every missing episode, and of those with a file only the ones it betters.
 
 | The episode's own job | What the pack does |
 |---|---|
 | has not chosen (search or `decide`) | counts and takes the episode |
-| has chosen (from `fetch` on, a shadow choice too) | leaves it and does not count it |
+| has chosen (from `fetch` on, a shadow choice too) | leaves it and does not count it; that job keeps the pack as an alternative |
+
+A single that downloads is one episode, so the pack is refused for it alone. Its job keeps the pack all the same (`Engine::accepted`), and judges it again once the single is placed. By then two placed episodes may want it, or another job may have it in the client. Jobs of one title share a download (`Engine::beside`).
 
 `job::apply` moves the parts in the pack's own write. The job that loses them gets a `step aside` step, and ends `canceled` when it has none left. The feed releases it had not judged pass to the taker as `alternatives`, to judge once it places. A job whose parts moved, or whose claim meets a job that chose meanwhile, judges again (`job::claim_moved`).
 
 With one episode left, the pack is ruled out and the episode waits for its own release. A person can still take the pack by hand.
 **Over:** leaving the episode to a job that has not chosen. Every upgrade job then picked the pack and each write was refused forever, and a waiting single beat the pack. Also over one job per season for every ask.
-**Because:** a season's download is not worth it for one episode. A part has at most one job, so a pack is downloaded once. A job that has not chosen has fetched nothing, so taking its episode costs nothing. One that has chosen may be nearly done. A file the pack does not better would be a near-identical download.
-**Revisit if:** packs often arrive while singles download, or a pack that betters a season with one episode missing should be taken.
+**Because:** a season's download is not worth it for one episode. A part has at most one job, so a pack is downloaded once. A job that has not chosen has fetched nothing, so taking its episode costs nothing. One that has chosen may be nearly done, and lets its download go only for a pack its own job can claim (`job::claim_moved`). A file the pack does not better would be a near-identical download.
+**Revisit if:** a pack that betters a season with one episode missing should be taken.
 
 ### A choice judged from old facts is dropped at the write
 **Chose:** the write of a search or `decide` reads these again in its transaction:

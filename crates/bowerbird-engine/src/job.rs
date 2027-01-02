@@ -2238,6 +2238,17 @@ pub(crate) fn placed_from(
     Ok(placed)
 }
 
+/// The Release of each Download a running Job of the Title has in the client.
+pub(crate) fn running_in_client(
+    connection: &Connection,
+    title_id: &TitleId,
+) -> Result<Vec<(ClientDownloadId, Release)>, StoreError> {
+    Ok((running(connection)?.into_iter())
+        .filter(|row| row.job.title_id == *title_id)
+        .filter_map(|row| row.job.client_download_id.zip(row.release))
+        .collect())
+}
+
 /// The Release of each finished Download the client still has for the Title.
 pub(crate) fn in_client(
     connection: &Connection,
@@ -2312,6 +2323,8 @@ fn unplaced_parts(
 #[derive(Debug, Clone)]
 pub(crate) struct Underway {
     pub job_id: JobId,
+    /// Jobs of one Title may share it.
+    pub client_download_id: ClientDownloadId,
     pub title: Title,
     pub bytes: u64,
     /// Of `bytes`, those still to be downloaded.
@@ -2341,6 +2354,7 @@ pub(crate) fn underway(connection: &Connection) -> Result<Vec<Underway>, StoreEr
         found.push(Underway {
             title: want::title(connection, &job.title_id)?,
             job_id: job.id,
+            client_download_id: id,
             bytes,
             left: match job.stage {
                 Stage::Fetch => bytes.saturating_sub(done),

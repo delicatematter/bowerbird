@@ -24,7 +24,7 @@ use crate::decide::{self, Judged, Wanted};
 use crate::engine::{Engine, decide_inputs, feed_replaceable};
 use crate::engine::{asked_to_wait, failing_cause, unanswered};
 use crate::feed::{self, Feed, Read, Worked};
-use crate::job::{self, JobRow, Ranking, StepOutcome};
+use crate::job::{self, JobRow, Ranking, RuledOut, StepOutcome};
 use crate::pacing::Asks;
 use crate::schedule_settings::ScheduleSettings;
 use crate::schedules;
@@ -819,8 +819,9 @@ impl Engine {
     }
 
     /// Decide over the Releases for the Target: every accepted Release, which the Job
-    /// judges again with its step results. The rejected become Feed rejects while the
-    /// Title's Want is open.
+    /// judges again with its step results. A Job that chose also keeps a pack refused only for
+    /// bringing one episode: once placed, others may want it too. The rejected become Feed
+    /// rejects while the Title's Want is open.
     async fn accepted(
         &self,
         target: &Target,
@@ -900,12 +901,18 @@ impl Engine {
         }
         if best.is_none() {
             self.recognize(&judged).await;
+        }
+        let chosen = target.job.as_ref().is_some_and(JobRow::chosen);
+        let judged: Vec<Judged> = judged
+            .into_iter()
+            .filter(|judged| {
+                judged.outcome == StepOutcome::Accepted
+                    || (chosen && judged.ruled_out == Some(RuledOut::OneMissing))
+            })
+            .collect();
+        if judged.is_empty() {
             return Ok(None);
         }
-        let judged = judged
-            .into_iter()
-            .filter(|judged| judged.outcome == StepOutcome::Accepted)
-            .collect();
         Ok(Some(Accepted {
             judged,
             wait_for_better,

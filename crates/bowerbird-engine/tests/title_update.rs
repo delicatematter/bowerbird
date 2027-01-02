@@ -774,6 +774,27 @@ impl Page {
     }
 }
 
+/// Season 1, held at 1080p, is turned on under a Profile of 2160p with the Tracker's quota spent: it
+/// is searched once the quota resets.
+#[tokio::test(start_paused = true)]
+async fn a_held_season_turned_on_while_no_tracker_answers_is_searched_once_one_does() {
+    let page = Page::new().await;
+    page.save(json!({"profile_id": "uhd", "seasons_unwanted": [1, 2, 3]}))
+        .await
+        .unwrap();
+    page.work(60).await;
+    let before = page.tracker.searches();
+    *page.tracker.quota_spent_until.lock().unwrap() = Some(now() + 3600);
+    page.save(json!({"seasons_wanted": [1]})).await.unwrap();
+    page.work(60).await;
+    assert_eq!(page.tracker.searches(), before, "the quota is spent");
+    *page.tracker.quota_spent_until.lock().unwrap() = None;
+    page.work(2 * 3600).await;
+    let asked = page.tracker.queries();
+    let seasons: BTreeSet<_> = asked[before..].iter().filter_map(|q| q.season).collect();
+    assert_eq!(seasons, BTreeSet::from([1]), "once it resets");
+}
+
 /// Turning a season on searches that season alone, though the others' files want better; a new
 /// Profile searches every season (BEHAVIORS 2.8).
 #[tokio::test(start_paused = true)]
@@ -813,6 +834,16 @@ async fn a_season_turned_on_is_searched_alone_and_a_new_profile_searches_every_s
     page.save(on).await.unwrap();
     page.pace(now()).await;
     assert_eq!(seasons(before), [3], "season 3 turned on");
+
+    // Season 1 is held at 1080p, below the Profile's 2160p.
+    page.save(json!({"seasons_unwanted": [1]})).await.unwrap();
+    page.pace(now()).await;
+    let before = page.tracker.queries().len();
+    let on = json!({"seasons_wanted": [1]});
+    assert_eq!(page.plan(on.clone()).await["search"]["seasons"], json!([1]));
+    page.save(on).await.unwrap();
+    page.pace(now()).await;
+    assert_eq!(seasons(before), [1], "a held season turned on");
 
     let off = json!({"title_id": page.title, "seasons_unwanted": [3], "new_episodes": false});
     page.save(off).await.unwrap();

@@ -25,9 +25,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    ClearedFiles, Engine, JudgedTitle, asks_held, delete_cleared, downloading_under,
-    holds_nothing_asked, judge_titles, let_go, parts_to_clear, search_asked_now, search_now,
-    search_unlocked, stops_now,
+    ClearedFiles, Engine, JudgedTitle, Owes, asks_held, delete_cleared, downloading_under,
+    holds_nothing_asked, judge_titles, let_go, parts_to_clear, search_asked_now, search_held,
+    search_now, stops_now,
 };
 use crate::job::{self, Job};
 use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput};
@@ -120,6 +120,11 @@ impl TitleUpdateInput {
 
     fn searches(&self) -> bool {
         !self.seasons_wanted.is_empty() || self.wanted == Some(true)
+    }
+
+    /// The seasons turned on; none for a film.
+    fn turned_on(&self) -> Option<&BTreeSet<u32>> {
+        (!self.seasons_wanted.is_empty()).then_some(&self.seasons_wanted)
     }
 
     fn seasons(&self) -> Option<SeasonChange> {
@@ -423,8 +428,14 @@ impl Engine {
         let matched = written.matched;
         if matched || written.kept_anew || input.searches() {
             match self.not_searched(&title_id).await? {
-                Some(why) => not_searched = Some(why),
-                None => jobs.extend(self.search_saved(&title_id, matched).await?),
+                Some(why) => {
+                    if input.searches() {
+                        let owes = Owes::Held(input.turned_on().cloned());
+                        self.owe(&title_id, why, owes).await?;
+                    }
+                    not_searched = Some(why);
+                }
+                None => jobs.extend(self.search_saved(&title_id, matched, &input).await?),
             }
         }
         let id = title_id.clone();
@@ -608,13 +619,18 @@ impl Engine {
                     let mut groups = Vec::new();
                     if written.matched || written.kept_anew || asked.searches() {
                         groups = search_asked_now(&transaction, &title, written.matched)?;
+                        if asked.searches() && wider == Wider::No {
+                            let seasons = asked.turned_on();
+                            let held = search_held(&transaction, &profiles, &title, seasons)?;
+                            groups.extend(held);
+                        }
                         // The Release taken is what a film would be searched for.
                         if !asked.release_names.is_empty() && !title.kind.is_show() {
                             groups.clear();
                         }
                     }
                     if wider == Wider::Better {
-                        groups.extend(search_unlocked(&transaction, &profiles, &title)?);
+                        groups.extend(search_held(&transaction, &profiles, &title, None)?);
                     }
                     groups
                 };
@@ -736,19 +752,26 @@ impl Engine {
         })
     }
 
-    /// Starts a Job for each group of missing Parts the save asked for and nothing holds yet.
+    /// Starts a Job for each group of missing Parts the save asked for and nothing holds yet, and
+    /// of held ones of what it turned on.
     /// While the Trackers wait, the worker searches them once they take a search.
     async fn search_saved(
         &self,
         title_id: &TitleId,
         all: bool,
+        input: &std::sync::Arc<TitleUpdateInput>,
     ) -> Result<Vec<Job>, OperationError> {
-        let id = title_id.clone();
+        let (id, input) = (title_id.clone(), input.clone());
+        let profiles = self.inner.plugins.profiles.clone();
         let started = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let title = want::title(&transaction, &id)?;
-                let groups = search_asked_now(&transaction, &title, all)?;
+                let mut groups = search_asked_now(&transaction, &title, all)?;
+                if input.searches() {
+                    let seasons = input.turned_on();
+                    groups.extend(search_held(&transaction, &profiles, &title, seasons)?);
+                }
                 if !groups.is_empty() {
                     job::ask_every(&transaction, &id, None)?;
                 }
@@ -1145,7 +1168,7 @@ fn common_folder(files: &[PathBuf]) -> Option<PathBuf> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Wider {
     No,
-    /// [`search_unlocked`].
+    /// [`search_held`].
     Better,
     /// [`search_now`].
     Whole,

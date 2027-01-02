@@ -171,7 +171,7 @@ To change a field of a shipped item:
    | an automation | in `bowerbird-automations/shipped/` | `automation_config_patches.rs` |
 
 2. Add a `ConfigPatch` at the end of `PATCHES` in its patches file. `from` is the value before your edit, and `to` the value after it.
-3. Add or renew the folder `new-install` under the version of the release that comes ([Samples](#patches-are-tested-on-whole-config-folders)): start this Bowerbird on an empty config folder and copy the nine YAML files it writes there.
+3. Add or renew the folder `new-install` under the version of the release that comes ([Samples](#patches-are-tested-on-whole-config-folders)): start this Bowerbird, built with `--features bowerbird-indexers/testing`, on an empty config folder and copy the nine YAML files it writes there. The tests have the made-up adapters of that feature.
 
 To add an item, add its file, its line in the crate's `SHIPPED` and a patch with `Changed::NewItem`. To stop shipping one, delete its file and its line, with no patch.
 

@@ -36,8 +36,8 @@ use serde::{Deserialize, Serialize};
 use crate::cleanup::{CleanupApprove, CleanupList};
 use crate::cross_seed::{self, CrossSeed};
 use crate::engine::{
-    Engine, FolderCheck, JudgedThrough, Looking, PageFiles, SeasonAsk, TitleFiles, judge_held,
-    measured_over, stops_now,
+    Engine, FolderCheck, JudgedThrough, Looking, Owes, PageFiles, SeasonAsk, TitleFiles,
+    judge_held, measured_over, stops_now,
 };
 use crate::feed::Feed;
 use crate::held_rate::held_rates;
@@ -875,7 +875,7 @@ impl Engine {
         if let Some(why) = self.not_searched(&title_id).await? {
             // As a pick, a season nothing can search is not made wanted.
             if ask.is_none() || why.waits() {
-                self.owe(&title_id, why, false, ask).await?;
+                self.owe(&title_id, why, Owes::Whole(ask)).await?;
             }
             return Ok(TitleSearchOutput::nothing(why));
         }
