@@ -5,17 +5,19 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use bowerbird_config::config::{ItemNote, Joint, JointCheck, JointSave, SaveFieldError, SaveNote};
+use bowerbird_config::config::{
+    Config, ConfigError, ItemNote, Joint, JointCheck, JointSave, SaveFieldError, SaveNote,
+};
 use bowerbird_core::id::{AdapterId, ConfigItemId, TrackerId};
 use bowerbird_core::{Caller, ConfigKind, ErrorKind, OperationError};
-use bowerbird_trackers::{Adapter, SaveChecked, Tracker, Trackers};
+use bowerbird_trackers::{Adapter, SaveChecked, SavedReach, Tracker, Trackers};
 use serde_json::Value;
 
 const REACHES_FURTHER: &str = "its adapter reaches a new host: give this tracker's secrets again";
 
-pub(crate) fn joint_check(trackers: Arc<Trackers>) -> JointCheck {
+pub(crate) fn joint_check(config: Config, trackers: Arc<Trackers>) -> JointCheck {
     Arc::new(move |save: JointSave| {
-        let trackers = Arc::clone(&trackers);
+        let (config, trackers) = (config.clone(), Arc::clone(&trackers));
         Box::pin(async move {
             let mut adapters = Vec::new();
             let mut changed = BTreeMap::new();
@@ -33,9 +35,12 @@ pub(crate) fn joint_check(trackers: Arc<Trackers>) -> JointCheck {
                 }
             }
             let mut joint = Joint::default();
-            if matches!(save.caller, Caller::Token { .. }) {
+            if matches!(save.caller, Caller::Token { .. })
+                && !(adapters.is_empty() && changed.is_empty())
+            {
+                let saved = bowerbird_core::blocking(move || saved_reach(&config)).await??;
                 let given = |name: &_| save.secrets.contains_key(name);
-                for (id, field) in trackers.reaching_further(&adapters, &changed, given) {
+                for (id, field) in trackers.reaching_further(&saved, &adapters, &changed, given) {
                     joint.refused.push(SaveFieldError::new(
                         Some(Tracker::KEY.to_owned()),
                         Some(ConfigItemId::from(id)),
@@ -85,5 +90,16 @@ pub(crate) fn joint_check(trackers: Arc<Trackers>) -> JointCheck {
             }
             Ok(joint)
         })
+    })
+}
+
+/// Blocks on file I/O.
+fn saved_reach(config: &Config) -> Result<SavedReach, ConfigError> {
+    let trackers = config.written_on_disk::<Tracker>()?.into_iter();
+    Ok(SavedReach {
+        adapters: config.on_disk()?,
+        trackers: trackers
+            .map(|(id, item)| (id, Tracker::reach(&item)))
+            .collect(),
     })
 }

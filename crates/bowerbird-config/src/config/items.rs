@@ -509,6 +509,12 @@ impl Config {
         Ok(parsed.collect())
     }
 
+    /// Every item of `K`'s file as it is written there, whatever its checks say. Blocks on file I/O.
+    pub fn written_on_disk<K: ConfigKind>(&self) -> Result<BTreeMap<K::Id, Value>, ConfigError> {
+        let items = self.written(self.lookup(K::KEY)?.as_ref())?.into_iter();
+        Ok(items.map(|(id, item)| (K::Id::from(id), item)).collect())
+    }
+
     /// The save that gives `field` of item `id` the value this Bowerbird ships. Blocks on file
     /// I/O.
     pub fn ours(&self, kind: &str, id: &str, field: &str) -> Result<Change, ConfigError> {
@@ -1110,6 +1116,16 @@ impl Config {
         Ok(checked?.1)
     }
 
+    /// Gives each Secret field left empty in `changes` its own name, as [`Self::check`] does, so
+    /// whatever judges a save sees the Secrets that it writes.
+    pub(crate) fn take_own_secrets(&self, changes: &mut [Change], setting: &BTreeSet<SecretName>) {
+        for change in changes {
+            if let (Some(item), Ok(any)) = (&mut change.item, self.lookup(&change.kind)) {
+                any.take_own_secrets(&change.id, item, setting);
+            }
+        }
+    }
+
     /// Each Secret field `changes` would have sent to another address, by [`moved`].
     /// Blocks on file I/O.
     pub(crate) fn moved_secrets(
@@ -1127,7 +1143,6 @@ impl Config {
                 continue;
             }
             let mut item = item.clone();
-            any.take_own_secrets(&change.id, &mut item, setting);
             any.settle(&mut item);
             let before = self.read_one(any.as_ref(), &change.id)?.unwrap_or_default();
             let fields = moved(

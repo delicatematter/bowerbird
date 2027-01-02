@@ -1592,7 +1592,8 @@ async fn a_save_that_adds_a_host_names_it_and_activity_shows_it() {
     );
 }
 
-/// BEHAVIORS 9.7: the Adapter gains a host, or the Tracker moves to an Adapter that has one.
+/// BEHAVIORS 9.7: the Adapter gains a host, or the Tracker moves to an Adapter that has one. The
+/// Tracker loads or is off.
 #[tokio::test]
 async fn a_token_that_lets_a_tracker_reach_a_new_host_gives_its_secrets_again() {
     let user = bowerbird_core::id::UserId::generate();
@@ -1609,41 +1610,88 @@ async fn a_token_that_lets_a_tracker_reach_a_new_host_gives_its_secrets_again() 
         json!({"kind": "adapter", "id": id, "item": item})
     };
     // Off, so no save is judged by what the Adapter gives.
-    let tracker = |adapter: &str| {
+    let keyed = |adapter: &str, url: &str, key: &str| {
         json!({"kind": "tracker", "id": "mine", "item": {"name": "Site", "adapter": adapter, "enabled": false,
-            "url": "http://127.0.0.1:1/", "api_key": "tracker.mine.api_key"}})
+            "url": url, "api_key": key}})
     };
+    let own = "http://127.0.0.1:1/";
+    let tracker = |adapter: &str| keyed(adapter, own, "tracker.mine.api_key");
     let wider = adapter("first", &["api.example", "new.example"]);
-    for (case, change) in [
-        ("the adapter gains a host", json!([wider])),
-        ("another adapter", json!([tracker("second")])),
+    let save = async |app: &crate::App, caller: &Caller, input: Value| {
+        let context = CallContext {
+            caller: caller.clone(),
+        };
+        let answer =
+            (app.registry.call(context, "settings_save", input).await).expect("operation answers");
+        answer["errors"].clone()
+    };
+    let moved = keyed("first", "http://127.0.0.1:2/", "tracker.mine.api_key");
+    // What is replaced in the file before the save.
+    let none = ("", "");
+    let unknown_key = ("name: Site", "name: Site\n    newer_key: 1");
+    let refused_value = ("name: Site", "name: Site\n    film_points: many");
+    let no_address = ("url: http://127.0.0.1:1/", "film_points: 3");
+    for (case, (from, to), change) in [
+        ("the adapter gains a host", none, json!([wider])),
+        ("another adapter", none, json!([tracker("second")])),
+        (
+            "another adapter, the key under its own name",
+            none,
+            json!([keyed("second", own, "")]),
+        ),
         (
             "both in one save",
+            none,
             json!([adapter("third", &["new.example"]), tracker("third")]),
         ),
+        ("off, its adapter gains a host", unknown_key, json!([wider])),
+        (
+            "off, another adapter",
+            refused_value,
+            json!([tracker("second")]),
+        ),
+        ("off, its first address", no_address, json!([moved])),
     ] {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = start(dir.path());
-        let save = async |caller: &Caller, input: Value| {
-            let context = CallContext {
-                caller: caller.clone(),
-            };
-            let answer = (app.registry.call(context, "settings_save", input).await)
-                .expect("operation answers");
-            answer["errors"].clone()
-        };
         let key = json!({"tracker.mine.api_key": "made-up"});
         let first = json!([adapter("first", &["api.example"]), tracker("first")]);
         let first = json!({"config": first, "secrets": key});
-        assert_eq!(save(&token, first).await, json!([]), "{case}: a new one");
+        assert_eq!(
+            save(&app, &token, first).await,
+            json!([]),
+            "{case}: a new one"
+        );
         let second = json!({"config": [adapter("second", &["new.example"])]});
-        assert_eq!(save(&token, second).await, json!([]), "{case}: unused");
+        assert_eq!(
+            save(&app, &token, second).await,
+            json!([]),
+            "{case}: unused"
+        );
         let same = json!({"config": [adapter("first", &[])]});
-        assert_eq!(save(&token, same).await, json!([]), "{case}: fewer hosts");
+        assert_eq!(
+            save(&app, &token, same).await,
+            json!([]),
+            "{case}: fewer hosts"
+        );
         let back = json!({"config": [adapter("first", &["api.example"])]});
-        assert_eq!(save(&person, back).await, json!([]), "{case}: a person");
+        assert_eq!(
+            save(&app, &person, back).await,
+            json!([]),
+            "{case}: a person"
+        );
 
-        let errors = save(&token, json!({"config": change})).await;
+        let file = dir.path().join("config/trackers.yaml");
+        let text = std::fs::read_to_string(&file).expect("trackers.yaml");
+        assert!(text.contains(from), "{case}: {text}");
+        std::fs::write(&file, text.replacen(from, to, 1)).expect("written");
+        let app = start(dir.path());
+        if to != no_address.1 {
+            let same = json!({"config": [tracker("first")], "plan": true});
+            assert_eq!(save(&app, &token, same).await, json!([]), "{case}: same");
+        }
+
+        let errors = save(&app, &token, json!({"config": change})).await;
         assert_eq!(errors.as_array().map(Vec::len), Some(1), "{case}: {errors}");
         assert_eq!(
             (&errors[0]["kind"], &errors[0]["id"], &errors[0]["field"]),
@@ -1651,9 +1699,13 @@ async fn a_token_that_lets_a_tracker_reach_a_new_host_gives_its_secrets_again() 
             "{case}"
         );
         let given = json!({"config": change, "secrets": key, "plan": true});
-        assert_eq!(save(&token, given).await, json!([]), "{case}: given");
+        assert_eq!(save(&app, &token, given).await, json!([]), "{case}: given");
         let by_person = json!({"config": change});
-        assert_eq!(save(&person, by_person).await, json!([]), "{case}: person");
+        assert_eq!(
+            save(&app, &person, by_person).await,
+            json!([]),
+            "{case}: person"
+        );
     }
 }
 

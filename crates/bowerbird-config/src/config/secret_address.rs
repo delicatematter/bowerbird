@@ -34,9 +34,16 @@ pub(crate) fn moved(
         let Some(address) = address(after.0, field).filter(|_| !given(name)) else {
             continue;
         };
-        let was: Vec<String> = (named.iter())
+        let mut at: Vec<&String> = (named.iter())
             .filter(|(_, named)| named == name)
-            .filter_map(|(field, _)| self::address(values, field))
+            .map(|(field, _)| field)
+            .collect();
+        // A stored Secret that no field names has the address around its own.
+        if at.is_empty() {
+            at.push(field);
+        }
+        let was: Vec<String> = (at.into_iter())
+            .filter_map(|field| self::address(values, field))
             .collect();
         if !was.contains(&address) && (refuse_new || !was.is_empty()) {
             fields.push(field.clone());
@@ -91,6 +98,9 @@ mod tests {
         let person = Caller::User(UserId::generate());
         let at = |url: &str| json!({"url": url, "key": "a.key"});
         let before = at("https://one.example/");
+        // No field names the Secret.
+        let unnamed = json!({"url": "https://one.example/", "key": 5});
+        assert_eq!(fields(&unnamed, &before, &person), [""; 0]);
         for same in ["https://one.example/base", "https://ONE.example:443/"] {
             assert_eq!(fields(&before, &at(same), &person), [""; 0], "{same}");
         }
@@ -100,6 +110,7 @@ mod tests {
             "http://one.example/",
         ] {
             assert_eq!(fields(&before, &at(other), &person), ["key"], "{other}");
+            assert_eq!(fields(&unnamed, &at(other), &person), ["key"], "{other}");
         }
         let plain = at("http://one.example/");
         let mut proxied = plain.clone();

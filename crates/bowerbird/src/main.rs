@@ -630,7 +630,7 @@ fn app(
         own_secrets,
         vec![
             save_path_overlap::joint_check(live_library.clone()),
-            adapter_save::joint_check(Arc::clone(&saving)),
+            adapter_save::joint_check(config.clone(), Arc::clone(&saving)),
             tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
             password_sign_in::joint_check(auth.clone()),
             custom_certificate::joint_check(),
