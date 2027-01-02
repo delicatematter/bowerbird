@@ -9423,8 +9423,8 @@ impl Engine {
     }
 
     /// Takes the Title out of the Library and cancels its Want. Its files are deleted only
-    /// when `delete_files_of_removed_titles` permits, and then only its media files: subtitles,
-    /// artwork and folders stay. Their rows stay, marked gone, as history. A file the Guard
+    /// when `delete_files_of_removed_titles` permits, and then only its media files: subtitles
+    /// and artwork stay. Their rows stay, marked gone, as history. A file the Guard
     /// refuses stays on disk and is named in `kept`; the Title is removed all the same.
     /// With deleting, the whole removal is refused, plan too, while a Media path of its files
     /// may not be mounted.
@@ -9664,12 +9664,6 @@ impl Engine {
                     &event,
                 )?);
                 transaction.commit()?;
-                for at in &went {
-                    let folder = library.media_path(&at.media_path_id).map(|path| &path.path);
-                    if let Some((root, file)) = folder.zip(path_of(at)) {
-                        confined::remove_empty_dirs(root, file.parent().unwrap_or(&file));
-                    }
-                }
                 Ok(Ok((title_id, logged)))
             })
             .await?

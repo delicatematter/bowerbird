@@ -14,7 +14,7 @@ use std::sync::{Arc, Weak};
 use bowerbird_core::id::{JobId, MediaPathId};
 use bowerbird_core::plugin::{DestinationPath, Placed, PlacementMethod, Placer, SourcePath};
 use bowerbird_core::{
-    ErrorKind, FileFault, Library, LibraryPath, OperationError, blocking, confined, disk,
+    ErrorKind, FileFault, Library, LibraryPath, MediaPath, OperationError, blocking, confined, disk,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -206,7 +206,7 @@ impl Files {
         };
         let files = self.clone();
         blocking(move || {
-            files.remove_empty_folders(&at, &named);
+            files.remove_empty_folders(&at);
             let first = io::Error::other(error.message.clone());
             let told = |fault, first| Err(stays(fault, &at, first));
             match error.file_fault {
@@ -278,8 +278,9 @@ impl Files {
         blocking(move || confirm(&library, file)).await?
     }
 
-    /// Deletes the file: false when it was gone already. An error names it, and it stays. Blocks
-    /// shortly: called in the store call that lets it go, so no scan comes between the two.
+    /// Deletes the file, and the folders it was in that are empty: false when it was gone already.
+    /// An error names it, and it stays. Blocks shortly: called in the store call that lets it go, so
+    /// no scan comes between the two.
     pub fn delete(&self, receipt: Receipt) -> Result<bool, OperationError> {
         let file = receipt.file();
         let (path, at) = (file.path(), file.at());
@@ -294,6 +295,7 @@ impl Files {
             return stays(FileFault::from(&error), Some(&error));
         }
         self.library.looks().deleted(&at.media_path_id);
+        self.remove_empty_folders(at);
         Ok(true)
     }
 
@@ -303,19 +305,21 @@ impl Files {
         let named = (self.named(to)).unwrap_or_else(|| path.clone());
         let parent = path.parent().unwrap_or(&path);
         if let Err(error) = fs::create_dir_all(parent) {
-            self.remove_empty_folders(to, &named);
+            self.remove_empty_folders(to);
             return Err(stays(FileFault::from(&error), to, Some(&error)));
         }
         Ok(named)
     }
 
-    /// Removes the folders from `named`, where `at` is, up to its Media path, each while nothing
-    /// is in it.
-    fn remove_empty_folders(&self, at: &FileAt, named: &Path) {
+    /// Removes the folders `at` is in, up to its Media path, which stays: each while nothing is in
+    /// it.
+    pub fn remove_empty_folders(&self, at: &FileAt) {
         let library = self.library.library();
         let media_path = (library.iter()).find_map(|library| library.media_path(&at.media_path_id));
-        if let (Some(media_path), Some(folder)) = (media_path, named.parent()) {
-            confined::remove_empty_dirs(&media_path.path, folder);
+        if let Some(MediaPath { path: root, .. }) = media_path
+            && let Some(folder) = root.join(at.path.as_str()).parent()
+        {
+            confined::remove_empty_dirs(root, folder);
         }
     }
 
@@ -342,7 +346,7 @@ impl Files {
         if let Err(error) = renamed {
             // A rename is refused the same way for either folder.
             let to_writable = rustix::fs::access(parent, rustix::fs::Access::WRITE_OK).is_ok();
-            self.remove_empty_folders(to, &new);
+            self.remove_empty_folders(to);
             let fault = match error.kind() {
                 io::ErrorKind::CrossesDevices => FileFault::OtherDisk,
                 io::ErrorKind::AlreadyExists => FileFault::Taken,

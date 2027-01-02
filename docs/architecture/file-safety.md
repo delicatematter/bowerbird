@@ -19,7 +19,7 @@ There are two routes. A media file under a media path goes through `Files` and t
 - **A replace needs no receipt.** The new file takes the old one's name in one rename, so every row at that name still has its file, and a hard link elsewhere keeps the old data. The old file's version is compared right before.
 - **Clippy refuses the rest.** `clippy.toml` refuses std's and tokio's `remove_file`, `remove_dir`, `remove_dir_all`, `rename`, `copy` and `hard_link`, and rustix's `renameat`, `renameat_with` and `unlinkat`. `crates/bowerbird/tests/source_rules.rs` keeps the `#[allow]`s to tests and to these modules: `files.rs` and the placer's `placement.rs` in bowerbird-library, `confined.rs` in bowerbird-core, and `store/files.rs` and `limit.rs` in bowerbird-relay, which has no library.
 - **Media paths stay apart** from Bowerbird's own folders and from each other (`OwnFolders`). Config refuses an overlap at load and at `settings_save`. A scan refuses a media path that has come to overlap since, through a symlink; `media_path_list` gives the reason in `refused`, cause `overlap`.
-- **Folders removed** under a media path are only a job's own unpack folder, a title's old folder that Move to left empty, and the folders a failed placement or move, or a placing file left behind, was in, while they are empty.
+- **Folders removed** under a media path are only a job's own unpack folder, the folders a deleted or moved media file left empty, and the folders a failed placement or move, or a placing file left behind, was in, while they are empty.
 - **A media path's own folder is never created.** A missing one can be a disk that is not mounted ([why](library.md#a-media-paths-missing-folder-is-never-created)).
 - **In shadow** (invariant 7) nothing shadow starts writes into a media path, and Move to is refused. Some writes stay, for work an active run left: placing, retiring and the unpack folder of a download added while active, and the removal of placing files and unpack folders left behind.
 
@@ -88,8 +88,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - the kept file must be on disk, not empty, and not one of the dropped files by device and inode;
   - every dropped held file must be at the kept file's film or episode, of its title or a known duplicate title;
   - a second video must be listed beside it, and is deleted only while no live row holds that file;
-  - a refused file, or one the disk does not delete, fails the whole keep: nothing is recorded, the files stay listed, and the page shows the reason. A file deleted before the failing one is gone, and the next scan records that;
-  - folders the deletes left empty are removed (`confined::remove_empty_dirs`).
+  - a refused file, or one the disk does not delete, fails the whole keep: nothing is recorded, the files stay listed, and the page shows the reason. A file deleted before the failing one is gone, and the next scan records that.
 
 ### Downloads and unpacking
 
@@ -164,9 +163,9 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** the folders down to the file's new place, deepest first, never the media path.
 - **Held by:** `remove_dir` removes only an empty folder. The first that is not empty stops it.
 
-**Remove a moved title's emptied folders:** `confined::remove_empty_dirs`
-- **Starts from:** the end of each file task, renamed or copied.
-- **Can touch:** the moved file's old folders, deepest first, never the media path.
+**Remove the folders a deleted or moved file left empty:** `Files::remove_empty_folders`
+- **Starts from:** each file `Files::delete` deleted, whatever asked for it, and the end of each file task of a move, renamed or copied.
+- **Can touch:** the folders the file was in, deepest first, never the media path.
 - **Held by:** `remove_dir` removes only an empty folder. The first that is not empty stops it.
 
 ### Bowerbird's temporary files in a media path
@@ -295,8 +294,8 @@ An upgrade does the same with each file it placed, and the answer is one for the
 **Revisit if:** a file recorded between plan and apply gets deleted unseen.
 
 ### Removing a title deletes its media files and nothing else
-**Chose:** subtitles, artwork, `.nfo` files, other videos and the folder stay.
-**Over:** deleting the folder, or what sits beside the film by name.
+**Chose:** subtitles, artwork, `.nfo` files and other videos stay, in their folder. A folder left empty goes.
+**Over:** deleting the folder with what is in it, or what sits beside the film by name.
 **Because:** Bowerbird places only videos and cannot prove the rest belongs to the film. A person clears a folder in a second, but nobody gets a deleted one back.
 **Revisit if:** Bowerbird starts placing subtitles or artwork itself.
 

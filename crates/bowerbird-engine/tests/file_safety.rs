@@ -1046,8 +1046,8 @@ async fn a_strangers_file_at_the_destination_is_kept() {
 
 /// Removing a Title: a plan answers the `change` its apply logs and touches nothing.
 /// `delete_files_of_removed_titles` deletes the Title's media files only: its subtitles,
-/// artwork, an unrecorded video and the folder stay for a person to clear. With it off nothing
-/// is deleted (BEHAVIORS.md 1.7, 8.5). Removed again, nothing changes or is logged.
+/// artwork, an unrecorded video and the folder that holds them stay for a person to clear. With it
+/// off nothing is deleted (BEHAVIORS.md 1.7, 8.5). Removed again, nothing changes or is logged.
 #[tokio::test]
 async fn removing_a_title_deletes_only_its_videos_and_only_when_set_to() {
     for delete in [false, true] {
@@ -1138,6 +1138,10 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
         .await
         .unwrap();
     assert!(!lib.path(format!("films/{FILM}")).exists());
+    assert!(
+        !lib.path("films/Copper Harbor (2019)").exists(),
+        "its empty folder"
+    );
 }
 
 /// The download client saving into a Media path: nothing is placed from it. A canceled Job's

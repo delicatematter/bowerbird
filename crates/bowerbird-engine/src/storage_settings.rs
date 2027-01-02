@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 pub struct StorageSettings {
     /// Delete the video files when removing a film or show.
     ///
-    /// Subtitles, artwork and folders stay. On by default. When off, its files stay on disk.
+    /// Subtitles and artwork stay. On by default. When off, its files stay on disk.
     pub delete_files_of_removed_titles: bool,
     /// Also take videos it cannot look inside, like ISOs.
     ///

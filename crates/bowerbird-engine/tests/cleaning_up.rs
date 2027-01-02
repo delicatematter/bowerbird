@@ -588,6 +588,9 @@ async fn only_what_room_is_needed_for_goes_and_the_first_added_first() {
     shelf.disks.set(FILMS, 160);
     shelf.settle().await;
     assert_eq!(shelf.gone(&before), ["Middle", "Oldest"]);
+    let folder = |name| shelf.path("films").join(name).exists();
+    let folders = ["Newest (2001)", "Middle (2001)", "Oldest (2001)"].map(folder);
+    assert_eq!(folders, [true, false, false], "the empty folders");
     let events = shelf.events("%.cleaned_up").await;
     assert_eq!(events.len(), 2);
     let (name, event) = &events[0];
@@ -1345,7 +1348,9 @@ async fn a_delete_cut_short_is_ended_and_not_made_again() {
         }
         shelf.at("UPDATE", || false).await;
         shelf.engine.run_tasks().await;
-        may_write(&season, true);
+        if !deleted {
+            may_write(&season, true);
+        }
         shelf.as_before().await;
         assert!(
             shelf.events("season.cleaned_up").await.is_empty(),
