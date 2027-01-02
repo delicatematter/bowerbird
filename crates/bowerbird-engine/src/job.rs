@@ -2923,14 +2923,14 @@ pub(crate) fn latest_judged(
 }
 
 /// Whether a Profile change ruled out the Job's Download of `release_name` with nothing else
-/// that fits: its newest [`REPLACE_STEP`] says so. The Title's `search_again` flag does not: it
+/// that fits: its newest [`JobStep::Replace`] says so. The Title's `search_again` flag does not: it
 /// has other causes.
 pub(crate) fn found_ruled_out(
     connection: &Connection,
     id: &JobId,
     release_name: &str,
 ) -> Result<bool, StoreError> {
-    let steps = steps_of(connection, id, Some(REPLACE_STEP))?;
+    let steps = steps_of(connection, id, Some(JobStep::Replace))?;
     Ok(steps.last().is_some_and(|step| {
         step.outcome == StepOutcome::Failed && step.release_name.as_deref() == Some(release_name)
     }))
