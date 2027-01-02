@@ -53,10 +53,10 @@ The media path is chosen first, before any download, so a title that cannot be p
 
 ### The method is found by trying, for each file
 **Chose:** one order everywhere, `PlacementMethod::ORDER`: `hardlink`, `reflink` (`FICLONE`), `block_share` (`copy_file_range`), `copy`. The first that works places the file, and `fell_back` keeps why each before it did not.
-- A Move to across filesystems uses `PlacementMethod::APART`, the same without `hardlink`. On one filesystem and mount the file is renamed, so a copy is made only where a link cannot reach, and the old name is deleted once the copy is checked.
+- A Move to across filesystems uses `PlacementMethod::APART`, the same without `hardlink`. On one filesystem and mount the file is renamed, so a copy is made only where a link cannot reach, and the old name is deleted once the disk has confirmed the copy.
 - Every method but `copy` goes on to the next on any error but a full disk, since each filesystem refuses in its own way. ZFS answers a `reflink` of data not on disk yet with `EAGAIN`, so that one is tried three times, two seconds apart. A `copy` never goes on.
 - A copy, clone or block share takes the source's mode. An error from that is let pass: some mounts take the bytes and refuse the mode, and no other method would do better.
-- `serve` writes one small file in each media path at startup, after its path changes, and every ten minutes while it fails or is read-only. The write finds a read-only mount, and a rename of that file finds a mount where Move to cannot work.
+- `serve` writes one small file in each media path at startup, after its path changes, and every ten minutes while it fails or is read-only. The write finds a read-only mount.
 
 **Over:** a filesystem saved for each media path, found by a probe or picked by hand.
 **Because:** a refused method costs one system call, and the saved filesystem was wrong as soon as the disk under the path changed, or was never saved.

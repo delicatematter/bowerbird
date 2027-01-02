@@ -14,24 +14,23 @@ There are two routes. A media file under a media path goes through `Files` and t
 ## What holds for every path
 
 - **One `Guard`.** It is built from the disk just before each use. It refuses a media path that now overlaps another folder, and one that is not loaded, its disk maybe not mounted. A `Cleared` file comes only from `guard::clear`, `guard::clear_unheld` and `guard::overwrite`, which take a `Guard`, so a new delete cannot skip the checks.
-- **A delete needs a receipt.** `guard::commit` commits the change, then gives one for each file. A file its rows still need is a bug, and nothing is committed. A receipt says why: other files stand in its place, each confirmed by the disk, a person keeps another file of it, or nobody wants it. `Files::delete` then checks on the disk that the file is unchanged, and that the file standing in its place is there and is not the same file. It answers success or the error, and an error names the file, which stays. Nothing deletes it later. A page then says which file stays, why, and what the next scan does with it. The event of the delete is logged after it, so it names as deleted only what went. `commit` and `delete` stand together in one store call: a receipt kept past a scan may name a file taken in again.
+- **A delete needs a receipt.** `guard::commit` commits the change, then gives one for each file. A file its rows still need is a bug, and nothing is committed. A receipt says why: other files stand in its place, each confirmed by the disk, a person keeps another file of it, or nobody wants it. `Files::delete` then checks on the disk that the file is unchanged. It answers success or the error, and an error names the file, which stays. Nothing deletes it later. A page then says which file stays, why, and what the next scan does with it. The event of the delete is logged after it, so it names as deleted only what went. `commit` and `delete` stand together in one store call: a receipt kept past a scan may name a file taken in again.
 - **`Files` checks for itself.** Each call that writes asks first if the media path overlaps another folder, if it is loaded, and if the path stays inside it. Right before it acts it compares the files with the versions it was given. "Loaded" means the file the last look found is still there. A `Guard` looks, so one is made before each call. `delete` asks neither: its receipt comes from a `Guard` made in the same store call, and it checks the file's version.
 - **A replace needs no receipt.** The new file takes the old one's name in one rename, so every row at that name still has its file, and a hard link elsewhere keeps the old data. The old file's version is compared right before.
 - **Clippy refuses the rest.** `clippy.toml` refuses std's and tokio's `remove_file`, `remove_dir`, `remove_dir_all`, `rename`, `copy` and `hard_link`, and rustix's `renameat`, `renameat_with` and `unlinkat`. `crates/bowerbird/tests/source_rules.rs` keeps the `#[allow]`s to tests and to these modules: `files.rs` in bowerbird-library, `confined.rs` in bowerbird-core, the placer's `placement.rs` in bowerbird-files, and `store/files.rs` and `limit.rs` in bowerbird-relay, which has no library.
 - **Media paths stay apart** from Bowerbird's own folders and from each other (`OwnFolders`). Config refuses an overlap at load and at `settings_save`. A scan refuses a media path that has come to overlap since, through a symlink; `media_path_list` gives the reason in `refused`, cause `overlap`.
-- **Folders removed** under a media path are only a job's own unpack folder, a title's old folder that Move to left empty, and the empty folders a failed placement or move, or a placing file left behind, was in at its destination.
+- **Folders removed** under a media path are only a job's own unpack folder, a title's old folder that Move to left empty, and the folders a failed placement or move, or a placing file left behind, was in, while they are empty.
 - **A media path's own folder is never created.** A missing one can be a disk that is not mounted ([why](library.md#a-media-paths-missing-folder-is-never-created)).
 - **In shadow** (invariant 7) nothing shadow starts writes into a media path, and Move to is refused. Some writes stay, for work an active run left: placing, retiring and the unpack folder of a download added while active, and the removal of placing files and unpack folders left behind.
 
 ## What this does not solve
 
 - **A disk mounted inside a media path that drops out** before a file is placed there. The media path as a whole still reads loaded, so the file is written under the mount point.
-- **A media path that is itself a mount point and never held a file**, while its disk is away. Its folder reads, so it reads loaded, and the file is written under the mount point.
+- **A media path that is itself a mount point and has no file recorded**, while its disk is away. Its folder reads, so it reads loaded, and the file is written under the mount point.
 - **A crash between the commit and the delete** leaves the old file with no row, and no event of the delete or of the placement. The next scan lists it as Duplicate file, with Keep this.
 - **A media path that goes away in the middle of a pack**, whose download is then canceled or removed in its client. What was placed until then is on no job. The next scan that finds it records it under the old file's name, or lists it as Duplicate file under a new one.
 - **A mount that never confirms a folder** keeps the old file at each upgrade and move, listed as Duplicate file.
-- **A move cut by a crash whose task fails at the start**, as on a media path that is not loaded, leaves a copy that had just got its name. Move to there is refused as `taken`, and the next scan lists the copy as Duplicate file, with Keep this.
-- **A crash while a name is taken on a disk with neither a safe rename nor hard links**, as exFAT on macOS, can leave an empty file under the new name. Move to there is refused as `taken` until a person deletes it.
+- **A move cut by a crash whose task fails at the start**, as on a media path that is not loaded, or whose task a power cut took before it was on the disk, leaves a copy that had just got its name. Move to there is refused as `taken`, and the next scan lists the copy as Duplicate file, with Keep this.
 
 ## Every path
 
@@ -42,12 +41,12 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Retire on upgrade:** `Files::confirm`, then `job::apply` → `guard::clear`, then `guard::commit` and `Files::delete`
 - **Starts from:** Place of a job whose title has a profile.
 - **Can touch:** the file the part held first, with its pieces, and what Bowerbird placed for it. Never a second copy recorded beside it, a video listed beside a held one, nor old pieces put back beside new ones.
-- **Held by:** the disk has confirmed every new file of the download and each folder down to it ([why](#an-old-file-goes-only-once-the-disk-confirmed-the-new-one)). Then the guard, in `apply`'s transaction, before the row is marked, and the old file must be one [the new file was judged against](#an-upgrade-takes-only-the-files-it-was-judged-against), unchanged since. `delete` checks the [version](#the-same-file-means-the-same-version) again, and that the new files are there. A file that stays, for any reason, is a `guard` step that names it and the reason, and the next scan lists it as Duplicate file.
+- **Held by:** the disk has confirmed every new file of the download and each folder down to it ([why](#an-old-file-goes-only-once-the-disk-confirmed-the-new-one)). Then the guard, in `apply`'s transaction, before the row is marked, and the old file must be one [the new file was judged against](#an-upgrade-takes-only-the-files-it-was-judged-against), unchanged since. `delete` checks the [version](#the-same-file-means-the-same-version) again. A file that stays, for any reason, is a `guard` step that names it and the reason, and the next scan lists it as Duplicate file.
 
 **Place under a free name:** `Files::place` → `Placer::place_file` gives its placing file the destination's name
 - **Starts from:** Place of every job, where nothing is retired.
 - **Can touch:** nothing. A file at the destination fails the step.
-- **Held by:** the media path is loaded, asked before the copy. `guard::overwrite` first: nothing may be there, or only a file [this job placed in a run cut short](#a-file-the-job-named-is-its-own-and-is-placed-again), which goes by the next entry. The download's file is the same after the copy as before it, else the answer is `changed`. The rename itself [never replaces](#placing-never-replaces-except-the-old-file-under-the-same-name-in-one-rename). A failure removes the folders this call made, while they are empty. A file that came after the check is kept and is a `guard` step.
+- **Held by:** the media path is loaded, asked before the copy. `guard::overwrite` first: nothing may be there, or only a file [this job placed in a run cut short](#a-file-the-job-named-is-its-own-and-is-placed-again), which goes by the next entry. The rename itself [never replaces](#placing-never-replaces-except-the-old-file-under-the-same-name-in-one-rename). A failure removes the folders down to it that are empty. A file that came after the check is kept and is a `guard` step.
 
 **Replace under the same name:** `guard::overwrite` → `Overwrite::Retire`, then `Files::place` with it
 - **Starts from:** Place of a job whose new file takes the name of the parts' own file, or of a file the job placed in a run cut short.
@@ -87,7 +86,6 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - refused in shadow while deleting;
   - the task is queued only with its plan's `deletes_files`, and fails, changing nothing, when deleting changed since;
   - the kept file must be on disk, not empty, and not one of the dropped files by device and inode;
-  - right before the delete, the kept file is still there and is not the dropped one;
   - every dropped held file must be at the kept file's film or episode, of its title or a known duplicate title;
   - a second video must be listed beside it, and is deleted only while no live row holds that file;
   - a refused file, or one the disk does not delete, fails the whole keep: nothing is recorded, the files stay listed, and the page shows the reason. A file deleted before the failing one is gone, and the next scan records that;
@@ -147,24 +145,24 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** that one file, renamed.
 - **Held by:**
   - the destination is loaded, and the file is still as the task found it;
-  - the rename refuses to replace (`RENAME_NOREPLACE`), so hard links and inodes stay. Where the filesystem has no such rename, nothing moves ([why](#move-to-has-no-fallback-where-the-filesystem-has-no-rename-that-refuses-to-replace));
+  - the destination is free, asked right before. The rename refuses to replace too (`RENAME_NOREPLACE`), where the filesystem has such a rename. Hard links and inodes stay;
   - the task fails when the destination holds a file it did not [name as its own](#a-file-the-job-named-is-its-own-and-is-placed-again), or when the file changed since it was queued;
-  - queuing is refused when the folder holds another title's file, or when the destination already has that folder name and this move did not fill it.
+  - queuing is refused when the folder holds another title's file, or when the destination has a file of the same name in the folder of that name.
 
 **Across filesystems or mounts:** `Files::place` with the library file as its source, as a download's file is placed
 - **Starts from:** a move task, also one planned as a rename that the disk refused with `EXDEV`. The task is stored as a copy first, so a restart copies too and deletes the old file.
-- **Can touch:** its placing file beside the destination. A failure removes it. One left behind by a crash or a disk that went away is removed as [a placing file](#bowerbirds-temporary-files-in-a-media-path) is. A copy that is not whole and wrote nothing for 10 minutes fails its task.
-- **Held by:** as Place under a free name. The copy is also read back byte for byte before it takes its name, so a mount without a safe rename takes a moved file as it takes a download.
+- **Can touch:** its placing file beside the destination. A failure removes it. The task run again after a crash writes over it. Any other left behind goes as [a placing file](#bowerbirds-temporary-files-in-a-media-path) does. A copy that wrote nothing for 10 minutes fails its task.
+- **Held by:** as Place under a free name. A failed copy deletes nothing old.
 
 **Delete a moved file's old copy:** `Files::confirm`, `guard::clear_unheld`, `Files::delete`
 - **Starts from:** the end of a copying file task, or that task run again after a restart.
 - **Can touch:** the old file.
 - **Held by:** the disk has confirmed the new file and each folder down to it ([why](#an-old-file-goes-only-once-the-disk-confirmed-the-new-one)). The old file is still the version that was copied, and no live row holds it.
 
-**Remove the folders a failed placement or move made:** `Files::place`, `Files::rename_to`
+**Remove the folders of a failed placement or move:** `Files::place`, `Files::rename_to`
 - **Starts from:** a file that does not get its name, or a folder for it that cannot be made.
-- **Can touch:** the folders this call made for the file at the destination, deepest first.
-- **Held by:** only a folder whose `create_dir` succeeded in this call is on the list, so one that was there before never is. `remove_dir` removes only an empty folder. The first that is not empty stops it.
+- **Can touch:** the folders down to the file's new place, deepest first, never the media path.
+- **Held by:** `remove_dir` removes only an empty folder. The first that is not empty stops it.
 
 **Remove a moved title's emptied folders:** `confined::remove_empty_dirs`
 - **Starts from:** the end of each file task, renamed or copied.
@@ -178,10 +176,10 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** `.bowerbird-probe-<id>` in the media path, written, renamed once and removed.
 - **Held by:** created with `create_new`, removed through `confined`. The job worker's start removes what a crash left, with the unpack folders, by that name alone. On a read-only mount the first write fails.
 
-**A placing file:** `DestinationPath::placing_path`, `.<name>.bowerbird-<job id>`, and `Engine::remove_placing_leftovers`
-- **Starts from:** each placement, which first removes one the same job left there. For one left behind: the job worker's start, before it places anything, and each scan of a media path and each plan of Move to there.
-- **Can touch:** that file, or the paths in table `placing`, and then the folders it was in, while they are empty.
-- **Held by:** `confined` to the file's folder. Only a file, not a folder, whose name is exactly the recorded id's placing name ([why it is recorded first](#a-placing-file-is-named-for-its-job-and-recorded-before-it-is-written)). Outside the start, one whose destination is in table `in_flight` is left: it may be being written. One that is not found stays recorded until its media path is loaded, and so does one on a disk that does not answer.
+**A placing file:** `DestinationPath::placing_path`, `.<name>.bowerbird-<job id>`, and `LibraryScan::remove_left_behind`
+- **Starts from:** each placement, which first removes one the same job left there. For one left behind: each scan of its media path.
+- **Can touch:** that file, and then the folders it was in, while they are empty.
+- **Held by:** `confined` to the media path. Only a file whose name is exactly the one `placing_path` gives, job id and all. One whose destination is in table `in_flight` stays, since a job or task is writing it or is to write over it. The scan reads the table in the store call that removes the file, and a placement records its destination before it writes.
 
 ### Bowerbird's own folders
 
@@ -305,22 +303,26 @@ An upgrade does the same with each file it placed, and the answer is one for the
 ## Placing without losing a file
 
 ### Placing never replaces, except the old file under the same name, in one rename
-**Chose:** a rename that fails on an existing name (`RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link then an unlink. Where neither works, as on exFAT on macOS, an empty file takes the name first, which fails on an existing one, and the new file is renamed over it while it is still empty. An upgrade under the old file's name writes the placing file, and `Files` syncs it, checks the old file's version and renames the new one over it.
+**Chose:** a rename that fails on an existing name (`RENAME_NOREPLACE`, macOS `RENAME_EXCL`), else a hard link then an unlink. Where neither works, as on exFAT on macOS, a plain rename, since each of the two has said that the name is free or that it cannot say. An upgrade under the old file's name writes the placing file, and `Files` syncs it, checks the old file's version and renames the new one over it.
 **Over:** deleting the old file, then naming the new one; renaming the old one aside first.
-**Because:** a rename replaces in one step, so the name holds the old file or the whole new one. A failed copy, sync or rename, or a crash at any point, keeps the old file. Deleting first lost both files when the rename after it failed. A file a person put or rewrote there after the check is another version and is kept. Between the check and the rename a person's file could still be replaced; `Files::delete` has the same short gap, and so has the empty file. A crash between making it and the rename leaves it there: it is kept, and the next placement says the name is taken.
+**Because:** a rename replaces in one step, so the name holds the old file or the whole new one. A failed copy, sync or rename, or a crash at any point, keeps the old file. Deleting first lost both files when the rename after it failed. A file a person put or rewrote there after the check is another version and is kept. Between the check and the rename a person's file could still be replaced; `Files::delete` has the same short gap, and so has the plain rename.
+
+The hard link stays because of NFS, which has no rename that refuses. An NFS client remembers that a name was free, and a download's copy takes minutes. In a test the plain rename replaced a file that the server had written meanwhile, and the link said "File exists".
 **Revisit if:** that gap matters: an exchange rename (`RENAME_EXCHANGE`, macOS `RENAME_SWAP`), then a check of what came out, closes it.
 
-### Move to has no fallback where the filesystem has no rename that refuses to replace
-**Chose:** the task fails with one fixed line (`NO_SAFE_MOVE`), and the file stays whole where it was. The probe tries the same rename on its own file, so a media path's check says it before a move is asked for.
-**Over:** the two ways placing has: a hard link then an unlink, or an empty file that takes the name first.
-**Because:** a move renames the only copy, and placing has the download to place from again. A crash between a link and its unlink leaves the file in both media paths. A crash after the empty file leaves the name taken in the new one, and a person's file written there at that moment is replaced. A move is a choice and can be made by hand; a placement cannot wait for one.
-**Revisit if:** people keep media paths on such disks, as exFAT on macOS, and ask for Move to there.
+### Move to asks for the name, then renames
+**Chose:** a rename that fails on an existing name. Where the filesystem has none, the task asks whether the name is free and does a plain rename.
+**Over:** refusing the move there; the hard link that placing tries.
+**Because:** the question and the rename are one moment apart, and a move is a person's own act. A crash between a link and its unlink would leave the file in both media paths.
+**Revisit if:** a file is seen replaced by a move.
 
-### A placing file is named for its job and recorded before it is written
-**Chose:** `.<name>.bowerbird-<job id>` beside the destination, with its path in table `placing` before a byte is written. A placement that succeeds forgets its own. One left behind stays recorded until it is removed: at the start, at a scan of its media path, or before the next Move to there is planned. A job placing again removes its own.
-**Over:** the process id in the name, removed when the pid is not this process's.
-**Because:** in a container Bowerbird is always pid 1, so a pid proves nothing. A job id is unique to this database, and the record says where to look without walking every media path.
-**Revisit if:** two Bowerbird processes ever share one database.
+### A placing file is named for its job, and a scan removes one left behind
+**Chose:** `.<name>.bowerbird-<job id>` beside the destination. Its name gives its destination, and a scan removes each one whose destination no job or task has in table `in_flight`. A move's task gives the same name in every run, so a run after a crash writes over what the last one left.
+**Over:** a table of every placing file, read at the start, at each scan and before each Move to; the process id in the name, removed when the pid is not this process's.
+**Because:** the scan reads every folder anyway, and a partial copy costs only its space until then. In a container Bowerbird is always pid 1, so a pid proves nothing.
+- The scan does not read a film's own subfolders or hidden folders. A partial copy a failed move left there stays.
+
+**Revisit if:** two Bowerbird processes ever share one library.
 
 ### A file the job named is its own and is placed again
 **Chose:** a job, and a move's task, stores the destination in table `in_flight` before it places there. After a restart, a file at that name is its own, and the new file is placed over it. Any other file there is refused as `taken`.

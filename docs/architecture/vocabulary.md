@@ -333,7 +333,7 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 | Receipt | `guard::Receipt`, `guard::commit`, `Why` | | Lets `Files` delete one file, and says why it is not needed. Only a commit gives one. |
 | Own folders, overlap | `OwnFolders`, `Overlap` | `overlap` | Bowerbird's own folders, which no media path may hold or lie in. |
 | Save path overlap | `save_path_overlaps`, `WarningKind::SavePathOverlap` | `save_path_overlap` | A media path that holds a download folder, or lies inside it. `settings_save` refuses to make one, and one already there raises a warning. |
-| Placing file | `DestinationPath::placing_path`, `is_placing_name`, `bowerbird_engine` module `placing` | `placing` | The hidden `.<name>.bowerbird-<job id>` a placement writes before the file gets its final name. |
+| Placing file | `DestinationPath::placing_path`, `placing_for`, `LibraryScan::remove_left_behind` | | The hidden `.<name>.bowerbird-<job id>` a placement writes before the file gets its final name. |
 | In flight | table `in_flight`, `in_flight::record`, `in_flight::forget` | | The destinations a job or move task is placing at, recorded before anything is written there. A scan leaves them alone, after a restart too. |
 | Fallback | `Fallback` | `fell_back` | A placement method skipped because the filesystem could not do it. |
 | Placed | `Placed` | | What a placement reports: its method, what it was placed as, its bytes and fallbacks. |

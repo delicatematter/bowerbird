@@ -324,7 +324,7 @@ const RECYCLE_BINS: [&str; 3] = ["#recycle", "@Recycle", "$RECYCLE.BIN"];
 /// entered, so a loop of links ends. A recycle bin is not entered: a deleted file kept
 /// there is gone, not moved.
 fn videos(root: &Path, dir: &str, found: &mut Vec<(LibraryPath, u64)>, reads: &ReadCount) {
-    let Ok(inside) = entries(root, &root.join(dir), reads) else {
+    let Ok(inside) = entries(root, &root.join(dir), reads, &mut Vec::new()) else {
         return;
     };
     for entry in inside.into_iter().filter(|entry| !entry.leads_outside) {

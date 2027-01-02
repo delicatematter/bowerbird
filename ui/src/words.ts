@@ -76,6 +76,7 @@ import type {
   ListedCheck,
   MetadataSourceName,
   MoveRefused,
+  FileFault,
   NoAnswer,
   OperationError,
   Part,
@@ -2276,22 +2277,21 @@ const NO_ANSWER_WORDS: Record<string, string> = {
   unreadable_body: "unreadable answer from",
 } satisfies Record<NoAnswer | "unreadable_body", string>;
 
-/** `FileFault`'s words: the text after one says it in full. */
-const FILE_FAULTS = [
-  "disk_full",
-  "read_only",
-  "no_permission",
-  "disk_error",
-  "not_loaded",
-  "overlap",
-  "source_unreadable",
-  "taken",
-  "changed",
-  "not_confirmed",
-  "still_needed",
-  "other_disk",
-  "no_safe_move",
-];
+/** Each `FileFault` code: the text after one says it in full. */
+const FILE_FAULTS = Object.keys({
+  disk_full: true,
+  read_only: true,
+  no_permission: true,
+  disk_error: true,
+  not_loaded: true,
+  overlap: true,
+  source_unreadable: true,
+  taken: true,
+  changed: true,
+  not_confirmed: true,
+  still_needed: true,
+  other_disk: true,
+} satisfies Record<FileFault, true>);
 
 /** The download client is off, in the banner and as a Job's reason. */
 export const NO_CLIENT = "No download client";
@@ -2479,7 +2479,6 @@ export const MOVE_REFUSED_LABEL: Record<MoveRefused, string> = {
   read_only: "Read-only",
   overlap: "Overlap",
   taken: "Taken",
-  no_room: "No room",
   other_kind: "Other kind",
   shared_folder: "Shared folder",
   loose: "Loose",

@@ -633,7 +633,6 @@ async fn the_folder_check_probes_a_folder_and_records_nothing() {
     let found = check(&films).await;
     assert_eq!(found["folder"], true, "{found}");
     assert_eq!(found["found"]["read_only"], false, "{found}");
-    assert_eq!(found["found"]["cannot_move"], json!(null), "{found}");
     assert_eq!(
         std::fs::read_dir(&films).unwrap().count(),
         0,

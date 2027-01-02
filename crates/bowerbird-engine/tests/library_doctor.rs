@@ -571,7 +571,7 @@ async fn a_keep_deletes_on_any_disk_or_changes_nothing() {
         let folder = folder.parent().unwrap();
         let set = |mode| std::fs::set_permissions(folder, PermissionsExt::from_mode(mode)).unwrap();
         set(mode);
-        library.apply(keep(TIDE_DVD, TIDE)).await;
+        library.apply(keep(TIDE_DVD, TIDE, true)).await;
         set(0o755);
         let held = if refusing { TIDE } else { TIDE_DVD };
         assert_eq!(library.held(&title_id).await, [json!(held)]);

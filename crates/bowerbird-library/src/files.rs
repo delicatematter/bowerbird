@@ -6,7 +6,7 @@
 )]
 
 use std::fs::{self, File, Metadata, OpenOptions};
-use std::io::{self, Read};
+use std::io;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{
     DestinationPath, Placed, PlacementMethod, Placer, Retire, SourcePath,
 };
 use bowerbird_core::{
-    ErrorKind, FileFault, Library, LibraryPath, OperationError, blocking, disk, no_safe_rename,
+    ErrorKind, FileFault, Library, LibraryPath, OperationError, blocking, confined, disk,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -79,12 +79,6 @@ impl Version {
     pub fn matches(&self, now: &Self) -> bool {
         self.identity == now.identity && self.bytes == now.bytes && self.modified == now.modified
     }
-
-    /// For a Download's file: its name alone says which file it is, and some mounts give one a
-    /// new inode at each look.
-    fn same_bytes(&self, now: &Self) -> bool {
-        self.bytes == now.bytes && self.modified == now.modified
-    }
 }
 
 impl From<&Metadata> for Version {
@@ -102,8 +96,6 @@ impl From<&Metadata> for Version {
 #[derive(Debug, Clone)]
 pub struct Confirmed {
     at: FileAt,
-    /// Every symlink resolved.
-    path: PathBuf,
 }
 
 impl Confirmed {
@@ -129,7 +121,7 @@ pub enum Source {
     Made(SourcePath),
     /// A Download's. It stays.
     Download(SourcePath),
-    /// A media file whose old name is deleted after: copied, and both read through.
+    /// A media file whose old name is deleted after: copied, never linked.
     Moved(SourcePath),
 }
 
@@ -172,18 +164,13 @@ impl Files {
         Self { library, placer }
     }
 
-    /// The name [`Self::place`] writes `to` under first. The caller records it before the call, so
-    /// a restart can remove what a crash left. None without a file name.
-    pub fn placing_name(job: &JobId, to: &FileAt) -> Option<FileAt> {
-        let name = DestinationPath::new(to.path.as_str()).placing_path(job)?;
-        Some(FileAt {
-            media_path_id: to.media_path_id.clone(),
-            path: LibraryPath::new(name.to_str()?),
-        })
+    /// Where [`Self::place`] writes `to` first. None without a file name.
+    pub fn placing_path(&self, job: &JobId, to: &FileAt) -> Option<PathBuf> {
+        DestinationPath::new(self.named(to)?).placing_path(job)
     }
 
     /// Where `at` is, as configured.
-    pub fn named(&self, at: &FileAt) -> Option<PathBuf> {
+    fn named(&self, at: &FileAt) -> Option<PathBuf> {
         let library = self.library.library()?;
         let media_path = library.media_path(&at.media_path_id)?;
         Some(media_path.path.join(at.path.as_str()))
@@ -191,41 +178,26 @@ impl Files {
 
     /// Puts `source` at `to`: written beside it by the first method that works, then renamed in
     /// one step, over the old file when there is one and over nothing else. An old file that is
-    /// gone is no fault. A source that changes before the rename is `changed`: the copy may hold
-    /// some of both. A failure leaves `to` as it was, and removes the folders this call made; a
-    /// call that is dropped renames nothing.
+    /// gone is no fault. A failure leaves `to` as it was, and removes the folders down to it that
+    /// are empty; a call that is dropped renames nothing.
     pub async fn place(
         &self,
         job: &JobId,
         source: Source,
         to: To,
     ) -> Result<Placed, OperationError> {
-        let (from, methods, moved): (_, &[PlacementMethod], _) = match source {
-            Source::Made(from) => (from, &PlacementMethod::MADE, false),
-            Source::Download(from) => (from, &PlacementMethod::ORDER, false),
-            Source::Moved(from) => (from, &PlacementMethod::APART, true),
+        let (from, methods): (_, &[PlacementMethod]) = match source {
+            Source::Made(from) => (from, &PlacementMethod::MADE),
+            Source::Download(from) => (from, &PlacementMethod::ORDER),
+            Source::Moved(from) => (from, &PlacementMethod::APART),
         };
         let at = to.at().clone();
-        let (files, source, ready_at) = (self.clone(), from.clone(), at.clone());
-        let ready = blocking(move || files.ready_to_place(&source, &ready_at)).await??;
+        let (files, ready_at) = (self.clone(), at.clone());
+        let named = blocking(move || files.ready_to_place(&ready_at)).await??;
         let calling = Arc::new(());
         let called = Arc::downgrade(&calling);
-        let (source, was, old_at) = (from.as_path().to_owned(), ready.source, at.clone());
         let retire: Retire = Box::new(move |placing: &Path| {
-            if let (Some(was), Ok(Some(now))) = (was, look_source(&source))
-                && !was.same_bytes(&now)
-            {
-                return Err(stays(FileFault::Changed, &source, &old_at, None));
-            }
-            if moved
-                && !same_bytes(&source, placing).map_err(|error| {
-                    stays(FileFault::from(&error), &source, &old_at, Some(&error))
-                })?
-            {
-                let why = format!("the copy of {} differs from it", source.display());
-                return Err(OperationError::new(ErrorKind::Internal, why));
-            }
-            // Asked last: reading both files through can take longer than the caller waits.
+            // A copy can take longer than the caller waits.
             if called.upgrade().is_none() {
                 return Err(OperationError::new(ErrorKind::Conflict, "given up on"));
             }
@@ -234,7 +206,7 @@ impl Files {
                 To::Over(old) => rename_over(placing, &old),
             }
         });
-        let destination = DestinationPath::new(ready.named.clone());
+        let destination = DestinationPath::new(named.clone());
         let placed = (self.placer)
             .place_file(from, destination, job, methods, Some(retire))
             .await;
@@ -245,9 +217,9 @@ impl Files {
         };
         let files = self.clone();
         blocking(move || {
-            remove_made(&ready.made);
+            files.remove_empty_folders(&at, &named);
             let first = io::Error::other(error.message.clone());
-            let told = |fault, first| Err(stays(fault, &ready.named, &at, first));
+            let told = |fault, first| Err(stays(fault, &named, &at, first));
             match error.file_fault {
                 _ if !files.loaded(&at.media_path_id) => told(FileFault::NotLoaded, Some(&first)),
                 Some(FileFault::Taken) => told(FileFault::Taken, None),
@@ -257,10 +229,9 @@ impl Files {
         .await?
     }
 
-    /// Gives the file `from`, still `was`, the name `to`, in one rename that never replaces
-    /// anything there. `other_disk` and `no_safe_move` rename nothing, as does every fault, and
-    /// the folders this call made for `to` are removed. Blocks shortly: called in the store call
-    /// that records it, so no scan comes between the two.
+    /// Gives the file `from`, still `was`, the name `to`, when that is free. A fault, `other_disk`
+    /// too, renames nothing, and removes the folders down to `to` that are empty. Blocks shortly:
+    /// called in the store call that records it, so no scan comes between the two.
     pub fn rename_to(
         &self,
         from: &FileAt,
@@ -269,14 +240,15 @@ impl Files {
     ) -> Result<(), OperationError> {
         self.rename_by(from, was, to, |from, to| {
             use rustix::fs::{CWD, RenameFlags, renameat_with};
-            Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
+            rename_free(from, to, |from, to| {
+                Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
+            })
         })
     }
 
     /// Waits until the disk has confirmed the file and the name of every folder down to it.
     /// Until then a power cut can undo the rename that put it there, and its old file may not go.
-    /// Waits for as long as the disk writes: call it outside the
-    /// store.
+    /// Waits for as long as the disk writes: call it outside the store.
     pub async fn confirm(&self, file: &FileAt) -> Result<Confirmed, OperationError> {
         let (library, file) = (self.library.library(), file.clone());
         blocking(move || confirm(library.as_ref(), file)).await?
@@ -285,22 +257,10 @@ impl Files {
     /// Deletes the file: false when it was gone already. An error names it, and it stays. Blocks
     /// shortly: called in the store call that lets it go, so no scan comes between the two.
     pub fn delete(&self, receipt: Receipt) -> Result<bool, OperationError> {
-        let (file, why) = receipt.parts();
+        let file = receipt.file();
         let (path, id) = (file.path(), &file.at().media_path_id);
         let stays =
             |fault, error: Option<&io::Error>| Err(OperationError::file(fault, path, id, error));
-        let instead: Vec<Option<PathBuf>> = match why {
-            Why::Replaced(by) => by.iter().map(|new| Some(new.path.clone())).collect(),
-            Why::Kept(kept) => vec![self.named(kept)],
-            Why::NotWanted => Vec::new(),
-        };
-        for new in instead {
-            // Without it, or as another name of it, this is the last copy.
-            let there = new.and_then(|new| look_source(&new).ok()?);
-            if there.is_none_or(|now| now.identity == file.version().identity) {
-                return stays(FileFault::StillNeeded, None);
-            }
-        }
         let removed = match still_there(path, file.version()) {
             Ok(Still::There) => fs::remove_file(path),
             Ok(Still::Gone) => return Ok(false),
@@ -314,23 +274,26 @@ impl Files {
         Ok(true)
     }
 
-    /// What is there before anything is written, and the folders made for it.
-    fn ready_to_place(&self, source: &SourcePath, to: &FileAt) -> Result<Ready, OperationError> {
+    /// The configured path of `to`, with the folders down to it made.
+    fn ready_to_place(&self, to: &FileAt) -> Result<PathBuf, OperationError> {
         let path = self.writable(to)?;
-        // One that leads outside is not looked at; the placer refuses it.
-        let now = (!source.leads_outside()).then(|| look_source(source.as_path()));
         let named = (self.named(to)).unwrap_or_else(|| path.clone());
-        let mut made = Vec::new();
         let parent = path.parent().unwrap_or(&path);
-        if let Err(error) = make_folders(parent, &mut made) {
-            remove_made(&made);
+        if let Err(error) = fs::create_dir_all(parent) {
+            self.remove_empty_folders(to, &named);
             return Err(stays(FileFault::from(&error), parent, to, Some(&error)));
         }
-        Ok(Ready {
-            named,
-            source: now.and_then(|now| now.ok()?),
-            made,
-        })
+        Ok(named)
+    }
+
+    /// Removes the folders from `named`, where `at` is, up to its Media path, each while nothing
+    /// is in it.
+    fn remove_empty_folders(&self, at: &FileAt, named: &Path) {
+        let library = self.library.library();
+        let media_path = (library.iter()).find_map(|library| library.media_path(&at.media_path_id));
+        if let (Some(media_path), Some(folder)) = (media_path, named.parent()) {
+            confined::remove_empty_dirs(&media_path.path, folder);
+        }
     }
 
     fn rename_by(
@@ -356,17 +319,15 @@ impl Files {
                 ));
             }
         }
-        let mut made = Vec::new();
         let parent = new.parent().unwrap_or(&new);
-        let renamed = make_folders(parent, &mut made).and_then(|()| rename(&old, &new));
+        let renamed = fs::create_dir_all(parent).and_then(|()| rename(&old, &new));
         if let Err(error) = renamed {
             // A rename is refused the same way for either folder.
             let to_writable = rustix::fs::access(parent, rustix::fs::Access::WRITE_OK).is_ok();
-            remove_made(&made);
+            self.remove_empty_folders(to, &new);
             let fault = match error.kind() {
                 io::ErrorKind::CrossesDevices => FileFault::OtherDisk,
                 io::ErrorKind::AlreadyExists => FileFault::Taken,
-                _ if no_safe_rename(&error) => FileFault::NoSafeMove,
                 _ if !self.loaded(&to.media_path_id) => FileFault::NotLoaded,
                 _ => FileFault::from(&error),
             };
@@ -400,16 +361,6 @@ impl Files {
     }
 }
 
-/// What [`Files::place`] found before it writes.
-struct Ready {
-    /// As configured, as the table `placing` has it.
-    named: PathBuf,
-    /// The file to place; none when it cannot be read, which the placer says.
-    source: Option<Version>,
-    /// The folders this call made, topmost first.
-    made: Vec<PathBuf>,
-}
-
 fn library_of(config: &LibraryConfig) -> Result<Library, OperationError> {
     (config.library())
         .ok_or_else(|| OperationError::new(ErrorKind::NotFound, "no library in config"))
@@ -424,6 +375,19 @@ fn unconfirmed(error: &io::Error) -> FileFault {
     match FileFault::from(error) {
         FileFault::Full => FileFault::Full,
         _ => FileFault::NotConfirmed,
+    }
+}
+
+/// Gives `from` the name `to`. Not every filesystem has a rename that refuses to replace, but each
+/// says by it when the name is taken: after any other answer the plain rename is tried.
+fn rename_free(
+    from: &Path,
+    to: &Path,
+    refusing: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    match refusing(from, to) {
+        Err(error) if error.kind() != io::ErrorKind::AlreadyExists => fs::rename(from, to),
+        answer => answer,
     }
 }
 
@@ -446,30 +410,6 @@ fn sync(at: &Path) -> io::Result<()> {
     disk::sync(&open(at)?)
 }
 
-/// Makes `folder` and the folders above it that are missing. `made` gets only those this call
-/// made, topmost first: one that something else made in the meantime is not in it.
-fn make_folders(folder: &Path, made: &mut Vec<PathBuf>) -> io::Result<()> {
-    let missing: Vec<&Path> = folder.ancestors().take_while(|at| !at.is_dir()).collect();
-    for at in missing.into_iter().rev() {
-        match fs::create_dir(at) {
-            Ok(()) => made.push(at.to_path_buf()),
-            Err(error) if error.kind() == io::ErrorKind::AlreadyExists && at.is_dir() => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(())
-}
-
-/// Removes the folders [`make_folders`] made, while they are empty.
-fn remove_made(made: &[PathBuf]) {
-    for folder in made.iter().rev() {
-        // `remove_dir` fails while anything is in it, and then its parents stay too.
-        if fs::remove_dir(folder).is_err() {
-            break;
-        }
-    }
-}
-
 const UNPACK_MARK: &str = ".bowerbird-unpack-";
 
 /// The folder in a Media path a Job unpacks into. Hidden, so a scan never adopts what is in it;
@@ -490,17 +430,17 @@ fn confirm(library: Option<&Library>, at: FileAt) -> Result<Confirmed, Operation
         return Err(OperationError::new(ErrorKind::NotFound, message));
     };
     let named = media_path.path.join(at.path.as_str());
-    let synced = || -> io::Result<PathBuf> {
+    let synced = || -> io::Result<()> {
         // A link is followed: the file it names is what stays.
         let root = fs::canonicalize(&media_path.path)?;
         let path = fs::canonicalize(&named)?;
         for at in path.ancestors().take_while(|at| at.starts_with(&root)) {
             sync(at)?;
         }
-        Ok(path)
+        Ok(())
     };
     match synced() {
-        Ok(path) => Ok(Confirmed { at, path }),
+        Ok(()) => Ok(Confirmed { at }),
         Err(error) => Err(stays(FileFault::NotConfirmed, &named, &at, Some(&error))),
     }
 }
@@ -526,36 +466,19 @@ fn look(path: &Path) -> io::Result<Option<Version>> {
     Ok(found.is_file().then(|| Version::from(&found)))
 }
 
-/// [`look`] at a file to place: a link in a Download is followed.
-fn look_source(path: &Path) -> io::Result<Option<Version>> {
-    look(&fs::canonicalize(path)?)
-}
-
 enum Still {
     There,
     Gone,
     Changed,
 }
 
-/// Whether the file at `path`, its folders resolved, is still `was`.
-/// Another file there, or its folder resolving elsewhere, is `Changed`.
+/// Whether the file at `path` is still `was`. Another file there is `Changed`.
 fn still_there(path: &Path, was: &Version) -> io::Result<Still> {
-    let Some(parent) = path.parent() else {
-        return Ok(Still::Changed);
-    };
-    let gone = |error: io::Error| match error.kind() {
-        io::ErrorKind::NotFound => Ok(Still::Gone),
-        _ => Err(error),
-    };
-    match fs::canonicalize(parent) {
-        Ok(now) if now == parent => {}
-        Ok(_) => return Ok(Still::Changed),
-        Err(error) => return gone(error),
-    }
     match look(path) {
         Ok(Some(now)) if was.matches(&now) => Ok(Still::There),
         Ok(_) => Ok(Still::Changed),
-        Err(error) => gone(error),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Still::Gone),
+        Err(error) => Err(error),
     }
 }
 
@@ -596,37 +519,6 @@ pub(crate) fn resolve(library: &Library, at: &FileAt) -> Result<PathBuf, Operati
         return Ok(resolved.join(rest));
     }
     Err(refused(format!("{path}: its media path is gone")))
-}
-
-/// Whether the two files hold the same bytes, read through.
-fn same_bytes(a: &Path, b: &Path) -> io::Result<bool> {
-    let (mut a, mut b) = (File::open(a)?, File::open(b)?);
-    if a.metadata()?.len() != b.metadata()?.len() {
-        return Ok(false);
-    }
-    let (mut left, mut right) = (vec![0u8; 1 << 20], vec![0u8; 1 << 20]);
-    loop {
-        let read = read_full(&mut a, &mut left)?;
-        if read != read_full(&mut b, &mut right)? || left[..read] != right[..read] {
-            return Ok(false);
-        }
-        if read == 0 {
-            return Ok(true);
-        }
-    }
-}
-
-fn read_full(file: &mut File, buffer: &mut [u8]) -> io::Result<usize> {
-    let mut filled = 0;
-    while filled < buffer.len() {
-        match file.read(&mut buffer[filled..]) {
-            Ok(0) => break,
-            Ok(read) => filled += read,
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) => return Err(error),
-        }
-    }
-    Ok(filled)
 }
 
 #[cfg(test)]
@@ -803,7 +695,7 @@ mod tests {
         const OLD: &str = "films/Dune/old.mkv";
         const NEW: &str = "films/Arrival/Extras/new.mkv";
         let (old, new) = ("Dune/old.mkv", "Arrival/Extras/new.mkv");
-        let cases: [Case; 9] = [
+        let cases: [Case; 8] = [
             (new, false, |_| {}, None),
             (old, true, |_| {}, None),
             (old, true, |d| fs::remove_file(d.join(OLD)).unwrap(), None),
@@ -825,12 +717,6 @@ mod tests {
                 Some(FileFault::NotConfirmed),
             ),
             (old, false, |_| {}, Some(FileFault::Taken)),
-            (
-                new,
-                false,
-                |d| fs::write(d.join("film.mkv"), b"more of it").unwrap(),
-                Some(FileFault::Changed),
-            ),
             (
                 new,
                 false,
@@ -897,51 +783,26 @@ mod tests {
         }
     }
 
-    /// A move's copy is compared with its source before the rename. A call its caller gave up on
-    /// renames nothing.
     #[tokio::test]
-    async fn a_moved_file_is_copied_whole_or_not_at_all() {
-        for (case, damaged, given_up) in [
-            ("whole", false, false),
-            ("damaged", true, false),
-            ("given up", false, true),
-        ] {
-            let dir = tempfile::tempdir().unwrap();
-            let root = dir.path().join("films");
-            fs::create_dir(&root).unwrap();
-            let film = dir.path().join("film.mkv");
-            fs::write(&film, b"film").unwrap();
-            let (folder, calling) = (root.clone(), Arc::new(Mutex::new(None)));
-            let held: Arc<Mutex<Option<Retire>>> = Arc::clone(&calling);
-            let files = Files {
-                placer: if given_up {
-                    Arc::new(Never(held))
-                } else {
-                    Arc::new(Copying(Mutex::new(Some(Box::new(move || {
-                        let copy = fs::read_dir(&folder).unwrap().next().unwrap().unwrap();
-                        if damaged {
-                            fs::write(copy.path(), b"fxlm").unwrap();
-                        }
-                    })))))
-                },
-                ..files(&root)
-            };
-            files.library.looks().look(&films(&root), Vec::new());
-            let source = Source::Moved(SourcePath::in_folder(dir.path(), &film));
-            let job = JobId::generate();
-            let placing = files.place(&job, source, To::New(at("film.mkv")));
-            let wait = std::time::Duration::from_millis(100);
-            let placed = tokio::time::timeout(wait, placing).await;
-            if given_up {
-                assert!(placed.is_err(), "{case}");
-                let retire = lock(&calling).take().unwrap();
-                assert!(retire(&film).is_err(), "{case}");
-            } else {
-                assert_eq!(placed.unwrap().is_ok(), !damaged, "{case}");
-            }
-            let there = root.join("film.mkv").exists();
-            assert_eq!(there, case == "whole", "{case}");
-        }
+    async fn a_call_its_caller_gave_up_on_renames_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("films");
+        fs::create_dir(&root).unwrap();
+        let film = dir.path().join("film.mkv");
+        fs::write(&film, b"film").unwrap();
+        let held = Arc::new(Mutex::new(None));
+        let files = Files {
+            placer: Arc::new(Never(Arc::clone(&held))),
+            ..files(&root)
+        };
+        files.library.looks().look(&films(&root), Vec::new());
+        let source = Source::Moved(SourcePath::in_folder(dir.path(), &film));
+        let job = JobId::generate();
+        let placing = files.place(&job, source, To::New(at("film.mkv")));
+        let wait = std::time::Duration::from_millis(100);
+        assert!(tokio::time::timeout(wait, placing).await.is_err());
+        let retire = lock(&held).take().unwrap();
+        assert!(retire(&film).is_err());
     }
 
     /// Keeps its last step and never ends.
@@ -995,7 +856,28 @@ mod tests {
         }
     }
 
-    /// As exFAT on macOS: no fallback, so the file stays where it was, whole.
+    /// As NFS and exFAT on macOS answer: a taken name is said, a free one is refused.
+    #[test]
+    fn without_the_refusing_rename_a_file_gets_only_a_free_name() {
+        use rustix::io::Errno;
+        let dir = tempfile::tempdir().unwrap();
+        let [from, to] = ["from", "to"].map(|name| dir.path().join(name));
+        for errno in [Errno::NOTSUP, Errno::INVAL, Errno::NOSYS] {
+            let refusing = |_: &Path, to: &Path| match to.exists() {
+                true => Err(Errno::EXIST.into()),
+                false => Err(errno.into()),
+            };
+            fs::write(&from, b"film").unwrap();
+            rename_free(&from, &to, refusing).unwrap();
+            assert_eq!(fs::read(&to).unwrap(), b"film", "{errno}");
+            fs::write(&from, b"another").unwrap();
+            let taken = rename_free(&from, &to, refusing).unwrap_err();
+            assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists, "{errno}");
+            assert_eq!(fs::read(&to).unwrap(), b"film", "{errno}");
+            fs::remove_file(&to).unwrap();
+        }
+    }
+
     #[test]
     fn a_rename_that_fails_moves_nothing_and_says_why() {
         use rustix::io::Errno;
@@ -1004,9 +886,6 @@ mod tests {
         let (film, there) = (dir.path().join("films/film.mkv"), in_shows("Dune/dune.mkv"));
         let was = look(&film).unwrap().unwrap();
         for (errno, fault) in [
-            (Errno::NOTSUP, FileFault::NoSafeMove),
-            (Errno::INVAL, FileFault::NoSafeMove),
-            (Errno::NOSYS, FileFault::NoSafeMove),
             (Errno::XDEV, FileFault::OtherDisk),
             (Errno::EXIST, FileFault::Taken),
             (Errno::IO, FileFault::Other),
@@ -1032,13 +911,12 @@ mod tests {
     }
 
     #[test]
-    fn a_failed_move_removes_only_the_folders_it_made() {
+    fn a_failed_move_removes_the_empty_folders_down_to_its_new_place() {
         let (show, season) = ("Dune", "Dune/Season 1");
         for (case, before, arrives, left) in [
-            ("both made", &[][..], false, &[][..]),
-            ("an empty show folder was there", &[show], false, &[show]),
-            ("both were there", &[show, season], false, &[show, season]),
-            ("a file arrived meanwhile", &[], true, &[show, season]),
+            ("none was there", &[][..], false, &[][..]),
+            ("both were there, empty", &[show, season], false, &[]),
+            ("a file is there", &[show, season], true, &[show, season]),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let files = two_media_paths(dir.path());

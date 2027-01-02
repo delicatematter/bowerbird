@@ -25,12 +25,15 @@ use bowerbird_core::plugin::{
     SourcePath, StorageProbe, TitleMetadata,
 };
 use bowerbird_core::{
-    ErrorKind, ExternalIds, FileFault, Kind, Mode, OperationError, PartState, WarningKind,
+    ErrorKind, ExternalIds, FileFault, Kind, LibraryPath, Mode, OperationError, PartState,
+    WarningKind,
 };
 use bowerbird_engine::{Engine, Job, JobState, Plugins, StepOutcome, StepResult};
 use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_files::process::Unpack;
-use bowerbird_library::{LibraryScanOutput, MediaPathScan, OwnFolders, Unmatchable};
+use bowerbird_library::{
+    FileAt, LibraryScanOutput, MediaPathScan, OwnFolders, Unmatchable, in_flight,
+};
 use bowerbird_wants::want::{self, Commit};
 use common::{Across, ChangingSource, Rig, World, levels, read, release_from};
 use futures::future::BoxFuture;
@@ -390,7 +393,7 @@ async fn an_old_file_the_disk_did_not_delete_ends_as_a_duplicate_file() {
         assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
     }
     let at = |path: &str| json!({"media_path_id": "films", "path": path});
-    let change = json!({"kind": "file.keep", "keep": at(NEW_PATH), "drop": [at(OLD_PATH)]});
+    let change = json!({"kind": "file.keep", "keep": at(NEW_PATH), "drop": [at(OLD_PATH)], "deletes_files": true});
     lib.call("task_add", json!({"changes": [change], "search": true}))
         .await;
     lib.engine.run_tasks().await;
@@ -1248,94 +1251,63 @@ fn placing(lib: &Lib, job: &Job, relative: &str) -> PathBuf {
         .unwrap()
 }
 
-/// The names of the placing files still recorded.
-async fn recorded(lib: &Lib) -> Vec<String> {
-    let paths = lib
-        .store
-        .call(|c| {
-            let mut statement = c.prepare("SELECT path FROM placing ORDER BY path")?;
-            let rows = statement.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
-        })
-        .await
-        .unwrap();
-    paths
-        .into_iter()
-        .map(|path| String::from_utf8(path).unwrap())
-        .collect()
-}
-
-async fn record(lib: &Lib, job: &Job, path: &Path) {
-    let (job, path) = (job.id.clone(), path.to_string_lossy().into_owned());
-    lib.store
-        .call(move |c| {
-            c.execute(
-                "INSERT INTO placing (path, job_id) VALUES (?1, ?2)",
-                (path.as_bytes(), &job),
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-}
-
-/// A crash at each point of placing, then a restart: before the placing file, mid-copy,
-/// and after the rename but before the row. Startup removes only a recorded placing file
-/// of its Job; look-alikes, and the placed file, stay. The Job then places again.
+/// A scan removes a placing file nothing in flight is to rename, with the folder it alone was in,
+/// and lists no folder for it. One whose Job named the destination before a crash stays, and the Job
+/// places over it; so do look-alikes.
 #[tokio::test]
-async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
+async fn a_scan_removes_what_a_crash_left_while_placing_and_nothing_else() {
     let lib = films();
     let (title, _) = lib.dune_at(OLD_PATH).await;
     let job = lib.start_upgrade(&title, "Dune.2021").await;
 
-    // Before the placing file: recorded, nothing written.
-    let never_written = placing(&lib, &job, "Dune (2021)/Never written.mkv");
-    record(&lib, &job, &never_written).await;
-    // Mid-copy.
     let partial = placing(&lib, &job, NEW_PATH);
-    std::fs::write(&partial, &NEW[..4]).unwrap();
-    record(&lib, &job, &partial).await;
-    // After the rename, before the row.
-    let renamed = placing(&lib, &job, "Dune (2021)/Renamed.mkv");
-    lib.write("films/Dune (2021)/Renamed.mkv", NEW);
-    record(&lib, &job, &renamed).await;
-    // Look-alikes; the first even recorded, as if a person put a file at that name.
+    let at = FileAt {
+        media_path_id: MediaPathId::new("films"),
+        path: LibraryPath::new(NEW_PATH),
+    };
+    let owner = job.id.clone();
+    (lib.store
+        .call(move |c| in_flight::record(c, owner.as_str(), &at)))
+    .await
+    .unwrap();
+    let left = [
+        "Dune (2021)/Left.mkv",
+        "Arrival (2016)/Arrival.mkv",
+        "Loose.mkv",
+    ]
+    .map(|name| placing(&lib, &job, name));
+    std::fs::create_dir(lib.path("films/Arrival (2016)")).unwrap();
+    for file in left.iter().chain([&partial]) {
+        std::fs::write(file, &NEW[..4]).unwrap();
+    }
     let strangers = [
-        "films/Dune (2021)/.Dune (2021).mkv.bowerbird-job_0000000000000000x".to_owned(),
         "films/Dune (2021)/.Dune (2021).mkv.bowerbird-123-4-5".to_owned(),
         format!("films/Dune (2021)/Dune (2021).mkv.bowerbird-{}", job.id),
+        format!("films/.bowerbird-probe-{}", job.id),
     ];
     for stranger in &strangers {
         lib.write(stranger, b"a person's");
     }
-    record(&lib, &job, &lib.path(&strangers[0])).await;
 
-    let (films, away) = (lib.path("films"), lib.path("away"));
-    std::fs::rename(&films, &away).unwrap();
-    lib.engine.remove_placing_leftovers(None).await;
-    assert_eq!(recorded(&lib).await.len(), 4, "its disk is away");
-    std::fs::rename(&away, &films).unwrap();
-
-    lib.engine.remove_placing_leftovers(None).await;
-    assert!(!partial.exists(), "the partial copy stays");
-    assert_eq!(read(&lib.path("films/Dune (2021)/Renamed.mkv")), NEW);
+    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
+    for file in &left {
+        assert!(!file.exists(), "{}", file.display());
+    }
+    assert!(!lib.path("films/Arrival (2016)").exists());
+    let unmatched = scanned.media_paths[&MediaPathId::new("films")].unmatched;
+    assert_eq!(unmatched, 0, "no emptied folder is listed");
+    assert_eq!(read(&partial), NEW[..4]);
     for stranger in &strangers {
         assert_eq!(read(&lib.path(stranger)), b"a person's", "{stranger}");
     }
-    let left = recorded(&lib).await;
-    assert_eq!(left.len(), 1, "the refused one stays recorded: {left:?}");
 
-    // Placing again replaces a partial copy of its own rather than keep it.
-    std::fs::write(&partial, &NEW[..4]).unwrap();
     let (job, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
     assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
     assert!(!partial.exists(), "its own placing file stays");
-    assert_eq!(recorded(&lib).await, left);
 }
 
-/// The disk goes in the middle of a Download's copy. The partial copy stays recorded, a scan leaves
-/// it to the Job that waits, and the Job places over it.
+/// The disk goes in the middle of a Download's copy. A scan leaves the partial copy to the Job that waits, and the Job places over it.
 #[tokio::test]
 async fn a_downloads_partial_copy_is_left_to_its_job_which_places_over_it() {
     let pulled = Across {
@@ -1347,7 +1319,6 @@ async fn a_downloads_partial_copy_is_left_to_its_job_which_places_over_it() {
     let (job, steps) = lib.upgrade_dune(&title).await;
     assert_eq!(job.state, JobState::Running, "{steps:#?}");
     std::fs::rename(lib.path("away"), lib.path("films")).unwrap();
-    assert_eq!(recorded(&lib).await.len(), 1);
 
     lib.call("library_scan", json!({})).await;
     lib.engine.run_tasks().await;
@@ -1360,7 +1331,6 @@ async fn a_downloads_partial_copy_is_left_to_its_job_which_places_over_it() {
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
     assert_eq!(tree(&lib, "films").len(), 1);
     assert_eq!(lib.film_bytes(NEW_PATH), NEW);
-    assert!(recorded(&lib).await.is_empty());
 }
 
 /// A Media path a symlink, changed after Config accepted it, now leads into the cache
@@ -1803,14 +1773,12 @@ async fn an_upgrade_places_again_over_the_file_its_cut_run_placed() {
         }
 
         lib.rig.restart();
-        lib.engine.remove_placing_leftovers(None).await;
         let (job, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
         assert_eq!(job.state, JobState::Succeeded, "{case}: {steps:#?}");
         assert_eq!(lib.film_bytes(NEW_PATH), NEW, "{case}");
         assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{case}");
         assert_eq!(lib.state(&part).await, PartState::Available, "{case}");
         assert_eq!(tree(&lib, "films").len(), 1, "{case}: nothing else is left");
-        assert!(recorded(&lib).await.is_empty(), "{case}");
     }
 }
 
@@ -1829,21 +1797,18 @@ async fn an_upgrade_under_the_same_name_finishes_after_a_crash_in_its_copy() {
         let job = lib.start_upgrade(&title, "Dune.2021").await;
 
         let temp = placing(&lib, &job, NEW_PATH);
-        record(&lib, &job, &temp).await;
         let destination = lib.path(format!("films/{NEW_PATH}"));
         match crash {
             Crash::MidCopy => std::fs::write(&temp, &NEW[..4]).unwrap(),
             Crash::CopyWhole => std::fs::write(&temp, NEW).unwrap(),
         }
 
-        lib.engine.remove_placing_leftovers(None).await;
-        assert!(!temp.exists(), "{crash:?}");
         let (job, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
         assert_eq!(job.state, JobState::Succeeded, "{crash:?}: {steps:#?}");
         assert_eq!(read(&destination), NEW, "{crash:?}");
+        assert!(!temp.exists(), "{crash:?}");
         assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{crash:?}");
         assert_eq!(lib.state(&part).await, PartState::Available, "{crash:?}");
-        assert!(recorded(&lib).await.is_empty(), "{crash:?}");
     }
 }
 

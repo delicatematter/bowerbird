@@ -1572,6 +1572,18 @@ export type Field = {
   shape: Shape;
 };
 
+/** A refusal a page acts on; its `message` holds the words. */
+export type FieldCause = {
+  code: "unset_secret";
+} | {
+  code: "unknown_key";
+} | {
+  code: "secret_not_sent";
+} | {
+  code: "overlaps";
+  media_path_id: MediaPathId;
+};
+
 /** A media file, or a video beside one. */
 export type FileAt = {
   media_path_id: MediaPathId;
@@ -3461,12 +3473,12 @@ export type MoveMethod = "rename" | "copy";
 
 export type MoveRefusal = {
   cause: MoveRefused;
-  /** The values behind it, e.g. the space needed and free; empty when the cause says all. */
+  /** The values behind it, e.g. the files in the way; empty when the cause says all. */
   reason: string;
 };
 
 /** Why Move to refuses. */
-export type MoveRefused = "read_only" | "shadow" | "busy" | "absent" | "overlap" | "taken" | "no_room" | "other_kind" | "shared_folder" | "loose" | "split" | "changed";
+export type MoveRefused = "read_only" | "shadow" | "busy" | "absent" | "overlap" | "taken" | "other_kind" | "shared_folder" | "loose" | "split" | "changed";
 
 /** Why one is not brought in. */
 export type NameLeftOut = "no_title_year" | "no_episode" | "no_season" | "renaming_off" | "no_setting" | "spaces" | "other";
@@ -3662,18 +3674,6 @@ export type Percent = string;
 
 /** What became of the files a succeeded job placed. */
 export type Placed = "held" | "replaced" | "gone";
-
-/** A kind and the tags a title needs to match it. */
-export type PlacementRule = {
-  /** Film or show. */
-  kind: Kind;
-  /**
-   * The title must have all these tags.
-   * 
-   * If none, every film, or every show.
-   */
-  tags?: Tag[];
-};
 
 /** One media path tried for a title, and what it found. */
 export type PlacementStep = {
@@ -4939,15 +4939,11 @@ export type StepResult = {
 
 /** What a probe of a directory found. */
 export type StorageProbe = {
-  /** Why Move to cannot put a file here; placing a download still works. */
-  cannot_move?: string | null;
   /**
    * Who owns it and whom Bowerbird runs as, when that is why it is `read_only`: not a
    * read-only mount.
    */
   denied?: string | null;
-  /** e.g. `zfs` or `ext4`, from `statfs`; `unknown` off Linux. */
-  filesystem: string;
   /** Mounted read-only, or not writable by this process: nothing can be placed here. */
   read_only: boolean;
 };
@@ -7504,7 +7500,7 @@ export type TitleMoveOutput = {
   applied: boolean;
   /** The media path its kind and tags pick for it now; null when none takes it. */
   by_rules: MediaPathId | null;
-  /** Another filesystem or mount: each file is copied, checked, then deleted from `from`. */
+  /** Another filesystem or mount: each file is copied, then deleted from `from`. */
   copies: boolean;
   /** The old folder, absolute, removed once its last file left; null when it has no file. */
   deletes_folder: string | null;
@@ -9108,6 +9104,9 @@ export type Nudge = {
 
 /** What a step result is about, where its name holds no id. */
 export type JobStep = "cancel" | "collected" | "cross-seed" | "download client" | "engine" | "file list" | "indexers" | "library" | "matcher" | "media file" | "media path choice" | "naming" | "pick" | "placer" | "processor" | "profile" | "room" | "store" | "tracker" | "verify" | "choose" | "collect" | "finish first" | "guard" | "quota" | "rate limit" | "refuse" | "replace" | "rule chain" | "shadow" | "step aside" | "wait for seasons";
+
+/** Why a media file was not changed. */
+export type FileFault = "disk_full" | "read_only" | "disk_error" | "not_loaded" | "taken" | "no_permission" | "overlap" | "source_unreadable" | "changed" | "not_confirmed" | "still_needed" | "other_disk";
 
 /** Why a call got no answer: one word, never a library's chain. */
 export type NoAnswer = "timed_out" | "tls_failed" | "dns_failed" | "failed" | "connection_closed" | "refused";

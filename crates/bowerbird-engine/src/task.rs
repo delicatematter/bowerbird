@@ -155,10 +155,6 @@ pub(crate) struct TaskFile {
     /// See [`Version::modified`].
     pub modified: i64,
     pub method: MoveMethod,
-    /// What a move renames into place, stored before the rename: found at the destination
-    /// after a restart, it is this Task's.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub placed: Option<Identity>,
 }
 
 impl TaskFile {
@@ -1901,25 +1897,11 @@ fn mark_alive(connection: &Connection, id: &TaskId, now: i64) -> Result<(), Stor
     Ok(())
 }
 
-/// Stores what a move's file Task is about to rename into place.
-pub(crate) fn set_placed(
-    connection: &Connection,
-    id: &TaskId,
-    placed: Identity,
-) -> Result<(), StoreError> {
-    let (_, mut task) = read(connection, id)?;
-    if let Some(file) = &mut task.file {
-        file.placed = Some(placed);
-    }
-    write(connection, &task)
-}
-
 /// The move's file Task copies its file from now on.
 pub(crate) fn copy_instead(connection: &Connection, id: &TaskId) -> Result<(), StoreError> {
     let (_, mut task) = read(connection, id)?;
     if let Some(file) = &mut task.file {
         file.method = MoveMethod::Copy;
-        file.placed = None;
     }
     write(connection, &task)
 }
@@ -2036,7 +2018,6 @@ impl Engine {
                 tasks.and_then(|tasks| deleting_as_planned(change, tasks))
             });
         }
-        self.refuse_moves_without_room(&mut planned).await?;
         if !search && !plan {
             for task in planned.iter_mut().flatten().flatten() {
                 task.searches = None;
@@ -3292,7 +3273,6 @@ mod tests {
                         identity: serde_json::from_value(json!({"dev": 1, "ino": 1})).unwrap(),
                         modified: 0,
                         method: MoveMethod::Rename,
-                        placed: None,
                     });
                     task
                 };

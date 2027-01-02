@@ -109,38 +109,20 @@ async fn a_disk_that_hangs_at_the_start_holds_back_no_other() {
 async fn a_hung_disk_is_left_alone_until_it_answers() {
     let (rig, hang, mut asked) = rig();
     let [films, tv] = ["films", "tv"].map(|id| rig.path(id));
-    let job = JobId::generate();
-    let unpack = format!(".bowerbird-unpack-{job}");
-    let placing = format!(".Dune.mkv.bowerbird-{job}");
+    let unpack = format!(".bowerbird-unpack-{}", JobId::generate());
     for media_path in [&films, &tv] {
         std::fs::create_dir(media_path.join(&unpack)).unwrap();
-        let file = media_path.join(&placing);
-        std::fs::write(&file, b"partial").unwrap();
-        let (path, job) = (file.to_str().unwrap().to_owned(), job.clone());
-        (rig.store)
-            .call(move |c| {
-                let sql = "INSERT INTO placing (path, job_id) VALUES (CAST(?1 AS BLOB), ?2)";
-                c.execute(sql, (path, job))?;
-                Ok(())
-            })
-            .await
-            .unwrap();
     }
-    let left =
-        |media_path: &Path| [&unpack, &placing].map(|leftover| media_path.join(leftover).exists());
-    let remove = async || {
-        rig.engine.remove_placing_leftovers(None).await;
-        rig.engine.remove_unpack_folders().await;
-    };
+    let left = |media_path: &Path| media_path.join(&unpack).exists();
 
     ends(rig.engine.check_copies(true)).await.unwrap();
     assert_eq!(asked.try_recv().unwrap(), "copy films");
     assert_eq!(asked.try_recv().unwrap(), "copy tv");
     rig.engine.check_copies(false).await.unwrap();
     assert!(asked.try_recv().is_err(), "asked again while it hangs");
-    remove().await;
-    assert_eq!(left(&films), [true, true], "hangs");
-    assert_eq!(left(&tv), [false, false], "the other");
+    rig.engine.remove_unpack_folders().await;
+    assert!(left(&films), "hangs");
+    assert!(!left(&tv), "the other");
 
     hang.send_replace(false);
     while asked.is_empty() {
@@ -148,6 +130,6 @@ async fn a_hung_disk_is_left_alone_until_it_answers() {
         rig.engine.check_copies(false).await.unwrap();
     }
     assert_eq!(asked.try_recv().unwrap(), "copy films", "answers");
-    remove().await;
-    assert_eq!(left(&films), [false, false], "answers");
+    rig.engine.remove_unpack_folders().await;
+    assert!(!left(&films), "answers");
 }

@@ -1192,10 +1192,8 @@ impl Placer for FakePlacer {
                 held.end.notified().await;
             }
             Ok(crate::plugin::StorageProbe {
-                filesystem: "fake".into(),
                 read_only: false,
                 denied: None,
-                cannot_move: None,
             })
         }
         .boxed()

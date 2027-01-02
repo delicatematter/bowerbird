@@ -123,11 +123,6 @@ impl Hunt {
         (job.state, said(&steps))
     }
 
-    /// Placing files still recorded.
-    async fn placing(&self) -> i64 {
-        self.count("SELECT count(*) FROM placing").await
-    }
-
     async fn want_id(&self) -> WantId {
         self.store
             .call(|c| Ok(c.query_row("SELECT id FROM want", [], |row| row.get(0))?))
@@ -476,7 +471,6 @@ async fn an_upgrade_in_pieces_replaces_pieces_of_the_same_names() {
     }
     assert_eq!(h.live_pieces().await, both_live(), "{steps:#?}");
     assert_eq!(h.want_state().await, WantState::Available);
-    assert_eq!(h.placing().await, 0);
 }
 
 const EPISODE: &str = "Quiet.Hollow.S01E01.1080p.BluRay.x264-GRAINS";

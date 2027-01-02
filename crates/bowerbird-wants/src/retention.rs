@@ -59,9 +59,7 @@ const UNNEEDED_JOB: &str = concat!(
     ")
     AND job.title_id NOT IN (SELECT title_id FROM warning WHERE title_id IS NOT NULL)
     -- A Refusal references its Job.
-    AND job.id NOT IN (SELECT job_id FROM refusal)
-    -- Its placing file may still be on disk; the row goes once the file does.
-    AND job.id NOT IN (SELECT job_id FROM placing)"
+    AND job.id NOT IN (SELECT job_id FROM refusal)"
 );
 
 /// A step judging one Release from one Indexer: most of a Job's rows. The engine's
@@ -504,12 +502,6 @@ mod tests {
                      VALUES ('warning_1', 'title_warned', '{}')",
                     [],
                 )?;
-                job(c, "job_7a", "title_a", &["part_7"], "failed", old - DAY);
-                job(c, "job_7b", "title_a", &["part_7"], "failed", old);
-                c.execute(
-                    "INSERT INTO placing (path, job_id) VALUES (CAST('/lib/.x' AS BLOB), 'job_7a')",
-                    [],
-                )?;
                 job(c, "job_8a", "title_a", &["part_8"], "canceled", old - DAY);
                 job(c, "job_8b", "title_a", &["part_8"], "failed", old);
                 c.execute(
@@ -542,7 +534,7 @@ mod tests {
         for id in ["job_1a", "job_2b"] {
             assert!(!jobs.iter().any(|job| job == id), "{id} pruned: {jobs:?}");
         }
-        assert_eq!(jobs.len(), 17, "{jobs:?}");
+        assert_eq!(jobs.len(), 15, "{jobs:?}");
         assert!(
             jobs.iter().any(|job| job == "job_8a"),
             "a download seeding out its rule keeps its job"
@@ -550,10 +542,6 @@ mod tests {
         assert!(
             jobs.iter().any(|job| job == "job_9a"),
             "a cross-seed's folder keeps the job that deletes it"
-        );
-        assert!(
-            jobs.iter().any(|job| job == "job_7a"),
-            "a placing row keeps its job"
         );
         assert_eq!(rows, jobs, "no step result or job_part outlives its job");
     }

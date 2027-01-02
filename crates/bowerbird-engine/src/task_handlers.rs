@@ -233,9 +233,7 @@ impl TaskHandler for FileMove {
     ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
         Box::pin(async move {
             let moving: FileMoveChange = read(change).map_err(invalid)?;
-            // `add_tasks` reads the room for its whole list at once.
-            let planned =
-                (engine.plan_move_alone(&moving.title_id, Some(moving.media_path_id))).await?;
+            let planned = (engine.plan_move(&moving.title_id, Some(moving.media_path_id))).await?;
             if planned.output.folder.is_none() {
                 let words = format!("{} has no files on disk", planned.output.title.name);
                 return Err(OperationError::new(ErrorKind::InvalidInput, words)
@@ -1311,7 +1309,6 @@ impl TaskHandler for MediaPathScanTask {
             // It searches for nothing: a file or Title it takes in waits for a Feed, and what it
             // finds missing too (BEHAVIORS 8.8).
             let reads = ReadCount::default();
-            engine.remove_placing_leftovers(Some(&media_path_id)).await;
             let scan = engine.library_scan().counting(&reads);
             match unless_quiet(&reads, scan.scan_by(input, by)).await {
                 Some(Ok(_)) => {

@@ -122,14 +122,12 @@ crate::text_enum! {
         Taken = "taken",
         /// Another file is at the path now, or the same one with other bytes.
         Changed = "changed",
-        /// The new file may not be on the disk whole, or is not there as confirmed.
+        /// The new file may not be on the disk whole.
         NotConfirmed = "not_confirmed",
-        /// The records do not let the file go, or it is the last copy.
+        /// The records do not let the file go.
         StillNeeded = "still_needed",
         /// A rename there has to be a copy.
         OtherDisk = "other_disk",
-        /// [`no_safe_rename`].
-        NoSafeMove = "no_safe_move",
     }
 }
 
@@ -149,9 +147,6 @@ impl FileFault {
             Self::NotConfirmed => "the disk did not confirm the new file".to_owned(),
             Self::StillNeeded => "the library still needs the file".to_owned(),
             Self::OtherDisk => "its folder at the destination is on another disk".to_owned(),
-            Self::NoSafeMove => {
-                format!("the file system of media path {id} cannot move files safely")
-            }
         };
         format!("{self} · {line}")
     }
@@ -163,8 +158,7 @@ impl FileFault {
             | Self::Changed
             | Self::NotConfirmed
             | Self::StillNeeded
-            | Self::OtherDisk
-            | Self::NoSafeMove => ErrorKind::Conflict,
+            | Self::OtherDisk => ErrorKind::Conflict,
             Self::NotLoaded => ErrorKind::Unavailable,
             Self::Full
             | Self::ReadOnly
@@ -185,21 +179,6 @@ impl From<&std::io::Error> for FileFault {
             _ => Self::Other,
         }
     }
-}
-
-/// [`FileFault::NoSafeMove`] in a Media path's check, beside its folder.
-pub const NO_SAFE_MOVE: &str = "no_safe_move · This disk's file system cannot move files safely";
-
-/// The filesystem, or kernel, has no rename that refuses to replace: EINVAL on Linux for a
-/// filesystem without `RENAME_NOREPLACE`, ENOSYS before 3.15, ENOTSUP on macOS.
-pub fn no_safe_rename(error: &std::io::Error) -> bool {
-    use rustix::io::Errno;
-    use std::io::ErrorKind;
-    matches!(
-        error.kind(),
-        ErrorKind::Unsupported | ErrorKind::InvalidInput
-    ) || Errno::from_io_error(error)
-        .is_some_and(|errno| [Errno::OPNOTSUPP, Errno::NOSYS, Errno::NOTSUP].contains(&errno))
 }
 
 /// Runs filesystem or CPU `work` off the async runtime; a panic in it is `internal`.

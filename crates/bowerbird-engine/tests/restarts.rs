@@ -359,7 +359,6 @@ impl Show {
     /// Copies the startup steps of `Engine::start` in engine.rs: keep the two in step.
     async fn started(&self) -> Engine {
         let engine = self.engine();
-        engine.remove_placing_leftovers(None).await;
         engine.remove_unpack_folders().await;
         engine.check_client_configured().await;
         engine

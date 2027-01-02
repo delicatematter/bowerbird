@@ -253,10 +253,8 @@ async fn probed(world: &World, media_path: &str, read_only: bool) {
     let id = MediaPathId::new(media_path);
     let path = world.path(media_path);
     let probe = StorageProbe {
-        filesystem: "zfs".into(),
         read_only,
         denied: None,
-        cannot_move: None,
     };
     world
         .store

@@ -998,15 +998,14 @@ impl World {
     }
 }
 
-/// The FilePlacer, answering that every two folders are on two filesystems. With `differ`, each
-/// copy it writes is one byte off; with `stall`, the copy of that file (counting from 1) never
+/// The FilePlacer, answering that every two folders are on two filesystems. With `full`,
+/// each copy finds the disk full; with `stall`, the copy of that file (counting from 1) never
 /// ends, as in a process cut short; with `cut_after`, that file gets its name and nobody learns
 /// of it. `sources` are the files it was asked to copy, in order.
-/// `free`, when set, is the room it reports at every destination; `reads_as_one` plans a rename
-/// between them, as of one filesystem.
+/// `reads_as_one` plans a rename between them, as of one filesystem.
 #[derive(Default)]
 pub struct Across {
-    pub differ: bool,
+    pub full: bool,
     pub stall: Option<usize>,
     /// The disk goes in the middle of the first copy: `archive` is renamed to `away`.
     pub pulled: bool,
@@ -1014,7 +1013,6 @@ pub struct Across {
     pub placed: AtomicUsize,
     pub stalled: Notify,
     pub sources: std::sync::Mutex<Vec<PathBuf>>,
-    pub free: Option<u64>,
     pub reads_as_one: bool,
 }
 
@@ -1052,17 +1050,11 @@ impl Placer for Across {
                 self.stalled.notify_one();
                 return futures::future::pending().await;
             }
-            let differ = self.differ;
-            let retire = retire.map(|retire| -> Retire {
-                Box::new(move |copy: &Path| {
-                    if differ {
-                        let mut bytes = std::fs::read(copy).unwrap();
-                        bytes[0] ^= 1;
-                        std::fs::write(copy, bytes).unwrap();
-                    }
-                    retire(copy)
-                })
-            });
+            if self.full {
+                let id = bowerbird_core::id::MediaPathId::new("archive");
+                let (fault, at) = (bowerbird_core::FileFault::Full, destination.as_path());
+                return Err(OperationError::file(fault, at, &id, None));
+            }
             let placed = FilePlacer
                 .place_file(source, destination, &job, &methods, retire)
                 .await;
@@ -1084,6 +1076,6 @@ impl Placer for Across {
     }
 
     fn free_bytes(&self, dir: &Path) -> Option<u64> {
-        self.free.or_else(|| FilePlacer.free_bytes(dir))
+        FilePlacer.free_bytes(dir)
     }
 }

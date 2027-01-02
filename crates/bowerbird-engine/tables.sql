@@ -92,17 +92,6 @@ CREATE TABLE IF NOT EXISTS collected_release (
     PRIMARY KEY (part_id, release_id)
 ) STRICT;
 
--- A placement's placing file in the Library (`DestinationPath::placing_path`), recorded
--- before it is written and dropped once it is gone, so startup removes what a crash left.
--- Retention keeps a Job while a row names it: the record outlives the file, never the reverse.
-CREATE TABLE IF NOT EXISTS placing (
-    -- Bytes: a path need not be UTF-8.
-    path BLOB PRIMARY KEY,
-    -- The id in the placing file's name: a Job's, or a fresh one for `place_file`, which has
-    -- no Job; hence no foreign key.
-    job_id TEXT NOT NULL
-) STRICT;
-
 -- `body` is its `TaskRecord`. `run` is the first Task of its run (task.rs).
 CREATE TABLE IF NOT EXISTS task (
     id TEXT PRIMARY KEY,

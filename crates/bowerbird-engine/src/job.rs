@@ -11,9 +11,9 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadClientKind, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
-    Comparison, ErrorKind, Event, Facts, FileFault, INDEXER_STEP, JobStep, Kind, Languages, LoggedEvent,
-    Missed, OperationError, PartState, Quality, Release, ReplacedFile, Score, SearchFailure,
-    StepName, Title, TitleFlag, date, text_enum,
+    Comparison, ErrorKind, Event, Facts, FileFault, INDEXER_STEP, JobStep, Kind, Languages,
+    LoggedEvent, Missed, OperationError, PartState, Quality, Release, ReplacedFile, Score,
+    SearchFailure, StepName, Title, TitleFlag, date, text_enum,
 };
 use bowerbird_core::{DecidedBy, FileComparison, Library};
 pub use bowerbird_core::{JobState, Stage};
@@ -2090,7 +2090,7 @@ pub(crate) fn record_deleted(
     for why in stayed {
         let step = NewStepResult::new(
             stage,
-            GUARD_STEP,
+            JobStep::Guard,
             StepOutcome::Failed,
             format!("{OLD_FILE_KEPT}: {why}"),
         );

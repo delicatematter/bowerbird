@@ -67,17 +67,12 @@ pub type Retire = Box<dyn FnOnce(&Path) -> Result<bool, OperationError> + Send>;
 /// What a probe of a directory found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct StorageProbe {
-    /// e.g. `zfs` or `ext4`, from `statfs`; `unknown` off Linux.
-    pub filesystem: String,
     /// Mounted read-only, or not writable by this process: nothing can be placed here.
     pub read_only: bool,
     /// Who owns it and whom Bowerbird runs as, when that is why it is `read_only`: not a
     /// read-only mount.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub denied: Option<String>,
-    /// Why Move to cannot put a file here; placing a download still works.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cannot_move: Option<String>,
 }
 
 text_enum! {
@@ -186,9 +181,8 @@ impl DestinationPath {
     }
 
     /// The placing file `job` writes beside the destination and renames onto it:
-    /// `.<name>.bowerbird-<job id>`. Hidden, so a scan never sees it; a job id is unique to
-    /// this installation's database, so a leftover is provably its own, and whose. `None`
-    /// without a file name.
+    /// `.<name>.bowerbird-<job id>`. Hidden, so a scan never takes it in. `None` without a file
+    /// name.
     pub fn placing_path(&self, job: &JobId) -> Option<PathBuf> {
         let name = self.0.file_name()?;
         let mut temp = OsString::from(".");
@@ -200,13 +194,12 @@ impl DestinationPath {
 
 const PLACING_MARK: &str = ".bowerbird-";
 
-/// Whether `name` has the shape [`DestinationPath::placing_path`] gives `job`.
-pub fn is_placing_name(name: &OsStr, job: &JobId) -> bool {
-    name.to_str()
-        .and_then(|name| name.strip_prefix('.'))
-        .and_then(|rest| rest.strip_suffix(job.as_str()))
-        .and_then(|rest| rest.strip_suffix(PLACING_MARK))
-        .is_some_and(|destination| !destination.is_empty())
+/// The name of the destination whose placing file is called `name`, as
+/// [`DestinationPath::placing_path`] makes it for any Job. None for a trial's.
+pub fn placing_for(name: &OsStr) -> Option<&str> {
+    let (destination, job) = (name.to_str()?.strip_prefix('.')?).rsplit_once(PLACING_MARK)?;
+    let placing = !destination.is_empty() && job.parse::<JobId>().is_ok() && !is_trial_name(name);
+    placing.then_some(destination)
 }
 
 /// In the name of every small file a probe or a copy check writes.
@@ -233,4 +226,29 @@ pub struct Placed {
     pub placed_as: PlacedAs,
     pub bytes: u64,
     pub fell_back: Vec<Fallback>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_a_placing_file_names_a_destination() {
+        let job = JobId::generate();
+        let film = DestinationPath::new("films/Dune.bowerbird-1.mkv");
+        let placing = film.placing_path(&job).unwrap();
+        let name = placing.file_name().unwrap();
+        assert_eq!(placing_for(name), Some("Dune.bowerbird-1.mkv"));
+        for name in [
+            "Dune.mkv".to_owned(),
+            format!("Dune.mkv{PLACING_MARK}{job}"),
+            format!("{PLACING_MARK}{job}"),
+            format!(".Dune.mkv{PLACING_MARK}{job}.part"),
+            format!(".Dune.mkv{PLACING_MARK}41-0-123"),
+            format!(".{TRIAL_MARK}{job}"),
+            format!("..{TRIAL_MARK}{job}{PLACING_MARK}{job}"),
+        ] {
+            assert_eq!(placing_for(name.as_ref()), None, "{name}");
+        }
+    }
 }

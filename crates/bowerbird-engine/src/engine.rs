@@ -26,8 +26,8 @@ use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::title::clean_name;
 use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
-    ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
-    FileFacts, FileFault, INDEXER_STEP, Incomplete, JobStep, Kind, LanguagePoints, Languages, Library,
+    ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact, FileFacts,
+    FileFault, INDEXER_STEP, Incomplete, JobStep, Kind, LanguagePoints, Languages, Library,
     LibraryPath, LoggedEvent, MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part,
     PartNumber, PartState, Percent, Profile, Quality, RefusalCause, Release, SearchFailure,
     SearchTerms, SeedingRule, Size, Spoken, StepName, Title, TitleFlag, Want, Warning, WarningKind,
@@ -78,7 +78,6 @@ use crate::matching_settings::MatchingSettings;
 use crate::own_folder;
 use crate::pacing::{self, Asks, Pacer, SearchClock};
 use crate::partial::Leaving;
-use crate::placing;
 use crate::plugins::{Plugins, SearchedFor};
 use crate::refusal::{self, NewRefusal, Refused};
 use crate::same_file::{self, ByList, FileLists, PlacedFrom};
@@ -486,14 +485,14 @@ fn refused_by_disk(
 }
 
 /// The step a file not placed fails: what the Guard explains and a person settles, or the disk's.
-fn place_step(error: &OperationError) -> &'static str {
+fn place_step(error: &OperationError) -> JobStep {
     match error.file_fault {
         Some(FileFault::Taken | FileFault::Changed | FileFault::Overlap) | None
             if error.kind == ErrorKind::Conflict =>
         {
-            job::GUARD_STEP
+            JobStep::Guard
         }
-        _ => "placer",
+        _ => JobStep::Placer,
     }
 }
 
@@ -1198,9 +1197,7 @@ impl Engine {
         tokio::spawn(async move { live.read_live_progress().await });
         let engine = self.clone();
         tokio::spawn(async move {
-            engine.remove_placing_leftovers(None).await;
             engine.remove_unpack_folders().await;
-            // After the sweep: it would remove a move's copy folder a Task had just begun.
             let tasks = engine.clone();
             tokio::spawn(async move { tasks.work_tasks().await });
             engine.begin_onboarding().await;
@@ -1305,10 +1302,7 @@ impl Engine {
                             error: READ_ONLY.to_owned(),
                         })
                     }
-                    Ok(found) => {
-                        tracing::info!(media_path = %media_path_id, filesystem = %found.filesystem, "probed a media path's storage");
-                        None
-                    }
+                    Ok(_) => None,
                     Err(error) => {
                         if before.as_ref().is_none_or(|before| before.error != *error) {
                             tracing::warn!(media_path = %media_path_id, %error, "probing a media path's storage");
@@ -8741,7 +8735,7 @@ impl Engine {
         let (failed, tries) = failed_again(tries, release, now);
         let mut step = NewStepResult::new(
             Stage::Place,
-            "profile",
+            JobStep::Profile,
             StepOutcome::Failed,
             format!("profile try {failed} of {LINK_TRIES} failed: {error}"),
         );
@@ -9416,7 +9410,7 @@ impl Engine {
             Err(error) => {
                 steps.push(NewStepResult::new(
                     Stage::Place,
-                    "library",
+                    JobStep::Library,
                     StepOutcome::Failed,
                     format!("reading where its files are: {error}"),
                 ));
@@ -10057,95 +10051,6 @@ impl Engine {
         absolute
     }
 
-    /// Drops the record of a placing file once its file has its own name. One of a placement that
-    /// failed stays recorded for [`Self::remove_placing_leftovers`]: its disk may be gone.
-    pub(crate) async fn forget_placing(&self, temp: PathBuf) {
-        let gone = tokio::task::spawn_blocking({
-            let temp = temp.clone();
-            move || {
-                std::fs::symlink_metadata(&temp)
-                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-            }
-        })
-        .await
-        .unwrap_or(false);
-        if gone
-            && let Err(error) = self
-                .inner
-                .store
-                .call(move |c| placing::forget(c, &temp))
-                .await
-        {
-            tracing::warn!(%error, "forgetting a placement's placing file");
-        }
-    }
-
-    /// Removes the placing files a placement left in the Library, each with the folders it alone
-    /// was in: those in the Media path `on` that nothing writes, or with none, at startup before
-    /// the worker places anything, every one.
-    pub async fn remove_placing_leftovers(&self, on: Option<&MediaPathId>) {
-        let recorded = match self.inner.store.call(|c| placing::all(c)).await {
-            Ok(recorded) => recorded,
-            Err(error) => {
-                tracing::error!(%error, "reading placements' placing files");
-                return;
-            }
-        };
-        let library = self.inner.library_config.library();
-        for (job_id, temp) in recorded {
-            let media_path = (library.iter())
-                .flat_map(|library| &library.media_paths)
-                .find(|media_path| temp.starts_with(&media_path.path))
-                .cloned();
-            if on.is_some() && media_path.as_ref().map(|media_path| &media_path.id) != on {
-                continue;
-            }
-            let root = (media_path.as_ref()).map(|media_path| media_path.path.as_path());
-            // Asked first, not given up on: the same Job may be writing that file by the time the
-            // disk answers.
-            let asked = root.or(temp.parent()).unwrap_or(&temp);
-            if self.folder_answers(asked).await.is_none() {
-                continue;
-            }
-            let (files, looks) = (
-                self.inner.files.clone(),
-                self.inner.library_config.looks().clone(),
-            );
-            let (leftover, at_start) = (temp.clone(), on.is_none());
-            // In one store call: a placement records its destination before it writes.
-            let removed = (self.inner.store).call(move |c| {
-                if let Some(media_path) = media_path.as_ref().filter(|_| !at_start)
-                    && placing::in_use(c, &files, &media_path.id, &job_id, &leftover)?
-                {
-                    return Ok(Ok(()));
-                }
-                match (placing::remove(&job_id, &leftover), &media_path) {
-                    (Err(error), _) => return Ok(Err(error)),
-                    (Ok(true), Some(media_path)) => {
-                        if let Some(folder) = leftover.parent() {
-                            confined::remove_empty_dirs(&media_path.path, folder);
-                        }
-                    }
-                    (Ok(true), None) => {}
-                    (Ok(false), Some(media_path)) => {
-                        let recorded = media_file::live_paths(c, &media_path.id)?;
-                        if looks.look(media_path, recorded).is_some() {
-                            return Ok(Ok(()));
-                        }
-                    }
-                    (Ok(false), None) => return Ok(Ok(())),
-                }
-                placing::forget(c, &leftover).map(Ok)
-            });
-            let error = match removed.await {
-                Ok(Ok(())) => continue,
-                Ok(Err(error)) => error.to_string(),
-                Err(error) => error.to_string(),
-            };
-            tracing::warn!(%error, path = %temp.display(), "removing a placing file a placement left");
-        }
-    }
-
     /// Removes every Unpack folder and trial file a crash left: only at startup, before the worker places
     /// anything.
     pub async fn remove_unpack_folders(&self) {
@@ -10215,25 +10120,12 @@ impl Engine {
         })
     }
 
-    /// Places `source` at `to`. Its placing file is recorded first, so one left behind can be
-    /// removed.
+    /// Places `source` at `to`.
     async fn place_at(&self, job_id: &JobId, source: Source, to: To) -> Result<Placed, Unplaced> {
         let files = &self.inner.files;
         let (at, path) = (to.at().clone(), source.path().to_owned());
-        let temp = Files::placing_name(job_id, &at).and_then(|at| files.named(&at));
-        if let Some(temp) = temp.clone() {
-            let job_id = job_id.clone();
-            let recorded = (self.inner.store).call(move |c| placing::record(c, &job_id, &temp));
-            recorded.await.map_err(|error| {
-                let reason = format!("recording {} before placing it: {error}", at.path);
-                NewStepResult::new(Stage::Place, "placer", StepOutcome::Failed, reason)
-            })?;
-        }
         let replacing = matches!(to, To::Over(_));
         let placed = files.place(job_id, source, to).await;
-        if let Some(temp) = temp.filter(|_| placed.is_ok()) {
-            self.forget_placing(temp).await;
-        }
         tracing::debug!(
             %job_id,
             source = %path.display(),

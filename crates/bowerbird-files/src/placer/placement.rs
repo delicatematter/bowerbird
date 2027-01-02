@@ -9,9 +9,7 @@ use bowerbird_core::plugin::{
     DestinationPath, Fallback, Placed, PlacedAs, PlacementMethod, Placer, Retire, SourcePath,
     StorageProbe, TRIAL_MARK,
 };
-use bowerbird_core::{
-    ErrorKind, FileFault, NO_SAFE_MOVE, OperationError, confined, disk, no_safe_rename,
-};
+use bowerbird_core::{ErrorKind, FileFault, OperationError, confined, disk};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 
@@ -88,45 +86,28 @@ fn free_of(blocks: u64, available: u64, block_bytes: u64) -> Option<u64> {
 /// read-only, or that this process may not write, is found by the write, which fails: it is
 /// `read_only`, not an error.
 pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
-    probe_with(dir, rename_noreplace)
-}
-
-fn probe_with(
-    dir: &Path,
-    rename: impl Fn(&Path, &Path) -> io::Result<()>,
-) -> io::Result<StorageProbe> {
-    let filesystem = crate::placer::filesystem::filesystem(dir);
     let source = match trial_file(dir, &[0x42]) {
         Ok(source) => source,
-        Err(error) => return unwritten(dir, filesystem, error),
+        Err(error) => return unwritten(dir, error),
     };
-    let renamed = probe_path(dir);
-    let cannot_move = rename(&source, &renamed)
-        .is_err_and(|error| no_safe_rename(&error))
-        .then(|| NO_SAFE_MOVE.to_owned());
-    let _ = confined::remove_file(dir, &renamed);
     let _ = confined::remove_file(dir, &source);
     Ok(StorageProbe {
-        filesystem,
         read_only: false,
         denied: None,
-        cannot_move,
     })
 }
 
 /// What `error`, the answer to the probe's first write, says of `dir`. Not writable by this
 /// process is read-only to Bowerbird, mounted so or not.
-fn unwritten(dir: &Path, filesystem: String, error: io::Error) -> io::Result<StorageProbe> {
+fn unwritten(dir: &Path, error: io::Error) -> io::Result<StorageProbe> {
     let denied = match error.kind() {
         io::ErrorKind::ReadOnlyFilesystem => None,
         io::ErrorKind::PermissionDenied => Some(crate::owner::denied(dir)),
         _ => return Err(error),
     };
     Ok(StorageProbe {
-        filesystem,
         read_only: true,
         denied,
-        cannot_move: None,
     })
 }
 
@@ -316,6 +297,10 @@ impl Placement {
             source,
         };
         let source = fs::canonicalize(given).map_err(unreadable)?;
+        // The Download was listed long before.
+        if self.source.leads_outside() {
+            return Err(PlacementError::LeadsOutside(given.to_path_buf()));
+        }
         let metadata = fs::metadata(&source).map_err(unreadable)?;
         if !metadata.is_file() {
             return Err(PlacementError::NotAFile(source));
@@ -336,12 +321,6 @@ impl Placement {
             // A crash's leftover, or the method before's: this Job's own, and it is the
             // one placing now.
             confined::remove_file(directory, &temp).map_err(io_error(&temp))?;
-            // Asked at each attempt: the Download was listed long before, and a copy that
-            // failed took its time.
-            if self.source.leads_outside() || fs::canonicalize(given).map_err(unreadable)? != source
-            {
-                return Err(PlacementError::LeadsOutside(given.to_path_buf()));
-            }
             // A link or a rename reads nothing. What fails once it opens is the destination's.
             if !matches!(method, PlacementMethod::Hardlink | PlacementMethod::Move) {
                 File::open(&source).map_err(unreadable)?;
@@ -417,10 +396,15 @@ fn one_pool(zfs_pool: impl Fn(&Path) -> Option<String>, source: &Path, directory
     from.is_some() && from == zfs_pool(directory)
 }
 
-/// Gives `temp` the name `destination`, never replacing a file there: a rename that refuses
-/// to replace, else a hard link, which never replaces either, else [`claim`]: macOS has
-/// neither of the first two on exFAT. The next is tried whatever the error, as each filesystem
-/// refuses in its own way. `AlreadyExists` when the name is taken, unless by `temp`'s own file.
+/// Gives `temp` the name `destination`: by a rename that refuses to replace, else a hard link,
+/// else a plain rename. Each of the first two says when the name is taken, and the next is tried
+/// after any other answer. NFS asks the server about a name only for the link: a file another
+/// machine put there during a long copy is refused by nothing else. `AlreadyExists` when the name
+/// is taken, unless by `temp`'s own file.
+#[allow(
+    clippy::disallowed_methods,
+    reason = "the two before it said the name is free"
+)]
 fn publish(
     temp: &Path,
     destination: &Path,
@@ -434,39 +418,9 @@ fn publish(
     });
     match linked {
         Err(error) if error.kind() == AlreadyExists => already_there(temp, destination, error),
-        Err(_) => {
-            claim(destination)?;
-            take_claimed(temp, destination)
-        }
+        Err(_) => fs::rename(temp, destination),
         Ok(()) => Ok(()),
     }
-}
-
-/// Makes an empty file at `destination`; `AlreadyExists` when anything is there.
-fn claim(destination: &Path) -> io::Result<()> {
-    OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(destination)
-        .map(drop)
-}
-
-/// Renames `temp` over the empty file [`claim`] made. One written to since is a person's, and
-/// is kept. Its inode is not compared: exFAT gives an empty file none that lasts.
-#[allow(
-    clippy::disallowed_methods,
-    reason = "replaces only an empty file, the one claim made"
-)]
-fn take_claimed(temp: &Path, destination: &Path) -> io::Result<()> {
-    let claimed = fs::symlink_metadata(destination)?;
-    if !claimed.is_file() || claimed.len() != 0 {
-        return Err(io::ErrorKind::AlreadyExists.into());
-    }
-    fs::rename(temp, destination).inspect_err(|_| {
-        if let Some(directory) = destination.parent() {
-            let _ = confined::remove_file(directory, destination);
-        }
-    })
 }
 
 /// A destination that is already `temp`'s own file, as a hard link placed twice is, is
@@ -621,8 +575,6 @@ fn plain_copy(mut input: &File, mut output: &File, len: u64) -> io::Result<()> {
 )]
 mod tests {
     use std::os::unix::fs::MetadataExt;
-
-    use bowerbird_core::plugin::is_placing_name;
 
     use crate::placer::filesystem::{Device, tests::MOUNTINFO, zfs_pool};
 
@@ -988,8 +940,8 @@ mod tests {
         ));
     }
 
-    /// A link put in place of the source, before the placement or while an earlier method was
-    /// tried, is refused by every method, and nothing is left at the destination.
+    /// A link put in place of the source before the placement is refused by every method, and
+    /// nothing is left at the destination.
     #[test]
     fn a_source_swapped_for_a_link_out_of_its_root_is_refused() {
         let swap = |dir: &Dir| {
@@ -1013,23 +965,6 @@ mod tests {
             );
             assert_eq!(dir.library(), Vec::<String>::new(), "{method}");
             assert_eq!(fs::read(dir.path("elsewhere")).unwrap(), b"private");
-
-            let dir = Dir::new();
-            let first_fails = |tried, source: &Path, temp: &Path| {
-                if tried == PlacementMethod::Reflink {
-                    swap(&dir);
-                    return Err(io::ErrorKind::Unsupported.into());
-                }
-                write_temp(tried, source, temp)
-            };
-            let placed = dir
-                .placement(&[PlacementMethod::Reflink, method])
-                .place_with(first_fails, rename_noreplace, None);
-            assert!(
-                matches!(placed, Err(PlacementError::LeadsOutside(_))),
-                "{method}, swapped midway: {placed:?}"
-            );
-            assert_eq!(dir.library(), Vec::<String>::new(), "{method}");
         }
     }
 
@@ -1097,46 +1032,28 @@ mod tests {
         assert_eq!(dir.library(), ["film.mkv"]);
     }
 
-    /// Neither a noreplace rename nor a hard link, as exFAT on macOS: placed all the same,
-    /// and a file there, before or since the name was claimed, is kept.
+    /// Neither a noreplace rename nor a hard link, as exFAT on macOS: a free name is refused, a
+    /// taken one is said.
     #[test]
-    fn with_neither_it_is_placed_and_still_never_replaces() {
+    fn with_neither_it_is_placed_under_a_free_name_only() {
         let dir = Dir::new();
         let (temp, film) = (
             dir.path("library/.film.mkv.x"),
             dir.path("library/film.mkv"),
         );
-        for refusal in [
-            io::ErrorKind::Unsupported.into(),
-            io::ErrorKind::PermissionDenied.into(),
-            io::Error::from(rustix::io::Errno::NOTSUP),
-            io::Error::from(rustix::io::Errno::IO),
-        ] {
-            let code = refusal.raw_os_error();
-            let refused = |_: &Path, _: &Path| {
-                Err(code.map_or_else(|| refusal.kind().into(), io::Error::from_raw_os_error))
-            };
-            fs::write(&temp, b"new").unwrap();
-            publish(&temp, &film, refused, refused).unwrap();
-            assert_eq!(fs::read(&film).unwrap(), b"new", "{refusal}");
-            assert_eq!(dir.library(), ["film.mkv"], "{refusal}");
+        let refused = |_: &Path, to: &Path| match to.exists() {
+            true => Err(os_error(io::ErrorKind::AlreadyExists)),
+            false => Err(os_error(io::ErrorKind::Unsupported)),
+        };
+        fs::write(&temp, b"new").unwrap();
+        publish(&temp, &film, refused, refused).unwrap();
+        assert_eq!(fs::read(&film).unwrap(), b"new");
+        assert_eq!(dir.library(), ["film.mkv"]);
 
-            fs::write(&temp, b"new").unwrap();
-            fs::write(&film, b"a person's").unwrap();
-            for result in [
-                publish(&temp, &film, refused, refused),
-                take_claimed(&temp, &film),
-            ] {
-                assert_eq!(result.unwrap_err().kind(), io::ErrorKind::AlreadyExists);
-                assert_eq!(fs::read(&film).unwrap(), b"a person's", "{refusal}");
-            }
-            fs::remove_file(&film).unwrap();
-        }
-        // The claim goes when the rename fails, so the next try finds the name free.
-        claim(&film).unwrap();
-        fs::remove_file(&temp).unwrap();
-        take_claimed(&temp, &film).unwrap_err();
-        assert!(dir.library().is_empty());
+        fs::write(&temp, b"newer").unwrap();
+        let taken = publish(&temp, &film, refused, refused).unwrap_err();
+        assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists);
+        assert_eq!(fs::read(&film).unwrap(), b"new");
     }
 
     /// A held file at the destination, for an upgrade under the same name.
@@ -1277,9 +1194,7 @@ mod tests {
                 fs::read(dir.path(&format!("library/{name}"))).unwrap(),
                 name.as_bytes()
             );
-            assert!(!is_placing_name(name.as_ref(), &placement.job), "{name}");
         }
-        assert!(is_placing_name(ours.as_ref(), &placement.job));
     }
 
     #[test]
@@ -1289,27 +1204,6 @@ mod tests {
         let left: Vec<_> = fs::read_dir(dir.path()).unwrap().collect();
         assert!(left.is_empty(), "{left:?}");
         assert!(super::probe(&dir.path().join("absent")).is_err());
-    }
-
-    /// Only a disk without the rename is said to have none, and nothing is left there.
-    #[test]
-    fn a_probe_says_a_disk_cannot_move_files_only_without_a_noreplace_rename() {
-        use rustix::io::Errno;
-        for (errno, says) in [
-            (Errno::NOTSUP, true),
-            (Errno::INVAL, true),
-            (Errno::NOSYS, true),
-            (Errno::IO, false),
-        ] {
-            let dir = tempfile::tempdir().unwrap();
-            let probe = probe_with(dir.path(), |_, _| Err(errno.into())).unwrap();
-            assert_eq!(probe.cannot_move.is_some(), says, "{errno}");
-            assert!(!probe.read_only, "{errno}");
-            assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 0, "{errno}");
-        }
-        // The temp folder's filesystem has it.
-        let dir = tempfile::tempdir().unwrap();
-        assert_eq!(probe(dir.path()).unwrap().cannot_move, None);
     }
 
     #[test]
@@ -1331,7 +1225,7 @@ mod tests {
     #[test]
     fn what_the_first_write_is_refused_with_tells_read_only_from_a_fault() {
         let dir = tempfile::tempdir().unwrap();
-        let said = |kind| unwritten(dir.path(), "ext4".to_owned(), os_error(kind));
+        let said = |kind| unwritten(dir.path(), os_error(kind));
         let mounted = said(io::ErrorKind::ReadOnlyFilesystem).unwrap();
         assert!(mounted.read_only && mounted.denied.is_none(), "{mounted:?}");
         let owner = said(io::ErrorKind::PermissionDenied).unwrap();

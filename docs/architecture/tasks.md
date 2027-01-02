@@ -73,22 +73,16 @@ A job's unpack and placement keep [their own limit of one](engine.md#process-and
 ### A move is one task per file, and tasks keep their own counts
 **Chose:** `title_move` Apply, and a move in `task_add`, queue one task per file of the title's folder, through `move_tasks`. Each task:
 
-1. renames the file, or copies it beside its new place as [a placing file](file-safety.md#move-to), checks it and gives it its name
+1. renames the file, or copies it beside its new place as [a placing file](file-safety.md#move-to), and gives it its name
 2. deletes the old copy
 3. removes the old folders it emptied
 
-The task records the file's identity when queued, and the identity of what it placed before the rename. So a run after a restart reads its progress from the disk. A copy whose identity it did not record is [placed again](file-safety.md#a-file-the-job-named-is-its-own-and-is-placed-again). The files the store holds as the title's own go last, and until they move the title is listed where it was (`NEWEST_FILE_MEDIA_PATH`).
+The task records the file's identity when queued, and [names its destination](file-safety.md#a-file-the-job-named-is-its-own-and-is-placed-again) before it writes there. So a run after a restart reads its progress from the disk. A file at both places is [copied again](file-safety.md#a-file-the-job-named-is-its-own-and-is-placed-again). The files the store holds as the title's own go last, and until they move the title is listed where it was (`NEWEST_FILE_MEDIA_PATH`).
 
 Tables `task_counts` and `task_title_counts` hold the counts of each run and title. They are written in the transaction that changes a task. The next task is read through index `task_state`. Ended tasks are deleted after 30 days (`KEPT_SECONDS`): a whole run once it ended, or one by one while a task of the run waits.
 **Over:** a Move to job that copies the whole folder, then renames once; counting a run by reading its tasks.
 **Because:** a restart mid-move leaves one file in question, and each task says which files moved and which are left. Reading a run of 20,000 tasks whole for each next one is quadratic.
 **Revisit if:** a title with tens of thousands of files makes a task per file slower than one copy of the folder.
-
-### Moves are checked for room together
-**Chose:** every move's plan (`task_add`, `title_move`, `title_update`) adds up the copies per media path they go to. It counts first what the queued and running tasks have left to copy, then its own list in order. Each move that does not fit beside those before it is refused with `no_room`.
-**Over:** refusing the whole list; counting the room that the list's own moves and removals free.
-**Because:** each plan alone reads all the free space, so copies that fit only one by one all passed, and the later ones failed while running. Freed room is not sure, since a download or a snapshot may hold it.
-**Revisit if:** many moves within one ZFS pool are refused together. Each would fit in turn, since an old file is deleted before the next copy starts. A shorter list passes.
 
 ### A placement waits for a queued move, and for a move being planned
 **Chose:** `start_file_work` starts nothing for a title while a `file.move` task of it is queued or running, or while the title is marked `queuing`. `title_move` Apply and `task_add` set that mark under the file work's lock before the plan, and drop it once the tasks are stored. The plan checks for a running placement before it walks the folder. So a file task never meets a placement of its title.

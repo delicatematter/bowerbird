@@ -492,7 +492,10 @@ async fn files_the_disk_does_not_delete_are_named_and_found_again() {
 
     set(0o555);
     let removed = page
-        .call("title_delete", json!({"title_id": page.title}))
+        .call(
+            "title_delete",
+            json!({"title_id": page.title, "deletes_files": true}),
+        )
         .await;
     set(0o755);
     assert_eq!(removed["kept"].as_array().unwrap().len(), 2, "{removed}");

@@ -35,10 +35,8 @@ use tokio::sync::Notify;
 
 fn probe(read_only: bool) -> StorageProbe {
     StorageProbe {
-        filesystem: "zfs".into(),
         read_only,
         denied: None,
-        cannot_move: None,
     }
 }
 

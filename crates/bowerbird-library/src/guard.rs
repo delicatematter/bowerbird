@@ -249,11 +249,10 @@ pub fn clear(
     }))
 }
 
-/// A file that may be deleted now, and why. Only [`commit`] makes one.
+/// A file that may be deleted now. Only [`commit`] makes one.
 #[derive(Debug)]
 pub struct Receipt {
     file: Cleared,
-    why: Why,
 }
 
 impl Receipt {
@@ -261,8 +260,8 @@ impl Receipt {
         &self.file.at
     }
 
-    pub(crate) fn parts(&self) -> (&Cleared, &Why) {
-        (&self.file, &self.why)
+    pub(crate) fn file(&self) -> &Cleared {
+        &self.file
     }
 }
 
@@ -290,7 +289,7 @@ pub fn receipts(
             let error = format!("the records still need {path}, cleared for {why:?}");
             return Err(StoreError::Conflict(error));
         }
-        receipts.push(Receipt { file, why });
+        receipts.push(Receipt { file });
     }
     Ok(receipts)
 }
@@ -887,32 +886,17 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_file_dropped_for_a_kept_one_stays_when_it_is_the_last_copy() {
-        type Between = fn(&Path);
-        let cases: [(&str, Between, Option<FileFault>); 3] = [
-            ("nothing", |_| {}, None),
-            (
-                "kept gone",
-                |f| fs::remove_file(f.join("new.mkv")).unwrap(),
-                Some(FileFault::StillNeeded),
-            ),
-            (
-                "one file",
-                |f| {
-                    fs::remove_file(f.join("new.mkv")).unwrap();
-                    fs::hard_link(f.join("old.mkv"), f.join("new.mkv")).unwrap();
-                },
-                Some(FileFault::StillNeeded),
-            ),
-        ];
-        for (case, between, expected) in cases {
+    async fn a_file_dropped_for_a_kept_one_goes_while_the_records_hold_the_kept_one() {
+        let held: Change = |c, _, _| mark_gone(c, "old.mkv");
+        let neither: Change = |c, _, _| {
+            mark_gone(c, "old.mkv")?;
+            mark_gone(c, "new.mkv")
+        };
+        for (change, goes) in [(held, true), (neither, false)] {
             let dune = Dune::new().await;
-            let change: Change = |c, _, _| mark_gone(c, "old.mkv");
-            let why = Why::Kept(at("new.mkv"));
-            let fault = dune.delete_as(why, change, between).await;
-            assert_eq!(fault, expected, "{case}");
-            let old = dune.folder().join("old.mkv");
-            assert_eq!(old.exists(), expected.is_some(), "{case}");
+            let fault = (dune.delete_as(Why::Kept(at("new.mkv")), change, |_| {})).await;
+            assert_eq!(fault, (!goes).then_some(FileFault::StillNeeded));
+            assert_eq!(dune.folder().join("old.mkv").exists(), !goes);
         }
     }
 
@@ -923,14 +907,8 @@ mod tests {
         }
         type Between = fn(&Path);
         let new = Some("new.mkv");
-        let rows: [(&str, Option<&str>, Between, Option<FileFault>); 6] = [
+        let rows: [(&str, Option<&str>, Between, Option<FileFault>); 5] = [
             ("nothing", new, |_| {}, None),
-            (
-                "new gone",
-                new,
-                |f| fs::remove_file(f.join("new.mkv")).unwrap(),
-                Some(FileFault::StillNeeded),
-            ),
             (
                 "old rewritten",
                 new,

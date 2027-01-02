@@ -969,9 +969,9 @@ test("a date to come, in days from today", () => {
 test("a refused task never shows a bare cause", () => {
   for (const [cause, word] of Object.entries(MOVE_REFUSED_LABEL)) assert.ok(taskRefusalWords(cause).includes(word));
   assert.equal(taskRefusalWords("dune is moving already"), "dune is moving already");
-  const several = taskRefusalWords("shadow; no_room: needs 3 GB, 1 GB free; loose");
+  const several = taskRefusalWords("shadow; taken: Dune (2021) is there; loose");
   assert.equal(several.split("; ").length, 3);
-  assert.ok(several.includes("needs 3 GB, 1 GB free") && !/no_room|(^|; )shadow|loose/.test(several));
+  assert.ok(several.includes("Dune (2021) is there") && !/taken:|(^|; )shadow|loose/.test(several));
 });
 
 test("a failed run's outcome says failed once, a stored one too", () => {
