@@ -1,0 +1,7 @@
+version: 2
+trackers:
+  reels:
+    rate_limit: {at_once: 1, calls: 60/h}
+    url: https://reels.example
+    adapter: reels
+    remove_seeded: {seed_time: 168h, enabled: true}

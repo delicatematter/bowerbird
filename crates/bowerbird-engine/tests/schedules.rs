@@ -495,7 +495,6 @@ async fn a_run_unfinished_at_start_ends_interrupted() {
         outcome: None,
         by: None,
         cause: None,
-        quota_resets_at: None,
         idle: None,
         waits_until: None,
     };

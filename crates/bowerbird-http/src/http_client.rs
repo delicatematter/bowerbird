@@ -2,22 +2,18 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bowerbird_core::address_filter::AddressFilter;
-use bowerbird_core::plugin::{FeedPaces, FetchedLink, TorrentFile};
-use bowerbird_core::want::NotSearched;
+use bowerbird_core::plugin::{FetchedLink, TorrentFile};
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{Access, DownloadLink, ErrorKind, FilledLink, OperationError, Size};
 use reqwest::header::{HeaderMap, LOCATION, RETRY_AFTER};
 use reqwest::{Certificate, Method, RequestBuilder, Response, StatusCode, redirect};
 
 use crate::filtered_dns::{self, FilteredDns, Names};
-use crate::off_hosts;
 use crate::rate_limiter::{
-    CallPurpose, Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitStore, RateLimiter,
-    retry_after,
+    CallPurpose, RateLimit, RateLimitError, RateLimitKey, RateLimiter, retry_after,
 };
 
-/// Not [`RequestTimeout`]'s: only a connection that failed to open says the site was never
-/// reached, and such a call spends no quota.
+/// Not [`RequestTimeout`]'s: a site that does not open a connection is not waited for as long.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
 /// How often an HTTP/2 connection with a request under way is pinged, and how long it has to
 /// answer.
@@ -88,18 +84,12 @@ impl HttpError {
                 "too many calls at once: raise its rate_limit, or ask for less at a time"
                     .to_owned(),
             ),
-            HttpError::RateLimited(
-                RateLimitError::Paused { .. }
-                | RateLimitError::QuotaSpent { .. }
-                | RateLimitError::Unread { .. },
-            )
-            | HttpError::Failed(_) => None,
+            HttpError::RateLimited(RateLimitError::Paused { .. }) | HttpError::Failed(_) => None,
             HttpError::Request {
                 host,
-                through: Some(proxy),
+                through,
                 error,
-            } if error.is_connect() => proxy_hint(host, proxy, error),
-            HttpError::Request { host, error, .. } => request_hint(host, error),
+            } => request_hint(host, through.as_deref(), error),
             HttpError::Status { host, status } => match *status {
                 status if refuses_the_key(status) => Some(format!(
                     "{host} refused: check the key or login in its settings"
@@ -139,15 +129,23 @@ bowerbird_core::text_enum! {
 }
 
 impl NoAnswer {
-    /// Read from the io errors in the chain first, then its words: rustls and hyper name
-    /// a missing close_notify or a cut body only in text.
+    /// Read from the error types in the chain. Text is read only for what hyper-util keeps
+    /// private, a proxy that opens no tunnel.
     pub fn of(error: &reqwest::Error) -> Self {
         use std::io::ErrorKind as Io;
-        let mut source: Option<&(dyn std::error::Error + 'static)> = Some(error);
-        while let Some(cause) = source {
+        if error.is_timeout() {
+            return Self::TimedOut;
+        }
+        if error.is_dns() {
+            return Self::DnsFailed;
+        }
+        let mut broke_off = false;
+        for cause in causes(error) {
+            if cause.is::<rustls::Error>() {
+                return Self::TlsFailed;
+            }
             if let Some(io) = cause.downcast_ref::<std::io::Error>() {
                 match io.kind() {
-                    Io::TimedOut => return Self::TimedOut,
                     Io::ConnectionRefused => return Self::Refused,
                     Io::UnexpectedEof
                     | Io::ConnectionReset
@@ -156,89 +154,87 @@ impl NoAnswer {
                     _ => {}
                 }
             }
-            source = cause.source();
+            // Any other is an answer that is no HTTP, or our own misuse.
+            broke_off |= cause
+                .downcast_ref::<hyper::Error>()
+                .is_some_and(|hyper| !hyper.is_parse() && !hyper.is_user());
         }
-        let chain = cause_chain(error).to_lowercase();
-        let has = |needles: &[&str]| needles.iter().any(|needle| chain.contains(needle));
-        if error.is_timeout() || has(&["timed out", "deadline"]) {
-            Self::TimedOut
-        } else if has(&["dns error", "failed to lookup", "name or service not known"]) {
-            Self::DnsFailed
-        } else if has(&["connection refused", "tunnel error"]) {
-            Self::Refused
-        } else if has(&[
-            "close_notify",
-            "connection closed",
-            "connection reset",
-            "incomplete message",
-            "broken pipe",
-            "reading a body from connection",
-        ]) {
+        if broke_off {
             Self::ConnectionClosed
-        } else if has(&["certificate", "tls", "ssl", "handshake"]) {
-            Self::TlsFailed
+        } else if no_tunnel(error) {
+            Self::Refused
         } else {
             Self::Failed
         }
     }
 }
 
+/// `error` and each of its sources.
+fn causes(error: &reqwest::Error) -> impl Iterator<Item = &(dyn std::error::Error + 'static)> {
+    std::iter::successors(Some(error as &(dyn std::error::Error + 'static)), |cause| {
+        match cause.downcast_ref::<std::io::Error>() {
+            // An io error's own source skips the error it holds.
+            Some(io) => io.get_ref().map(|held| held as _),
+            None => cause.source(),
+        }
+    })
+}
+
+/// The proxy answered and opened no tunnel to the host. One that was not reached says "tunnel
+/// error" too.
+fn no_tunnel(error: &reqwest::Error) -> bool {
+    causes(error).any(|cause| {
+        let text = cause.to_string();
+        text.starts_with("tunnel error")
+            && !text.ends_with("failed to create underlying connection")
+    })
+}
+
 /// `error` and each of its sources, joined by ": " and with secrets redacted. A
 /// layer whose message already holds the next one's is not repeated.
 fn cause_chain(error: &reqwest::Error) -> String {
-    let mut parts: Vec<String> = vec![error.to_string()];
-    let mut source = std::error::Error::source(error);
-    while let Some(cause) = source {
+    let mut parts: Vec<String> = Vec::new();
+    for cause in causes(error) {
         let text = cause.to_string();
         if !parts.iter().any(|part| part.contains(&text)) {
             parts.push(text);
         }
-        source = cause.source();
     }
     crate::redact(&parts.join(": "), &Access::default())
 }
 
-fn request_hint(host: &str, error: &reqwest::Error) -> Option<String> {
-    let chain = cause_chain(error).to_lowercase();
-    let has = |needles: &[&str]| needles.iter().any(|needle| chain.contains(needle));
-    let hint = if error.is_timeout() || has(&["timed out", "deadline"]) {
-        format!("{host} did not answer in time: is it up and reachable from Bowerbird?")
-    } else if has(&["dns error", "failed to lookup", "name or service not known"]) {
-        format!("{host} does not resolve: check the host name in the url")
-    } else if has(&["certificate", "tls", "ssl", "handshake"]) {
-        format!("TLS with {host} failed: check http or https in the url, and its certificate")
-    } else if has(&["connection refused"]) {
-        format!("nothing listens at {host}: check the host and port in the url")
-    } else if has(&[
-        "connection reset",
-        "connection closed",
-        "incomplete message",
-        "broken pipe",
-    ]) {
-        format!(
+/// What to check, by why no answer came from `host`, or from the proxy it goes `through` when
+/// no connection opened.
+fn request_hint(host: &str, through: Option<&str>, error: &reqwest::Error) -> Option<String> {
+    let proxy = through.filter(|_| error.is_connect());
+    Some(match (NoAnswer::of(error), proxy) {
+        (_, Some(proxy)) if no_tunnel(error) => {
+            format!("the proxy {proxy} would not reach {host}: check that it lets the host through")
+        }
+        (NoAnswer::Refused, Some(proxy)) => format!(
+            "nothing listens at the proxy {proxy}: is it running? check the tracker's proxy"
+        ),
+        (NoAnswer::TimedOut, Some(proxy)) => {
+            format!("the proxy {proxy} did not answer in time: is it up?")
+        }
+        (NoAnswer::Refused, None) => {
+            format!("nothing listens at {host}: check the host and port in the url")
+        }
+        (NoAnswer::TimedOut, None) => {
+            format!("{host} did not answer in time: is it up and reachable from Bowerbird?")
+        }
+        (NoAnswer::DnsFailed, _) => {
+            format!("{host} does not resolve: check the host name in the url")
+        }
+        (NoAnswer::TlsFailed, _) => {
+            format!("TLS with {host} failed: check http or https in the url, and its certificate")
+        }
+        (NoAnswer::ConnectionClosed, _) => format!(
             "{host} dropped the connection: a proxy or mesh sidecar that expects TLS or mTLS \
              does this"
-        )
-    } else {
-        return None;
-    };
-    Some(hint)
-}
-
-/// A connection through `proxy` that never reached `host`.
-fn proxy_hint(host: &str, proxy: &str, error: &reqwest::Error) -> Option<String> {
-    let chain = cause_chain(error).to_lowercase();
-    // A tunnel that never connected says "tunnel error" too: the cause goes first.
-    let hint = if chain.contains("connection refused") {
-        format!("nothing listens at the proxy {proxy}: is it running? check the tracker's proxy")
-    } else if error.is_timeout() || chain.contains("timed out") {
-        format!("the proxy {proxy} did not answer in time: is it up?")
-    } else if chain.contains("tunnel error") {
-        format!("the proxy {proxy} would not reach {host}: check that it lets the host through")
-    } else {
-        return request_hint(host, error);
-    };
-    Some(hint)
+        ),
+        (NoAnswer::Failed, _) => return None,
+    })
 }
 
 /// A far side that is down or refuses is `unavailable`, whatever the status.
@@ -272,9 +268,6 @@ impl From<HttpError> for OperationError {
                 RateLimitError::Paused { wait, .. } | RateLimitError::QueueTooLong { wait, .. },
             )
             | HttpError::Failed(RateLimitError::Paused { wait, .. }) => Some(*wait),
-            HttpError::RateLimited(RateLimitError::QuotaSpent { resets_in, .. }) => {
-                Some(*resets_in)
-            }
             _ => None,
         };
         match error.hint() {
@@ -526,19 +519,6 @@ impl HttpClient {
         })
     }
 
-    /// [`HttpClient::new`] whose daily quotas count by `clock`.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn at_clock(clock: crate::Clock) -> Result<Self, HttpError> {
-        Ok(Self {
-            rate_limiter: Arc::new(RateLimiter::with_clock(
-                RateLimit::TRACKER,
-                RATE_LIMIT_MAX_WAIT,
-                clock,
-            )),
-            ..Self::new()?
-        })
-    }
-
     /// This client with every request sent through the HTTP proxy at `proxy`, under the
     /// same Rate limits. An https request goes through a CONNECT tunnel, so TLS runs end
     /// to end with the far side. `proxy` is `http://host:port`, as
@@ -564,53 +544,15 @@ impl HttpClient {
         self.rate_limiter.limit(key)
     }
 
-    /// From now on each Tracker's Rate limit is read from and written ahead to `store`.
-    /// Only the first call counts.
-    pub fn keep_rate_limits(&self, store: Arc<dyn RateLimitStore>) {
-        self.rate_limiter.keep_in(store);
+    /// Until when a call under `key` would be refused, Unix seconds: its pause, or a next free
+    /// turn past what a call waits.
+    pub fn held_until(&self, key: &RateLimitKey) -> Option<i64> {
+        self.rate_limiter.held_until(key)
     }
 
-    /// From now on searches leave each Tracker's Feed the calls `paces` say it needs. Only
-    /// the first call counts.
-    pub fn follow_feed_paces(&self, paces: Arc<dyn FeedPaces>) {
-        self.rate_limiter.follow_feed_paces(paces);
-    }
-
-    /// Stores every Tracker's Rate limit exactly, and gives no turn after: the last thing
-    /// before the process ends.
-    pub async fn settle_rate_limits(&self) {
-        self.rate_limiter.settle().await;
-    }
-
-    /// How many of the calls left today a search leaves to `key`'s Feed.
-    pub async fn kept_for_feed(&self, key: &RateLimitKey) -> u32 {
-        self.rate_limiter.kept_for_feed(key).await
-    }
-
-    /// Today's count against `key`'s daily quota; `None` without one.
-    pub async fn quota(&self, key: &RateLimitKey) -> Option<Quota> {
-        self.rate_limiter.quota(key).await
-    }
-
-    /// Unix seconds until which `key`'s calls are refused: a pause, or its spent quota.
-    pub async fn refused_until(&self, key: &RateLimitKey) -> Option<i64> {
-        self.rate_limiter.refused_until(key).await
-    }
-
-    /// Why a search under `key` would be refused now, and until when, Unix seconds;
-    /// `for_feed` as [`HttpClient::search_turn`] keeps its Feed's share.
-    pub async fn search_held(
-        &self,
-        key: &RateLimitKey,
-        for_feed: bool,
-    ) -> Option<(NotSearched, i64)> {
-        self.rate_limiter.search_held(key, for_feed).await
-    }
-
-    /// When `key`'s pause ends, Unix seconds; `None` while it is not paused. An error while
-    /// its stored state cannot be read.
-    pub async fn paused_until(&self, key: &RateLimitKey) -> Result<Option<i64>, RateLimitError> {
-        self.rate_limiter.paused_until(key).await
+    /// When `key`'s pause ends, Unix seconds; `None` while it is not paused.
+    pub fn paused_until(&self, key: &RateLimitKey) -> Option<i64> {
+        self.rate_limiter.paused_until(key)
     }
 
     /// Every service given a Rate limit or called since start.
@@ -660,21 +602,8 @@ impl HttpClient {
 
     /// Waits for `key`'s turn under its Rate limit. A refusal here sent nothing.
     pub async fn turn(&self, key: &RateLimitKey) -> Result<Turn, HttpError> {
-        Self::waited(key, self.rate_limiter.wait_turn(key)).await
-    }
-
-    /// [`HttpClient::turn`] for a search: refused too once only its Feed's share of the
-    /// daily quota is left.
-    pub async fn search_turn(&self, key: &RateLimitKey) -> Result<Turn, HttpError> {
-        Self::waited(key, self.rate_limiter.wait_search_turn(key)).await
-    }
-
-    async fn waited(
-        key: &RateLimitKey,
-        turn: impl Future<Output = Result<(), RateLimitError>>,
-    ) -> Result<Turn, HttpError> {
         let started = Instant::now();
-        turn.await?;
+        self.rate_limiter.wait_turn(key).await?;
         let waited = started.elapsed();
         // A turn given at once says nothing.
         if waited >= Duration::from_millis(1) {
@@ -695,13 +624,8 @@ impl HttpClient {
         request: RequestBuilder,
     ) -> Result<Response, HttpError> {
         let started = Instant::now();
-        let response = self.send(request).await.inspect_err(|error| {
+        let response = self.send(request).await.inspect_err(|_| {
             key.count_sent(purpose, "failed");
-            if let HttpError::Request { error, .. } = error
-                && error.is_connect()
-            {
-                self.rate_limiter.refund(key);
-            }
         })?;
         let status = response.status();
         tracing::debug!(
@@ -733,14 +657,14 @@ impl HttpClient {
             _ if matches!(key, RateLimitKey::Relay(_)) => return Ok(response),
             (StatusCode::SERVICE_UNAVAILABLE, Some(wait)) => Some(wait),
             (status, wait) if status.is_server_error() && key.backs_off_on_server_error() => {
-                return Err(HttpError::Failed(self.pause(key, wait).await));
+                return Err(HttpError::Failed(self.pause(key, wait)));
             }
             // Too busy or down, the site does not say which: left alone as after a 429, but the
             // caller reads the page, as only its Adapter knows what it answers.
             (StatusCode::SERVICE_UNAVAILABLE, None)
                 if matches!(key, RateLimitKey::Tracker(_)) && !challenged(&response) =>
             {
-                self.pause(key, None).await;
+                self.pause(key, None);
                 return Ok(response);
             }
             _ => {
@@ -750,12 +674,12 @@ impl HttpClient {
                 return Ok(response);
             }
         };
-        Err(self.pause(key, pause).await.into())
+        Err(self.pause(key, pause).into())
     }
 
     /// Leaves `key` alone for `wait`, or the default pause.
-    pub async fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
-        let paused = self.rate_limiter.pause(key, wait).await;
+    pub fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
+        let paused = self.rate_limiter.pause(key, wait);
         // `paused` says "The site" of any tracker.
         let tracker_id = match key {
             RateLimitKey::Tracker(id) => Some(id.as_str()),
@@ -770,8 +694,7 @@ impl HttpClient {
     /// followed by hand so `headers` (the Tracker's sign-in) go to the link's own origin
     /// alone; a redirect to a magnet ends there. Errors name hosts only, with `access`'s
     /// values marked. A hop whose URL `hosts` turns down leaves the Tracker's hosts: it goes to
-    /// a public address alone, with no header, and not if it holds a key. A redirect holds one
-    /// when it has one of `access`'s values: the site that wrote it knows any other already.
+    /// a public address alone, with no header, and not if it holds one of `access`'s values.
     ///
     /// [`TrackerProtocol::fetch_link`]: bowerbird_core::plugin::TrackerProtocol::fetch_link
     pub async fn fetch_link(
@@ -805,16 +728,13 @@ impl HttpClient {
         let mut url = first.clone();
         // Once a link left the hosts, another site chose every address after.
         let mut left = false;
-        for hop in 0..=MAX_REDIRECTS {
+        for _ in 0..=MAX_REDIRECTS {
             let on_hosts = hosts(&url);
             left |= !on_hosts;
             let client = if on_hosts {
                 &self.clients.link
             } else {
-                let keyless = match hop {
-                    0 => off_hosts::keyless(&url, access),
-                    _ => !access.is_in_url(url.as_str()),
-                };
+                let keyless = !access.is_in_url(url.as_str());
                 let Some(client) = self.clients.public.as_ref().filter(|_| keyless) else {
                     return Err(link_went(&url, access, "not one of the tracker's hosts"));
                 };
@@ -1017,40 +937,6 @@ mod tests {
         assert!(!format!("{message}{hint}").contains("s3cr3t"));
     }
 
-    /// A site out of reach spends no quota; one that answers, even 500, does.
-    #[tokio::test]
-    async fn a_call_that_never_connects_spends_no_quota() {
-        let address = crate::testing::REFUSING;
-        let client = HttpClient::new().unwrap();
-        let limit = RateLimit {
-            daily: Some(bowerbird_core::Frequency::new(
-                2,
-                bowerbird_core::Span::days(1),
-            )),
-            ..RateLimit::per_minute(6000, 100)
-        };
-        client.set_rate_limit(&key(), Some(limit));
-        let unreachable = format!("http://{address}/");
-        for _ in 0..3 {
-            let error = client
-                .send_limited(&key(), client.request(Method::GET, &unreachable))
-                .await
-                .unwrap_err();
-            assert!(matches!(error, HttpError::Request { .. }), "{error}");
-        }
-        assert_eq!(client.quota(&key()).await.unwrap().left(), 2);
-
-        let failing = Router::new().route("/", get(|| async { StatusCode::INTERNAL_SERVER_ERROR }));
-        let base = serve(failing).await;
-        let answered = client
-            .send_limited(&key(), client.request(Method::GET, &base))
-            .await
-            .unwrap();
-        assert_eq!(answered.status(), StatusCode::INTERNAL_SERVER_ERROR);
-        let quota = client.quota(&key()).await.unwrap();
-        assert_eq!((quota.used, quota.left()), (1, 1));
-    }
-
     /// A few hundred bytes on the wire that inflate past the cap.
     #[tokio::test]
     async fn a_body_is_capped_after_it_inflates() {
@@ -1161,22 +1047,66 @@ mod tests {
         assert!(named, "the hello names the far host");
     }
 
-    /// A proxy that is down or will not open the tunnel is named, and the call spends no
-    /// quota: it never reached the site.
+    /// Each from a real failure: no answer, one that stops halfway, one that is no HTTP, and
+    /// a site that speaks no TLS.
     #[tokio::test]
-    async fn a_proxy_down_or_refusing_is_named_and_spends_nothing() {
+    async fn why_no_answer_came_is_read_from_the_error() {
+        /// Answers each connection with `answer` after its first bytes, then closes it.
+        async fn answering(answer: &'static [u8]) -> u16 {
+            use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+            let port = listener.local_addr().unwrap().port();
+            tokio::spawn(async move {
+                while let Ok((mut socket, _)) = listener.accept().await {
+                    let _ = socket.read(&mut [0; 4096]).await;
+                    let _ = socket.write_all(answer).await;
+                }
+            });
+            port
+        }
+        let client = HttpClient::with_names(&[("nowhere.example", &[])]).unwrap();
+        let silent = answering(b"").await;
+        let halfway = answering(b"HTTP/1.1 200 OK\r\ncontent-length: 9\r\n\r\nhalf").await;
+        let not_http = answering(b"hello\r\n\r\n").await;
+        for (url, why) in [
+            (
+                format!("http://{}/", crate::testing::REFUSING),
+                NoAnswer::Refused,
+            ),
+            (
+                format!("http://127.0.0.1:{silent}/"),
+                NoAnswer::ConnectionClosed,
+            ),
+            (
+                format!("http://127.0.0.1:{halfway}/"),
+                NoAnswer::ConnectionClosed,
+            ),
+            (format!("http://127.0.0.1:{not_http}/"), NoAnswer::Failed),
+            (
+                format!("https://127.0.0.1:{not_http}/"),
+                NoAnswer::TlsFailed,
+            ),
+            ("http://nowhere.invalid/".to_owned(), NoAnswer::DnsFailed),
+        ] {
+            let error = match client.request(Method::GET, &url).build() {
+                Ok(request) => match client.clients.shared.execute(request).await {
+                    Ok(answer) => answer.bytes().await.unwrap_err(),
+                    Err(error) => error,
+                },
+                Err(error) => error,
+            };
+            assert_eq!(NoAnswer::of(&error), why, "{url}: {error:?}");
+        }
+    }
+
+    /// A proxy that is down or will not open the tunnel is named.
+    #[tokio::test]
+    async fn a_proxy_down_or_refusing_is_named() {
         let address = crate::testing::REFUSING;
         let down = format!("http://{address}");
         let refusing = crate::testing::StandInProxy::start(None).await.unwrap();
         let shared = link_client();
-        let limit = RateLimit {
-            daily: Some(bowerbird_core::Frequency::new(
-                1,
-                bowerbird_core::Span::days(1),
-            )),
-            ..RateLimit::per_minute(6000, 100)
-        };
-        shared.set_rate_limit(&key(), Some(limit));
+        shared.set_rate_limit(&key(), Some(RateLimit::per_minute(6000, 100)));
         for (proxy, hint) in [
             (&down, "nothing listens"),
             (&refusing.url, "would not reach"),
@@ -1192,7 +1122,6 @@ mod tests {
             assert!(said.contains(hint) && said.contains(address), "{said}");
         }
         assert_eq!(refusing.asked(), ["CONNECT tracker.invalid:443"]);
-        assert_eq!(shared.quota(&key()).await.unwrap().left(), 1);
     }
 
     /// A proxied client counts against the same Rate limits as the one it came from.

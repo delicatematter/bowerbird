@@ -355,6 +355,13 @@ mod tests {
         dir
     }
 
+    /// Every patch runs on the file again.
+    fn set_version_back(path: &Path) {
+        let text = std::fs::read_to_string(path).expect("text");
+        let lines = text.lines().filter(|line| !line.starts_with("version:"));
+        std::fs::write(path, lines.collect::<Vec<_>>().join("\n")).expect("written");
+    }
+
     /// An install with one title on [`PROFILE`].
     async fn install() -> tempfile::TempDir {
         let dir = tempfile::tempdir().expect("temp dir");
@@ -569,6 +576,8 @@ mod tests {
         assert_eq!(warnings(&app).await, Vec::<Value>::new());
         let updates = updates(&app).await;
         let mut named: Vec<&str> = (updates.iter())
+            // The test wrote these, as version 1.
+            .filter(|event| event["update"]["file"] != "settings.yaml")
             .map(|event| {
                 let notes = json!(["The file was missing and was created"]);
                 assert_eq!(event["update"]["notes"], notes);
@@ -704,7 +713,7 @@ mod tests {
     }
 
     /// Each value in the samples that a release replaces or drops.
-    const REPLACED: [&str; 0] = [];
+    const REPLACED: [&str; 5] = ["500/d", "900/d", "90000/d", "1440/d", "30/s"];
 
     /// Every item by its kind and id, as its file has it.
     fn items_in(files: &ConfigFiles) -> BTreeMap<(&'static str, String), Value> {
@@ -805,7 +814,7 @@ mod tests {
     /// version of each file set back. Answers each refused start, item that is off, value of the
     /// person that is gone, secret that is dropped, item that the second start changes, key, choice
     /// or limit that no sample sets and item of an install nobody edited that is not as shipped.
-    fn faults_on_the_samples(files: fn(&Path) -> ConfigFiles) -> Vec<String> {
+    fn faults_on_the_samples(files: impl Fn(&Path) -> ConfigFiles) -> Vec<String> {
         let (mut faults, mut all, mut fields) = (Vec::new(), Vec::new(), json!({}));
         let folders = |folder: &Path| {
             let folders = std::fs::read_dir(folder).expect("a folder");
@@ -844,11 +853,7 @@ mod tests {
                         fields["settings"] =
                             call(&app, "settings_get", json!({})).await["fields"].take();
                         for file in files.names() {
-                            let path = files.path(file);
-                            let text = std::fs::read_to_string(&path).expect("text");
-                            let lines = text.lines().filter(|line| !line.starts_with("version:"));
-                            std::fs::write(path, lines.collect::<Vec<_>>().join("\n"))
-                                .expect("written");
+                            set_version_back(&files.path(file));
                         }
                     }
                 });
@@ -924,15 +929,31 @@ mod tests {
 
     #[test]
     fn a_patch_that_breaks_a_config_is_found() {
-        fn settings(patches: &'static [ConfigPatch]) -> KindFile {
-            KindFile::settings(patches, json!({"server": {"mode": "shadow"}}))
+        /// The settings of a release that runs `last` after today's patches.
+        fn settings(last: Migrate) -> KindFile {
+            let today = settings_config_patches::PATCHES.iter();
+            let patches: Vec<ConfigPatch> = (today.map(|patch| patch.migrate))
+                .chain([Some(last)])
+                .map(|migrate| ConfigPatch {
+                    note: "",
+                    changed: &[],
+                    migrate,
+                })
+                .collect();
+            KindFile::settings(patches.leak(), json!({"server": {"mode": "shadow"}}))
         }
+        // The same of each release's samples counts once.
+        let faults = |last: Migrate| {
+            let mut found = faults_on_the_samples(|dir| files_with(dir, settings(last)));
+            found.sort();
+            found.dedup();
+            found
+        };
         // Drops a value.
-        static LOSES: [ConfigPatch; 1] = migrating(|settings| {
+        let found = faults(|settings| {
             settings.remove("http");
             Ok(())
         });
-        let found = faults_on_the_samples(|dir| files_with(dir, settings(&LOSES)));
         let want = [
             "by-hand: settings settings lost 90s",
             "full: settings settings lost 45s",
@@ -943,14 +964,13 @@ mod tests {
         assert_eq!(found, want);
 
         // Makes another value every time.
-        static REPEATS: [ConfigPatch; 1] = migrating(|settings| {
+        let found = faults(|settings| {
             let scoring = settings.get_mut("scoring").and_then(Value::as_object_mut);
             if let Some(hdr) = scoring.and_then(|scoring| scoring.get_mut("hdr")) {
                 *hdr = json!(hdr.as_i64().unwrap_or_default() * 10);
             }
             Ok(())
         });
-        let found = faults_on_the_samples(|dir| files_with(dir, settings(&REPEATS)));
         let want = [
             "full: settings settings is another the second time",
             "full: settings settings lost 110",
@@ -960,13 +980,12 @@ mod tests {
         assert_eq!(found, want);
 
         // Leaves settings that no start takes.
-        static REFUSED: [ConfigPatch; 1] = migrating(|settings| {
+        let found = faults(|settings| {
             if let Some(server) = settings.get_mut("server").and_then(Value::as_object_mut) {
                 server.remove("mode");
             }
             Ok(())
         });
-        let found = faults_on_the_samples(|dir| files_with(dir, settings(&REFUSED)));
         assert!(found[0].contains("server.mode: missing"), "{found:?}");
 
         // A shipped file edited with no patch: a fault in the sample of each release.
@@ -1105,6 +1124,7 @@ mod tests {
             migrate: None,
         }];
         let dir = install_of(&sample("own-script"));
+        set_version_back(&dir.path().join("config/adapters.yaml"));
         let adapter = || read_item(&dir.path().join("config"), "adapters", "rss-search");
         let was = adapter().expect("there");
         let ours = [("rss-search", "variables: [{name: pin, label: Pin}]")];

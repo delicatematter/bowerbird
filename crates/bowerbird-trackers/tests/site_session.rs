@@ -1,6 +1,6 @@
-//! A form Tracker's Site session, kept in memory alone, and its day's sign-ins across
-//! a restart: the stand-in site counts its sign-ins, and each restart builds the
-//! Trackers again on the same Store and key.
+//! A form Tracker's Site session, kept sealed in the Store and used for as long as the site
+//! takes it: the stand-in site counts its sign-ins, and each restart builds the Trackers
+//! again on the same Store and key.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 #![allow(clippy::disallowed_methods, reason = "the test reads the Store's file")]
 
@@ -13,16 +13,15 @@ use axum::Router;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::{AppendHeaders, IntoResponse};
 use axum::routing::{get, post};
-use base64::Engine as _;
 use bowerbird_core::id::{AdapterId, TrackerId, UserId};
 use bowerbird_core::plugin::FeedPage;
 use bowerbird_core::store::Store;
 use bowerbird_core::words::UNAUTHORIZED;
-use bowerbird_core::{Access, CallContext, Caller, EventBus, OperationError, Registry};
+use bowerbird_core::{CallContext, Caller, EventBus, OperationError, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_trackers::script::{ScriptHost, ScriptLimits};
-use bowerbird_trackers::{Adapter, Adapters, SIGN_INS_PER_DAY, TABLES, Tracker, Trackers};
+use bowerbird_trackers::{Adapter, Adapters, TABLES, Tracker, Trackers};
 use serde_json::{Value, json};
 use tokio::sync::watch;
 
@@ -51,6 +50,8 @@ struct Site {
     sign_ins: usize,
     /// Accepts no session it issues.
     ends_every_session: bool,
+    /// Gives a new session with each page and ends the one it was asked with.
+    renews: bool,
     /// Answers a sign-in without the `sid` cookie, as a wrong password does.
     refuses_sign_ins: bool,
 }
@@ -84,13 +85,20 @@ async fn stand_in() -> (String, Shared) {
                 let sid = (headers.get("cookie").and_then(|v| v.to_str().ok()))
                     .and_then(|cookie| cookie.strip_prefix("sid="))
                     .map(str::to_owned);
-                let live = sid.is_some_and(|sid| feeds.lock().unwrap().live.contains(&sid));
-                let status = if live {
-                    StatusCode::OK
-                } else {
-                    StatusCode::FORBIDDEN
+                let mut site = feeds.lock().unwrap();
+                let Some(sid) = sid.filter(|sid| site.live.contains(sid)) else {
+                    return StatusCode::FORBIDDEN.into_response();
                 };
-                (status, "[]").into_response()
+                if !site.renews {
+                    return "[]".into_response();
+                }
+                let next = format!("{sid}+");
+                site.live = BTreeSet::from([next.clone()]);
+                (
+                    AppendHeaders([("set-cookie", format!("sid={next}; Path=/"))]),
+                    "[]",
+                )
+                    .into_response()
             }),
         );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -132,50 +140,14 @@ impl Folders {
             .unwrap();
     }
 
-    /// Rows of the day's sign-ins in the Store.
-    fn sign_in_rows(&self) -> i64 {
+    /// The Site sessions in the Store: each Tracker's id and row.
+    fn sessions(&self) -> BTreeMap<String, String> {
         let connection = rusqlite::Connection::open(&self.db).unwrap();
-        connection
-            .query_row("SELECT count(*) FROM tracker_site_session", [], |row| {
-                row.get(0)
-            })
-            .unwrap()
-    }
-
-    /// What Tracker `id`'s row seals, opened as `DaysSignIns::seal` binds it.
-    fn sealed_of(&self, id: &str) -> String {
-        let connection = rusqlite::Connection::open(&self.db).unwrap();
-        let body: String = connection
-            .query_row(
-                "SELECT body FROM tracker_site_session WHERE tracker_id = ?1",
-                [id],
-                |row| row.get(0),
-            )
+        let mut select = connection
+            .prepare("SELECT tracker_id, body FROM tracker_site_session")
             .unwrap();
-        let body: Value = serde_json::from_str(&body).unwrap();
-        let sealed = base64::engine::general_purpose::STANDARD
-            .decode(body["sealed"].as_str().unwrap())
-            .unwrap();
-        let access = Access::default()
-            .with("password", "correct horse")
-            .with("username", "ada");
-        let associated = format!("tracker_site_session\0{id}\0{}", access.hash_input());
-        let secrets = Secrets::open(&self.key, &self.secrets).unwrap();
-        let opened = secrets.open_value(associated.as_bytes(), &sealed).unwrap();
-        opened.expose().to_owned()
-    }
-
-    /// Whether Tracker `id` has a row of sign-ins in the Store.
-    fn has_sign_ins(&self, id: &str) -> bool {
-        let connection = rusqlite::Connection::open(&self.db).unwrap();
-        connection
-            .query_row(
-                "SELECT count(*) FROM tracker_site_session WHERE tracker_id = ?1",
-                [id],
-                |row| row.get::<_, i64>(0),
-            )
-            .unwrap()
-            == 1
+        let rows = select.query_map([], |row| Ok((row.get(0)?, row.get(1)?)));
+        rows.unwrap().map(Result::unwrap).collect()
     }
 }
 
@@ -289,6 +261,14 @@ impl Instance {
     }
 
     async fn standing(&self) -> String {
+        let answer = self.call("tracker_list", json!({})).await;
+        answer.unwrap()["trackers"][0]["standing"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    async fn call(&self, name: &str, input: Value) -> Result<Value, OperationError> {
         let mut registry = Registry::default();
         bowerbird_trackers::register(
             &mut registry,
@@ -302,14 +282,13 @@ impl Instance {
         let context = CallContext {
             caller: Caller::User(UserId::generate()),
         };
-        let answer: Value = registry
-            .call(context, "tracker_list", json!({}))
-            .await
-            .unwrap();
-        answer["trackers"][0]["standing"]
-            .as_str()
-            .unwrap()
-            .to_owned()
+        registry.call(context, name, input).await
+    }
+
+    /// A person's Test of the Tracker.
+    async fn test(&self) {
+        let input = json!({"tracker_id": "site", "feed": true});
+        let _ = self.call("tracker_test", input).await;
     }
 }
 
@@ -318,36 +297,45 @@ fn sign_ins(site: &Shared) -> usize {
 }
 
 /// Waits for the start's cleanup, which runs beside the first calls.
-async fn until_sign_in_rows(folders: &Folders, rows: i64) {
+async fn until_sessions(folders: &Folders, of: &[&str]) {
+    let stored = || folders.sessions().into_keys().collect::<Vec<_>>();
     let settled = tokio::time::timeout(Duration::from_secs(5), async {
-        while folders.sign_in_rows() != rows {
+        while stored() != of {
             tokio::task::yield_now().await;
         }
     })
     .await;
-    assert!(settled.is_ok(), "sign-in rows: {}", folders.sign_in_rows());
+    assert!(settled.is_ok(), "stored sessions: {:?}", stored());
 }
 
-/// A sign-in's session is never stored. A restart signs in at the first call that
-/// needs the Tracker, not at start, and once for ten calls waiting on it.
 #[tokio::test]
-async fn a_restart_signs_in_once_at_first_need_however_many_wait() {
+async fn a_restart_goes_on_with_the_stored_session() {
     let (url, site) = stand_in().await;
     let folders = Folders::new();
-    let first = Instance::start(&folders, &url, true);
-    first.poll().await;
-    first.poll().await;
+    for _ in 0..3 {
+        let started = Instance::start(&folders, &url, true);
+        if sign_ins(&site) > 0 {
+            assert_eq!(started.standing().await, "signed_in", "before any call");
+        }
+        started.poll().await;
+        started.poll().await;
+    }
     assert_eq!(sign_ins(&site), 1);
-    assert_eq!(
-        folders.sealed_of("site"),
-        "{}",
-        "the Store keeps no session"
-    );
-    drop(first);
+    let stored = &folders.sessions()["site"];
+    for clear in ["sid", "made-up-session", "ada", "horse"] {
+        assert!(!stored.contains(clear), "{clear}: {stored}");
+    }
+}
+
+/// The site ended it while Bowerbird was stopped.
+#[tokio::test]
+async fn a_stored_session_the_site_refuses_costs_one_sign_in_however_many_wait() {
+    let (url, site) = stand_in().await;
+    let folders = Folders::new();
+    Instance::start(&folders, &url, true).poll().await;
+    site.lock().unwrap().live.clear();
 
     let restarted = Arc::new(Instance::start(&folders, &url, true));
-    assert_eq!(restarted.standing().await, "none", "before any call");
-    assert_eq!(sign_ins(&site), 1, "no sign-in at start");
     let mut waiting = tokio::task::JoinSet::new();
     for _ in 0..10 {
         let restarted = Arc::clone(&restarted);
@@ -355,7 +343,46 @@ async fn a_restart_signs_in_once_at_first_need_however_many_wait() {
     }
     waiting.join_all().await;
     assert_eq!(sign_ins(&site), 2);
-    assert_eq!(restarted.standing().await, "signed_in");
+}
+
+/// A site that gives a new session with every page: a restart goes on with the last one.
+#[tokio::test]
+async fn a_session_the_site_renews_is_stored_as_renewed() {
+    let (url, site) = stand_in().await;
+    site.lock().unwrap().renews = true;
+    let folders = Folders::new();
+    for _ in 0..3 {
+        let started = Instance::start(&folders, &url, true);
+        started.poll().await;
+        started.poll().await;
+    }
+    assert_eq!(sign_ins(&site), 1);
+}
+
+/// A site that refuses the session it just gave: signing in again at every call would not
+/// help, so the next one waits, or comes at once by a person's Test.
+#[tokio::test]
+async fn a_session_refused_at_once_is_a_failed_sign_in_that_waits() {
+    let (url, site) = stand_in().await;
+    site.lock().unwrap().ends_every_session = true;
+    let folders = Folders::new();
+    let instance = Instance::start(&folders, &url, true);
+    for _ in 0..3 {
+        let refused = instance.feed().await.unwrap_err();
+        assert_eq!(refused.message, UNAUTHORIZED, "{refused}");
+    }
+    assert_eq!(sign_ins(&site), 1);
+    assert_eq!(instance.standing().await, "none", "no hold");
+
+    instance.test().await;
+    assert_eq!(sign_ins(&site), 2);
+    instance.feed().await.unwrap_err();
+    assert_eq!(sign_ins(&site), 2);
+
+    site.lock().unwrap().ends_every_session = false;
+    instance.test().await;
+    instance.poll().await;
+    assert_eq!(sign_ins(&site), 3);
 }
 
 #[tokio::test]
@@ -371,6 +398,7 @@ async fn a_session_the_site_ended_costs_one_sign_in() {
     assert_eq!(sign_ins(&site), 2);
 }
 
+/// Changed while Bowerbird runs, and while it is stopped.
 #[tokio::test]
 async fn a_session_made_with_another_password_is_dropped() {
     let (url, site) = stand_in().await;
@@ -378,22 +406,29 @@ async fn a_session_made_with_another_password_is_dropped() {
     let instance = Instance::start(&folders, &url, true);
     instance.poll().await;
     folders.set("password", "another horse");
-
     assert_eq!(instance.standing().await, "none");
     instance.poll().await;
     assert_eq!(sign_ins(&site), 2);
+    drop(instance);
+
+    folders.set("password", "a third horse");
+    let restarted = Instance::start(&folders, &url, true);
+    assert_eq!(restarted.standing().await, "none");
+    assert_eq!(folders.sessions().len(), 0, "the old one is gone");
+    restarted.poll().await;
+    assert_eq!(sign_ins(&site), 3);
 }
 
 /// Its file removed while Bowerbird was stopped.
 #[tokio::test]
-async fn a_tracker_left_out_of_config_loses_its_days_sign_ins() {
+async fn a_tracker_left_out_of_config_loses_its_session() {
     let (url, site) = stand_in().await;
     let folders = Folders::new();
     Instance::start(&folders, &url, true).poll().await;
-    assert_eq!(folders.sign_in_rows(), 1);
+    assert_eq!(folders.sessions().len(), 1);
 
     let without = Instance::start(&folders, &url, false);
-    until_sign_in_rows(&folders, 0).await;
+    until_sessions(&folders, &[]).await;
     drop(without);
 
     let back = Instance::start(&folders, &url, true);
@@ -414,14 +449,7 @@ async fn a_tracker_file_that_fails_to_load_keeps_its_session() {
     assert_eq!(sign_ins(&site), 2);
 
     instance.save(&[], &["site"]);
-    // One delete drops every forgotten row: `gone`'s going proves the cleanup ran.
-    let cleaned = tokio::time::timeout(Duration::from_secs(5), async {
-        while folders.has_sign_ins("gone") {
-            tokio::task::yield_now().await;
-        }
-    });
-    assert!(cleaned.await.is_ok(), "gone's row was kept");
-    assert!(folders.has_sign_ins("site"), "site's row was forgotten");
+    until_sessions(&folders, &["site"]).await;
 
     instance.save(&["site"], &["site"]);
     assert_eq!(instance.standing().await, "signed_in");
@@ -435,122 +463,10 @@ async fn a_tracker_deleted_by_a_save_loses_its_session() {
     let folders = Folders::new();
     let instance = Instance::start(&folders, &url, true);
     instance.poll().await;
-    assert_eq!(folders.sign_in_rows(), 1);
+    assert_eq!(folders.sessions().len(), 1);
 
     instance.save(&[], &[]);
-    until_sign_in_rows(&folders, 0).await;
-}
-
-/// A site that ends every session gets its day's sign-ins once, and the first start's,
-/// however often Bowerbird restarts. Not on the paused clock: idle on the stand-in's socket,
-/// it fires the HTTP timeouts.
-#[tokio::test]
-async fn a_restart_keeps_the_days_sign_ins() {
-    let (url, site) = stand_in().await;
-    site.lock().unwrap().ends_every_session = true;
-    let folders = Folders::new();
-    for _ in 0..3 {
-        let instance = Instance::start(&folders, &url, true);
-        for _ in 0..3 {
-            let refused = instance.feed().await.unwrap_err();
-            assert!(
-                [UNAUTHORIZED, SPENT].contains(&refused.message.as_str()),
-                "{refused}"
-            );
-        }
-    }
-    assert_eq!(
-        sign_ins(&site),
-        usize::try_from(SIGN_INS_PER_DAY).unwrap() + 1
-    );
-}
-
-const SPENT: &str = "signed out: today's 3 sign-ins are spent";
-
-/// The site ends the session while Bowerbird runs; the next poll signs in again.
-async fn ended_and_polled(instance: &Instance, site: &Shared) -> Result<FeedPage, OperationError> {
-    site.lock().unwrap().live.clear();
-    instance.feed().await
-}
-
-/// A start's sign-in uses none of the day's. Five starts, then the day's three.
-#[tokio::test]
-async fn a_starts_sign_in_is_free() {
-    let (url, site) = stand_in().await;
-    let folders = Folders::new();
-    for _ in 0..5 {
-        Instance::start(&folders, &url, true).poll().await;
-    }
-    let instance = Instance::start(&folders, &url, true);
-    instance.poll().await;
-    for _ in 0..SIGN_INS_PER_DAY {
-        ended_and_polled(&instance, &site).await.unwrap();
-    }
-    assert_eq!(
-        sign_ins(&site),
-        6 + usize::try_from(SIGN_INS_PER_DAY).unwrap()
-    );
-}
-
-/// Every sign-in after the start's counts. The Warning says the day's are spent, never
-/// why: the site did not end the start's session.
-#[tokio::test]
-async fn three_counted_sign_ins_hold() {
-    let (url, site) = stand_in().await;
-    let folders = Folders::new();
-    let instance = Instance::start(&folders, &url, true);
-    instance.poll().await;
-    for _ in 0..SIGN_INS_PER_DAY {
-        ended_and_polled(&instance, &site).await.unwrap();
-    }
-    let spent = ended_and_polled(&instance, &site).await.unwrap_err();
-    assert_eq!(spent.message, SPENT);
-    let before = sign_ins(&site);
-    let spent = instance.feed().await.unwrap_err();
-    assert_eq!(spent.message, SPENT);
-    let hint = spent.hint.unwrap_or_default();
-    assert!(
-        hint.contains("00:00 UTC") && !hint.contains("ended"),
-        "{hint}"
-    );
-    assert_eq!(sign_ins(&site), before, "a held tracker signed in");
-}
-
-/// A start after the day's are spent signs in nothing, not even its own sign-in.
-#[tokio::test]
-async fn a_hold_stands_across_a_start() {
-    let (url, site) = stand_in().await;
-    let folders = Folders::new();
-    let instance = Instance::start(&folders, &url, true);
-    instance.poll().await;
-    for _ in 0..=SIGN_INS_PER_DAY {
-        let _ = ended_and_polled(&instance, &site).await;
-    }
-    drop(instance);
-    let before = sign_ins(&site);
-
-    let restarted = Instance::start(&folders, &url, true);
-    restarted.feed().await.unwrap_err();
-    assert_eq!(sign_ins(&site), before);
-}
-
-/// One counted in the first run leaves two after a start.
-#[tokio::test]
-async fn the_count_survives_a_start() {
-    let (url, site) = stand_in().await;
-    let folders = Folders::new();
-    let first = Instance::start(&folders, &url, true);
-    first.poll().await;
-    ended_and_polled(&first, &site).await.unwrap();
-    drop(first);
-
-    let restarted = Instance::start(&folders, &url, true);
-    restarted.poll().await;
-    for _ in 1..SIGN_INS_PER_DAY {
-        ended_and_polled(&restarted, &site).await.unwrap();
-    }
-    let spent = ended_and_polled(&restarted, &site).await.unwrap_err();
-    assert_eq!(spent.message, SPENT);
+    until_sessions(&folders, &[]).await;
 }
 
 /// BEHAVIORS 3.8: the old Adapter's session is not the new one's.

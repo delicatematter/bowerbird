@@ -620,7 +620,6 @@ async fn title_searches_keep_a_trackers_hourly_cap() {
     let hourly = RateLimit {
         calls: Frequency::new(12, Span::hours(1)),
         at_once: 1,
-        daily: None,
     };
     lib.tracker
         .http

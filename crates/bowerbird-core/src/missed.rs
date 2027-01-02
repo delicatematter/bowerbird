@@ -90,7 +90,6 @@ text_enum! {
         Unanswered = "unanswered",
         /// Its Rate limit, or a pause the site asked for, holds the search back.
         RateLimited = "rate_limited",
-        QuotaSpent = "quota_spent",
         /// The site answered, and its Adapter could not read it.
         Unreadable = "unreadable",
         Failed = "failed",

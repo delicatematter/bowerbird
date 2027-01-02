@@ -71,8 +71,6 @@ A session works too, and so does any other token with `metrics`, until it ends. 
 | `bowerbird_tracker_failing` | `tracker` | Is it failing (signed out, turning down links, or its adapter out of step)? |
 | `bowerbird_tracker_gap_open` | `tracker` | May the last good poll of the feed have missed releases? |
 | `bowerbird_tracker_requests_total` | `tracker`; `purpose`: `search`, `feed`, `sign_in`, `torrent_file`; `outcome`: `ok`, `client_error`, `rate_limited`, `server_error`, `failed` | What is each tracker called for, and how does it answer the requests that went? One search can take several requests. `failed`: no answer at all. |
-| `bowerbird_tracker_quota_remaining` | `tracker` | How many calls are left today, for a tracker with a daily quota? |
-| `bowerbird_tracker_quota_limit` | `tracker` | How many calls a day does its daily quota allow? No series without one. |
 | `bowerbird_tracker_sign_in_held` | `tracker` | Does a sign-in hold stop it signing in? |
 | `bowerbird_rate_limit_paused` | `service`: a tracker, a metadata source, an import's source, or a relay address | Is the service paused (a 429, a 503 with Retry-After, or any 5xx from a metadata source or relay)? |
 | `bowerbird_rate_limit_resumes_timestamp_seconds` | `service`, as above | When does the pause end, in Unix seconds? No series while the service is not paused. |
@@ -82,7 +80,7 @@ A session works too, and so does any other token with `metrics`, until it ends. 
 | `bowerbird_tracker_searches_total` | `tracker` | How many job searches did each tracker answer or fail? A search its limits held back is not counted. |
 | `bowerbird_tracker_search_failures_total` | `tracker` | Which tracker fails its searches? Each job search that failed; an empty answer is no failure. |
 | `bowerbird_tracker_listings_dropped_total` | `tracker`, `reason` | Is an adapter out of step with its site? Listings the contract check dropped. |
-| `bowerbird_tracker_rate_limit_waits_total` | `tracker` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
+| `bowerbird_tracker_rate_limit_waits_total` | `tracker` | Are we queuing on, or paused by, a tracker? |
 | `bowerbird_metadata_requests_total` | `source`, `answer`: `network`, `cache`, `refused` | How often does each metadata source get asked, how often does the file cache answer instead, and how often does its rate limit refuse without asking? |
 | `bowerbird_metadata_rate_limit_waits_total` | `source`: `tmdb`, `tvdb`, `relay` | Are we queuing on, or paused by, a metadata source? |
 
@@ -117,8 +115,8 @@ The buckets for operation and HTTP durations: 5 ms, 10 ms, 25 ms, 50 ms, 100 ms,
 - alert: JobOld
   expr: max(bowerbird_jobs_oldest_age_seconds{stage!="search"}) > 7 * 86400
   for: 30m
-- alert: TrackerHeldOrNearDailyLimit
-  expr: bowerbird_tracker_sign_in_held == 1 or bowerbird_tracker_quota_remaining < 10
+- alert: TrackerHeld
+  expr: bowerbird_tracker_sign_in_held == 1
   for: 5m
 - alert: MediaPathFilling
   expr: bowerbird_media_path_free_bytes < 50e9
@@ -139,10 +137,4 @@ Uploaded against downloaded, per tracker, over a week:
 ```promql
 sum by (tracker) (increase(bowerbird_transferred_bytes_total{direction="up"}[7d]))
   / sum by (tracker) (increase(bowerbird_transferred_bytes_total{direction="down"}[7d]))
-```
-
-How much of each tracker's daily quota is used, in percent:
-
-```promql
-100 * (1 - bowerbird_tracker_quota_remaining / bowerbird_tracker_quota_limit)
 ```

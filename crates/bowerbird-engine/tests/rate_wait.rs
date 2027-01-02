@@ -1,6 +1,6 @@
 //! A search its Trackers' limits hold back waits in the queue and is made once they take one
-//! again: a pause the site asked for, no free turn soon, or a spent daily quota. It is
-//! no failure and raises no Warning, and a restart keeps it. The paused tokio clock is the
+//! again: a pause the site asked for, or no free turn soon. It is no
+//! failure and raises no Warning, and a restart keeps it. The paused tokio clock is the
 //! Tasks'.
 #![allow(
     clippy::unwrap_used,
@@ -22,21 +22,6 @@ use serde_json::{Value, json};
 
 const HOUR: i64 = 3600;
 const RELEASE: &str = "Dune.2021.1080p.WEB-DL.H.264-FLUX";
-
-#[derive(Clone, Copy, Debug)]
-enum Limit {
-    Pause,
-    Quota,
-}
-
-impl Limit {
-    fn why(self) -> &'static str {
-        match self {
-            Self::Pause => "rate_limited",
-            Self::Quota => "quota_spent",
-        }
-    }
-}
 
 struct Harness {
     rig: Rig,
@@ -84,13 +69,8 @@ impl Harness {
         self.engine.requeue_cut_short_tasks().await;
     }
 
-    fn hold(&self, limit: Limit, tracker: usize, until: Option<i64>) {
-        let tracker = &self.trackers[tracker];
-        let held = match limit {
-            Limit::Pause => &tracker.paused_until,
-            Limit::Quota => &tracker.quota_spent_until,
-        };
-        *held.lock().unwrap() = until;
+    fn hold(&self, tracker: usize, until: Option<i64>) {
+        *self.trackers[tracker].paused_until.lock().unwrap() = until;
     }
 
     async fn film(&self, name: &str) -> Want {
@@ -159,43 +139,41 @@ fn dune(tracker: &str) -> Release {
     release_from(tracker, RELEASE)
 }
 
-/// Five queued searches, their one Tracker paused or out of its quota: every Task stays
+/// Five queued searches, their one Tracker paused: every Task stays
 /// queued with why and until when, no Job starts, and a restart keeps them. Once the Tracker
 /// takes a search again, each Title is searched once.
 #[tokio::test(start_paused = true)]
 async fn the_queue_waits_for_a_held_tracker_and_goes_on() {
-    for limit in [Limit::Pause, Limit::Quota] {
-        let mut h = Harness::new(1);
-        let mut films = Vec::new();
-        for n in 0..5 {
-            films.push(h.film(&format!("Film {n}")).await);
-        }
-        // The worker's look at start finds nothing held: the Tasks meet it as they run.
-        h.work(10).await;
-        let until = now() + 2 * HOUR;
-        h.hold(limit, 0, Some(until));
-        let titles: Vec<_> = films.iter().map(|want| want.title.id.clone()).collect();
-        assert_eq!(h.engine.queue_searches(titles, OWN).await.unwrap(), 5);
-        h.work(60).await;
-        h.restart().await;
-        h.work(60).await;
-
-        let waits = json!({"why": limit.why(), "until": date::timestamp(until)});
-        for task in h.tasks().await {
-            assert_eq!((&task["state"], &task["waits"]), (&json!("queued"), &waits));
-        }
-        assert_eq!(h.jobs_made().await, 0, "{limit:?}: no job");
-        let want = h.want(&films[0]).await;
-        assert_eq!(want["not_searched"], limit.why());
-        assert_eq!(want["search_at"], date::timestamp(until));
-        h.no_failure().await;
-
-        h.hold(limit, 0, None);
-        h.work(60).await;
-        assert_eq!(h.states().await, vec!["done"; 5], "{limit:?}");
-        assert_eq!(h.trackers[0].searches(), 5, "{limit:?}: each once");
-        h.no_failure().await;
+    let mut h = Harness::new(1);
+    let mut films = Vec::new();
+    for n in 0..5 {
+        films.push(h.film(&format!("Film {n}")).await);
     }
+    // The worker's look at start finds nothing held: the Tasks meet it as they run.
+    h.work(10).await;
+    let until = now() + 2 * HOUR;
+    h.hold(0, Some(until));
+    let titles: Vec<_> = films.iter().map(|want| want.title.id.clone()).collect();
+    assert_eq!(h.engine.queue_searches(titles, OWN).await.unwrap(), 5);
+    h.work(60).await;
+    h.restart().await;
+    h.work(60).await;
+
+    let waits = json!({"why": "rate_limited", "until": date::timestamp(until)});
+    for task in h.tasks().await {
+        assert_eq!((&task["state"], &task["waits"]), (&json!("queued"), &waits));
+    }
+    assert_eq!(h.jobs_made().await, 0, "no job");
+    let want = h.want(&films[0]).await;
+    assert_eq!(want["not_searched"], "rate_limited");
+    assert_eq!(want["search_at"], date::timestamp(until));
+    h.no_failure().await;
+
+    h.hold(0, None);
+    h.work(60).await;
+    assert_eq!(h.states().await, vec!["done"; 5]);
+    assert_eq!(h.trackers[0].searches(), 5, "each once");
+    h.no_failure().await;
 }
 
 /// A Job already started when the Tracker asked for a pause: it ends canceled, no search and
@@ -206,7 +184,7 @@ async fn a_job_that_meets_a_pause_is_searched_again_after_it() {
     let want = h.film("Dune").await;
     let jobs = h.engine.search(want.id.clone()).await.unwrap();
     let until = now() + HOUR;
-    h.hold(Limit::Pause, 0, Some(until));
+    h.hold(0, Some(until));
     h.engine.tick().await.unwrap();
 
     let (job, steps) = h.job(&h.engine, &jobs[0]).await;
@@ -229,7 +207,7 @@ async fn a_job_that_meets_a_pause_is_searched_again_after_it() {
     );
     h.no_failure().await;
 
-    h.hold(Limit::Pause, 0, None);
+    h.hold(0, None);
     h.work(120).await;
     assert_eq!(h.states().await, ["done"]);
     assert_eq!(h.trackers[0].searches(), 1);
@@ -248,13 +226,13 @@ async fn a_staggered_search_held_back_waits_and_asks_only_its_tracker() {
     });
     parts.await.unwrap();
     h.engine.follow(now()).await;
-    h.hold(Limit::Pause, 0, Some(now() + HOUR));
+    h.hold(0, Some(now() + HOUR));
     h.work(60).await;
     h.restart().await;
     h.work(60).await;
     assert_eq!(h.states().await, ["queued"]);
 
-    h.hold(Limit::Pause, 0, None);
+    h.hold(0, None);
     h.work(120).await;
     assert_eq!(h.states().await, ["done"]);
     let asked: Vec<usize> = h.trackers.iter().map(|t| t.searches()).collect();
@@ -269,7 +247,7 @@ async fn a_search_with_one_tracker_held_asks_only_that_one_later() {
     for finds in [false, true] {
         let mut h = Harness::new(2);
         let want = h.film("Dune").await;
-        h.hold(Limit::Pause, 1, Some(now() + HOUR));
+        h.hold(1, Some(now() + HOUR));
         let jobs = h.engine.search(want.id.clone()).await.unwrap();
         h.engine.tick().await.unwrap();
         let (job, steps) = h.job(&h.engine, &jobs[0]).await;
@@ -286,7 +264,7 @@ async fn a_search_with_one_tracker_held_asks_only_that_one_later() {
         if finds {
             *h.trackers[1].found.lock().unwrap() = vec![dune("tracker-1")];
         }
-        h.hold(Limit::Pause, 1, None);
+        h.hold(1, None);
         h.work(120).await;
         assert_eq!(h.states().await, ["done"]);
         let asked: Vec<usize> = h.trackers.iter().map(|t| t.searches()).collect();
@@ -312,13 +290,13 @@ async fn a_late_answer_joins_the_job_that_downloads() {
     *h.trackers[0].found.lock().unwrap() = vec![dune("tracker-0")];
     let late = release_from("tracker-1", "Dune.2021.2160p.WEB-DL.H.265-NTb");
     *h.trackers[1].found.lock().unwrap() = vec![late.clone()];
-    h.hold(Limit::Quota, 1, Some(now() + HOUR));
+    h.hold(1, Some(now() + HOUR));
     h.engine.search(want.id.clone()).await.unwrap();
     h.work(60).await;
     assert!(h.downloads().await);
     assert_eq!(h.states().await, ["queued"]);
 
-    h.hold(Limit::Quota, 1, None);
+    h.hold(1, None);
     h.work(120).await;
     assert_eq!(
         (h.states().await, h.jobs_made().await),
@@ -343,7 +321,7 @@ async fn a_late_answer_joins_the_job_that_downloads() {
 async fn a_persons_search_waits_for_a_held_tracker() {
     let h = Harness::new(1);
     let want = h.film("Dune").await;
-    h.hold(Limit::Pause, 0, Some(now() + HOUR));
+    h.hold(0, Some(now() + HOUR));
     for _ in 0..2 {
         let asked = h
             .call("title_search", json!({"title_id": want.title.id}))
@@ -356,7 +334,7 @@ async fn a_persons_search_waits_for_a_held_tracker() {
         (h.states().await, h.jobs_made().await),
         (vec!["queued".into()], 0)
     );
-    h.hold(Limit::Pause, 0, None);
+    h.hold(0, None);
     h.work(120).await;
     assert_eq!(
         (h.states().await, h.jobs_made().await),
@@ -371,7 +349,7 @@ async fn a_persons_search_waits_for_a_held_tracker() {
 async fn a_search_made_meanwhile_answers_for_the_waiting_one() {
     let h = Harness::new(1);
     let want = h.film("Dune").await;
-    h.hold(Limit::Quota, 0, Some(now() + HOUR));
+    h.hold(0, Some(now() + HOUR));
     h.call("title_search", json!({"title_id": want.title.id}))
         .await;
     // The store's clock is the real one, which does not move here.
@@ -385,7 +363,7 @@ async fn a_search_made_meanwhile_answers_for_the_waiting_one() {
         })
         .await
         .unwrap();
-    h.hold(Limit::Quota, 0, None);
+    h.hold(0, None);
     h.engine.pace_at(now()).await;
     h.engine.tick().await.unwrap();
     assert_eq!(h.trackers[0].searches(), 1, "the schedule's");

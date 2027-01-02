@@ -52,7 +52,8 @@ export function valueRefusal(field: Field, value: unknown): string | undefined {
   if (fits) return undefined;
   // The field holds a bare number, so the served words, which show the stored form, would mislead.
   if (field.shape === "size" && field.minimum) return "A number, more than 0";
-  return ["size", "rate", "size_per", "frequency"].includes(field.shape) ? A_NUMBER : field.expects;
+  if (field.shape === "frequency") return "A whole number";
+  return ["size", "rate", "size_per"].includes(field.shape) ? A_NUMBER : field.expects;
 }
 
 export type Refusal = { field: string; message: string };

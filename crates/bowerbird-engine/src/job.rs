@@ -723,8 +723,6 @@ pub enum StepDetail {
     NotPlaced { error: String },
     /// On a [`JobStep::CrossSeed`]: the other tracker.
     CrossSeeded { tracker_id: TrackerId },
-    /// On a [`JobStep::Quota`]: when the first of its trackers' spent quotas resets, RFC 3339, UTC.
-    QuotaSpent { resets_at: String },
     /// On a [`JobStep::RateLimit`]: when the first of its trackers takes a search again, RFC 3339, UTC.
     RateLimited { until: String },
 }
@@ -2132,11 +2130,7 @@ pub(crate) fn answered_at_last(
     title_id: &TitleId,
     parts: &[PartId],
 ) -> Result<(), StoreError> {
-    let waits = [
-        SearchFailure::Unanswered,
-        SearchFailure::RateLimited,
-        SearchFailure::QuotaSpent,
-    ];
+    let waits = [SearchFailure::Unanswered, SearchFailure::RateLimited];
     let failed = (steps(connection, job_id)?.iter())
         .filter_map(|step| match &step.detail {
             Some(StepDetail::Searched { failed, .. }) => *failed,

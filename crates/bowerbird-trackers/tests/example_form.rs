@@ -89,9 +89,8 @@ async fn search(url: &str, calls: usize) -> Vec<OperationError> {
     errors
 }
 
-/// The site never answered, so nothing holds: each search posts again.
 #[tokio::test]
-async fn a_post_the_connection_drops_on_is_posted_again_at_the_next_search() {
+async fn a_post_the_connection_drops_on_is_not_posted_again_at_the_next_search() {
     let asked: Arc<Mutex<Vec<(Method, String)>>> = Arc::default();
     let site = Arc::clone(&asked);
     let app = Router::new().fallback(move |method: Method, uri: Uri| async move {
@@ -101,16 +100,15 @@ async fn a_post_the_connection_drops_on_is_posted_again_at_the_next_search() {
     search(&common::serve(app).await, 2).await;
     assert_eq!(
         *asked.lock().unwrap(),
-        vec![(Method::POST, "/login.php".to_owned()); 2]
+        [(Method::POST, "/login.php".to_owned())]
     );
 }
 
 #[tokio::test]
-async fn a_post_that_never_connects_is_given_back() {
+async fn a_post_that_never_connects_says_why_at_each_search() {
     let address = bowerbird_http::testing::REFUSING;
     let url = format!("http://{address}/");
-    // One more than the day's sign-ins, each tried: none counted, none held.
-    let errors = search(&url, bowerbird_trackers::SIGN_INS_PER_DAY as usize + 1).await;
+    let errors = search(&url, 2).await;
     for error in &errors {
         let hint = error.hint.as_deref().unwrap_or_default();
         assert!(hint.contains("nothing listens"), "{errors:?}");

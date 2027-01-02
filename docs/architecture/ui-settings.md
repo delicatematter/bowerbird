@@ -181,7 +181,7 @@ Nothing on a Settings page is written until Save, with two exceptions. A confirm
 ### A tracker is tested only on a click
 **Chose:** Connect on a tracker's page reads the tracker's first feed page with the values on the page (`tracker_test` with `feed: true`, and the unsaved `tracker` and `secrets`). It saves nothing. On the add page it stands at the bottom, before Add tracker, because it tests what the whole form holds. Its mark says a state a call found, from the page's opening; the rest, such as Off, is a word. Connect is disabled while Bowerbird does not call the tracker and no edit may change that.
 **Over:** testing as the page opens; a result word beside the state word.
-**Because:** it is a real call to someone's site. It uses the quota and can sign in. A result word only repeated the state.
+**Because:** it is a real call to someone's site. It takes a turn and can sign in. A result word only repeated the state.
 **Revisit if:** `tracker_list` stops showing how the last call went.
 
 ### A seeding condition is turned on with a Switch

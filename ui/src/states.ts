@@ -50,7 +50,6 @@ export const STATES: Record<State, Said> = {
   /** One the relay answered. */
   received: { word: "Received" },
   skipped: { word: "Not wanted", tone: "off" },
-  quota_spent: { word: "Quota spent" },
   rate_limited: { word: "Waiting" },
   /** No tracker answers; the search waits for one. */
   unanswered: { word: "Waiting" },

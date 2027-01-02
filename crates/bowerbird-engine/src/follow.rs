@@ -4,21 +4,18 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use bowerbird_config::Live;
 use bowerbird_core::date;
 use bowerbird_core::id::{JobId, PartId, ProfileId, ReleaseId, TitleId, TrackerId};
-use bowerbird_core::plugin::{Dropped, FeedPace, FeedPaces, TrackerProtocol};
+use bowerbird_core::plugin::{Dropped, TrackerProtocol};
 use bowerbird_core::reading::Orders;
-use bowerbird_core::schedule::ScheduleName;
+use bowerbird_core::store::StoreError;
 use bowerbird_core::store::feed_reject::{self, FeedReject};
-use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     Announced, Kind, Nudge, OperationError, ParsedRelease, Part, Release, Scope, Title,
 };
 use bowerbird_profiles::{CompiledProfile, Rank, TrackerOrder};
 use bowerbird_titles::want::{self, Unplaceable};
-use futures::future::BoxFuture;
 
 use crate::decide::{self, Judged, Wanted};
 use crate::engine::{Engine, decide_inputs, feed_replaceable};
@@ -26,8 +23,6 @@ use crate::engine::{asked_to_wait, failing_cause, unanswered};
 use crate::feed::{self, Feed, Read, Worked};
 use crate::job::{self, JobRow, Ranking, RuledOut, StepOutcome};
 use crate::pacing::Asks;
-use crate::schedule_settings::ScheduleSettings;
-use crate::schedules;
 use crate::task;
 
 /// A Title with something a Release could bring: missing Parts, or files its Profile wants
@@ -118,10 +113,8 @@ pub struct Polls {
     pub feeds: u32,
     pub read: u32,
     pub failed: u32,
-    /// Refused for a spent daily quota or a pause the site asked for: neither read nor failed.
+    /// Refused for a pause the site asked for or the Tracker's pace: neither read nor failed.
     pub waiting: u32,
-    /// Unix seconds: the first quota's reset among the `waiting`.
-    pub quota_resets_at: Option<i64>,
 }
 
 /// How reading one Feed's pages ended.
@@ -129,8 +122,6 @@ enum Poll {
     Read(Box<Polled>),
     /// Recorded in the Feed's row.
     Failed,
-    /// Its daily quota is spent until then, Unix seconds.
-    QuotaSpent(i64),
     /// The site asked for a pause, or the Tracker's pace has no free turn soon.
     Paused,
 }
@@ -145,40 +136,6 @@ struct Polled {
     /// The Gap missed at least [`GAP_SEARCHED_FROM`].
     long_gap: bool,
     pages: u32,
-}
-
-/// Each Feed's pace: the `new_releases` Schedule, and the last poll's pages from the Store.
-pub struct StoredFeedPaces {
-    store: Store,
-    schedules: Live<ScheduleSettings>,
-}
-
-impl StoredFeedPaces {
-    pub fn new(store: Store, schedules: Live<ScheduleSettings>) -> Self {
-        Self { store, schedules }
-    }
-}
-
-impl FeedPaces for StoredFeedPaces {
-    fn of<'a>(&'a self, tracker: &'a TrackerId) -> BoxFuture<'a, Option<FeedPace>> {
-        let id = tracker.clone();
-        Box::pin(async move {
-            let (on, every) = schedules::timing(&self.schedules.get(), ScheduleName::NewReleases);
-            if !on {
-                return None;
-            }
-            let pace = (self.store)
-                .read(move |c| {
-                    let pages = feed::get(c, &id)?.row.pages.max(1);
-                    Ok(Some(FeedPace { every, pages }))
-                })
-                .await;
-            pace.unwrap_or_else(|error| {
-                tracing::error!(tracker_id = %tracker, %error, "reading a feed's pace");
-                None
-            })
-        })
-    }
 }
 
 impl Engine {
@@ -200,11 +157,6 @@ impl Engine {
             match poll {
                 Ok(Poll::Read(feed)) => polled.push(*feed),
                 Ok(Poll::Failed) => polls.failed += 1,
-                Ok(Poll::QuotaSpent(at)) => {
-                    polls.waiting += 1;
-                    let first = polls.quota_resets_at.map_or(at, |first| first.min(at));
-                    polls.quota_resets_at = Some(first);
-                }
                 Ok(Poll::Paused) => polls.waiting += 1,
                 Err(error) => {
                     polls.failed += 1;
@@ -300,33 +252,19 @@ impl Engine {
         }
         row.polled_at = Some(now);
         row.dropped = dropped;
-        row.quota_resets_at = None;
         row.waits_until = None;
         if let Some(error) = failed {
-            // Told from a site's own refusal by its wait: a 5xx on the day's last call has none.
-            if let Some(left) = asked_to_wait(&error) {
-                row.quota_resets_at = tracker.quota_resets_at().await;
-                if row.quota_resets_at.is_none() {
-                    row.waits_until = Some(date::now_seconds().saturating_add(left));
-                }
-            }
-            let ended = match (row.quota_resets_at, row.waits_until) {
-                (Some(at), _) => {
-                    tracing::debug!(tracker_id = %id, error = %error.message, "a feed waits");
-                    row.error = None;
-                    Poll::QuotaSpent(at)
-                }
-                (None, Some(_)) => {
-                    tracing::debug!(tracker_id = %id, error = %error.message, "a feed waits");
-                    self.tracker_refused(id, &error.message, now).await;
-                    row.error = None;
-                    Poll::Paused
-                }
-                (None, None) => {
-                    self.poll_failed(id, &error, now).await;
-                    row.error = Some(error.message);
-                    Poll::Failed
-                }
+            // Told from a site's own refusal by its wait.
+            let ended = if let Some(left) = asked_to_wait(&error) {
+                tracing::debug!(tracker_id = %id, error = %error.message, "a feed waits");
+                self.tracker_refused(id, &error.message, now).await;
+                row.waits_until = Some(date::now_seconds().saturating_add(left));
+                row.error = None;
+                Poll::Paused
+            } else {
+                self.poll_failed(id, &error, now).await;
+                row.error = Some(error.message);
+                Poll::Failed
             };
             row.seen = 0;
             row.matched = 0;
@@ -1016,7 +954,6 @@ impl Engine {
                 has_feed,
                 polled_at: row.polled_at.map(date::timestamp),
                 error: row.error,
-                quota_resets_at: row.quota_resets_at.map(date::timestamp),
                 waits_until: row.waits_until.map(date::timestamp),
                 failing: stored.and_then(|stored| stored.failing.clone()),
                 unanswered_since: stored

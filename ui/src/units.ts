@@ -171,7 +171,7 @@ export const GB = sizeUnit("GB");
 export const GB_PER_HOUR = sizeUnit("GB", true);
 export const PERCENT: Unit = { word: "%", number: percentValue, stored: (number) => `${digits(number)}%` };
 
-/** A Frequency counted per `letter`: `40/10s` on a per-minute key reads 240. A part of a call widens the period: 0.5 is `5/10m`. */
+/** A Frequency counted per `letter`: `40/10s` on a per-minute key reads 240. A part of a call stays as typed, so the field refuses it. */
 export function frequencyUnit(letter: string): Unit {
   const size = SPAN_PARTS.find(([l]) => l === letter)?.[1] ?? 60;
   return {
@@ -183,12 +183,7 @@ export function frequencyUnit(letter: string): Unit {
       const per = match && spanSeconds(/^[wdhms]$/.test(match[2]) ? `1${match[2]}` : match[2]);
       return match && per ? (Number(match[1]) * size) / per : null;
     },
-    stored: (number) => {
-      let scale = 1;
-      while (!Number.isInteger(Number((number * scale).toFixed(6))) && scale < 1e6) scale *= 10;
-      const count = Math.round(number * scale);
-      return scale === 1 ? `${count}/${letter}` : `${count}/${scale}${letter}`;
-    },
+    stored: (number) => (Number.isInteger(number) ? `${number}/${letter}` : String(number)),
   };
 }
 
@@ -202,7 +197,8 @@ export function frequencyWords(frequency: string): string {
   return unitWords(frequency, frequencyUnit(frequencyLetter(frequency) ?? "m"));
 }
 
-const FREQUENCIES: Menu = { keys: TIME_MENU, unit: frequencyUnit, of: frequencyLetter };
+/** A rate limit counts by the hour or by the minute. */
+const FREQUENCIES: Menu = { keys: ["h", "m"], unit: frequencyUnit, of: (stored) => /\/1?([hm])$/.exec(stored)?.[1] ?? null };
 
 /**
  * A Field's unit while it is empty: the unit of its default value, else of its served example. Undefined for a field
@@ -223,7 +219,6 @@ export function unitOf(field: Field): Unit | undefined {
       return PERCENT;
     case "frequency":
       // The server takes these in one period alone.
-      if (field.key.endsWith(".daily")) return { ...frequencyUnit("d"), menu: undefined };
       if (field.key === "auth.password.tries") return { ...frequencyUnit("m"), menu: undefined };
       if (field.key === "auth.password.hourly_tries") return { ...frequencyUnit("h"), menu: undefined };
       return frequencyUnit((given && frequencyLetter(given)) || "m");

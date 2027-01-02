@@ -1,0 +1,6 @@
+version: 1
+lists:
+  mine:
+    kind: address
+    profile: mine
+    url: https://lists.example/mine.json

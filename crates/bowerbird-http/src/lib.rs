@@ -25,10 +25,7 @@ pub use http_client::{
 pub use key_scan::{KeyRun, key_runs};
 pub use metadata_client::{FeedbackError, MetadataClient, SourceKey};
 pub use off_hosts::link_may_leave;
-pub use rate_limiter::{
-    CallPurpose, Clock, Quota, RateLimit, RateLimitError, RateLimitKey, RateLimitState,
-    RateLimitStore,
-};
+pub use rate_limiter::{CallPurpose, Clock, RateLimit, RateLimitError, RateLimitKey};
 pub use redact::{REDACTED, redact, redact_error, redact_header, redact_names};
 pub use relay::{
     INSTALL_HEADER, InstallId, RELAY_RATE_LIMIT, RelayAddress, RelayCredits, ServedUpstream,

@@ -11,10 +11,12 @@ axum.workspace = true
 bowerbird-core.workspace = true
 futures.workspace = true
 getrandom.workspace = true
+hyper.workspace = true
 jiff.workspace = true
 metrics.workspace = true
 regex.workspace = true
 reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
+rustls.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde_json.workspace = true

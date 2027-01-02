@@ -280,7 +280,7 @@ impl Run {
         }
     }
 
-    /// Bowerbird again over the same Secrets and Store, its Site sessions forgotten.
+    /// Bowerbird again over the same Secrets and Store.
     fn restart(&mut self) {
         let (trackers, secrets) = common::open(
             "example-token",
@@ -332,6 +332,12 @@ impl Run {
             caller: Caller::User(bowerbird_core::id::UserId::generate()),
         };
         registry.call(context, name, input).await
+    }
+
+    /// A person's Test of the Tracker, which waits for no failed sign-in's next try.
+    async fn test(&self) {
+        let input = json!({"tracker_id": "site", "query": mecanajje()});
+        self.call("tracker_test", input).await.unwrap();
     }
 
     async fn hold(&self) -> Value {
@@ -428,7 +434,7 @@ async fn a_post_sent_back_to_the_form_is_held_and_never_posted_again() {
     let asked = run.asked();
     assert_eq!(asked.len(), 2, "one GET and one POST: {asked:?}");
     assert_eq!(asked[1].form, the_post());
-    assert_eq!(run.hold().await["why"], "refused");
+    assert!(run.hold().await.is_object());
 }
 
 fn step(method: Method, path: &str) -> (Method, String) {
@@ -438,7 +444,7 @@ fn step(method: Method, path: &str) -> (Method, String) {
 /// No answer is no refusal: the site may have seen the password, but a hold only a person
 /// clears would stop every search over a dropped connection.
 #[tokio::test]
-async fn a_post_the_connection_drops_on_sets_no_hold_and_the_next_poll_signs_in() {
+async fn a_post_the_connection_drops_on_sets_no_hold_and_is_tried_again() {
     let run = Run::new(Mode::DropsPost).await;
     let dropped = run.tracker().feed_page(None).await.unwrap_err();
     assert!(dropped.unanswered(), "{dropped:?}");
@@ -446,6 +452,10 @@ async fn a_post_the_connection_drops_on_sets_no_hold_and_the_next_poll_signs_in(
     assert_eq!(run.hold().await, Value::Null);
 
     *run.mode.lock().unwrap() = Mode::SignsIn;
+    let waits = run.tracker().feed_page(None).await.unwrap_err();
+    assert_eq!(waits.message, dropped.message);
+    assert_eq!(run.posts(), 1, "not before its wait ends");
+    run.test().await;
     run.tracker().feed_page(None).await.unwrap();
     assert_eq!(run.posts(), 2);
 }
@@ -453,7 +463,7 @@ async fn a_post_the_connection_drops_on_sets_no_hold_and_the_next_poll_signs_in(
 /// A Tracker's proxy closes the connection under the sign-in, as one did when a deploy
 /// stopped it.
 #[tokio::test]
-async fn a_sign_in_cut_off_through_its_proxy_sets_no_hold_and_the_next_poll_signs_in() {
+async fn a_sign_in_cut_off_through_its_proxy_sets_no_hold_and_is_tried_again() {
     let run = Run::new(Mode::DropsPost).await;
     let site = run.url.trim_start_matches("http://").trim_end_matches('/');
     let proxy = StandInProxy::start(Some(site.parse().unwrap()))
@@ -467,18 +477,16 @@ async fn a_sign_in_cut_off_through_its_proxy_sets_no_hold_and_the_next_poll_sign
     assert_eq!(proxied.hold().await, Value::Null);
 
     *run.mode.lock().unwrap() = Mode::SignsIn;
+    proxied.test().await;
     proxied.tracker().feed_page(None).await.unwrap();
-    assert_eq!(run.posts(), 2, "signed in at the next poll");
+    assert_eq!(run.posts(), 2);
 }
 
-/// Seen at the first sign-in after a restart: the site sent its headers, then the connection
-/// closed without TLS close_notify while the body was read.
+/// The site sent its headers, then the connection closed without TLS close_notify while the
+/// body was read. A restart ends the wait too.
 #[tokio::test]
-async fn a_sign_in_after_a_restart_cut_mid_body_sets_no_hold_and_the_next_poll_signs_in() {
-    let mut run = Run::new(Mode::SignsIn).await;
-    run.tracker().feed_page(None).await.unwrap();
-    run.restart();
-    *run.mode.lock().unwrap() = Mode::CutsLandingBody;
+async fn a_sign_in_cut_mid_body_sets_no_hold_and_a_restart_tries_it_again() {
+    let mut run = Run::new(Mode::CutsLandingBody).await;
     let cut = run.tracker().feed_page(None).await.unwrap_err();
     let host = run.url.trim_start_matches("http://").trim_end_matches('/');
     assert_eq!(cut.message, format!("connection_closed · {host}"));
@@ -487,8 +495,9 @@ async fn a_sign_in_after_a_restart_cut_mid_body_sets_no_hold_and_the_next_poll_s
     assert_eq!(run.hold().await, Value::Null);
 
     *run.mode.lock().unwrap() = Mode::SignsIn;
+    run.restart();
     run.tracker().feed_page(None).await.unwrap();
-    assert_eq!(run.posts(), 3, "signed in at the next poll");
+    assert_eq!(run.posts(), 2);
 }
 
 /// A redirect's status and cookies decide the sign-in: its body is never read.
@@ -525,7 +534,7 @@ async fn a_sign_in_cut_off_by_our_own_stop_records_nothing() {
 }
 
 #[tokio::test]
-async fn an_unreadable_landing_page_is_spent_and_never_posted_again() {
+async fn an_unreadable_landing_page_is_no_hold_and_waits() {
     let run = Run::new(Mode::UnreadableLanding).await;
     let (errors, steps) = run.fail(2).await;
     assert_eq!(
@@ -538,20 +547,15 @@ async fn an_unreadable_landing_page_is_spent_and_never_posted_again() {
         ],
         "{errors:?}"
     );
-    assert_eq!(run.hold().await["why"], "unexpected", "the site answered");
+    assert_eq!(run.hold().await, Value::Null);
 }
 
 #[tokio::test]
-async fn a_form_the_connection_drops_on_is_given_back_and_tried_again() {
+async fn a_form_the_connection_drops_on_waits_for_its_next_try() {
     let run = Run::new(Mode::DropsForm).await;
-    // One more than the day's sign-ins: none of them counted.
-    let calls = bowerbird_trackers::SIGN_INS_PER_DAY as usize + 1;
-    let (errors, steps) = run.fail(calls).await;
-    assert_eq!(
-        steps,
-        vec![step(Method::GET, "/login.php"); calls],
-        "{errors:?}"
-    );
+    let (errors, steps) = run.fail(3).await;
+    assert_eq!(steps, [step(Method::GET, "/login.php")], "{errors:?}");
+    assert_eq!(errors[2], errors[0]);
 }
 
 #[tokio::test]
@@ -576,7 +580,6 @@ async fn a_captcha_answering_the_post_is_held_and_never_posted_again() {
     );
     assert_eq!(errors, ["signed out: the site asks for a CAPTCHA"]);
     let hold = run.hold().await;
-    assert_eq!(hold["why"], "refused");
     assert_eq!(hold["message"], errors[0]);
 
     for _ in 0..2 {
@@ -602,7 +605,7 @@ async fn a_sign_in_that_sets_no_pass_cookie_is_held_and_never_posted_again() {
     );
     assert_eq!(errors[0], "signed out: the site set no pass cookie");
     assert_eq!(errors[1], errors[0]);
-    assert_eq!(run.hold().await["why"], "refused");
+    assert!(run.hold().await.is_object());
 }
 
 fn mecanajje() -> SearchQuery {
@@ -617,14 +620,10 @@ async fn a_hold_outlasts_a_restart_and_once_cleared_the_next_search_posts_once()
     let mut run = Run::new(Mode::CaptchaAfterPost).await;
     run.fail(1).await;
     assert_eq!(run.posts(), 1);
-    assert_eq!(run.hold().await["why"], "refused");
+    assert!(run.hold().await.is_object());
 
     run.restart();
-    assert_eq!(
-        run.hold().await["why"],
-        "refused",
-        "read back after a restart"
-    );
+    assert!(run.hold().await.is_object(), "read back after a restart");
     let held = run.tracker().feed_page(None).await.unwrap_err();
     assert!(held.message.contains("CAPTCHA"), "{held:?}");
     assert_eq!(run.posts(), 1, "the restart posted nothing");
@@ -633,7 +632,7 @@ async fn a_hold_outlasts_a_restart_and_once_cleared_the_next_search_posts_once()
     let cleared = run
         .call("sign_in_hold_clear", json!({"tracker_id": "site"}))
         .await;
-    assert_eq!(cleared.unwrap()["why"], "refused");
+    assert!(cleared.unwrap()["message"].is_string());
     assert_eq!(run.hold().await, Value::Null);
     assert_eq!(run.posts(), 1, "clearing signs in nothing");
     for _ in 0..2 {
@@ -652,7 +651,7 @@ async fn a_changed_secret_releases_a_hold_with_one_post_restarted_or_not() {
     let mut run = Run::new(Mode::SendsBack).await;
     run.fail(1).await;
     assert_eq!(run.posts(), 1);
-    assert_eq!(run.hold().await["why"], "refused");
+    assert!(run.hold().await.is_object());
 
     let password = |value: &str| {
         (
@@ -670,7 +669,7 @@ async fn a_changed_secret_releases_a_hold_with_one_post_restarted_or_not() {
     run.secrets.set(name, value).await.unwrap();
     run.fail(2).await;
     assert_eq!(run.posts(), 3, "the new password posted once, then held");
-    assert_eq!(run.hold().await["why"], "refused");
+    assert!(run.hold().await.is_object());
 }
 
 #[tokio::test]

@@ -1,0 +1,39 @@
+version: 1
+edited_at: 2027-01-01T12:00:00Z
+automations:
+  mine:
+    actions:
+      cleanup_mark: true
+      tag_add:
+      - family
+      tag_add_facts:
+      - studio
+      tag_remove:
+      - animation
+      webhook_send: true
+    conditions:
+    - fact: genre
+      test: is
+      values:
+      - Family
+    - fact: year
+      test: from
+      values:
+      - "1950"
+    description: Tags family films
+    enabled: true
+    match: any
+    name: Mine
+    priority: 7
+    triggers:
+    - title.enumerated
+    - season.enumerated
+    webhook:
+      headers:
+        X-Key: automation.mine.webhook.headers.x-key
+      url: https://receiver.example/hook
+  mine-in-code:
+    code: fn run(event) { [tag_add("seen")] }
+    name: Mine in code
+    triggers:
+    - title.placed

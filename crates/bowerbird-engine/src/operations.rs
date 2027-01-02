@@ -1003,7 +1003,7 @@ impl Operation for TitleListReleases {
     const NAME: &'static str = "title_list_releases";
     const DESCRIPTION: &'static str = "Choose: search every tracker once for a film, or a show's \
         season or episode, and list each release found, best first, the one Best would take \
-        marked `best`. Uses tracker quota. Starts nothing. A row the profile or a rule rules out \
+        marked `best`. Starts nothing. A row the profile or a rule rules out \
         says why and can still be picked; `pickable` is false only for other episodes, a release \
         refused before for a fault, a shared file, or to an agent another film or show and extras. Give title_id, or for one \
         not added yet kind, ids and profile_id. `held` marks the release a held file came from. \
@@ -1037,7 +1037,7 @@ impl Operation for ReleaseRank {
     const DESCRIPTION: &'static str = "Rank a title's last stored search as `decide` would, \
         under `engine` settings, tracker numbers and profiles to try; `saved_best` is what the \
         saved ones take. Writes no setting. Without `search` it asks no tracker; with it, \
-        it uses tracker quota.";
+        it asks each one once.";
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = crate::release_rank::ReleaseRankInput;

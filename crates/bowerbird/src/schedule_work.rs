@@ -381,7 +381,6 @@ fn polled(polls: Polls) -> Result<Outcome, String> {
         read,
         failed,
         waiting,
-        quota_resets_at,
     } = polls;
     if feeds == 0 {
         return Ok(Outcome::idle(Idle::NoFeed));
@@ -406,7 +405,6 @@ fn polled(polls: Polls) -> Result<Outcome, String> {
         // A match starts a Job, which logs its own Events.
         nothing: failed == 0,
         idle: None,
-        quota_resets_at,
         waits_until: None,
     })
 }
@@ -430,7 +428,7 @@ mod tests {
 
     use crate::testing::call_on as call;
 
-    /// A Feed waiting for its quota is no failure, alone or beside others.
+    /// A Feed that waits is no failure, alone or beside others.
     #[test]
     fn a_feed_poll_fails_only_for_a_feed_that_failed() {
         let polled = |read, failed, waiting| {
@@ -439,19 +437,15 @@ mod tests {
                 read,
                 failed,
                 waiting,
-                quota_resets_at: (waiting > 0).then_some(1_000),
             })
-            .map(|run| (run.said, run.nothing, run.quota_resets_at))
+            .map(|run| (run.said, run.nothing))
         };
-        let ran = |said: &str, nothing, at| Ok((said.to_owned(), nothing, at));
-        assert_eq!(polled(0, 0, 3), ran("3 feeds waiting", true, Some(1_000)));
-        assert_eq!(
-            polled(1, 0, 2),
-            ran("1 feed read, 2 waiting", true, Some(1_000))
-        );
+        let ran = |said: &str, nothing| Ok((said.to_owned(), nothing));
+        assert_eq!(polled(0, 0, 3), ran("3 feeds waiting", true));
+        assert_eq!(polled(1, 0, 2), ran("1 feed read, 2 waiting", true));
         assert_eq!(
             polled(2, 1, 1),
-            ran("2 feeds read, 1 failed, 1 waiting", false, Some(1_000))
+            ran("2 feeds read, 1 failed, 1 waiting", false)
         );
         assert_eq!(polled(0, 1, 2), Err("1 feed failed, 2 waiting".to_owned()));
         assert_eq!(polled(0, 3, 0), Err("3 feeds failed".to_owned()));

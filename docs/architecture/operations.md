@@ -116,7 +116,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 
 **Over:** `readOnlyHint` alone; the class in each description.
 **Because:** without `destructiveHint` a client must take every write as destructive, so `warning_dismiss` reads as dangerous as `title_delete`. A description has no room for it.
-**Revisit if:** the MCP specification gains a hint that says a call costs quota or starts work.
+**Revisit if:** the MCP specification gains a hint that says a call calls a tracker or starts work.
 
 ### An agent starts no change of many files
 **Chose:** `task_add` and `settings_save` refuse an agent's `search: true`, and `library_search` refuses its `apply`. An agent may start the library search, which downloads nothing.

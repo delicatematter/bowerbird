@@ -138,7 +138,6 @@ const run = (outcome: string, more?: Partial<ScheduleRun>): ScheduleRun => ({
   failed: false,
   finished_at: AGO,
   outcome,
-  quota_resets_at: null,
   started_at: AGO,
   ...more,
 });

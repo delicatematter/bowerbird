@@ -12,7 +12,7 @@ use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use crate::Span;
 use crate::size::written;
 
-/// Equal only as written: `60/h` is not `1/m`, as a daily quota is not an hourly one.
+/// Equal only as written: `60/h` is not `1/m`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Frequency {
     count: u32,

@@ -1,0 +1,11 @@
+version: 1
+automations:
+    daily:
+        triggers:
+            - title.identified
+        name: 'Daily'
+        actions: {tag_add: [daily]}
+        conditions: [{values: [talk_show], test: is, fact: show_type}]
+        match: all
+        # enabled: false
+        enabled: true

@@ -35,6 +35,6 @@ pub use placer::{
 pub use processor::{Processed, Processor, UnpackLimits, Unread};
 pub use rule::{Candidate, Decision, NameChecks, Verdict};
 pub use tracker_protocol::{
-    DropReason, Dropped, FailingCause, FeedPace, FeedPaces, FeedPage, FetchedLink, PageToken,
-    SearchQuery, TorrentFile, TrackerProtocol,
+    DropReason, Dropped, FailingCause, FeedPage, FetchedLink, PageToken, SearchQuery, TorrentFile,
+    TrackerProtocol,
 };

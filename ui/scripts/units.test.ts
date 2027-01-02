@@ -46,14 +46,13 @@ test("a duration, a size and a rate show in the key's unit and store a value the
   const calls = roundTrip(field("rate_limit.calls", "frequency", { default: "10/m" }), "40/10s");
   assert.deepEqual([calls.word, calls.shown, calls.again], ["per min", "240", "240/m"]);
 
-  const quota = roundTrip(field("tmdb.rate_limit.daily", "frequency", { example: "10/m" }), "1000/d");
-  assert.deepEqual([quota.word, quota.shown, quota.again], ["per day", "1000", "1000/d"]);
 });
 
 test("text that is not a number stays as typed, so the field refuses it; empty stores nothing", () => {
   const unit = unitOf(field("schedules.ask_if_still_wanted_after", "span", { default: "12h" }));
   assert.ok(unit);
   for (const typed of ["abc", "-1", "1e3"]) assert.equal(spanSeconds(storedOf(typed, unit) ?? ""), null, typed);
+  assert.equal(storedOf("1.5", frequencyUnit("m")), "1.5", "no part of a call");
   assert.equal(storedOf(" ", unit), undefined);
 });
 
@@ -70,8 +69,8 @@ test("a value typed with its unit shows that unit once, as after a reload", () =
     assert.deepEqual([own?.text, own?.unit.word], [text, word], typed);
   }
   for (const typed of ["250", "abc", ""]) assert.equal(unitTyped(typed, GB), null, typed);
-  const daily = unitOf(field("rate_limit.daily", "frequency")) as Unit;
-  assert.deepEqual([unitTyped("40/m", daily), unitTyped("40/d", daily)?.text], [null, "40"], "a period the key does not take stays as typed");
+  const hourly = unitOf(field("auth.password.hourly_tries", "frequency")) as Unit;
+  assert.deepEqual([unitTyped("40/m", hourly), unitTyped("40/h", hourly)?.text], [null, "40"], "a period the key does not take stays as typed");
 });
 
 test("an address or a path is long by its key, example or default, never by the text typed", () => {
@@ -106,8 +105,7 @@ test("a rate and a size open in the unit they are stored in, and store the unit 
   const cases: [string, Unit, string, string][] = [
     ["96/h", calls, "per hr", "96"],
     ["1/m", calls, "per min", "1"],
-    ["40/10s", calls, "per sec", "4"],
-    ["15/10h", calls, "per hr", "1.5"],
+    ["100/1h", calls, "per hr", "100"],
     ["700MB/h", sizeUnit("GB", true), "MB/h", "700"],
     ["1.8GB/h", sizeUnit("GB", true), "GB/h", "1.8"],
     ["1.5TB", GB, "TB", "1.5"],
@@ -117,14 +115,12 @@ test("a rate and a size open in the unit they are stored in, and store the unit 
     assert.deepEqual([unit.word, shownNumber(stored, unit)], [word, shown], stored);
   }
   assert.equal(fittingUnit("", calls).word, "per min");
-  assert.deepEqual(menuUnits(calls).map((unit) => storedOf("96", unit)), ["96/d", "96/h", "96/m", "96/s"]);
+  assert.deepEqual(menuUnits(calls).map((unit) => storedOf("96", unit)), ["96/h", "96/m"]);
   assert.deepEqual(menuUnits(GB).map((unit) => unit.word), ["TB", "GB", "MB"]);
 });
 
 test("a unit with no alternative has no menu: a percentage, and a limit the server takes in one period alone", () => {
-  const quota = unitOf(field("rate_limit.daily", "frequency", { example: "10/m" }));
-  assert.ok(quota);
-  assert.deepEqual([quota.word, menuUnits(quota), menuUnits(PERCENT)], ["per day", [], []]);
+  assert.deepEqual(menuUnits(PERCENT), []);
   const limits = ["auth.password.tries", "auth.password.hourly_tries"].map((key) => unitOf(field(key, "frequency", { default: "10/m" })) as Unit);
   assert.deepEqual(limits.map((unit) => [unit.word, storedOf("20", unit), menuUnits(unit)]), [["per min", "20/m", []], ["per hr", "20/h", []]]);
 });
@@ -143,7 +139,7 @@ test("the unit after a field is singular when the field reads 1", () => {
 test("every field with a unit offers the one list for its kind, in one order", () => {
   const words = (one: Field) => menuUnits(unitOf(one) as Unit).map((unit) => unit.word);
   for (const given of ["15m", "7d", "1h", "45s"]) assert.deepEqual(words(field("x", "span", { default: given })), ["days", "hrs", "mins", "secs"], given);
-  for (const given of ["120/m", "96/h", "1/d"]) assert.deepEqual(words(field("x.calls", "frequency", { default: given })), ["per day", "per hr", "per min", "per sec"], given);
+  for (const given of ["120/m", "96/h"]) assert.deepEqual(words(field("x.calls", "frequency", { default: given })), ["per hr", "per min"], given);
   for (const given of ["1.8GB/h", "700MB/h"]) assert.deepEqual(words(field("x", "rate", { default: given })), ["GB/h", "MB/h"], given);
   for (const given of ["500GB/d", "2TB/w"]) assert.deepEqual(words(field("x", "size_per", { default: given })), ["TB per day", "GB per day", "TB per week", "GB per week"], given);
   assert.equal(unitOf(field("x", "percent"))?.word, "%");

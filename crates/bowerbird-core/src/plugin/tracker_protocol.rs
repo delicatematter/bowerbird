@@ -5,26 +5,12 @@ use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::Span;
 use crate::access::FilledLink;
-use crate::id::{ReleaseId, TrackerId};
+use crate::id::ReleaseId;
 use crate::operation::OperationError;
 use crate::release::Release;
 use crate::title::{ExternalIds, Kind, Title};
 use crate::want::SearchWait;
-
-/// How often a Feed is polled, and the calls one poll makes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FeedPace {
-    pub every: Span,
-    /// The pages the last poll read.
-    pub pages: u32,
-}
-
-/// Each Tracker's [`FeedPace`]; `None` while its Feed is not polled.
-pub trait FeedPaces: Send + Sync {
-    fn of<'a>(&'a self, tracker: &'a TrackerId) -> BoxFuture<'a, Option<FeedPace>>;
-}
 
 /// How a Tracker turns a query into Releases. One value per configured Tracker: it holds
 /// that Tracker's URL and key and stamps its `TrackerId` on every Release.
@@ -49,13 +35,8 @@ pub trait TrackerProtocol: Send + Sync {
     /// a Feed alone is never asked, nor counted as asked.
     fn searched_for(&self, title: &Title) -> bool;
 
-    /// While its daily quota is spent, when it resets, Unix seconds. Calls nothing.
-    fn quota_resets_at(&self) -> BoxFuture<'_, Option<i64>> {
-        Box::pin(async { None })
-    }
-
-    /// While it takes no search: a pause the site asked for, no free turn soon, its daily
-    /// quota spent, or what is left kept for its Feed. Calls nothing.
+    /// While it takes no search: a pause the site asked for, or no free turn soon. Calls
+    /// nothing.
     fn search_wait(&self) -> BoxFuture<'_, Option<SearchWait>> {
         Box::pin(async { None })
     }

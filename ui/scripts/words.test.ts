@@ -25,7 +25,6 @@ import {
   HDR_WORDS,
   headerLabels,
   heldHdrLabel,
-  HOLD_WHY_WORDS,
   UNAUTHORIZED,
   holdWords,
   inClientWords,
@@ -314,7 +313,7 @@ test("a tracker's state: unset unlisted, then off, sign-in stopped, refused, pau
   const feed = (more: Partial<Feed>) => ({ polled_at: "2026-12-13T04:00:00Z", worked_at: "2026-12-13T04:00:00Z", error: null, failing: null, ...more }) as Feed;
   const paused = { refused_until: "2026-12-13T05:00:00Z" };
   assert.equal(trackerState(undefined, undefined, false), "unset");
-  const hold = { since: "2026-12-13T03:00:00Z", why: "unanswered", message: "x" } as const;
+  const hold = { since: "2026-12-13T03:00:00Z", message: "x" } as const;
   assert.equal(trackerState(listed({ standing: "sign_in_held", sign_in_hold: hold, ...paused }), feed({ failing: "x" }), false), "off");
   assert.equal(trackerState(listed({ standing: "sign_in_held", sign_in_hold: hold, ...paused }), feed({ failing: "x" }), true), "sign_in_held");
   assert.equal(trackerState(listed({ standing: "refused", ...paused }), feed({ failing: "x" }), true), "refused");
@@ -479,7 +478,7 @@ test("files that seek different sizes seek better ones, and a tracker's limit ba
   assert.equal(seeksOf([{ seeks: "smaller" }, { seeks: null }, { seeks: "smaller" }]), "smaller");
   assert.equal(seeksOf([{ seeks: "smaller" }, { seeks: "larger" }]), "better");
   assert.equal(seeksOf([{ seeks: null }]), null);
-  assert.deepEqual((["quota_spent", "rate_limited", "no_tracker", "read_only", null] as const).map(barredBy), [undefined, undefined, "no_tracker", "read_only", undefined]);
+  assert.deepEqual((["rate_limited", "no_tracker", "read_only", null] as const).map(barredBy), [undefined, "no_tracker", "read_only", undefined]);
 });
 
 const running = (more: object) => ({ part_ids: ["part_1"], state: "downloading", progress: 0.61, seconds_left: 240, stuck: null, stopping: false, ...more }) as unknown as DownloadProgress;
@@ -928,17 +927,17 @@ test("a failing tracker's warning says all its message holds past the tracker's 
   assert.equal(warningReason({ ...warning, kind: "tracker_unavailable", reason: "links refused", message: "north: links refused: more" }), "links refused");
 });
 
-test("a sign-in hold reads as its why and what the site did, past the message's kind prefixes", () => {
-  assert.equal(holdWords({ why: "refused", message: "signed out: the site asks for a CAPTCHA" }), `${HOLD_WHY_WORDS.refused}: the site asks for a CAPTCHA`);
-  for (const message of [UNAUTHORIZED, "signed out: sign-in refused: the form came back"]) assert.equal(holdWords({ why: "refused", message }), UNAUTHORIZED);
-  assert.equal(holdWords({ why: "unanswered", message: "" }), HOLD_WHY_WORDS.unanswered);
+test("a sign-in hold reads as refused and what the site did, past the message's kind prefixes", () => {
+  assert.equal(holdWords({ message: "signed out: the site asks for a CAPTCHA" }), "Refused: the site asks for a CAPTCHA");
+  for (const message of [UNAUTHORIZED, "signed out: sign-in refused: the form came back"]) assert.equal(holdWords({ message }), UNAUTHORIZED);
+  assert.equal(holdWords({ message: "" }), "Refused");
 });
 
 test("a level's number reads as its Priority, in its name or a reason, and a name with those words is kept; a feed's error drops its tracker lead", () => {
   assert.equal(priorityWords("Level 1, 2160p"), "Priority 1, 2160p");
   assert.equal(reasonWords("Level 2, 720p, revision 2"), "Priority 2, 720p, revision 2");
   assert.equal(reasonWords("fits another film: Level 1 Harbor"), "fits another film: Level 1 Harbor");
-  assert.equal(feedError("The site: daily quota of 100 spent"), "daily quota of 100 spent");
+  assert.equal(feedError("The site: no answer came"), "no answer came");
 });
 
 test("a held file's facts on its title's page", () => {

@@ -372,11 +372,6 @@ export function Joined({ parts }: { parts: ReactNode[] }) {
   );
 }
 
-/** What waits for a Tracker's spent daily quota, a search or a Feed, and the reset it waits for. */
-export function QuotaSpent({ resetsAt }: { resetsAt: string }) {
-  return <Joined parts={[STATES.quota_spent.word, <>resets <When at={resetsAt} due /></>]} />;
-}
-
 /** A search its Trackers' limits hold back, and when it goes on. */
 export function Waiting({ until }: { until: string }) {
   return <Joined parts={[STATES.rate_limited.word, <When at={until} due />]} />;

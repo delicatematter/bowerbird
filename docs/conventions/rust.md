@@ -74,7 +74,7 @@ A record struct is stored as JSON in its row's `body` ([store.md](../architectur
 
 A table or column that `tables.sql` no longer defines, or defines otherwise, refuses the start until the SQL has run ([store.md](../architecture/store.md#open-refuses-a-store-whose-tables-differ)).
 
-**A missing field must not read as permission.** For a pause or a spent quota, refuse the record instead: `date::stored_option` for a time, as `RateLimitState.paused_until` does, else `deserialize_with = "Option::deserialize"`.
+**A missing field must not read as permission.** For a pause, refuse the record instead: `date::stored_option` for a time, else `deserialize_with = "Option::deserialize"`.
 
 **Times have a fixed width**, so that `json_extract` can compare them as text, with "now" bound in the same form.
 

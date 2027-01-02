@@ -369,7 +369,7 @@ impl MetadataClient {
                 return busy(&host, call, address.busy_for(call, wait));
             }
             wait if status.is_server_error() => {
-                let paused = self.http.pause(&self.key, wait).await;
+                let paused = self.http.pause(&self.key, wait);
                 return self.failed(HttpError::Failed(paused), path);
             }
             _ => {}
@@ -907,32 +907,6 @@ mod tests {
             }
             let _ = std::fs::remove_dir_all(&dir);
         }
-    }
-
-    #[tokio::test]
-    async fn a_spent_quota_holds_a_call_back_until_it_resets() {
-        let app = Router::new().fallback(|| async { axum::Json("found") });
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let url = format!("http://{}", listener.local_addr().unwrap());
-        tokio::spawn(async move { axum::serve(listener, app).await });
-        let dir = tempfile_dir("bowerbird-own-quota");
-        let caches = Caches::new(dir.clone());
-        let rate = RateLimit {
-            daily: Some(bowerbird_core::Frequency::new(
-                1,
-                bowerbird_core::Span::days(1),
-            )),
-            ..RateLimit::per_minute(60, 10)
-        };
-        let http = HttpClient::new().unwrap();
-        let tmdb = MetadataSourceName::Tmdb;
-        let client = MetadataClient::new(tmdb, http, &caches, &url, 1, rate).unwrap();
-        let _: String = client.get("/movie/1", &[], None).await.unwrap();
-        let spent = client.get::<String>("/movie/2", &[], None).await;
-        let spent = spent.unwrap_err();
-        assert!(spent.held_back, "{spent}");
-        assert!(spent.retry_after.is_some(), "{spent}");
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[tokio::test]

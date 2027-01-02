@@ -278,10 +278,10 @@ async fn an_old_answer_keeps_its_releases_and_no_link() {
     );
 }
 
-/// A Tracker out of its quota: its Titles wait, those the other answered in full are done, and
+/// A Tracker paused: its Titles wait, those the other answered in full are done, and
 /// Apply takes them, dropping the waiting ones.
 #[tokio::test(start_paused = true)]
-async fn apply_during_a_quota_wait_takes_what_was_found() {
+async fn apply_during_a_pause_takes_what_was_found() {
     let h = Harness::new(1);
     let (dune, arrival) = (h.held("Dune").await, h.held("Arrival").await);
     h.trackers[0].find(vec![better("tracker-0")]);
@@ -290,7 +290,7 @@ async fn apply_during_a_quota_wait_takes_what_was_found() {
     h.work(60).await;
     h.act("cancel").await;
     let until = now() + 2 * HOUR;
-    *h.trackers[0].quota_spent_until.lock().unwrap() = Some(until);
+    *h.trackers[0].paused_until.lock().unwrap() = Some(until);
     h.offer(&[&arrival]).await;
     assert_eq!(h.act("start").await, 2);
     h.work(60).await;
@@ -304,7 +304,7 @@ async fn apply_during_a_quota_wait_takes_what_was_found() {
         (&json!("searching"), &json!(1), &json!(1)),
         "{search:#}"
     );
-    assert_eq!(search["waits"]["why"], "quota_spent", "{search:#}");
+    assert_eq!(search["waits"]["why"], "rate_limited", "{search:#}");
     assert_eq!(search["waits_for"], json!(["tracker-0"]), "{search:#}");
 
     assert_eq!(h.act("apply").await, 1);

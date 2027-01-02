@@ -104,7 +104,6 @@ pub async fn serve(
     };
     http_server::serve::<_, OverTls>(listener, router, http_server::STOP_WAIT, stop).await;
     drop(holder);
-    trackers.http().settle_rate_limits().await;
     Ok(if restart.load(Ordering::Relaxed) {
         crate::Exit::Restart
     } else {

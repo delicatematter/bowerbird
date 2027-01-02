@@ -106,7 +106,7 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 **Revisit if:** a person's lookup waits long during a first import.
 
 ### Saved settings apply at the next call
-**Chose:** every source is built at start, and the settings are read at each call. A call in flight finishes on its source. A changed `tmdb.rate_limit` changes the limit in place: calls already made still count, today's quota included, and a waiting call keeps its turn.
+**Chose:** every source is built at start, and the settings are read at each call. A call in flight finishes on its source. A changed `tmdb.rate_limit` changes the limit in place: calls already made still count, and a waiting call keeps its turn.
 **Over:** a new limiter on each change.
 **Because:** a new one grants a full burst and a fresh day on every save. An agent that saves often would add up to bursts at TMDB.
 **Revisit if:** a lowered limit must also hold back calls already waiting.
@@ -326,7 +326,7 @@ A part is searched only once it is out. The first day (`part::out_day`) of each 
 - The age counts from `metadata_at`, which every match and every successful lookup set, whoever answered: the source, the relay or the file cache.
 - Each is a background `title.refresh` task ([tasks.md](tasks.md#a-background-task-is-a-run-apart-that-no-page-shows)). `Engine::work_background_at` runs [one a second at most](#lookups-nobody-waits-for-go-one-a-second), after first lookups. The shortest-lived facts go first.
 - A failed lookup keeps the stored facts. Its task is queued again with a later `not_before`. When the source does not know the title (`not_found`), that is a day on, then longer, up to a week. Any other failure is a fault that ends by itself: 5 minutes on, 5 more for each in a row, an hour at most (`pacing::fault_wait`), and past the file cache, which may hold a show's answer with no episodes. `task::Failures` counts the two apart.
-- A lookup the source never answered for (`OperationError::held_back`) is not a failed one, through the relay or with an own key: a call not sent, such as during a pause or with the quota spent, a wait the source asked for, or an edge's page. The task's `not_before` is when the error's Retry-After ends, or an hour on when there is none. The source's own error counts as failed, though a 5xx pauses the source: without a growing wait, one title it cannot answer would pause it for all again and again. So does the relay's own error when the own key was held back.
+- A lookup the source never answered for (`OperationError::held_back`) is not a failed one, through the relay or with an own key: a call not sent, such as during a pause, a wait the source asked for, or an edge's page. The task's `not_before` is when the error's Retry-After ends, or an hour on when there is none. The source's own error counts as failed, though a 5xx pauses the source: without a growing wait, one title it cannot answer would pause it for all again and again. So does the relay's own error when the own key was held back.
 - `cache_clear` makes every title due once (`Engine::make_titles_due`): it sets `refresh_due`, which the next answer clears, and cancels the tasks put off. `metadata_at` stays, since the age of a title's text is read from it.
 - A removed film is looked up at 180 days, with no event and no new id, so it never merges with a title of the library.
 - [A feed release for an unlisted episode](searching.md#a-feed-release-for-an-unlisted-episode-looks-its-show-up-again) still looks its show up at once.

@@ -47,7 +47,7 @@ pub fn sample_releases() -> std::path::PathBuf {
 
 /// A sample in today's format.
 pub fn sample(name: &str) -> std::path::PathBuf {
-    sample_releases().join("0.32.0").join(name)
+    sample_releases().join("0.32.26").join(name)
 }
 
 /// The items of `<file>.yaml` in [`sample`] `name`.

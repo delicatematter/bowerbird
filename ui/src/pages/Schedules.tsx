@@ -2,12 +2,11 @@ import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
 import { PageHead } from "../page-head";
 import { ColumnTable, type Columns, WHEN_WIDTH } from "../columns";
-import { anyLoading, ErrorBox, Joined, Loading, QuotaSpent, useAction, useLoad, useMediaPaths, Waiting, When } from "../common";
+import { anyLoading, ErrorBox, Joined, Loading, useAction, useLoad, useMediaPaths, Waiting, When } from "../common";
 import { FieldError, judged, UnitInput, useDraft } from "../fields";
 import { useRefusal } from "../form-hold";
 import { fittingUnit, spanUnit, unitWords, type Unit } from "../units";
 import { useNow, type LiveMessage } from "../live";
-import { STATES } from "../states";
 import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun, SystemInfoOutput } from "../types";
 import {
   RUN_CAUSE_LABEL,
@@ -181,9 +180,8 @@ function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: s
   const now = useNow();
   if (!last) return null;
   const said = outcome === undefined ? runWords(last, now) : capitalized(outcome);
-  const waited = last.quota_resets_at && !last.failed ? [STATES.quota_spent.word] : [];
   const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
-  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...waited, ...(said ? [last.failed ? shownError(failedRunWords(said)) : said] : [])]} />;
+  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...(said ? [last.failed ? shownError(failedRunWords(said)) : said] : [])]} />;
 }
 
 /** A `stuck_downloads` that reached no download client says why, in the client's own word. */
@@ -194,10 +192,10 @@ function LastStuck({ last }: { last: ScheduleRun | undefined }) {
   return <LastRun last={last} outcome={info.status === "ready" ? CLIENT_STATE_WORDS[off ? "off" : "down"] : ""} />;
 }
 
-/** A `new_releases` with no Feed to read says only when. Each failing or waiting Feed is named under it, linked, with its error its quota's reset or its pause's end. */
+/** A `new_releases` with no Feed to read says only when. Each failing or waiting Feed is named under it, linked, with its error or its pause's end. */
 function LastPoll({ last }: { last: ScheduleRun | undefined }) {
   const feeds = useFeeds();
-  const unread = feeds.status === "ready" ? feeds.value.feeds.filter((feed) => feed.error || feed.quota_resets_at || feed.waits_until) : [];
+  const unread = feeds.status === "ready" ? feeds.value.feeds.filter((feed) => feed.error || feed.waits_until) : [];
   if (!last && unread.length === 0) return null;
   return (
     <div className="cell-lines">
@@ -208,9 +206,7 @@ function LastPoll({ last }: { last: ScheduleRun | undefined }) {
             <TrackerName id={feed.tracker_id} />
           </Link>{" "}
           ·{" "}
-          {feed.quota_resets_at ? (
-            <QuotaSpent resetsAt={feed.quota_resets_at} />
-          ) : feed.waits_until ? (
+          {feed.waits_until ? (
             <Waiting until={feed.waits_until} />
           ) : (
             feedError(feed.error)

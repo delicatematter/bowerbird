@@ -72,8 +72,7 @@ test("a span is sent as typed, trimmed; typed back to the saved value it is no c
 test("a frequency is sent as typed; emptied, a nullable one is unset", () => {
   const calls = field("tmdb.rate_limit.calls", "frequency", { default: "40/m" });
   assert.deepEqual(settings(draftSetting({}, calls.key, fromText(calls, "10/m"), "40/m")).values, { "tmdb.rate_limit.calls": "10/m" });
-  const quota = field("tmdb.rate_limit.daily", "frequency", { nullable: true });
-  assert.equal(fromText(quota, " "), null);
+  assert.equal(fromText({ ...calls, nullable: true }, " "), null);
 });
 
 test("a size per hour in a new list row drafts the profile whole", () => {

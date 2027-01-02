@@ -121,10 +121,10 @@ Code and reviews cite a rule below by its number, and a number never changes. A 
 - **6. On or off in a table row is a tick; everywhere else it is a switch.** Both are filled `--red` when on, and gray when off. There is no third form. A number is an input with its unit after it.
   Code: `Checkbox` (`checkbox.tsx`), its `type` `inside-table-row` or `switch`. Checked. What a row opens to, under it, is no row.
 - **43. An input field never contains a unit.** The field holds the number, and the unit stands right after the field: `120` and then `GB/s`. This holds on every page.
-  - Where the value can be written in more than one unit, the unit is a menu: a duration (`days` `hrs` `mins` `secs`), a rate of calls (`per day` `per hr` `per min` `per sec`), a size (`TB` `GB` `MB`), a bitrate (`GB/h` `MB/h`).
-  - A unit with no alternative (`%`, a daily quota) is plain text.
+  - Where the value can be written in more than one unit, the unit is a menu: a duration (`days` `hrs` `mins` `secs`), a rate of calls (`per hr` `per min`), a size (`TB` `GB` `MB`), a bitrate (`GB/h` `MB/h`).
+  - A unit with no alternative (`%`, the limits on password sign-ins) is plain text.
   - A field opens in the unit its value is stored in. A duration opens in the largest unit that makes it a whole number (`3` `hrs`, never `0.12` `days`). An empty field opens in the unit of its built-in value.
-  - The number may have decimals.
+  - The number may have decimals, except in a rate of calls.
   - A read-only value is written the same way: number, space, unit.
 
   Code: `UnitInput` (`fields.tsx`), units in `units.ts`; `fittingUnit` picks the unit a value opens in, `menuUnits` what its menu offers. Checked: a unit in a placeholder fails.

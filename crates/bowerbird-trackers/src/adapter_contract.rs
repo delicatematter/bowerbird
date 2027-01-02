@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use crate::script::ScriptLimits;
 use bowerbird_core::id::{AdapterId, TrackerId};
-use bowerbird_core::{CallContext, ErrorKind, Frequency, Operation, OperationError, Size, Span};
+use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, Size};
 use bowerbird_http::RateLimit;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use crate::adapter_fixture::FixtureName;
 use crate::host_functions::{
     FAILURES, HOST_FUNCTIONS, REGEX_BYTES, REGEX_TEXT_BYTES, UNTYPED_ERROR,
 };
-use crate::sign_in::{SIGN_IN_STEPS, SIGN_INS_PER_DAY};
+use crate::sign_in::SIGN_IN_STEPS;
 use crate::tracker_config::{MAX_PAGES, default_pages_per_search};
 use crate::trackers::Trackers;
 
@@ -146,8 +146,6 @@ pub struct AdapterContractLimits {
     pub search_pages: u32,
     /// The most a tracker's `pages_per_search` may be.
     pub search_pages_max: u32,
-    /// Form sign-ins a tracker starts in a UTC day.
-    pub sign_ins: Frequency,
     /// Site requests one form sign-in may take; `login` is called once more to read the
     /// last answer.
     pub sign_in_requests: usize,
@@ -345,7 +343,6 @@ fn contract(limits: ScriptLimits, feed_pages: u32) -> AdapterContractBody {
             feed_pages,
             search_pages: default_pages_per_search(),
             search_pages_max: MAX_PAGES,
-            sign_ins: Frequency::new(SIGN_INS_PER_DAY, Span::days(1)),
             sign_in_requests: SIGN_IN_STEPS,
             rate_limit: RateLimit::TRACKER,
             html_depth: crate::html::MAX_DEPTH,

@@ -57,9 +57,21 @@ pub struct SavedReach {
 pub struct CalledWith {
     url: String,
     proxy: Option<String>,
-    adapter: AdapterId,
+    pub(crate) adapter: AdapterId,
     variables: BTreeMap<String, String>,
-    access: Access,
+    pub(crate) access: Access,
+}
+
+impl CalledWith {
+    pub(crate) fn new(tracker: &Tracker, access: Access) -> Self {
+        Self {
+            url: tracker.url.clone(),
+            proxy: tracker.proxy.clone(),
+            adapter: tracker.adapter.clone(),
+            variables: tracker.variables.clone(),
+            access,
+        }
+    }
 }
 
 struct BuiltFrom {
@@ -270,7 +282,9 @@ impl Trackers {
         };
         let access = config_access(&values);
         if adapter.signs_in() {
-            self.sessions.standing(id, &access, &tracker.adapter).await
+            (self.sessions)
+                .standing(id, &CalledWith::new(tracker, access))
+                .await
         } else {
             self.sessions.key_standing(id, &access)
         }
@@ -284,13 +298,7 @@ impl Trackers {
                 let values = (tracker.access.iter())
                     .filter_map(|(access, name)| Some((access.clone(), self.secrets.peek(name)?)))
                     .collect();
-                let with = CalledWith {
-                    url: tracker.url.clone(),
-                    proxy: tracker.proxy.clone(),
-                    adapter: tracker.adapter.clone(),
-                    variables: tracker.variables.clone(),
-                    access: config_access(&values),
-                };
+                let with = CalledWith::new(tracker, config_access(&values));
                 (id.clone(), with)
             })
             .collect()

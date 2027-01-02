@@ -10,22 +10,11 @@ use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-bowerbird_core::text_enum! {
-    /// Why a form sign-in is held.
-    pub enum HoldWhy ("hold why") {
-        /// The site turned it down: a wrong password, a second factor, a CAPTCHA.
-        Refused = "refused",
-        /// Its credentials left and the site answered with no sign-in: an unreadable
-        /// landing page, a 5xx, a 429.
-        Unexpected = "unexpected",
-    }
-}
-
-/// A sign-in hold: why no form sign-in is tried, and since when.
+/// A sign-in hold: the site turned the sign-in down (a wrong password, a second factor, a
+/// CAPTCHA), so none is tried until a person acts.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SignInHold {
     pub since: String,
-    pub why: HoldWhy,
     /// The error each feed poll and search fails with meanwhile.
     pub message: String,
 }
@@ -35,14 +24,12 @@ pub struct SignInHold {
 pub(crate) struct Hold {
     pub(crate) error: OperationError,
     pub(crate) since: i64,
-    pub(crate) why: HoldWhy,
 }
 
 impl Hold {
     pub(crate) fn served(&self) -> SignInHold {
         SignInHold {
             since: date::timestamp(self.since),
-            why: self.why,
             message: self.error.message.clone(),
         }
     }
@@ -54,7 +41,6 @@ pub(crate) struct SignInHoldRecord {
     tracker_id: TrackerId,
     #[serde(with = "date::stored")]
     since: i64,
-    why: HoldWhy,
     kind: ErrorKind,
     message: String,
     hint: Option<String>,
@@ -82,7 +68,6 @@ impl SignInHoldRecord {
         Ok(Self {
             tracker_id: tracker_id.clone(),
             since: hold.since,
-            why: hold.why,
             kind: hold.error.kind,
             message: hold.error.message.clone(),
             hint: hold.error.hint.clone(),
@@ -103,7 +88,6 @@ impl SignInHoldRecord {
         Hold {
             error,
             since: self.since,
-            why: self.why,
         }
     }
 }

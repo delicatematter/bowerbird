@@ -835,8 +835,8 @@ impl Page {
     }
 }
 
-/// Season 1, held at 1080p, is turned on under a Profile of 2160p with the Tracker's quota spent: it
-/// is searched once the quota resets.
+/// Season 1, held at 1080p, is turned on under a Profile of 2160p with the Tracker paused: it
+/// is searched once the pause ends.
 #[tokio::test(start_paused = true)]
 async fn a_held_season_turned_on_while_no_tracker_answers_is_searched_once_one_does() {
     let page = Page::new().await;
@@ -845,11 +845,11 @@ async fn a_held_season_turned_on_while_no_tracker_answers_is_searched_once_one_d
         .unwrap();
     page.work(60).await;
     let before = page.tracker.searches();
-    *page.tracker.quota_spent_until.lock().unwrap() = Some(now() + 3600);
+    *page.tracker.paused_until.lock().unwrap() = Some(now() + 3600);
     page.save(json!({"seasons_wanted": [1]})).await.unwrap();
     page.work(60).await;
-    assert_eq!(page.tracker.searches(), before, "the quota is spent");
-    *page.tracker.quota_spent_until.lock().unwrap() = None;
+    assert_eq!(page.tracker.searches(), before, "paused");
+    *page.tracker.paused_until.lock().unwrap() = None;
     page.work(2 * 3600).await;
     let asked = page.tracker.queries();
     let seasons: BTreeSet<_> = asked[before..].iter().filter_map(|q| q.season).collect();

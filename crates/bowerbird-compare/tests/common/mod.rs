@@ -352,7 +352,7 @@ impl World {
             "row": {
                 "cursor": null, "polled_at": "2026-12-16T14:49:28Z", "error": null,
                 "succeeded_at": "2026-12-16T14:49:28Z", "seen": 0, "matched": 0, "dropped": {},
-                "gap_opened_at": null, "quota_resets_at": null, "waits_until": null,
+                "gap_opened_at": null, "waits_until": null,
                 "missing_searched_at": null, "pages": 0,
             },
         });

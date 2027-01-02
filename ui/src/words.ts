@@ -62,7 +62,6 @@ import type {
   ErrorKind,
   Feed,
   Field,
-  HoldWhy,
   SignInHold,
   Item,
   Job,
@@ -461,7 +460,7 @@ export function soughtWords(show: boolean, { missing, better, seeks }: Pick<Save
 
 /** Why a search would start nothing until a person acts; undefined while one may, or waits only for its Trackers. */
 export const barredBy = (why: NotSearched | null | undefined): NotSearched | undefined =>
-  why && why !== "quota_spent" && why !== "rate_limited" && why !== "unanswered" && why !== "canceled" ? why : undefined;
+  why && why !== "rate_limited" && why !== "unanswered" && why !== "canceled" ? why : undefined;
 
 /** Whether a better file is looked for in this one's place: never while its Title is Locked. */
 export const seeksBetter = (title: Pick<TitleReadOutput["title"], "locked">, file: Pick<TitleFile, "wants_better">): boolean => file.wants_better && !title.locked;
@@ -2212,7 +2211,6 @@ export const SEARCH_FAILURE_WORDS: Record<SearchFailure, string> = {
   refused: UNAUTHORIZED,
   unanswered: TRACKER_STATE_WORDS.down,
   rate_limited: TRACKER_STATE_WORDS.paused,
-  quota_spent: STATES.quota_spent.word,
   unreadable: "Answer not understood",
   failed: TEST_FAILED,
 };
@@ -2368,16 +2366,13 @@ export const filesLeftLines = (lead: string, kept: string[]): string[] =>
     return `${lead}${names && `: ${names}`}. ${why}`;
   });
 
-export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
-  refused: "Refused",
-  unexpected: "Unexpected",
-};
+const HELD = "Refused";
 
-/** A Sign-in hold's why, then what the site did: the message's last part. A refused password says it whole. */
-export function holdWords(hold: Pick<SignInHold, "why" | "message">): string {
+/** What the site did to a sign-in it refused: the message's last part. A refused password says it whole. */
+export function holdWords(hold: Pick<SignInHold, "message">): string {
   const said = shownError(hold.message).split(": ").at(-1)?.trim();
   if (said === UNAUTHORIZED) return said;
-  return said ? `${HOLD_WHY_WORDS[hold.why]}: ${said}` : HOLD_WHY_WORDS[hold.why];
+  return said ? `${HELD}: ${said}` : HELD;
 }
 
 /** Each Metadata source's one name, the one `MetadataSourceName::label` gives agents. */
@@ -2859,9 +2854,9 @@ export const LIBRARY_SEARCH_WORDS = {
   done: "Library search is done",
   doneHolds: "Apply or cancel it to edit these values",
   notSearched: NOT_SEARCHED,
-  /** Why the rest waits: a daily limit used up, no answer, or a pause a site asked for. */
+  /** Why the rest waits: no answer, or a pause a site asked for. */
   waitsFor: (trackers: string[], why: NotSearched) =>
-    `${trackers.join(" and ")}${why === "quota_spent" ? `'s daily search limit is used up` : why === "unanswered" ? " not answering" : " asked for a pause"}`,
+    `${trackers.join(" and ")}${why === "unanswered" ? " not answering" : " asked for a pause"}`,
 };
 
 /** "Waiting until 00:00", the day named when it is not today. */

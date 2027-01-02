@@ -1,13 +1,15 @@
 use bowerbird_core::config_patch::{Changed, ConfigPatch};
+use bowerbird_http::RateLimit;
 
 /// How `adapters.yaml` changed since version 1, oldest first; the shipped files are in `adapters/`.
 /// The steps are in docs/architecture/config.md.
-pub const PATCHES: &[ConfigPatch] = &[ConfigPatch {
-    note: "Torznab asks for a whole anime by its TVDB id",
-    changed: &[Changed::Field {
-        item: "torznab",
-        field: "source",
-        from: r##"|
+pub const PATCHES: &[ConfigPatch] = &[
+    ConfigPatch {
+        note: "Torznab asks for a whole anime by its TVDB id",
+        changed: &[Changed::Field {
+            item: "torznab",
+            field: "source",
+            from: r##"|
   fn feed_request(feed) {
       ask(feed, #{ t: "search", cat: "2000,5000" }, ())
   }
@@ -202,7 +204,7 @@ pub const PATCHES: &[ConfigPatch] = &[ConfigPatch {
       date(text, "%a, %d %b %Y %H:%M:%S %z")
   }
 "##,
-        to: r##"|
+            to: r##"|
   fn feed_request(feed) {
       ask(feed, #{ t: "search", cat: "2000,5000" }, ())
   }
@@ -402,6 +404,12 @@ pub const PATCHES: &[ConfigPatch] = &[ConfigPatch {
       date(text, "%a, %d %b %Y %H:%M:%S %z")
   }
 "##,
-    }],
-    migrate: None,
-}];
+        }],
+        migrate: None,
+    },
+    ConfigPatch {
+        note: "A rate limit counts calls per minute or per hour, and has no daily limit",
+        changed: &[],
+        migrate: Some(RateLimit::migrate),
+    },
+];

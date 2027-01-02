@@ -1036,24 +1036,24 @@ async fn a_call_limit_on_a_403_pauses_the_tracker_and_refuses_no_key() {
 
 /// A sign-in step's error page reads as a Feed page's does. A 401 or 403 is a
 /// refused sign-in, held. Any other 4xx but 408 means the Adapter is out of step. A 408 or
-/// a 5xx went unanswered. Once the password was sent, every failure is held.
+/// a 5xx went unanswered. None is tried again at the next call.
 #[tokio::test]
 async fn a_sign_in_steps_4xx_page_is_an_answer() {
     use ErrorKind::{Forbidden, Unavailable};
-    let (changed, refused) = (Some(FailingCause::Changed), Some(FailingCause::Refused));
+    let changed = Some(FailingCause::Changed);
     let password = r#"#{ pass: access("password") }"#;
-    for (code, form, kind, cause, held) in [
-        (401, "#{}", Forbidden, None, true),
-        (403, "#{}", Forbidden, None, true),
-        (403, password, Forbidden, None, true),
-        (400, "#{}", Unavailable, changed, false),
-        (404, "#{}", Unavailable, changed, false),
-        (410, "#{}", Unavailable, changed, false),
-        (404, password, Unavailable, changed, true),
-        (408, "#{}", Unavailable, None, false),
-        (500, "#{}", Unavailable, None, false),
-        (503, "#{}", Unavailable, None, false),
-        (503, password, Unavailable, refused, true),
+    for (code, form, kind, cause) in [
+        (401, "#{}", Forbidden, None),
+        (403, "#{}", Forbidden, None),
+        (403, password, Forbidden, None),
+        (400, "#{}", Unavailable, changed),
+        (404, "#{}", Unavailable, changed),
+        (410, "#{}", Unavailable, changed),
+        (404, password, Unavailable, changed),
+        (408, "#{}", Unavailable, None),
+        (500, "#{}", Unavailable, None),
+        (503, "#{}", Unavailable, None),
+        (503, password, Unavailable, None),
     ] {
         // As the shipped Adapters do, and as an Adapter reading JSON off an HTML page does.
         for check in [
@@ -1083,9 +1083,7 @@ source: |
             assert!(error.message.contains(&said), "{case}");
             let _ = run.tracker("challenged").feed_page(None).await;
             let tries = run.arrived.load(Ordering::SeqCst);
-            // A 503 pauses the Tracker, so its next call does not reach the site.
-            let once = held || code == 503;
-            assert_eq!(tries, if once { 1 } else { 2 }, "{case}");
+            assert_eq!(tries, 1, "{case}");
         }
     }
 }
@@ -1152,8 +1150,7 @@ async fn a_challenge_page_reads_as_challenge_not_a_refused_key() {
     assert_eq!(error.message, UNAUTHORIZED, "{error:?}");
 }
 
-/// A sign-in answered with a challenge stops there, as a challenge. Held only once
-/// the password went out; otherwise the next call tries again.
+/// A sign-in answered with a challenge stops there, as a challenge, and is tried again later.
 #[tokio::test]
 async fn a_sign_in_answered_with_a_challenge_page_stops_as_a_challenge() {
     let login = |form: &str| {
@@ -1170,7 +1167,7 @@ source: |
 "#
         )
     };
-    for (form, held) in [("#{}", false), (r#"#{ pass: access("password") }"#, true)] {
+    for form in ["#{}", r#"#{ pass: access("password") }"#] {
         let run = Run::new(&[("token", &login(form))]).await;
         for _ in 0..2 {
             let error = run.tracker("tokened").feed_page(None).await.unwrap_err();
@@ -1181,10 +1178,8 @@ source: |
             );
         }
         let answer = run.call("tracker_list", json!({})).await.unwrap();
-        let standing = standing(&answer, "tokened");
-        assert_eq!(standing == "sign_in_held", held, "{form}: {answer}");
-        let tries = if held { 1 } else { 2 };
-        assert_eq!(run.arrived.load(Ordering::Relaxed), tries, "{form}");
+        assert_eq!(standing(&answer, "tokened"), "none", "{form}: {answer}");
+        assert_eq!(run.arrived.load(Ordering::Relaxed), 1, "{form}");
     }
 }
 
@@ -1276,8 +1271,7 @@ async fn a_form_token_the_site_set_as_a_cookie_is_posted_back() {
     );
 }
 
-/// A sign-in whose `json` throws on a 503 page: the site is down, not the Adapter
-/// failing; once the password was sent, the sign-in is held as `refused`.
+/// A sign-in whose `json` throws on a 503 page: the site is down, not the Adapter failing.
 #[tokio::test]
 async fn a_sign_in_reading_a_503_page_is_not_changed() {
     let login = |form: &str| {
@@ -1294,17 +1288,11 @@ source: |
 "#
         )
     };
-    for (form, failing) in [
-        ("#{}", None),
-        (
-            r#"#{ pass: access("password") }"#,
-            Some(FailingCause::Refused),
-        ),
-    ] {
+    for form in ["#{}", r#"#{ pass: access("password") }"#] {
         let run = Run::new(&[("token", &login(form))]).await;
         let error = run.tracker("tokened").feed_page(None).await.unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable, "{form}: {error:?}");
-        assert_eq!(error.tracker_failing, failing, "{form}: {error:?}");
+        assert_eq!(error.tracker_failing, None, "{form}: {error:?}");
     }
 }
 
@@ -2269,14 +2257,10 @@ async fn a_test_sends_no_stored_secret_to_another_site() {
     assert_eq!(run.arrived.load(Ordering::SeqCst), 0);
 }
 
-/// `public` is saved with one call a day; the unsaved one's own Rate limit does not apply.
+/// `public` is saved with one call an hour; the unsaved one's own Rate limit does not apply.
 #[tokio::test]
-async fn an_unsaved_tracker_calls_a_saved_trackers_quota() {
-    let run = Run::paced(
-        &[],
-        json!({"calls": "6000/m", "at_once": 100, "daily": "1/d"}),
-    )
-    .await;
+async fn an_unsaved_tracker_calls_under_the_saved_trackers_rate_limit() {
+    let run = Run::paced(&[], json!({"calls": "1/h", "at_once": 1})).await;
     let input = json!({
         "tracker_id": "public",
         "tracker": unsaved(&run, json!({ "rate_limit": { "calls": "6000/m", "at_once": 100 } })),
@@ -2284,28 +2268,22 @@ async fn an_unsaved_tracker_calls_a_saved_trackers_quota() {
     });
     run.call("tracker_test", input.clone()).await.unwrap();
     let error = run.call("tracker_test", input).await.unwrap_err();
-    assert!(
-        error.message.contains("daily quota of 1 spent"),
-        "{error:?}"
-    );
+    assert!(error.retry_after.is_some(), "{error:?}");
     assert_eq!(run.arrived.load(Ordering::SeqCst), 1);
 }
 
-/// A Tracker says when its spent quota resets, which the engine reads before it
-/// starts a search.
+/// A Tracker says when it takes a search again, which the engine reads before it starts one:
+/// the next free turn, less the five minutes a call waits for its own.
 #[tokio::test]
-async fn a_spent_quota_says_when_it_resets() {
-    let run = Run::paced(
-        &[],
-        json!({"calls": "6000/m", "at_once": 100, "daily": "1/d"}),
-    )
-    .await;
+async fn a_tracker_with_no_free_turn_says_when_it_takes_a_search() {
+    let run = Run::paced(&[], json!({"calls": "1/h", "at_once": 1})).await;
     let public = run.tracker("public");
-    assert_eq!(public.quota_resets_at().await, None, "a call left");
+    assert_eq!(public.search_wait().await, None);
     public.feed_page(None).await.unwrap();
-    let day = 24 * 60 * 60;
-    let midnight = (bowerbird_core::date::now_seconds() / day + 1) * day;
-    assert_eq!(public.quota_resets_at().await, Some(midnight));
+    let wait = public.search_wait().await.unwrap();
+    assert_eq!(wait.why, bowerbird_core::want::NotSearched::RateLimited);
+    let left = wait.until - bowerbird_core::date::now_seconds();
+    assert!((3290..=3301).contains(&left), "{left}");
 }
 
 #[tokio::test]
@@ -2633,21 +2611,14 @@ async fn a_look_as_another_tracker_keeps_the_learned_link_keys() {
     }
 }
 
-/// A look spends the saved Tracker's quota, as a Feed page does.
+/// A look takes a turn of the saved Tracker's Rate limit, as a Feed page does.
 #[tokio::test]
-async fn a_look_counts_against_the_quota() {
-    let run = Run::paced(
-        &[],
-        json!({"calls": "6000/m", "at_once": 100, "daily": "1/d"}),
-    )
-    .await;
+async fn a_look_counts_against_the_rate_limit() {
+    let run = Run::paced(&[], json!({"calls": "1/h", "at_once": 1})).await;
     let look = json!({ "tracker_id": "public", "look": "file" });
     run.call("tracker_test", look.clone()).await.unwrap();
     let error = run.call("tracker_test", look).await.unwrap_err();
-    assert!(
-        error.message.contains("daily quota of 1 spent"),
-        "{error:?}"
-    );
+    assert!(error.retry_after.is_some(), "{error:?}");
     assert_eq!(run.arrived.load(Ordering::SeqCst), 1);
 }
 

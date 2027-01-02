@@ -2,7 +2,7 @@ import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, call } from "../api";
 import { PageHead } from "../page-head";
 import { Segment, Segmented } from "../segmented";
-import { When, DownloadBar, Empty, ErrorBox, type FailedRead, Joined, Loading, NoMatches, QuotaSpent, toOperationError, useLoad, ReleaseName, StatePill, Waiting } from "../common";
+import { When, DownloadBar, Empty, ErrorBox, type FailedRead, Joined, Loading, NoMatches, toOperationError, useLoad, ReleaseName, StatePill, Waiting } from "../common";
 import { liveDownload, named, onChange, useNow } from "../live";
 import { unsent } from "../live-downloads";
 import { Link, redirect, useLocation } from "../router";
@@ -1321,9 +1321,7 @@ function Feeds() {
               <div className="cell-lines">
                 <span>
                   {feed.error && <span className="pill pill-trouble">{troubleOf(feed)}</span>}{" "}
-                  {feed.quota_resets_at ? (
-                    <QuotaSpent resetsAt={feed.quota_resets_at} />
-                  ) : feed.waits_until ? (
+                  {feed.waits_until ? (
                     <Waiting until={feed.waits_until} />
                   ) : feed.polled_at && feed.seen === null ? (
                     <span>

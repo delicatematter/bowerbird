@@ -156,7 +156,7 @@ async fn a_tracker_with_no_feed_whose_searches_fail_reads_unanswered() {
 
 /// A Tracker with no Feed that asks every search to wait: twenty-three hours raise nothing, a
 /// day raises one Warning and reads unanswered, a later refusal no second, and the first answer
-/// closes it. A daily quota spent as long raises none.
+/// closes it.
 #[tokio::test]
 async fn a_tracker_that_refuses_every_search_for_a_day_raises_one_warning() {
     let mut h = Harness::down(false);
@@ -170,12 +170,6 @@ async fn a_tracker_that_refuses_every_search_for_a_day_raises_one_warning() {
         h.engine.search(want.id.clone()).await.unwrap();
         h.engine.tick_at(at).await.unwrap();
     };
-
-    *h.tracker.quota_spent_until.lock().unwrap() = Some(start + 2 * DAY);
-    search(&h, start - 2 * DAY).await;
-    search(&h, start - HOUR).await;
-    *h.tracker.quota_spent_until.lock().unwrap() = None;
-    assert_eq!(h.raised_and_closed(), (0, 0), "a spent quota");
 
     *h.tracker.paused_until.lock().unwrap() = Some(start + 2 * DAY);
     search(&h, start).await;
@@ -210,7 +204,6 @@ async fn a_feed_whose_site_asks_for_a_pause_waits_and_warns_after_a_day() {
     *h.tracker.paused_until.lock().unwrap() = Some(start + 2 * DAY);
     let polls = h.engine.follow(start).await;
     assert_eq!((polls.read, polls.failed, polls.waiting), (0, 0, 1));
-    assert_eq!(polls.quota_resets_at, None);
     let feed = h.feed().await;
     assert_eq!((&feed.error, &feed.unanswered_since), (&None, &None));
     assert!(feed.waits_until.is_some(), "{feed:#?}");

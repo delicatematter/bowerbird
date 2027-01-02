@@ -404,13 +404,13 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 | Used by | `ListedAdapter::used_by`, `AdapterContractAdapter::used_by`, `Trackers::used_by`, `SecretEntry::used_by`, `SecretUse` | `used_by` | What names a thing: the trackers that name an adapter, or the config items that name a secret. |
 | Last use | `LastUse`, `Secrets::last_use`, `Secrets::get` (`peek` reads without one) | `last_use`, `at`, `by`; Last used, By | When a secret's value was last read to be used, and by what. Kept in memory since the start. |
 | Sign-in | `SignIn` | `sign_in`, `form` | How an adapter's site knows who is asking: the form `login` posts. Not a sign-in method, which is for people. |
-| Site session | `SiteSessions`, `SiteSession`, `DaysSignIns`, `SignIns`, `SignInKind`, `SIGN_INS_PER_DAY` | `⟦access:session.<cookie>⟧`, `session_cookie`, `tracker_site_session`, `sign_ins` | The cookies a form sign-in got, kept per tracker in memory alone. Not a session. |
-| Sign-in hold | `SignInHold`, `HoldWhy`, `SignInHoldRecord` | `sign_in_hold`, `sign_in_hold_clear`, `tracker.auth_hold_cleared`, `since`, `why` | No form sign-in is tried for a tracker until a person clears it. `why` is `refused` or `unexpected`; a sign-in with no answer holds nothing. |
+| Site session | `SiteSessions`, `SiteSession`, `StoredSession`, `FailedSignIns` | `⟦access:session.<cookie>⟧`, `session_cookie`, `tracker_site_session` | The cookies a form sign-in got, kept per tracker and stored sealed. Not a session. |
+| Sign-in hold | `SignInHold`, `SignInHoldRecord` | `sign_in_hold`, `sign_in_hold_clear`, `tracker.auth_hold_cleared`, `since` | The site refused a form sign-in, so none is tried for the tracker until a person clears it. |
 | HTML node | `HtmlNode` | `html()` | One node of a parsed HTML page in an adapter, read with a small set of selectors. |
 | Hosts | `Hosts` | `hosts` | The only hosts an adapter's requests, and its links that hold a key, may reach. |
 | Address filter | `AddressFilter`, `FilteredDns` | | The banned address ranges a client is held to: `PUBLIC_ONLY` for a link off the hosts and an agent's sign-in document, `WEBHOOK` for a webhook. |
 | Site request, site response | `SiteRequest`, `SiteResponse` | `request`, `response` | What an adapter asks Bowerbird to send, and what came back. Secrets stand as markers in both; the user name does not in the one a script reads. |
-| Search failure | `SearchFailure`, `engine::search_failure`, `SEARCH_FAILURE_WORDS` (ui) | `failed`, `refused`, `unanswered`, `rate_limited`, `quota_spent`, `unreadable` | Why one search of a tracker failed. |
+| Search failure | `SearchFailure`, `engine::search_failure`, `SEARCH_FAILURE_WORDS` (ui) | `failed`, `refused`, `unanswered`, `rate_limited`, `unreadable` | Why one search of a tracker failed. |
 | Search terms | `SearchTerms`, `TrackerProtocol::search_terms`, `SiteRequest::terms`, `engine::asked_terms`, `release_spelling` | `terms` | The words or filter a search sends a tracker, served with the releases it brought or its search failure. |
 | Page token | `PageToken`, `FeedPage` | `next` | Where the next feed page starts, as the site said. |
 | Typed failure | `FAILURES`, `Failure` | `signed_out`, `site_said`, `call_limit`, `changed`, `challenge` | What an adapter throws to say why a page or sign-in failed. |
@@ -496,8 +496,7 @@ The data the plugin-point traits take and return. `Release`, `ParsedRelease`, `P
 | Staggered search | `Engine::missing_searches`, `queue_missing`, `task::search_starts`, `OwedSearch::missing_only`, `FeedRow::missing_searched_at` | Task kind `title.search_missing` | One search of everything missing on one tracker, a minute apart, after it is added or has a gap. [searching.md](searching.md). |
 | Seen | `feed::SEEN_FOR` | `release_seen` | A release id a feed showed: not judged again for 14 days. `feed_release` keeps the whole release as long, for a tracker that is cross-seeded to. |
 | Feed reject | `FeedReject`, `feed_reject::for_title` | `feed_reject` | A feed's release turned down for a title with an open want. Not a refusal. |
-| Daily quota | `RateLimit::daily`, `Quota`, `QuotaToday` | `daily`, `quota`, `used`, `reserved`, `left`, `kept_for_feed`, `resets_at`, `quota_resets_at` | Calls a tracker may take from 00:00 UTC to the next, searches and feed polls together. |
-| Waiting | `SearchWait`, `NotSearched::waits`, `TaskWait`, `OwedSearch` | `waits`, `rate_limited`, `quota_spent`, `unanswered` | A queued search that none of its trackers takes for now: a pause the site asked for, no free turn soon, a spent quota, or no answer to the last call. It goes on by itself. |
+| Waiting | `SearchWait`, `NotSearched::waits`, `TaskWait`, `OwedSearch` | `waits`, `rate_limited`, `unanswered` | A queued search that none of its trackers takes for now: a pause the site asked for, no free turn soon, or no answer to the last call. It goes on by itself. |
 | Category | `Release::category`, `Listing::category` | `categories`, `site_categories`, `every_category`, `category` | A site's own word in an adapter's header, mapped to a kind and sometimes to an audio language. A release keeps the one it was listed under. |
 
 ## Parsing
@@ -657,7 +656,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Size | `Size`, `NotASize` | | A number of bytes as people write it, in powers of 1,000: `700MB`, `40GB`, `1.5TB`. A measured one is rounded to three digits. |
 | Rate | `Rate`, `NotARate` | `rate`, `per_hour` | A size per hour of running time, `1.8GB/h`: what a level measures. Not a rate limit, and not a bitrate (`Mb/s`). |
 | Percent | `Percent`, `NotAPercent` | `percent` | A number with `%`, `10%`: every setting that is a share. |
-| Frequency | `Frequency`, `NotAFrequency` | `frequency` | A count per span, `6/m`, `1000/d`, `1/2h`: every setting that is a count per time. Not a rate. |
+| Frequency | `Frequency`, `NotAFrequency` | `frequency` | A count per span, `6/m`, `100/h`: every setting that is a count per time. Not a rate. |
 | Schedule run | `ScheduleRun`, `ScheduleRunId`, `Outcome`, `Event::ScheduleRan`, `Nudge::Schedule` | `schedule_run`, `schedule.ran`, `running_since`, `outcome` | One run of a schedule. |
 | Idle | `Idle`, `Outcome::idle` | `idle`, `no_feed`, `no_client` | Why a schedule's run had nothing to do, in one word. |
 | Run cause | `RunCause`, `RUN_CAUSE_LABEL` | `cause`, `watch_sync_on`, `watch_sync_off`, `prowlarr_saved`, `list_saved` | What started a schedule run that neither its time nor a caller started. Pages say Sync on, Sync off, Prowlarr saved, List saved. |
@@ -730,7 +729,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Caches | `Caches` | `cache_stats`, `cache_clear` | Every memory cache and file cache, by name. |
 | Cache usage, cache kind | `CacheUsage`, `CacheKind` | `caches[]`, `kind` | One cache's row in `cache_stats`; `memory` or `file`. Not a media kind. |
 | HTTP client | `HttpClient` | `http` | The one outbound client. Not a download client. |
-| Rate limit | `RateLimit`, `RateLimitKey`, `bowerbird_relay::limit::RateLimit` | `rate_limit`, `calls`, `at_once`, `daily` | How often Bowerbird may call one service. The relay keeps three per source: calls, searches and builds. |
+| Rate limit | `RateLimit`, `RateLimitKey`, `bowerbird_relay::limit::RateLimit` | `rate_limit`, `calls`, `at_once` | How often Bowerbird may call one service. The relay keeps three per source: calls, searches and builds. |
 | Proxy | `Tracker::proxy`, `HttpClient::through` | `proxy` | An HTTP proxy one tracker's calls all go through, `http://host:port`. Bowerbird never reads the proxy environment variables. |
 | Fixture | `bowerbird_http::testing::scrub`, `SCRUB_RULES` | | A response from an outside service saved for tests: recorded, written by hand, or synthetic, as the README beside it says. A recorded one goes through the scrubber first. |
 | Key scan | `bowerbird_http::key_runs`, `KeyRun` | | Finds what looks like a key: runs of 16 or more letters and digits, with at least one of each. It says where and how long, never the value. |

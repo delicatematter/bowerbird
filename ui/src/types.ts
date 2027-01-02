@@ -196,8 +196,6 @@ export type AdapterContractLimits = {
    * last answer.
    */
   sign_in_requests: number;
-  /** Form sign-ins a tracker starts in a UTC day. */
-  sign_ins: Frequency;
 };
 
 /** A recorded response kept with an adapter, and what it should yield. */
@@ -1477,11 +1475,6 @@ export type Feed = {
   /** RFC 3339, UTC. */
   polled_at: string | null;
   /**
-   * RFC 3339, UTC: when the daily quota that refused the last poll resets; null when none
-   * did. The feed waits for it, which is no failure.
-   */
-  quota_resets_at: string | null;
-  /**
    * New releases the last poll read, and how many of those started a job; null when it
    * read nothing: it failed or waits.
    */
@@ -1831,9 +1824,6 @@ export type HeldQuality = {
   pre_release: Source | null;
   resolution: Resolution | null;
 };
-
-/** Why a form sign-in is held. */
-export type HoldWhy = "refused" | "unexpected";
 
 /** Why a run had nothing to do. */
 export type Idle = "no_feed" | "no_client";
@@ -2555,14 +2545,9 @@ export type ListedTracker = {
   id: TrackerId;
   /** What a page calls it: its own `name`, else its adapter's, else its id. */
   name: string;
-  /** Only with a `rate_limit.daily`. */
-  quota?: QuotaToday | null;
   /** Its own, else its adapter's, else 10 a minute, 5 at once. */
   rate_limit: RateLimit;
-  /**
-   * Its rate limit refuses every call until then: a pause after a 429 or a 503's
-   * Retry-After, or the day's quota spent.
-   */
+  /** The site asked Bowerbird to wait (a 429 or a 503): no call goes to it until then. */
   refused_until?: string | null;
   /** The rule Bowerbird follows: its own, else unmanaged. */
   remove_seeded: SeedingRule;
@@ -3505,10 +3490,10 @@ export type Namesakes = {
 export type NotDeleted = "shadow" | "over_limit" | "limit_reached" | "not_loaded" | "read_only" | "moving" | "changed" | "shared" | "refused" | "not_found";
 
 /**
- * Why no job searches for a title, named as the [`WantState`] it shows as; Quota spent
+ * Why no job searches for a title, named as the [`WantState`] it shows as; Rate limited
  * shows beside its state.
  */
-export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "not_loaded" | "no_place" | "canceled" | "quota_spent" | "rate_limited" | "unanswered";
+export type NotSearched = "no_tracker" | "not_matched" | "read_only" | "not_loaded" | "no_place" | "canceled" | "rate_limited" | "unanswered";
 
 /** How the setup and sign-in pages draw the OIDC button. */
 export type OidcButton = "absent" | "disabled" | "enabled";
@@ -3794,23 +3779,6 @@ export type Quality = {
   upscaled?: boolean;
 };
 
-/** A daily quota as it stands today. */
-export type QuotaToday = {
-  /** Those of `left` that only its feed's polls may still take today; searches wait. */
-  kept_for_feed: number;
-  /** The rate limit's `daily` less `used` and `reserved`. */
-  left: number;
-  /**
-   * Calls charged ahead at the last write before a crash and not known to be made;
-   * they count against today's quota.
-   */
-  reserved: number;
-  /** The next 00:00 UTC. */
-  resets_at: string;
-  /** Calls made today. */
-  used: number;
-};
-
 export type RankedRelease = {
   /** The one `decide` takes. */
   best: boolean;
@@ -3856,17 +3824,11 @@ export type RateLimit = {
    */
   at_once: number;
   /**
-   * How many calls on average, like 10/m.
+   * Calls a minute or an hour on average, like 10/m or 100/h.
    * 
    * Any more wait their turn.
    */
   calls: Frequency;
-  /**
-   * The most calls a day, like 1000/d, from midnight UTC.
-   * 
-   * Once they are used up, requests fail until the next day. If empty, there is no daily limit.
-   */
-  daily?: Frequency | null;
 };
 
 /**
@@ -4303,11 +4265,6 @@ export type ScheduleRun = {
   idle?: Idle | null;
   /** What it did, or why it failed, in a few words; absent while it runs. */
   outcome: string | null;
-  /**
-   * RFC 3339, UTC: when the first tracker's spent daily quota that kept it waiting resets;
-   * absent when none did. Waiting is no failure.
-   */
-  quota_resets_at: string | null;
   schedule_id: ScheduleId;
   /** RFC 3339, UTC. */
   started_at: string;
@@ -4409,7 +4366,7 @@ export type SearchFailed = {
 };
 
 /** Why a tracker's search failed. */
-export type SearchFailure = "quota_spent" | "failed" | "refused" | "unanswered" | "rate_limited" | "unreadable";
+export type SearchFailure = "failed" | "refused" | "unanswered" | "rate_limited" | "unreadable";
 
 /**
  * What the search stage asks every tracker. A protocol uses the ids when its tracker
@@ -4575,12 +4532,14 @@ export type ShowType = "scripted" | "miniseries" | "talk_show" | "news" | "reali
  */
 export type SignIn = "form";
 
-/** A sign-in hold: why no form sign-in is tried, and since when. */
+/**
+ * A sign-in hold: the site turned the sign-in down (a wrong password, a second factor, a
+ * CAPTCHA), so none is tried until a person acts.
+ */
 export type SignInHold = {
   /** The error each feed poll and search fails with meanwhile. */
   message: string;
   since: string;
-  why: HoldWhy;
 };
 
 export type SignInMethod = "password" | "oidc" | "proxy";
@@ -4907,9 +4866,6 @@ export type StepDetail = {
 } | {
   name: "cross_seeded";
   tracker_id: TrackerId;
-} | {
-  name: "quota_spent";
-  resets_at: string;
 } | {
   name: "rate_limited";
   until: string;
@@ -7093,11 +7049,6 @@ export type ScheduleRunOutput = {
   idle?: Idle | null;
   /** What it did, or why it failed, in a few words; absent while it runs. */
   outcome: string | null;
-  /**
-   * RFC 3339, UTC: when the first tracker's spent daily quota that kept it waiting resets;
-   * absent when none did. Waiting is no failure.
-   */
-  quota_resets_at: string | null;
   schedule_id: ScheduleId;
   /** RFC 3339, UTC. */
   started_at: string;
@@ -7221,7 +7172,6 @@ export type SignInHoldClearOutput = {
   /** The error each feed poll and search fails with meanwhile. */
   message: string;
   since: string;
-  why: HoldWhy;
 };
 
 export type SinkListOutput = {
@@ -9108,7 +9058,7 @@ export type Nudge = {
 };
 
 /** What a step result is about, where its name holds no id. */
-export type JobStep = "cancel" | "collected" | "cross-seed" | "download client" | "engine" | "file list" | "library" | "matcher" | "media file" | "media path choice" | "naming" | "pick" | "placer" | "processor" | "profile" | "room" | "store" | "verify" | "choose" | "collect" | "finish first" | "guard" | "quota" | "rate limit" | "refuse" | "replace" | "rule chain" | "shadow" | "step aside" | "tracker" | "wait for seasons";
+export type JobStep = "cancel" | "collected" | "cross-seed" | "download client" | "engine" | "file list" | "library" | "matcher" | "media file" | "media path choice" | "naming" | "pick" | "placer" | "processor" | "profile" | "room" | "store" | "verify" | "choose" | "collect" | "finish first" | "guard" | "rate limit" | "refuse" | "replace" | "rule chain" | "shadow" | "step aside" | "tracker" | "wait for seasons";
 
 /** Why a media file was not changed. */
 export type FileFault = "disk_full" | "read_only" | "disk_error" | "not_loaded" | "taken" | "no_permission" | "overlap" | "source_unreadable" | "changed" | "not_confirmed" | "still_needed" | "other_disk";

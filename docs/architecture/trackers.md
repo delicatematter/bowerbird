@@ -6,7 +6,7 @@ What an adapter must convert, and how one is checked, is in [adapters.md](adapte
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/tracker-calls-dark.svg">
-  <img src="../diagrams/tracker-calls-light.svg" alt="Before a call to a site, Bowerbird checks that the tracker is on, that no sign-in hold stops it, that its daily quota has calls left and that its rate limit gives it a turn. If not, no call goes out. The site's answer then decides. A good page clears every failure of polls and searches. No answer is tried again and raises a warning after an hour. A 429 or 503 pauses the tracker and raises a warning after a day. A refused key or sign-in, or a page the adapter cannot read, makes the tracker failing with a warning at once.">
+  <img src="../diagrams/tracker-calls-light.svg" alt="Before a call to a site, Bowerbird checks that the tracker is on, that no sign-in hold stops it and that its rate limit gives it a turn. If not, no call goes out. The site's answer then decides. A good page clears every failure of polls and searches. No answer is tried again and raises a warning after an hour. A 429 or 503 pauses the tracker and raises a warning after a day. A refused key or sign-in, or a page the adapter cannot read, makes the tracker failing with a warning at once.">
 </picture>
 
 Two ideas run through all of it. First, every call goes through one gate, whoever asks: a feed poll, a search, a sign-in step or a link fetch. Second, a failure is sorted by who can fix it. A site that is down or busy fixes itself, so Bowerbird waits before it warns anyone. A refused key or a changed page needs a person, so it warns at once.
@@ -46,7 +46,7 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 ### A tracker's proxy is its own
 **Chose:** a tracker's `proxy` builds that tracker's own HTTP client, which shares every rate limit with the rest. Sign-in, feed, search, link fetch and `tracker_test` all use it. An https request goes through a CONNECT tunnel, so TLS is checked end to end. The address is `http://host:port` alone. No client reads `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`: metadata, the download client, Sonarr and Radarr always go direct.
 **Over:** one proxy setting for everything; reqwest's default of reading the environment; SOCKS or an https proxy; a user and password in the address.
-**Because:** one site may be reachable only through a proxy, while every other host must stay direct. The environment can only send every host through one proxy. A proxy with no credential is no secret, so it is a plain field. A proxy that is down, or will not open the tunnel, fails at connect. The site never saw that call, so it costs no quota and no sign-in, and the error names the proxy.
+**Because:** one site may be reachable only through a proxy, while every other host must stay direct. The environment can only send every host through one proxy. A proxy with no credential is no secret, so it is a plain field. A proxy that is down, or will not open the tunnel, fails at connect. The site never saw that call, and the error names the proxy.
 **Revisit if:** a tracker on plain http needs a proxy. reqwest sends it a plain proxy request, so a proxy's refusal there reads as the site's own 403.
 
 ### An off tracker is not asked
@@ -58,7 +58,7 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 ### A tracker's state is read from what Bowerbird holds
 **Chose:** `tracker_list` works out the state ([vocabulary.md](vocabulary.md), Standing) with no call to the site, and Settings adds what the feed knows. A session made with an older access counts as none. So does one that a sign-in has locked.
 **Over:** a test call per tracker; one state worked out in `bowerbird-trackers`; waiting for the session's lock.
-**Because:** a call made to show a page spends quota and can lock an account. The feed lives in the engine, which that crate cannot name. A sign-in holds the lock across requests and rate limit waits, so waiting for it could stall the page for minutes.
+**Because:** a call made to show a page takes a turn and can lock an account. The feed lives in the engine, which that crate cannot name. A sign-in holds the lock across requests and rate limit waits, so waiting for it could stall the page for minutes.
 **Revisit if:** a state needs a fact that only a call to the site gives.
 
 ## Signing in
@@ -71,27 +71,26 @@ For a form, `login` returns [one request at a time](../adapters.md#a-site-with-a
 - **When.** Bowerbird signs in when it has no site session. When `parse` throws `signed_out`, it signs in again once and sends the request again. A link fetch does not sign in again, so a grab after the site ended the session fails until the next poll.
 - **Proof.** `session_cookie` names the cookie that proves the sign-in. `()` signs in only if the site set it. Without a `session_cookie`, any cookie will do.
 - **Cookies.** The adapter sees each as a marker, `⟦access:session.<cookie>⟧`, filled only on its own site requests. So a site that sets its form token as a cookie too can get it back.
-- **Limit.** `SIGN_INS_PER_DAY`, counted by UTC day ([how](#the-first-sign-in-after-a-start-is-not-counted)).
+- **Wait.** After a failed sign-in, each call fails with its error until the next try: 5 minutes later, then twice as long each time, up to 24 hours (`FailedSignIns`). The wait is kept in memory. It ends at a sign-in that works, a change of what the tracker calls its site with, or a person's `tracker_test` of the saved tracker.
 
-How a sign-in ends decides what it costs:
+How a sign-in ends decides what follows:
 
-| What happened | Counted | Then |
-|---|---|---|
-| Signed in | yes, but for the first after a start | |
-| Refused: `signed_out`, a 401 or 403 page, no `session_cookie` | yes | failing, and held |
-| Any other end after a value of the access left, such as a `challenge` | yes | failing, and held |
-| It ended before any value of the access left | no | no hold |
-| No HTTP answer: connection, TLS, proxy or timeout | no | reads Not answering; tried at the next poll or search, at most `UNANSWERED_SIGN_INS_PER_HOUR` (4) an hour |
-| Cut off by a stop or restart | no | nothing recorded |
+| What happened | Then |
+|---|---|
+| Signed in | the cookies are kept |
+| Refused: `signed_out`, `challenge`, a 401 or 403 page, no `session_cookie` | failing, and held |
+| Any other end: no answer, a 5xx, a browser check, a page `login` cannot read | tried again after the wait |
+| The site refuses the new session at once | tried again after the wait |
+| Cut off by a stop or restart | nothing is recorded |
 
 **Over:** a cookie jar per HTTP client; letting `login` read the cookies; trying a refused sign-in again at the next poll.
 **Because:**
 
 - A jar in reqwest would follow the client, not the tracker, and send one site's session to another site on the same host.
 - An adapter that saw a cookie could leak it into a listing.
-- Sites lock an account after a few failed sign-ins. So a wrong password is tried once, and a sign-in the site may have counted is held like a refusal.
+- Sites lock an account after a few failed sign-ins. So a wrong password is tried once.
 - A second factor or a CAPTCHA asks for a person, so Bowerbird never tries one.
-- The day's limit stops a site that ends every session from turning each poll into a sign-in.
+- The growing wait stops a site that ends every session from turning each poll into a sign-in.
 
 A site that asks for a CAPTCHA at every sign-in gets no form: a person [pastes a cookie](../../ADD_TRACKER.md#a-site-where-only-a-person-can-sign-in) from their browser. They renew it by hand when it expires, so it is only for a site with no other way in.
 
@@ -99,33 +98,23 @@ A site that asks for a CAPTCHA at every sign-in gets no form: a person [pastes a
 **Revisit if:** a site sets its session through script on the page, or needs a field that `login` cannot see, such as a token worked out in JavaScript.
 
 ### A sign-in hold is stored, and only a person ends it
-**Chose:** a held form sign-in is stored in `tracker_sign_in_hold`: since when, why, and the error that calls fail with. Why is `refused`, or `unexpected` for an answer that is no sign-in. A hold ends in one of two ways:
+**Chose:** a held form sign-in is stored in `tracker_sign_in_hold`: since when, and the error that calls fail with. A hold ends in one of two ways:
 
 - `sign_in_hold_clear`, which is Retry sign-in on the tracker's page. It is logged with its caller and signs in nothing itself. The next poll or search signs in once.
 - A change of the tracker's access, even one made while Bowerbird was stopped. The record keeps an Argon2 hash of the access it was made with. A hash that cannot be read counts as another access.
 
 A tracker that is removed and added back with the same id and access is still held.
-**Over:** a hold that expires; one in memory alone; a field on the `tracker_rate_limit` record; a plain SHA-256 of the access.
-**Because:** a hold that expires, or that a restart lifts, posts a wrong password again and again, which is how sites lock accounts. No answer is no refusal: holding it would stop a tracker for good because its proxy was down for a moment. The rate limit record is written by `bowerbird_http`, which knows nothing of holds, and a tracker can be held before that row exists. A fast hash of a password is cheap to guess from a copy of the database. Argon2 costs tens of milliseconds, paid when a hold is made and once per held tracker after a start.
+**Over:** a hold that expires; one in memory alone; holding an answer that is no refusal; a plain SHA-256 of the access.
+**Because:** a hold that expires, or that a restart lifts, posts a wrong password again and again, which is how sites lock accounts. No answer and a page `login` cannot read are no refusal: holding them would stop a tracker for good because its site was down for a moment. A fast hash of a password is cheap to guess from a copy of the database. Argon2 costs tens of milliseconds, paid when a hold is made and once per held tracker after a start.
 **Revisit if:** an access must be compared on every call, where that cost would show.
 
-### A site session lives in memory alone
-**Chose:** the cookies of a form sign-in live in `SiteSessions`, per tracker, and nowhere else. After a start, the first call that needs the tracker signs in under the session's lock. Calls that wait on the lock share that one sign-in.
-**Over:** the cookies sealed in the store across a restart.
-**Because:** every start signs in from scratch, so no session outlives the process. The day's limit still bounds what restarts cost a site.
-**Revisit if:** a site locks accounts that sign in once per start.
+### A site session is stored, sealed
+**Chose:** the cookies of a form sign-in are stored in `tracker_site_session`, sealed as a secret is ([secrets.md](secrets.md)). A restart goes on with them. They are written again when the site renews one, and deleted when the site refuses them or the tracker is removed. The seal is bound to the tracker, its access and its adapter, so a session made with another password does not open. One that does not open or cannot be read costs one sign-in.
 
-### The day's sign-ins are stored before the sign-in
-**Chose:** the count is stored before its sign-in is sent. One that cannot be stored fails the call. It sits as plain text in the `tracker_site_session` row, beside an empty cookie jar sealed with the access.
-**Over:** a table of its own; the count inside the seal; logging the failure and signing in anyway.
-**Because:** the limit is a promise to the site, so a sign-in that Bowerbird could forget at a restart is one it must not make. The seal opens only with the same access, so a count made with another password goes with it.
-**Revisit if:** a site counts sign-ins per account across password changes.
-
-### The first sign-in after a start is not counted
-**Chose:** the first sign-in after a start uses none of the day's three. Every later one in the run does. Once the three are spent, a start signs in nothing until 00:00 UTC.
-**Over:** counting every sign-in; counting only those for sessions the site ended, which means keeping the cause of each.
-**Because:** the limit guards against a site that ends every session. If every sign-in counted, a few restarts would lock a tracker out with sessions the site never ended. With one free per start, such a site sees three a day plus one per start until the three are spent, then none.
-**Revisit if:** a site locks an account for the sign-ins that a burst of restarts makes.
+Calls that wait on the session's lock share one sign-in.
+**Over:** memory alone; signing in at every start; an expiry read from the cookie.
+**Because:** sites count sign-ins, and a session often lasts for weeks. Only the site knows when it ends, and says so with a 401, a 403 or its sign-in page.
+**Revisit if:** a site ends a session that a new process uses.
 
 ## When a tracker fails
 
@@ -136,7 +125,7 @@ It also closes when a save changes what the tracker calls its site with: its add
 
 | Cause | When | Raised by | Jobs wait for links | Cleared by |
 |---|---|---|---|---|
-| `refused` | the adapter's `signed_out` or `challenge`; a challenge page; a 401 or 403 page, also in a sign-in step; the day's sign-ins spent | a feed poll or search | yes | a good poll or search, or a grab |
+| `refused` | the adapter's `signed_out` or `challenge`; a challenge page; a 401 or 403 page, also in a sign-in step | a feed poll or search | yes | a good poll or search, or a grab |
 | `changed` | the adapter's `changed`; its own error (a Rhai error, a limit hit, a page of the wrong shape, a request off its hosts, a feed not newest first); any other 4xx page but 408 and 429 | a feed poll or search | no | a good poll or search |
 | `mostly_dropped` | more than half of a page's listings dropped (`MOSTLY_DROPPED`) | a feed poll or search | no | a good poll or search |
 | `link_refused` | a 401 or 403 on a release link that is no challenge page | a grab | yes | a grab |
@@ -170,11 +159,11 @@ A refusal for a link carries `link`, with the tracker. That covers the fifth try
 **Chose:** a page with the header `cf-mitigated: challenge` is a challenge page, whatever its status (`bowerbird_http::is_challenge`). It comes before the status rule above.
 
 - A feed or search page reads as `challenge`, unless the adapter threw something typed. A form session is not signed in again, and a key tracker does not read Unauthorized.
-- A sign-in step stops there. It is held only once the access went out.
+- A sign-in step stops there, and is tried again after the wait.
 - A release link, a metadata source or Sonarr that answers one is down (`HttpError::Challenge`).
 
 **Over:** reading the page's body for signs of one; leaving it to each adapter.
-**Because:** Cloudflare sends a challenge as a 403, which read as a refused key. Signing in again then cost one of the day's sign-ins and ended in a hold. Cloudflare names a challenge in this header ([Detect a Challenge Page response](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/)), so one check covers every adapter. A challenged feed or search comes back every poll, so it raises the `refused` warning. A link is tried again as down, because the same site's pages already raise that warning.
+**Because:** Cloudflare sends a challenge as a 403, which read as a refused key. Signing in again then ended in a hold. Cloudflare names a challenge in this header ([Detect a Challenge Page response](https://developers.cloudflare.com/cloudflare-challenges/challenge-types/challenge-pages/detect-response/)), so one check covers every adapter. A challenged feed or search comes back every poll, so it raises the `refused` warning. A link is tried again as down, because the same site's pages already raise that warning.
 **Revisit if:** a site's check in front sends no such header.
 
 ### An hour with no answer is one warning
@@ -184,42 +173,21 @@ A refusal for a link carries `link`, with the tracker. That covers the fifth try
 **Revisit if:** a tracker is searched so rarely that the warning comes too late to matter.
 
 ### A day of being asked to wait is the same warning
-**Chose:** when a site asks to wait (a 429, a 503, or the pause after one), the first time stores `refused_since`. One a day or more later (`REFUSED_FOR`) raises the same `tracker_unavailable`, and sets `unanswered_since` to that first time. Any answer clears both. A spent daily quota stores nothing. A feed poll that meets a pause waits: `feed_list` shows `waits_until` and no `error`.
+**Chose:** when a site asks to wait (a 429, a 503, or the pause after one), the first time stores `refused_since`. One a day or more later (`REFUSED_FOR`) raises the same `tracker_unavailable`, and sets `unanswered_since` to that first time. Any answer clears both. A feed poll that meets a pause waits: `feed_list` shows `waits_until` and no `error`.
 **Over:** a second kind of warning; the hour of an unanswered tracker; a timer that looks at waiting tasks.
-**Because:** a waiting search is no failure, so a tracker with no feed that answered 503 for days told nobody. Sites slow callers down for hours and then recover, so an hour is too soon. A waiting search asks again at most 6 hours after each refusal, so checking then is soon enough. The quota resets by itself.
+**Because:** a waiting search is no failure, so a tracker with no feed that answered 503 for days told nobody. Sites slow callers down for hours and then recover, so an hour is too soon. A waiting search asks again at most 6 hours after each refusal, so checking then is soon enough.
 **Revisit if:** a site is known to slow callers for longer than a day.
 
-## Rate limits and quotas
+## Rate limits
 
-### Rate limits live in the HTTP client, and a tracker's is stored ahead
-**Chose:** the shared `HttpClient` holds a token bucket per service. For a tracker, the next due time, the pause and the daily count are also stored in `tracker_rate_limit`:
-
-- The row is written up to 5 calls ahead, at most the tracker's `at_once`. It is written before a call goes, and only once a call passes what is stored.
-- A save keeps the later value of each field.
-- A clean stop stores the exact state in place of the one written ahead, and no turn is given after it.
-- A restart reads the row at the tracker's next call or `tracker_list`.
-- A save that fails is logged, and calls go on under the limit in memory.
-- A row that cannot be read refuses the tracker's calls.
-
-Metadata sources and import sources stay in memory. A pause (`PauseBounds`) follows the site's Retry-After, from 10 minutes to 6 hours for a tracker and up to an hour for any other service.
-**Over:** memory alone; a write on every call; a write only at shutdown or on a timer.
-**Because:** a site counts what it was sent, not what Bowerbird remembers. Without the row, a restart would send a new burst and start the day's count again. Writing ahead costs one small write per 5 calls. A crash can then cost up to 5 calls, but never grant one. A write only at shutdown or on a timer loses everything in a crash. Going on without a readable row would grant what the row exists to prevent. A save rebuilds the trackers, and `tracker_test` builds its own, so only the shared client sees every call. The cap stops a far-off Retry-After from silencing a tracker for days, and one call in 6 hours is still polite.
-**Revisit if:** several Bowerbird processes share one account, since each reads the row once; or crashes are so frequent that 5 calls each matter to a small `daily`.
-
-### A daily quota resets at 00:00 UTC and refuses at once
-**Chose:** `rate_limit.daily` (`100/d`) counts a tracker's calls of every kind from 00:00 UTC: feed, search, sign-in and each hop of a link. Once it is spent, a call fails at once and says when it resets. A feed that meets it waits: `quota_resets_at` in `feed_list` and on the `new_releases` run, and no `error`.
-**Over:** a rolling 24 hours; queueing the call until the reset.
-**Because:** a fixed reset needs one count and one day number. A rolling day would need a time for every call. A wait of hours would hold up a poll or a round that has other work, and both already try again on their own.
-**Revisit if:** a site counts a rolling day and Bowerbird runs close to its quota. Until then, set `daily` one `at_once` below the site's number.
-
-### Searches leave a feed its share of the quota
-**Chose:** a search's calls, its sign-in too, go through `HttpClient::search_turn`. It refuses once the calls left are only the feed's share. The share is the polls still to come before 00:00 UTC, times the pages the last poll read. It is counted as the turn is given, so searches at the same moment cannot eat into it. Feed polls and link fetches may use any call left. The share is 0 while `new_releases` or `check_new_releases` is off, and when a whole day's polls would need the whole quota.
-**Over:** counting the most pages a poll may read; a setting for the share; two quotas.
-**Because:** a missed poll loses new releases, while a search can wait. The last poll's pages are the best guess for the next. The most a poll may read is 20 pages, or 1,920 calls a day at one poll per 15 minutes, so a quota of 600 would never search. And a quota too small for a day's polls would otherwise stop every search, every day.
-**Revisit if:** polls often read more pages than the one before, so a day's last polls still wait.
+### Rate limits live in the HTTP client, in memory
+**Chose:** the shared `HttpClient` holds a token bucket per service. A `RateLimit` is `calls`, a count per minute or per hour, and `at_once`. A pause (`PauseBounds`) follows the site's Retry-After, from 10 minutes to 6 hours for a tracker and up to an hour for any other service. A restart forgets both.
+**Over:** a stored bucket; a daily limit; calls over any length of time.
+**Because:** a save rebuilds the trackers, and `tracker_test` builds its own, so only the shared client sees every call. A restart grants one burst of `at_once`, and a site that still wants a pause asks again. The cap stops a far-off Retry-After from silencing a tracker for days, and one call in 6 hours is still polite.
+**Revisit if:** a site bans for a burst after a restart.
 
 ### A search held back by limits waits as a task
-**Chose:** `search_wait` says why a tracker takes no search now, and until when: a pause, a turn past the longest wait, or a spent quota. A job that no tracker took ends canceled, and one that some took ends as usual. What is left, the parts and the trackers still to ask, goes on the title's `title.search` task, in the transaction that ends the job. The task stays queued with `waits`. The queue skips it and reads the waits again when the first one ends, at most a minute apart. A site's 503 with no Retry-After pauses a tracker as a 429 does. Pauses in a row double, from 10 minutes to 6 hours. A tracker that gave a search no answer is still to ask too, though its job ends failed or with what the others brought. It waits 10 minutes from its last unanswered call (`FeedRecord::unanswered_at`), and any answer ends the wait.
+**Chose:** `search_wait` says why a tracker takes no search now, and until when: a pause, or a turn past the longest wait. A job that no tracker took ends canceled, and one that some took ends as usual. What is left, the parts and the trackers still to ask, goes on the title's `title.search` task, in the transaction that ends the job. The task stays queued with `waits`. The queue skips it and reads the waits again when the first one ends, at most a minute apart. A site's 503 with no Retry-After pauses a tracker as a 429 does. Pauses in a row double, from 10 minutes to 6 hours. A tracker that gave a search no answer is still to ask too, though its job ends failed or with what the others brought. It waits 10 minutes from its last unanswered call (`FeedRecord::unanswered_at`), and any answer ends the wait.
 **Over:** the job running until the tracker answers; a new job state; failing, and leaving it to the schedules.
 **Because:** a running job holds its parts, so a feed's release could not start one, and what the other trackers found would wait. The queue already survives a restart, shows on every page and can be canceled. No schedule would search for it again.
 **Revisit if:** a search waits for days on one tracker while the others could be asked again.
@@ -228,18 +196,6 @@ Metadata sources and import sources stay in memory. A pause (`PauseBounds`) foll
 **Chose:** each tracker has a line of waiting searches. One holds the turn, and the turn goes round the titles that wait.
 **Over:** letting every search queue in the rate limit.
 **Because:** the rate limit then never queues more than one search, so no search waits past its limit of 5 minutes. One title's many searches cannot hold back another title's one.
-
-### A call that never reaches the site spends no quota
-**Chose:** a request that fails to connect (DNS, refused, connect timeout, TLS) gives its charge back to the day's quota. So does a call dropped by a pause while it waits its turn. Its turn stays spent. Any answer counts, even a 5xx.
-**Over:** counting every turn.
-**Because:** otherwise a site out of reach uses up its quota on calls it never saw, and stays refused for the rest of the day once it is back. With the turn still spent, it is not asked faster.
-**Revisit if:** a site counts a connection that failed in TLS.
-
-### After a crash, calls charged ahead read as `reserved`
-**Chose:** the row also keeps `quota_made`, the calls really made by that write. After a crash, `used` is that count and `reserved` is the rest of the charge. Both count against `left`. Only `tracker_list` tells them apart. A clean restart reserves none, but keeps what a crash that day reserved.
-**Over:** showing the whole charge as `used`; a write on every call.
-**Because:** the charge must stay, since a restart never grants a call. But a reader must not be told of calls that never happened. A call made after the last write is not in the row and reads as reserved, so `used` plus `reserved` never misses one.
-**Revisit if:** someone needs the exact count across a crash in mid-burst.
 
 ## Feeds
 
@@ -298,15 +254,15 @@ A release whose tracker left config is refused.
 **Chose:** a release link that holds no key, and each redirect that holds none of the tracker's secrets, may go to any host over http or https, at a public address. The rest stay on the hosts.
 
 - **Address.** `AddressFilter` (`bowerbird-core`) holds the banned ranges, one list for public addresses alone and one for [webhooks](automations.md#a-webhook-may-go-home-and-not-to-a-link-local-address). An agent's [sign-in document](auth.md) is held to the first too. `FilteredDns` (`bowerbird-http`) puts a list on a client: it looks a name up once, refuses it if any address it gave is banned, and hands the client those addresses to connect to. An address in digits is checked before the request.
-- **Key in a link.** Known values are markers, and `plain_params` covers the query. A run in the host or path that `key_runs` takes for a key counts as one.
+- **Key in a link.** Known values are markers, and `plain_params` covers the query.
 - **Key in a redirect.** Only a value Bowerbird holds counts. The site that wrote the redirect knows any other key in it already.
 - **Refused by the other host.** A 401 or 403 there refuses the release and leaves the tracker as it is: no key was sent.
 - **Proxy.** With a tracker's `proxy` nothing leaves the hosts, because the proxy looks the name up and Bowerbird never sees the address.
 
 **Over:** exact hosts for every link; each file host named in the adapter; any address, internal ones too.
 **Because:** many sites keep torrent files on another host, or redirect there, and a person learned the name only from a refused release. What the rule protects is the key, and a link without one has none to lose. The public internet alone, because a hacked site could otherwise have Bowerbird call a machine at home.
-**Not covered:** a machine at home with a public IPv6 address counts as public. An adapter can put what it read on a page, other than a known secret, in a link to any host.
-**Revisit if:** a site puts something that only looks like a key in its links to another host.
+**Not covered:** a machine at home with a public IPv6 address counts as public. An adapter can put what it read on a page, other than a known secret, in a link to any host. So can a site put a key it never gave Bowerbird in a link's path.
+**Revisit if:** a site is found to do that.
 
 ### A fetched torrent file is checked against the listed hash
 **Chose:** when a listing gives `info_hash` and the fetched file's hash differs, the release is refused (`wrong_torrent`) before the client sees it. `TorrentHashes::matches` compares them. A magnet, and a file that is no torrent, are not checked.

@@ -1,0 +1,9 @@
+# Kept in git. Restart after an edit.
+server:
+  mode: active
+version: 2
+
+pruning: {keep_jobs: 8w, keep_activity: 4380h}   # half a year
+cleanup:
+    free_space_below: 0.3TB
+http: {request_timeout: 90s}

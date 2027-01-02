@@ -9,7 +9,7 @@ use bowerbird_core::id::TrackerId;
 use bowerbird_core::plugin::{
     Dropped, FailingCause, FeedPage, FetchedLink, PageToken, SearchQuery, TrackerProtocol,
 };
-use bowerbird_core::want::SearchWait;
+use bowerbird_core::want::{NotSearched, SearchWait};
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     Access, ErrorKind, Kind, OperationError, Release, SecretMarker, Title, percent_encode_marked,
@@ -32,10 +32,11 @@ use crate::host_functions;
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage};
 use crate::protocol_input::{FeedInput, LoginInput, ParseInput, SearchInput};
 use crate::recent_responses::{BLANKED_COOKIE, RecentResponses};
-use crate::sign_in::{Jar, KeyAnswer, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions, Unanswered};
-use crate::sign_in_hold::{Hold, HoldWhy};
+use crate::sign_in::{FailedSignIns, Jar, KeyAnswer, SIGN_IN_STEPS, SiteSessions};
+use crate::sign_in_hold::Hold;
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
 use crate::tracker_config::Tracker;
+use crate::trackers::CalledWith;
 use crate::variable::{self, Variables};
 
 /// The longest message or hint of a failed call: it is stored and logged at each poll, and a
@@ -49,25 +50,6 @@ const OWN_HEADERS: [&str; 4] = ["host", "content-length", "transfer-encoding", "
 const REPAIR: &str = "the adapter is out of step with its site: read the site's answer with \
      tracker_response, and try a fix with adapter_check";
 
-/// What an Adapter call is for: a search leaves the Feed its share of the daily quota,
-/// sign-in included.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum For {
-    Search,
-    Feed,
-    Link,
-}
-
-impl For {
-    fn call(self) -> CallPurpose {
-        match self {
-            Self::Search => CallPurpose::Search,
-            Self::Feed => CallPurpose::Feed,
-            Self::Link => CallPurpose::TorrentFile,
-        }
-    }
-}
-
 /// One configured Tracker, built with its Adapter.
 pub struct AdapterTracker {
     tracker_id: TrackerId,
@@ -78,6 +60,7 @@ pub struct AdapterTracker {
     http: HttpClient,
     rate_limit_key: RateLimitKey,
     access: Access,
+    called_with: CalledWith,
     variables: Variables,
     hosts: Hosts,
     responses: RecentResponses,
@@ -126,6 +109,7 @@ impl AdapterTracker {
         Ok(Self {
             signs_in: adapter.signs_in(),
             variables: variable::of_tracker(&adapter.variables, &tracker),
+            called_with: CalledWith::new(&tracker, access.clone()),
             rate_limit_key: RateLimitKey::Tracker(tracker_id.clone()),
             tracker_id,
             tracker,
@@ -163,7 +147,7 @@ impl AdapterTracker {
         next: Option<&PageToken>,
     ) -> Result<(Checked, Option<PageToken>), OperationError> {
         let (checked, next) = self
-            .page("feed_request", self.feed_input(next)?, For::Feed)
+            .page("feed_request", self.feed_input(next)?, CallPurpose::Feed)
             .await
             .map_err(|e| self.redacted(e))?;
         let mut newer: Option<String> = None;
@@ -213,7 +197,7 @@ impl AdapterTracker {
         let mut seen = HashSet::new();
         for _ in 0..self.tracker.pages_per_search {
             let (checked, page_next) = self
-                .page("search_request", to_input(&input)?, For::Search)
+                .page("search_request", to_input(&input)?, CallPurpose::Search)
                 .await?;
             add(&mut searched.dropped, checked.dropped);
             searched.listings.extend(checked.listings);
@@ -245,7 +229,7 @@ impl AdapterTracker {
         }
         const FUNCTION: &str = "capabilities_request";
         let request: SiteRequest = self.call(FUNCTION, self.feed_input(None)?).await?;
-        let (response, _) = self.ask(FUNCTION, &request, For::Search).await?;
+        let (response, _) = self.ask(FUNCTION, &request, CallPurpose::Search).await?;
         let status = response.status;
         let challenge = challenged_page(&response);
         let input = ParseInput {
@@ -302,7 +286,7 @@ impl AdapterTracker {
             url: host_functions::url(&self.tracker.url, path, &rhai::Map::new()),
             ..SiteRequest::default()
         };
-        (self.ask("feed_request", &request, For::Feed).await)
+        (self.ask("feed_request", &request, CallPurpose::Feed).await)
             .map(|_| ())
             .map_err(|e| self.redacted(e))
     }
@@ -313,12 +297,11 @@ impl AdapterTracker {
         &self,
         function: &'static str,
         request: &SiteRequest,
-        purpose: For,
+        purpose: CallPurpose,
     ) -> Result<(SiteResponse, Option<Jar>), OperationError> {
-        let used = self.cookies(purpose).await?;
+        let used = self.cookies().await?;
         let mut jar = used.clone();
-        let whose = (purpose, purpose.call());
-        let response = self.send(request, jar.as_mut(), whose).await?;
+        let response = self.send(request, jar.as_mut(), purpose).await?;
         self.renew(used.as_ref(), jar.as_ref()).await;
         (self.responses).keep(&self.tracker_id, function, request, &response, &self.access);
         Ok((response, used))
@@ -330,7 +313,7 @@ impl AdapterTracker {
         &self,
         function: &'static str,
         input: Value,
-        purpose: For,
+        purpose: CallPurpose,
     ) -> Result<(Checked, Option<Value>), OperationError> {
         let started = std::time::Instant::now();
         let request: SiteRequest = self.call(function, input).await?;
@@ -346,23 +329,27 @@ impl AdapterTracker {
                 variables: self.variables.clone(),
             };
             let parsed = self.call_raw::<Value>("parse", to_input(&input)?).await?;
-            if let (true, Some(used)) = (sign_in_again, &used)
+            if let Some(used) = &used
                 && signed_out(status, challenge, &parsed)
+                && self.session_ended(used, status, &parsed).await
+                && sign_in_again
             {
                 tracing::debug!(tracker_id = %self.tracker_id, function,
                     "the site ended the session; signing in again");
                 sign_in_again = false;
-                self.session_ended(used).await;
                 continue;
             }
             break (status, parsed, used.is_some(), challenge);
         };
         if over_the_limit(&parsed) {
-            let paused = self.http.pause(&self.rate_limit_key, None).await;
+            let paused = self.http.pause(&self.rate_limit_key, None);
             return Err(HttpError::RateLimited(paused).into());
         }
         let ok = (200..300).contains(&status);
         let refused = signed_out(status, challenge, &parsed);
+        if signed_in && ok && parsed.is_ok() {
+            self.session_worked().await;
+        }
         if !self.signs_in {
             // Anything else (a 503, an Adapter fault) says nothing of the key.
             let answer = match &parsed {
@@ -410,7 +397,7 @@ impl AdapterTracker {
                 hosts: &hosts,
                 plain_params: &plain_params,
                 added_dub,
-                feed: purpose == For::Feed,
+                feed: purpose == CallPurpose::Feed,
                 counted: true,
             };
             contract.check(page.listings)
@@ -528,14 +515,13 @@ impl AdapterTracker {
     /// left out.
     ///
     /// `jar`, the Site session, goes as the Cookie header and takes what the site sets;
-    /// its values are marked like the Access, as are those the site just replaced. `purpose`
-    /// is whose turn it takes and what the request itself is for.
+    /// its values are marked like the Access, as are those the site just replaced.
     async fn send(
         &self,
         request: &SiteRequest,
         jar: Option<&mut Jar>,
-        purpose: (For, CallPurpose),
-    ) -> Result<SiteResponse, SendFailed> {
+        purpose: CallPurpose,
+    ) -> Result<SiteResponse, OperationError> {
         let response = self.send_raw(request, jar.as_deref(), purpose).await?;
         let received_at = bowerbird_core::date::timestamp(bowerbird_core::date::now_seconds());
         let status = response.status().as_u16();
@@ -557,20 +543,14 @@ impl AdapterTracker {
         let body = if (300..400).contains(&status) {
             Vec::new()
         } else {
-            read_body(response, self.host.limits().string_bytes())
-                .await
-                .map_err(|error| SendFailed {
-                    left: true,
-                    unanswered: unanswered(&error),
-                    error: error.into(),
-                })?
+            read_body(response, self.host.limits().string_bytes()).await?
         };
         let (links, access) = (self.sessions.links().clone(), self.access.clone());
         let (tracker_id, adapter) = (self.tracker_id.clone(), self.tracker.adapter.clone());
         let names = self.adapter.link_access.clone();
         let (asked, state) = (asked_url(request), request.state.clone());
         // CPU work: a page can be many MB.
-        let marked = bowerbird_core::blocking(move || {
+        bowerbird_core::blocking(move || {
             let body = String::from_utf8_lossy(&body);
             let texts = [url.as_str(), &body]
                 .into_iter()
@@ -598,47 +578,22 @@ impl AdapterTracker {
                 state,
                 received_at: Some(received_at),
             }
-        });
-        marked.await.map_err(|error| SendFailed {
-            left: true,
-            unanswered: false,
-            error,
         })
+        .await
     }
 
     async fn send_raw(
         &self,
         request: &SiteRequest,
         jar: Option<&Jar>,
-        (purpose, call): (For, CallPurpose),
-    ) -> Result<reqwest::Response, SendFailed> {
-        let builder = self
-            .site_request(request, jar)
-            .map_err(SendFailed::unsent)?;
-        let turn = if purpose == For::Search && self.has_feed() {
-            self.http.search_turn(&self.rate_limit_key).await
-        } else {
-            self.http.turn(&self.rate_limit_key).await
-        };
-        let turn = turn
-            .map_err(|error| SendFailed::unsent(error.into()))?
-            .used_for(call);
-        (self
-            .http
+        purpose: CallPurpose,
+    ) -> Result<reqwest::Response, OperationError> {
+        let builder = self.site_request(request, jar)?;
+        let turn = (self.http.turn(&self.rate_limit_key).await?).used_for(purpose);
+        (self.http)
             .send_in_turn(turn, &self.rate_limit_key, builder)
-            .await)
-            .map_err(|error| {
-                let left = match &error {
-                    HttpError::Build(_) => false,
-                    HttpError::Request { error, .. } => !error.is_connect() && !error.is_builder(),
-                    _ => true,
-                };
-                SendFailed {
-                    unanswered: unanswered(&error),
-                    error: error.into(),
-                    left,
-                }
-            })
+            .await
+            .map_err(OperationError::from)
     }
 
     fn site_request(
@@ -695,11 +650,11 @@ impl AdapterTracker {
     }
 
     /// The Site session a Site request carries, signed in first when there is none.
-    async fn cookies(&self, purpose: For) -> Result<Option<Jar>, OperationError> {
+    async fn cookies(&self) -> Result<Option<Jar>, OperationError> {
         if !self.signs_in {
             return Ok(None);
         }
-        self.session(purpose).await.map(Some)
+        self.session().await.map(Some)
     }
 
     /// The headers a link fetch carries: the Site session's Cookie, or, without a form, the
@@ -708,7 +663,7 @@ impl AdapterTracker {
     async fn link_headers(&self, link: &str, access: &Access) -> Result<HeaderMap, OperationError> {
         let mut headers = HeaderMap::new();
         if self.signs_in
-            && let Some(cookie) = self.session(For::Link).await?.header()
+            && let Some(cookie) = self.session().await?.header()
         {
             insert_secret(&mut headers, COOKIE, &cookie);
         }
@@ -731,16 +686,11 @@ impl AdapterTracker {
         Ok(headers)
     }
 
-    async fn session(&self, purpose: For) -> Result<Jar, OperationError> {
+    async fn session(&self) -> Result<Jar, OperationError> {
         let session = self.sessions.of(&self.tracker_id);
         let mut session = session.lock().await;
         (self.sessions)
-            .settle(
-                &self.tracker_id,
-                &mut session,
-                &self.access,
-                &self.tracker.adapter,
-            )
+            .settle(&self.tracker_id, &mut session, &self.called_with)
             .await?;
         if !session.cookies.is_empty() {
             return Ok(session.cookies.clone());
@@ -749,100 +699,53 @@ impl AdapterTracker {
             return Err(hold.error.clone());
         }
         let now = bowerbird_core::date::now_seconds();
-        if let Some(spent) = session.unanswered.spent(now) {
-            return Err(spent);
+        if let Some(error) = session.failed.waiting(now) {
+            return Err(error);
         }
-        let day = now.div_euclid(86_400);
-        let counted = (self.sessions)
-            .count_sign_in(&self.tracker_id, &mut session, day)
-            .await?;
-        let Some(kind) = counted else {
-            return Err(OperationError::new(
-                ErrorKind::Forbidden,
-                format!("signed out: today's {SIGN_INS_PER_DAY} sign-ins are spent"),
-            )
-            .with_hint(
-                "sign in to the site in a browser to check the account; Bowerbird signs in again at 00:00 UTC, or once the tracker's access changes",
-            ));
-        };
         // Cut and redacted here, as a hold stores it.
-        let signed_in = (self.sign_in(purpose).await).map_err(|failed| SignInFailed {
+        let signed_in = (self.sign_in().await).map_err(|failed| SignInFailed {
             error: self.redacted(failed.error),
             ..failed
         });
         tracing::debug!(
             tracker_id = %self.tracker_id,
             signed_in = signed_in.is_ok(),
-            access_sent = signed_in.as_ref().err().map(|failed| failed.access_sent),
             refused = signed_in.as_ref().err().map(|failed| failed.refused),
             "signed in to a tracker"
         );
-        match signed_in {
+        let SignInFailed { error, refused } = match signed_in {
             Ok(jar) => {
-                session.cookies = jar.clone();
-                session.unanswered = Unanswered::default();
-                Ok(jar)
-            }
-            // No answer is no refusal: given back and held by nothing but the hour's cap,
-            // so the Tracker reads Not answering and the next poll signs in.
-            Err(SignInFailed {
-                error,
-                unanswered: true,
-                ..
-            }) => {
+                session.worked = false;
                 (self.sessions)
-                    .uncount_sign_in(&self.tracker_id, &mut session, kind)
+                    .keep(&self.tracker_id, &mut session, jar.clone())
                     .await;
-                if self.sessions.stopping() {
-                    return Err(stopped(error));
-                }
-                session.unanswered.note(now, &error);
-                Err(error)
+                return Ok(jar);
             }
-            Err(SignInFailed {
-                error,
-                access_sent,
-                refused,
-                unanswered: false,
-            }) => {
-                let error = if access_sent && !refused && error.tracker_failing.is_none() {
-                    error.tracker_failing(FailingCause::Refused).with_hint(
-                        "sign in to the site in a browser to check the account, then sign_in_hold_clear",
-                    )
-                } else {
-                    error
-                };
-                if !access_sent {
-                    (self.sessions)
-                        .uncount_sign_in(&self.tracker_id, &mut session, kind)
-                        .await;
-                }
-                if refused || access_sent {
-                    let hold = Hold {
-                        error: error.clone(),
-                        since: now,
-                        why: if refused {
-                            HoldWhy::Refused
-                        } else {
-                            HoldWhy::Unexpected
-                        },
-                    };
-                    (self.sessions)
-                        .hold(&self.tracker_id, &mut session, hold, &self.access)
-                        .await;
-                }
-                Err(error)
-            }
+            Err(failed) => failed,
+        };
+        if refused {
+            let hold = Hold {
+                error: error.clone(),
+                since: now,
+            };
+            (self.sessions)
+                .hold(&self.tracker_id, &mut session, hold, &self.access)
+                .await;
+        } else if self.sessions.stopping() {
+            return Err(stopped(error));
+        } else if error.retry_after.is_none() {
+            // One the Rate limit held back has its own wait.
+            session.failed.note(now, &error);
         }
+        Err(error)
     }
 
     /// The Adapter's `login` run to its end: each request it returns is sent, under the
     /// Rate limit and to the Hosts alone, and the cookies set are kept.
-    async fn sign_in(&self, purpose: For) -> Result<Jar, SignInFailed> {
+    async fn sign_in(&self) -> Result<Jar, SignInFailed> {
         let mut jar = Jar::default();
         let mut response = None;
         let mut status = None;
-        let mut access_sent = false;
         // One more `login` than requests: it reads the last request's answer.
         for step in 0..=SIGN_IN_STEPS {
             let input = LoginInput {
@@ -850,26 +753,24 @@ impl AdapterTracker {
                 response: response.take(),
                 variables: self.variables.clone(),
             };
-            let input = to_input(&input).map_err(|error| SignInFailed::new(error, access_sent))?;
-            let called = self.call_raw::<Option<SiteRequest>>("login", input).await;
-            let next = match called.map_err(|error| SignInFailed::new(error, access_sent))? {
+            let input = to_input(&input)?;
+            let called = self.call_raw::<Option<SiteRequest>>("login", input).await?;
+            let next = match called {
                 Ok(next) => next,
-                Err(error) => return Err(self.sign_in_failure(error, access_sent, status)),
+                Err(error) => return Err(self.sign_in_failure(error, status)),
             };
             if step == SIGN_IN_STEPS && next.is_some() {
                 break;
             }
             let Some(request) = next else {
                 if jar.is_empty() {
-                    return Err(SignInFailed::new(
-                        OperationError::new(
-                            ErrorKind::Unavailable,
-                            "the site changed: the sign-in set no cookie",
-                        )
-                        .with_hint(REPAIR)
-                        .tracker_failing(FailingCause::Changed),
-                        access_sent,
-                    ));
+                    return Err(OperationError::new(
+                        ErrorKind::Unavailable,
+                        "the site changed: the sign-in set no cookie",
+                    )
+                    .with_hint(REPAIR)
+                    .tracker_failing(FailingCause::Changed)
+                    .into());
                 }
                 if let Some(name) = &self.adapter.session_cookie
                     && !jar.has(name)
@@ -882,64 +783,39 @@ impl AdapterTracker {
                         .with_hint(
                             "sign in to the site in a browser to see why, then sign_in_hold_clear",
                         ),
-                        access_sent,
                         refused: true,
-                        unanswered: false,
                     });
                 }
                 return Ok(jar);
             };
-            let sent = (self.send(&request, Some(&mut jar), (purpose, CallPurpose::SignIn))).await;
-            let left = !matches!(sent, Err(SendFailed { left: false, .. }));
-            access_sent |= left && self.carries_access(&request);
-            let sent = sent.map_err(|failed| SignInFailed {
-                unanswered: failed.unanswered,
-                ..SignInFailed::new(failed.error, access_sent)
-            })?;
+            let sent = (self.send(&request, Some(&mut jar), CallPurpose::SignIn)).await?;
             self.responses
                 .keep(&self.tracker_id, "login", &request, &sent, &self.access);
-            // No `login` gets past a browser check, so the sign-in stops here. It is held
-            // only once the Access went out, as for a site down.
+            // No `login` gets past a browser check, so the sign-in stops here.
             if challenged_page(&sent) {
-                return Err(SignInFailed::new(browser_checked(), access_sent));
+                return Err(browser_checked().into());
             }
             status = Some(sent.status);
             response = Some(sent);
         }
-        Err(SignInFailed::new(
-            OperationError::new(
-                ErrorKind::Unavailable,
-                format!("the site changed: the sign-in took more than {SIGN_IN_STEPS} requests"),
-            )
-            .with_hint(REPAIR)
-            .tracker_failing(FailingCause::Changed),
-            access_sent,
-        ))
-    }
-
-    /// Whether `request` holds a value of the Tracker's Access.
-    fn carries_access(&self, request: &SiteRequest) -> bool {
-        serde_json::to_string(request).map_or(true, |text| {
-            SecretMarker::names_in(&text).any(|name| self.tracker.access.contains_key(&name))
-        })
+        Err(OperationError::new(
+            ErrorKind::Unavailable,
+            format!("the site changed: the sign-in took more than {SIGN_IN_STEPS} requests"),
+        )
+        .with_hint(REPAIR)
+        .tracker_failing(FailingCause::Changed)
+        .into())
     }
 
     /// A refused sign-in or a challenge is held: trying again would only count against
     /// the account. `status` is that of the page `login` threw on, read as a Feed page's
     /// is.
-    fn sign_in_failure(
-        &self,
-        error: ScriptError,
-        access_sent: bool,
-        status: Option<u16>,
-    ) -> SignInFailed {
+    fn sign_in_failure(&self, error: ScriptError, status: Option<u16>) -> SignInFailed {
         let refused = |message: &str| SignInFailed {
             error: self
                 .unauthorized(message, false)
                 .with_hint("check the user name and password in the tracker's access"),
-            access_sent,
             refused: true,
-            unanswered: false,
         };
         let message = thrown_message(&error);
         let page = status.filter(|status| !(200..300).contains(status));
@@ -949,19 +825,13 @@ impl AdapterTracker {
             {
                 refused(&said(status, message))
             }
-            // A 404 is `changed`; a 503 is no answer, which `session` holds once the
-            // password was sent.
-            (None | Some("site_said"), Some(status)) => {
-                SignInFailed::new(error_page(status, message), access_sent)
-            }
+            (None | Some("site_said"), Some(status)) => error_page(status, message).into(),
             (Some("signed_out"), _) => refused(message.unwrap_or("")),
             (Some("challenge"), _) => SignInFailed {
                 error: challenged(message.unwrap_or("")),
-                access_sent,
                 refused: true,
-                unanswered: false,
             },
-            _ => SignInFailed::new(self.script_failure("login", error, true), access_sent),
+            _ => self.script_failure("login", error, true).into(),
         }
     }
 
@@ -977,19 +847,42 @@ impl AdapterTracker {
         let session = self.sessions.of(&self.tracker_id);
         let mut session = session.lock().await;
         if session.cookies == *used {
-            session.cookies = now.clone();
+            (self.sessions)
+                .keep(&self.tracker_id, &mut session, now.clone())
+                .await;
         } else {
             tracing::debug!(tracker_id = %self.tracker_id,
                 "another call replaced the session meanwhile; its cookies stay");
         }
     }
 
-    async fn session_ended(&self, used: &Jar) {
+    /// Ends the session the site refused, and says whether to sign in again at once. One refused
+    /// before any page came with it is a failed sign-in, and the next one waits.
+    async fn session_ended(
+        &self,
+        used: &Jar,
+        status: u16,
+        parsed: &Result<Value, ScriptError>,
+    ) -> bool {
         let session = self.sessions.of(&self.tracker_id);
         let mut session = session.lock().await;
-        if session.cookies == *used {
-            session.cookies = Jar::default();
+        if session.cookies != *used {
+            return true;
         }
+        (self.sessions).end(&self.tracker_id, &mut session).await;
+        if !session.worked {
+            let message = parsed.as_ref().err().and_then(thrown_message);
+            let error = self.unauthorized(&said(status, message), true);
+            (session.failed).note(bowerbird_core::date::now_seconds(), &error);
+        }
+        session.worked
+    }
+
+    async fn session_worked(&self) {
+        let session = self.sessions.of(&self.tracker_id);
+        let mut session = session.lock().await;
+        session.worked = true;
+        session.failed = FailedSignIns::default();
     }
 
     /// The site refused who is asking; what it `said` goes to the log alone. `signed_in` when the
@@ -1062,55 +955,17 @@ fn stopped(error: OperationError) -> OperationError {
 
 struct SignInFailed {
     error: OperationError,
-    /// A request carrying the Tracker's Access left: the site may have counted the
-    /// attempt whatever came back, so it is spent and held.
-    access_sent: bool,
-    /// The site turned it down (`signed_out`, a challenge): held even with the Access
-    /// unsent.
+    /// The site turned it down (`signed_out`, a challenge): held until a person acts.
     refused: bool,
-    /// It stopped on a request the site gave no answer to: never held, even with the
-    /// Access sent.
-    unanswered: bool,
 }
 
-impl SignInFailed {
-    fn new(error: OperationError, access_sent: bool) -> Self {
+/// Tried again after a wait.
+impl From<OperationError> for SignInFailed {
+    fn from(error: OperationError) -> Self {
         Self {
             error,
-            access_sent,
             refused: false,
-            unanswered: false,
         }
-    }
-}
-
-/// A Site request that failed, whether it left Bowerbird first, and whether the site gave
-/// no answer at all.
-struct SendFailed {
-    error: OperationError,
-    left: bool,
-    unanswered: bool,
-}
-
-impl SendFailed {
-    fn unsent(error: OperationError) -> Self {
-        Self {
-            error,
-            left: false,
-            unanswered: false,
-        }
-    }
-}
-
-/// No whole HTTP answer came back: a connection, TLS, proxy or timeout failure, before the
-/// answer or in its body.
-fn unanswered(error: &HttpError) -> bool {
-    matches!(error, HttpError::Request { .. })
-}
-
-impl From<SendFailed> for OperationError {
-    fn from(failed: SendFailed) -> Self {
-        failed.error
     }
 }
 
@@ -1454,19 +1309,13 @@ impl TrackerProtocol for AdapterTracker {
         self.tracker.searched_for(title, &self.adapter.search)
     }
 
-    fn quota_resets_at(&self) -> BoxFuture<'_, Option<i64>> {
-        async move {
-            let quota = self.http.quota(&self.rate_limit_key).await?;
-            (quota.left() == 0).then_some(quota.resets_at)
-        }
-        .boxed()
-    }
-
     fn search_wait(&self) -> BoxFuture<'_, Option<SearchWait>> {
         async move {
-            let (why, until) =
-                (self.http.search_held(&self.rate_limit_key, self.has_feed())).await?;
-            Some(SearchWait { why, until })
+            let until = self.http.held_until(&self.rate_limit_key)?;
+            Some(SearchWait {
+                why: NotSearched::RateLimited,
+                until,
+            })
         }
         .boxed()
     }
@@ -1542,7 +1391,6 @@ fn timestamp(text: &str) -> Option<jiff::Timestamp> {
 
 #[cfg(test)]
 mod tests {
-    use std::time::Duration;
 
     use super::*;
 
@@ -1585,29 +1433,5 @@ mod tests {
                 _ => panic!("{url}: {error:?}"),
             }
         }
-    }
-
-    /// A sign-in that times out or meets nothing listening got no answer, so it holds
-    /// nothing.
-    #[tokio::test]
-    async fn a_timeout_and_a_refused_connection_are_no_answer() {
-        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let silent = format!("http://{}/do-login.php", listener.local_addr().unwrap());
-        // Reads the request and never answers.
-        tokio::spawn(async move {
-            let _held = listener.accept().await;
-            std::future::pending::<()>().await;
-        });
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_millis(200))
-            .build()
-            .unwrap();
-        let timed_out = client.post(&silent).send().await.unwrap_err();
-        assert!(timed_out.is_timeout(), "{timed_out:?}");
-        assert!(unanswered(&timed_out.into()));
-
-        let refused = format!("http://{}/", bowerbird_http::testing::REFUSING);
-        let refused = client.get(&refused).send().await.unwrap_err();
-        assert!(unanswered(&refused.into()));
     }
 }

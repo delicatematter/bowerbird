@@ -156,10 +156,8 @@ pub struct FakeFeed {
     /// with one finds these, one without finds `found`. Its `search_terms` with no `terms`
     /// set is the id, else the name and year.
     pub by_id: Option<Vec<Release>>,
-    /// Set, its daily quota is spent until then, Unix seconds: every search and Feed
-    /// page is refused at once, as the Rate limit refuses it, and not recorded.
-    pub quota_spent_until: Mutex<Option<i64>>,
-    /// Set, the site asked for a pause until then: as `quota_spent_until`.
+    /// Set, the site asked for a pause until then, Unix seconds: every search and Feed page
+    /// is refused at once, as the Rate limit refuses it, and not recorded.
     pub paused_until: Mutex<Option<i64>>,
 }
 
@@ -227,18 +225,18 @@ fn tracker_down() -> OperationError {
 
 impl FakeFeed {
     fn held(&self) -> Option<SearchWait> {
-        let (spent, paused) = (*lock(&self.quota_spent_until), *lock(&self.paused_until));
-        let held = |why| move |until| SearchWait { why, until };
-        (spent.map(held(NotSearched::QuotaSpent)))
-            .or_else(|| paused.map(held(NotSearched::RateLimited)))
+        (*lock(&self.paused_until)).map(|until| SearchWait {
+            why: NotSearched::RateLimited,
+            until,
+        })
     }
 
     fn refused(&self) -> Option<OperationError> {
         let SearchWait { why, until } = self.held()?;
         let left = until.saturating_sub(crate::date::now_seconds()).max(0);
-        let mut spent = OperationError::new(ErrorKind::Unavailable, why.words());
-        spent.retry_after = Some(std::time::Duration::from_secs(left.unsigned_abs()));
-        Some(spent)
+        let mut refused = OperationError::new(ErrorKind::Unavailable, why.words());
+        refused.retry_after = Some(std::time::Duration::from_secs(left.unsigned_abs()));
+        Some(refused)
     }
 }
 
@@ -247,8 +245,8 @@ impl TrackerProtocol for FakeFeed {
         &'a self,
         query: &'a SearchQuery,
     ) -> BoxFuture<'a, Result<Vec<Release>, OperationError>> {
-        if let Some(spent) = self.refused() {
-            return future::ready(Err(spent)).boxed();
+        if let Some(refused) = self.refused() {
+            return future::ready(Err(refused)).boxed();
         }
         lock(&self.searches).push(query.clone());
         let answer = if *lock(&self.down) {
@@ -291,10 +289,6 @@ impl TrackerProtocol for FakeFeed {
         !self.feed_only && self.used_for(title)
     }
 
-    fn quota_resets_at(&self) -> BoxFuture<'_, Option<i64>> {
-        future::ready(*lock(&self.quota_spent_until)).boxed()
-    }
-
     fn search_wait(&self) -> BoxFuture<'_, Option<SearchWait>> {
         future::ready(self.held()).boxed()
     }
@@ -308,8 +302,8 @@ impl TrackerProtocol for FakeFeed {
             .and_then(|token| token.0.as_u64())
             .and_then(|page| u32::try_from(page).ok())
             .unwrap_or(0);
-        if let Some(spent) = self.refused() {
-            return future::ready(Err(spent)).boxed();
+        if let Some(refused) = self.refused() {
+            return future::ready(Err(refused)).boxed();
         }
         lock(&self.pages).push(page);
         if *lock(&self.down) {

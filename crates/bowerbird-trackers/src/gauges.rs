@@ -1,5 +1,4 @@
-//! Each Tracker's daily quota and its limit, and Sign-in hold, and every rate-limited service's pause, as
-//! `/metrics` shows them. Read on a scrape, as `tracker_list` reads them.
+//! Each Tracker's Sign-in hold and every rate-limited service's pause, as `/metrics` shows them. Read on a scrape, as `tracker_list` reads them.
 
 use std::sync::Arc;
 
@@ -15,28 +14,18 @@ impl Trackers {
         let items = self.items();
         let mut trackers = Vec::new();
         for (id, item) in items.iter() {
-            let key = RateLimitKey::Tracker(id.clone());
-            let quota = http.quota(&key).await;
             let held = matches!(self.standing(id, item).await, StandingDetail::Held(_));
-            trackers.push((id.to_string(), quota, held));
+            trackers.push((id.to_string(), held));
         }
         let mut paused = Vec::new();
         for key in http.rate_limit_keys() {
             if matches!(&key, RateLimitKey::Tracker(id) if !items.contains_key(id)) {
                 continue;
             }
-            if let Ok(until) = http.paused_until(&key).await {
-                paused.push((key.service(), until));
-            }
+            paused.push((key.service(), http.paused_until(&key)));
         }
         metrics::with_local_recorder(&*recorder, || {
-            for (tracker, quota, held) in trackers {
-                if let Some(quota) = quota {
-                    metrics::gauge!("bowerbird_tracker_quota_remaining", "tracker" => tracker.clone())
-                        .set(f64::from(quota.left()));
-                    metrics::gauge!("bowerbird_tracker_quota_limit", "tracker" => tracker.clone())
-                        .set(f64::from(quota.per_day));
-                }
+            for (tracker, held) in trackers {
                 metrics::gauge!("bowerbird_tracker_sign_in_held", "tracker" => tracker)
                     .set(f64::from(u8::from(held)));
             }

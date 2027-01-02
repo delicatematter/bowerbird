@@ -1,25 +1,15 @@
 //! A Release's link off its Tracker's hosts: only one that holds no key goes there, and only
 //! to a public address.
 
+use bowerbird_core::Access;
 use bowerbird_core::address_filter::AddressFilter;
-use bowerbird_core::{Access, percent_decode};
 use reqwest::Url;
-
-use crate::key_runs;
-
-/// A listed link, its markers filled, holds no key. A run in its host or path that looks like
-/// one counts: a site may put a key there that Bowerbird was never given. The caller has
-/// checked its query, by the Adapter's `plain_params`.
-pub(crate) fn keyless(url: &Url, access: &Access) -> bool {
-    let place = format!("{}{}", url.host_str().unwrap_or_default(), url.path());
-    !access.is_in_url(url.as_str()) && key_runs(&percent_decode(&place), &[]).is_empty()
-}
 
 /// Whether a listed link, its markers filled, may leave the Tracker's hosts. A name is looked
 /// up only at the fetch.
 pub fn link_may_leave(url: &Url, access: &Access) -> bool {
     matches!(url.scheme(), "http" | "https")
-        && keyless(url, access)
+        && !access.is_in_url(url.as_str())
         && AddressFilter::PUBLIC_ONLY.refused_host(url).is_none()
 }
 
@@ -240,31 +230,17 @@ mod tests {
         let public = [ip("9.9.9.9")];
         let client = HttpClient::with_names(&[("files.example", &public)]).unwrap();
         let hash = "0123456789abcdef0123456789abcdef01234567";
-        for (case, path, as_link, as_redirect) in [
-            ("no key", "dl/1.torrent", true, true),
-            (
-                "an info hash",
-                &format!("torrent/{hash}.torrent"),
-                true,
-                true,
-            ),
-            ("a key", "dl?k=made%20up%2Fkey", false, false),
-            ("in small letters", "dl?k=MADE%20up%2fkey", false, false),
-            ("with a plus", "dl?k=made+up/key", false, false),
-            ("encoded twice", "dl?k=made%2520up%252Fkey", false, false),
-            // The site wrote the redirect, and knows this one.
-            (
-                "a key never given",
-                "dl/a1b2c3d4e5f6a7b8c9d0/1.torrent",
-                false,
-                true,
-            ),
+        for (case, path, goes) in [
+            ("no key", "dl/1.torrent", true),
+            ("an info hash", &format!("torrent/{hash}.torrent"), true),
+            ("an id", "dl/a1b2c3d4e5f6a7b8c9d0/1.torrent", true),
+            ("a key", "dl?k=made%20up%2Fkey", false),
+            ("in small letters", "dl?k=MADE%20up%2fkey", false),
+            ("with a plus", "dl?k=made+up/key", false),
+            ("encoded twice", "dl?k=made%2520up%252Fkey", false),
         ] {
             let file = site.at("files.example", path);
-            for (link, goes) in [
-                (file.clone(), as_link),
-                (site.own(&format!("to?{file}")), as_redirect),
-            ] {
+            for link in [file.clone(), site.own(&format!("to?{file}"))] {
                 let fetched = site.fetch(&client, &link).await;
                 if goes {
                     assert!(fetched.is_ok(), "{case}: {link}: {fetched:?}");

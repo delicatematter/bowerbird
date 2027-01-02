@@ -1,0 +1,10 @@
+version: 1
+edited_at: 2027-01-01T12:00:00Z
+jellyfin_sinks:
+  mine:
+    api_key: jellyfin_sink.mine.api_key
+    path_mappings:
+    - path_in_bowerbird: /media/all
+      path_in_jellyfin: /data/all
+    sync_watch_data: true
+    url: http://jellyfin:8096

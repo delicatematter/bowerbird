@@ -1,0 +1,5 @@
+version: 1
+plex_servers:
+  mine:
+    token: plex_server.mine.token
+    url: http://plex:32400

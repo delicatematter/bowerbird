@@ -365,7 +365,7 @@ The steps and limits are in BEHAVIORS.md 5.51. An **edge piece** cannot be prove
 ### A release the client's settings refuse stays a candidate
 **Chose:** it is marked `client_refused`. Each round asks the client again, and looks at the release once nothing refuses it.
 **Over:** forgetting it, as any other refused one.
-**Because:** the cause is one setting, which the job tells a person to change. The tracker is not asked meanwhile, so it costs none of its daily limit.
+**Because:** the cause is one setting, which the job tells a person to change. The tracker is not asked meanwhile, so it costs no call.
 
 ### A cross-seed the client moved goes from where it is
 **Chose:** with every file outside its own folder, `Engine::leaving` looks at the disk. The own folder empty and no file a held one: the client deletes them where they are. Files still in the own folder: the move failed, so that folder goes, and at the paths the client names only empty files that it began.

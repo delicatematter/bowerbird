@@ -180,7 +180,7 @@ A tracker names its secrets under `tracker.<its id>.`. Any other name is refused
 
 ## 5. Test live, one page
 
-`tracker_test` with `tracker_id`, `adapter` and `tracker` calls the site for a tracker that is not saved yet. It reads one page: the feed's first with `feed: true`, or a search's with `query`. With `look` it [gets any page](#look-at-a-page-before-there-is-an-adapter). `tracker_id` is the tracker's id. The call waits for that id's rate limit and counts against its daily quota, as a saved tracker's would.
+`tracker_test` with `tracker_id`, `adapter` and `tracker` calls the site for a tracker that is not saved yet. It reads one page: the feed's first with `feed: true`, or a search's with `query`. With `look` it [gets any page](#look-at-a-page-before-there-is-an-adapter). `tracker_id` is the tracker's id. The call waits for that id's rate limit, as a saved tracker's would.
 
 A saved secret goes only where its saved tracker does. For a tracker not saved yet, or an adapter with a new host, give the values in `secrets`: they serve this call alone. Or save first (step 6), and test with `tracker_id` alone.
 
@@ -220,7 +220,7 @@ An agent without a browser sees the site's pages this way, before it writes `par
 }
 ```
 
-`look` gets one page of the site: its path after the tracker's `url`, or `""` for the front page. The tracker needs no adapter yet. When its `adapter` names one that does not exist, the site answers as it does to a stranger. With an adapter that signs in, the look is signed in too. A look reads nothing from the page, so `tracker_test` answers no releases. It waits for the rate limit and counts against the daily quota, reaches only the site itself, and follows no redirect.
+`look` gets one page of the site: its path after the tracker's `url`, or `""` for the front page. The tracker needs no adapter yet. When its `adapter` names one that does not exist, the site answers as it does to a stranger. With an adapter that signs in, the look is signed in too. A look reads nothing from the page, so `tracker_test` answers no releases. It waits for the rate limit, reaches only the site itself, and follows no redirect.
 
 `tracker_response` shows the page: status, headers and body. It holds the last 4 answers, `responses[0]` the newest, and all of them together can be very long. `index` gives one alone, 0 the newest. `offset` and `length` give a part of each body, counted in characters. `"length": 0` gives the status and headers without a body.
 
@@ -322,13 +322,13 @@ These hold for every adapter. The numbers are in the contract's `limits`.
 | Limit | What happens |
 |---|---|
 | Hosts | A request, or a link that holds a key, reaches only the header's `hosts` and the host of the tracker's `url`, over https on its usual port. Plain http or another port works only as that `url` has it. On the host of the `url`, a secret goes only to the scheme and port of the `url`. It is never part of the host. A request follows no redirect: the 3xx reaches `parse`. |
-| Other hosts | A link with no key may go to any host, over http or https, at a public address. So may each redirect of a link, unless it holds one of the tracker's secrets. A run of 16 or more letters and digits in a link's host or path counts as a key, unless it is a 40-digit hex info hash: list the host if the site writes one there. With a `proxy`, links stay on the `hosts`. |
+| Other hosts | A link with no key may go to any host, over http or https, at a public address. So may each redirect of a link, unless it holds one of the tracker's secrets. List the host of a file whose link holds a key that is no secret of the tracker's. With a `proxy`, links stay on the `hosts`. |
 | Secrets | The adapter sees markers only, but for a user name the site's answer holds. `response.url` is the address as the script wrote it. A tracker names only secrets under `tracker.<its id>.`. |
 | Headers | A request sets no `host`, `content-length`, `transfer-encoding` or `connection`: Bowerbird does. A link fetch carries the sign-in's cookie, or else the `Cookie` header of `feed_request`. If the link has no marker, it also carries the headers of `feed_request` that have one. A redirect to another host gets none of them. |
-| Rate limit | Every request, sign-in step and link fetch waits its turn. The tracker's `rate_limit` wins, else the adapter's, else `limits.rate_limit`. It is written `{calls: 10/m, at_once: 5, daily: 1000/d}`; the `daily` count resets at 00:00 UTC. |
-| Proxy | A tracker's `proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The adapter never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |
+| Rate limit | Every request, sign-in step and link fetch waits its turn. The tracker's `rate_limit` wins, else the adapter's, else `limits.rate_limit`. It is written `{calls: 10/m, at_once: 5}`, and `calls` counts by the minute (`10/m`) or by the hour (`100/h`). |
+| Proxy | A tracker's `proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The adapter never sees it. A proxy that is down, or refuses an https host, reads as the site not answering. |
 | Pages | A feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the tracker's `pages_per_search`. A live `tracker_test` of an unsaved tracker reads one. |
-| Sign-ins | At most `limits.sign_ins`, like `3/d`, counted by UTC day, besides the first after each start. A refused one is not tried again until a person acts (below). |
+| Sign-ins | One sign-in serves every call, also after a restart, until the site refuses the session. A failed one is tried again after 5 minutes, then after twice as long each time, up to 24 hours. A refused one is not tried again until a person acts (below). |
 | Each call | Operations, time, string and response sizes are capped, and a returned value nests at most 128 levels. Past one, the call fails. `html` refuses a page of more than `limits.html_elements` elements, and ignores the attributes of an element past the first 64. A page keeps 500,000 of them. Also, a regex is at most `limits.regex_text` long. There is no `sleep` and no clock. |
 | Cookies | A sign-in keeps at most 50, 8,000 bytes together. The `session_cookie` always has room. |
 | Listings | A listing that breaks the contract is dropped and counted. A page with more than half dropped fails. A `published_at` in the future becomes now, an `info_url` off the hosts is left out, and a `category` is cut to 200 characters. |

@@ -154,11 +154,6 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.tracker_id === id) : undefined;
   const extra: Partial<Record<Section, ReactNode>> = {
     site: tracker?.sign_in_hold && <Held id={id} name={tracker.name} hold={tracker.sign_in_hold} />,
-    rate_limit: tracker?.quota && (
-      <PlainRow name="Used today" tip="tracker.today" data-key="today">
-        {tracker.quota.used} · {tracker.quota.left} left
-      </PlainRow>
-    ),
   };
   const shown = {
     site: siteRows(fields, adapter, item, at(file?.item, "name") != null).filter(({ field }) => !prowlarrs || isPersons(field.key)),
@@ -657,7 +652,7 @@ function AdapterSaved({ adapter }: { adapter: ListedAdapter }) {
 }
 
 /**
- * Reads the Tracker's first Feed page under its Rate limit and quota: a real call to its site, so only a click makes it.
+ * Reads the Tracker's first Feed page under its Rate limit: a real call to its site, so only a click makes it.
  * `unsaved`: asked with these values, and nothing is saved.
  */
 export const trackerAsked = (id: string, unsaved?: { tracker: unknown; secrets: Record<string, GivenSecret> }): Promise<Asked> =>

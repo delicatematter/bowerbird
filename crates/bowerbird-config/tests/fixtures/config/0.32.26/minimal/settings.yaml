@@ -1,0 +1,4 @@
+# Bowerbird rewrites this file on every settings save and keeps no comments.
+version: 2
+server:
+  mode: active
