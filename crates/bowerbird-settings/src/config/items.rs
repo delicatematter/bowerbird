@@ -14,8 +14,8 @@ use bowerbird_core::date;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
-    Caller, ConfigAction, ConfigChange, ConfigKind, ErrorKind, Event, InSave, OperationError,
-    SaveItems, ValidationError,
+    Caller, ConfigAction, ConfigChange, ConfigKind, ErrorKind, Event, FieldCause, InSave,
+    OperationError, SaveItems, ValidationError,
 };
 use bowerbird_secrets::{Plaintext, SecretName, Secrets, SecretsError};
 use rusqlite::Connection;
@@ -36,6 +36,10 @@ use crate::saved::secret_keys;
 /// Why a field naming no set Secret is refused. It never repeats the name: many keys fit
 /// a name's pattern, and this is most likely the Secret's value typed where its name goes.
 pub(crate) const UNSET_SECRET: &str = "Secret is not set";
+
+fn unset_secret(field: impl Into<String>) -> ValidationError {
+    ValidationError::new(field, UNSET_SECRET).because(FieldCause::UnsetSecret)
+}
 
 pub use bowerbird_core::KindReceiver;
 
@@ -96,6 +100,20 @@ pub struct ItemError {
     /// Dotted path inside the item; empty for the item as a whole.
     pub field: String,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<FieldCause>,
+}
+
+impl ItemError {
+    fn of(kind: &str, id: &ConfigItemId, error: ValidationError) -> Self {
+        Self {
+            kind: kind.to_owned(),
+            id: id.clone(),
+            field: error.field,
+            message: error.message,
+            cause: error.cause,
+        }
+    }
 }
 
 impl std::fmt::Display for ItemError {
@@ -193,7 +211,7 @@ impl Item {
     /// Why it does not load, apart from a Secret not set yet: that item is unfinished,
     /// not wrong.
     pub fn refusals(&self) -> impl Iterator<Item = &ValidationError> {
-        self.errors.iter().filter(|e| e.message != UNSET_SECRET)
+        (self.errors.iter()).filter(|error| error.cause != Some(FieldCause::UnsetSecret))
     }
 }
 
@@ -428,7 +446,7 @@ impl Config {
                     }
                     Err(message) => vec![ValidationError::new("", message)],
                 };
-                errors.retain(|error| error.message != UNSET_SECRET);
+                errors.retain(|error| error.cause != Some(FieldCause::UnsetSecret));
                 if !errors.is_empty() {
                     let name = item.get("name").and_then(Value::as_str);
                     failed.push(FailedItem {
@@ -736,11 +754,9 @@ impl Config {
                     Err(clashes) => clashes,
                 },
             };
-            errors.extend(clashes.into_iter().map(|field| ItemError {
-                kind: change.kind.clone(),
-                id: change.id.clone(),
-                field,
-                message: CHANGED_SINCE.to_owned(),
+            errors.extend(clashes.into_iter().map(|field| {
+                let error = ValidationError::new(field, CHANGED_SINCE);
+                ItemError::of(&change.kind, &change.id, error)
             }));
         }
         Ok((changes, errors))
@@ -806,12 +822,8 @@ impl Config {
         let mut ids_there: BTreeMap<String, Vec<ConfigItemId>> = BTreeMap::new();
         for mut change in changes {
             let refused_before = errors.len();
-            let error = |field: &str, message: String| ItemError {
-                kind: change.kind.clone(),
-                id: change.id.clone(),
-                field: field.to_owned(),
-                message,
-            };
+            let of = |error: ValidationError| ItemError::of(&change.kind, &change.id, error);
+            let error = |field: &str, message: String| of(ValidationError::new(field, message));
             let Some((key, any)) = self.kinds.iter().find(|(key, _)| *key == change.kind) else {
                 errors.push(error("", self.unknown(&change.kind).to_string()));
                 continue;
@@ -896,14 +908,14 @@ impl Config {
                 // An unset name is most likely a value, which any other refusal would echo.
                 for invalid in any.check_save(&change.id, item, before.as_ref(), &save_items) {
                     if !unset.contains(&invalid.field) {
-                        errors.push(error(&invalid.field, invalid.message));
+                        errors.push(of(invalid));
                     }
                 }
                 for field in &unset {
-                    errors.push(error(field, UNSET_SECRET.to_owned()));
+                    errors.push(of(unset_secret(field)));
                 }
                 for unknown in any.drop_unknown(&mut item.clone()) {
-                    errors.push(error(&unknown.key, unknown.message()));
+                    errors.push(of(unknown.error()));
                 }
             }
             let in_save = match &change.item {
@@ -961,12 +973,7 @@ impl Config {
             }
             for (id, invalid) in invalid {
                 if !seen.contains(&((*key).to_owned(), id.clone())) {
-                    errors.push(ItemError {
-                        kind: (*key).to_owned(),
-                        id,
-                        field: invalid.field,
-                        message: invalid.message,
-                    });
+                    errors.push(ItemError::of(key, &id, invalid));
                 }
             }
         }
@@ -1026,12 +1033,7 @@ impl Config {
                 continue;
             }
             if let Some(message) = in_use(connection, &id)? {
-                errors.push(ItemError {
-                    kind,
-                    id,
-                    field: String::new(),
-                    message,
-                });
+                errors.push(ItemError::of(&kind, &id, ValidationError::new("", message)));
             }
         }
         Ok((writes, errors))
@@ -1137,11 +1139,8 @@ impl Config {
                 by,
                 any.secrets_first(),
             );
-            errors.extend(fields.into_iter().map(|field| ItemError {
-                kind: change.kind.clone(),
-                id: change.id.clone(),
-                field,
-                message: MOVED.to_owned(),
+            errors.extend(fields.into_iter().map(|field| {
+                ItemError::of(&change.kind, &change.id, ValidationError::new(field, MOVED))
             }));
         }
         Ok(errors)
@@ -1694,15 +1693,11 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
             .collect();
         let unknown = self.drop_unknown(&mut item.clone()).into_iter();
         let mut errors: Vec<ValidationError> = unknown
-            .map(|unknown| ValidationError::new(&unknown.key, unknown.message()))
+            .map(|unknown| unknown.error())
             .chain(self.check(id, item))
             .filter(|error| !unset.contains(&error.field))
             .collect();
-        errors.extend(
-            unset
-                .into_iter()
-                .map(|field| ValidationError::new(field, UNSET_SECRET)),
-        );
+        errors.extend(unset.into_iter().map(unset_secret));
         errors
     }
 
@@ -2278,7 +2273,7 @@ mod tests {
         let (config, libraries) = config(&dir);
         assert!(libraries.borrow().is_empty(), "loaded without its secret");
         let listed = config.get("library", "films").unwrap();
-        assert_eq!(listed.errors, [ValidationError::new("key", UNSET_SECRET)]);
+        assert_eq!(listed.errors, [unset_secret("key")]);
         assert!(config.item_secrets().unwrap().is_empty());
         let name = SecretName::try_new("library.films.key").unwrap();
         config
@@ -2481,7 +2476,8 @@ mod tests {
         let loaded: Vec<String> = libraries.borrow().keys().map(ToString::to_string).collect();
         assert_eq!(loaded, Vec::<String>::new());
         let films = config.get("library", "films").unwrap();
-        let unknown = ValidationError::new("old_name", "unknown key");
+        let unknown =
+            ValidationError::new("old_name", "unknown key").because(FieldCause::UnknownKey);
         assert_eq!(films.errors, [unknown]);
         assert_eq!(films.item, Some(json!({"path": "/films"})));
         let shows = config.get("library", "shows").unwrap();

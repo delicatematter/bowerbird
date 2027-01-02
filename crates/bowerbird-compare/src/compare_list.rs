@@ -13,9 +13,10 @@ use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::title::comparable;
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
-    CallContext, ChosenWhy, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, Kind,
-    LanguagePoints, Limit, Offset, Operation, OperationError, Page, Part, PartState, Point,
-    Quality, RuledOut, Score, ScorePart, SearchFailure, SearchTerms, Title, date,
+    CallContext, ChosenWhy, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr,
+    INDEXER_STEP, JobStep, Kind, LanguagePoints, Limit, Offset, Operation, OperationError, Page,
+    Part, PartState, Point, Quality, RuledOut, Score, ScorePart, SearchFailure, SearchTerms, Title,
+    date,
 };
 use bowerbird_engine::ReleaseMeasure;
 use bowerbird_library::media_file::{self, WasOnDisk};
@@ -1581,17 +1582,18 @@ pub(crate) fn chosen_steps(
     connection: &Connection,
     chose: &[(&JobId, &str)],
 ) -> Result<HashMap<(JobId, String), ChosenStep>, StoreError> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT job_id, json_extract(chose.value, '$[1]'),
              json_extract(body, '$.detail.compared'), json_extract(body, '$.detail.level_name'),
              step_result.id, json_extract(body, '$.detail.facts')
          FROM json_each(?1) AS chose CROSS JOIN step_result
          WHERE job_id = json_extract(chose.value, '$[0]')
-             AND json_extract(body, '$.step') = 'rule chain'
+             AND json_extract(body, '$.step') = '{}'
              AND json_extract(body, '$.outcome') = 'accepted'
              AND json_extract(body, '$.release_name') = json_extract(chose.value, '$[1]')
          ORDER BY step_result.id",
-    )?;
+        JobStep::RuleChain
+    ))?;
     let mut rows = statement.query([serde_json::to_string(chose)?])?;
     let mut chosen = HashMap::new();
     while let Some(row) = rows.next()? {
@@ -1693,7 +1695,7 @@ fn their_steps(
     connection: &Connection,
     of_jobs: &[(&JobId, &str)],
 ) -> Result<HashMap<(JobId, String), JudgedTheirs>, StoreError> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT job_id, json_extract(theirs.value, '$[1]'),
              json_extract(body, '$.outcome') = 'rejected'
                  AND coalesce(json_extract(body, '$.detail.ruled_out'), '') <> 'not_upgrade',
@@ -1702,10 +1704,11 @@ fn their_steps(
              json_extract(body, '$.happened_at')
          FROM json_each(?1) AS theirs CROSS JOIN step_result
          WHERE job_id = json_extract(theirs.value, '$[0]')
-             AND json_extract(body, '$.step') = 'rule chain'
+             AND json_extract(body, '$.step') = '{}'
              AND comparable(json_extract(body, '$.release_name')) = json_extract(theirs.value, '$[1]')
          ORDER BY step_result.id",
-    )?;
+        JobStep::RuleChain
+    ))?;
     let mut rows = statement.query([serde_json::to_string(of_jobs)?])?;
     let mut judged: HashMap<_, JudgedTheirs> = HashMap::new();
     while let Some(row) = rows.next()? {
@@ -1738,11 +1741,12 @@ pub(crate) fn withdrawn(
     connection: &Connection,
     job_ids: &str,
 ) -> Result<HashSet<(JobId, String)>, StoreError> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT job_id, json_extract(body, '$.release_name') FROM step_result
          WHERE job_id IN (SELECT value FROM json_each(?1))
-             AND json_extract(body, '$.step') = 'shadow' AND json_extract(body, '$.reason') = ?2",
-    )?;
+             AND json_extract(body, '$.step') = '{}' AND json_extract(body, '$.reason') = ?2",
+        JobStep::Shadow
+    ))?;
     let rows = statement.query_map((job_ids, bowerbird_engine::JUDGED_NOT_TAKEN), |row| {
         Ok((row.get(0)?, row.get(1)?))
     })?;
@@ -2452,18 +2456,18 @@ fn last_searches(
     connection: &Connection,
     part_ids: &str,
 ) -> Result<HashMap<PartId, Vec<SearchTerms>>, StoreError> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT job_part.part_id, job_part.job_id,
              json_extract(step_result.body, '$.detail.indexer_ids[0]'),
              json_extract(step_result.body, '$.outcome') = 'ok',
              json_extract(step_result.body, '$.detail.failed')
          FROM job_part JOIN step_result ON step_result.job_id = job_part.job_id
          WHERE job_part.part_id IN (SELECT value FROM json_each(?1))
-             AND json_extract(step_result.body, '$.step') LIKE 'indexer %'
+             AND json_extract(step_result.body, '$.step') LIKE '{INDEXER_STEP}%'
              AND json_extract(step_result.body, '$.detail.name') = 'searched'
              AND json_extract(step_result.body, '$.detail.indexer_ids[0]') IS NOT NULL
          ORDER BY job_part.job_id, step_result.id",
-    )?;
+    ))?;
     let mut rows = statement.query([part_ids])?;
     let mut last: HashMap<PartId, (JobId, Vec<SearchTerms>)> = HashMap::new();
     while let Some(row) = rows.next()? {
@@ -2553,7 +2557,7 @@ fn judged(
     part_ids: &str,
     names: &str,
 ) -> Result<HashMap<(PartId, String), Judged>, StoreError> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT job_part.part_id, comparable(json_extract(step_result.body, '$.release_name')),
              job.id, json_extract(job.body, '$.state') = 'running'
                  AND json_extract(job.body, '$.choose_at') IS NOT NULL
@@ -2569,11 +2573,12 @@ fn judged(
              JOIN job ON job.id = job_part.job_id
              JOIN step_result ON step_result.job_id = job_part.job_id
          WHERE job_part.part_id IN (SELECT value FROM json_each(?1))
-             AND json_extract(step_result.body, '$.step') = 'rule chain'
+             AND json_extract(step_result.body, '$.step') = '{}'
              AND comparable(json_extract(step_result.body, '$.release_name'))
                  IN (SELECT value FROM json_each(?2))
          ORDER BY step_result.id",
-    )?;
+        JobStep::RuleChain
+    ))?;
     let mut rows = statement.query((part_ids, names))?;
     let mut judged = HashMap::new();
     while let Some(row) = rows.next()? {

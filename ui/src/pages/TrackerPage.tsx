@@ -663,7 +663,7 @@ function AdapterSaved({ adapter }: { adapter: ListedAdapter }) {
 export const trackerAsked = (id: string, unsaved?: { tracker: unknown; secrets: Record<string, GivenSecret> }): Promise<Asked> =>
   call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true, ...unsaved })
     .then(
-      ({ errors }): Asked => (errors?.length ? { ok: false, reason: errors[0].message.includes(" not sent: ") ? KEY_AGAIN : errors[0].message } : { ok: true }),
+      ({ errors }): Asked => (errors?.length ? { ok: false, reason: errors[0].cause?.code === "secret_not_sent" ? KEY_AGAIN : errors[0].message } : { ok: true }),
       (error: unknown): Asked => ({ ok: false, reason: toOperationError(error).message }),
     )
     .finally(announceChange);

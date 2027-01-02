@@ -6,7 +6,9 @@ use std::collections::{BTreeSet, HashMap, HashSet, hash_map};
 
 use bowerbird_core::id::{MediaPathId, PartId, TitleId, WantId};
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{Announced, LoggedEvent, PartState, Want, WantState, WarningKind};
+use bowerbird_core::{
+    Announced, LoggedEvent, PartState, Want, WantState, WarningCause, WarningKind,
+};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, HeldFileWarning, NewWarning, Subject};
 use rusqlite::Connection;
@@ -64,7 +66,9 @@ pub(crate) fn warn_incomplete(
             new.push((file, want.as_ref().map(|want| want.id.clone())));
         }
     }
-    logged.extend(raise(connection, kind, new, |why| why.words())?);
+    logged.extend(raise(connection, kind, new, |why| {
+        (why.words(), Some(why.cause()))
+    })?);
     for title_id in changed {
         logged.extend(want::fulfill(connection, &title_id)?);
     }
@@ -111,7 +115,7 @@ fn raise_longer(
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let files = files.into_iter().map(|file| (file, None));
     raise(connection, WarningKind::FileLonger, files, |why| {
-        why.words()
+        (why.words(), None)
     })
 }
 
@@ -169,7 +173,7 @@ fn raise<T>(
     connection: &Connection,
     kind: WarningKind,
     files: impl IntoIterator<Item = (JudgedFile<T>, Option<WantId>)>,
-    words: impl Fn(&T) -> String,
+    says: impl Fn(&T) -> (String, Option<WarningCause>),
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut logged = Vec::new();
     // One read per Title, not per file: one show may hold thousands.
@@ -187,7 +191,7 @@ fn raise<T>(
             continue;
         }
         let path = file.path.as_str().to_owned();
-        let found = words(&file.why);
+        let (found, cause) = says(&file.why);
         logged.push(raise(
             connection,
             &NewWarning {
@@ -197,6 +201,8 @@ fn raise<T>(
                 part_ids: file.part_ids,
                 paths: vec![path.clone()],
                 reason: Some(found.clone()),
+                cause,
+                written_by: None,
                 client: None,
                 release_id: None,
                 item: None,

@@ -64,7 +64,7 @@ import {
   WARNING_FOUND_LABEL,
   countOf,
   warningReason,
-  failedAutomation,
+  automationOf,
   isAutomations,
 } from "../words";
 
@@ -340,7 +340,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   }
   if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{clientName}</Link>;
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
-  if (isAutomations(warning.kind)) return <Link to={automationPage(warning.reason ?? "")}>{failedAutomation(warning.message).name}</Link>;
+  if (isAutomations(warning.kind)) return <Link to={automationPage(warning.reason ?? "")}>{automationOf(warning)}</Link>;
   if (warning.item) return <Link to={itemPage(warning.item, warning.kind === "item_off")}>{itemWords(warning.item)}</Link>;
   if (warning.kind === "newer_file") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/storage">{unplacedWords(warning)}</Link>;
@@ -512,17 +512,14 @@ export function WarningItem({ warning }: { warning: WarningDetail }) {
   );
 }
 
-/** The Bowerbird a `newer_file` is from, as its message ends. The pill says it all when that one is not known. */
-const writtenBy = (warning: Warning) => warning.message.split(" is from ")[1]?.replace("a newer Bowerbird", "");
-
-// The pill of a client that is off, or of one that refused the password, says it whole.
-const hasReason = (warning: Warning) => (warning.kind === "newer_file" ? !!writtenBy(warning) : !!warning.reason) && !["no_media_path", "setting_needed"].includes(warning.kind) && warning.client !== "off" && warningReason(warning) !== warningWord(warning);
+// The pill says it all of a `newer_file` whose Bowerbird is not known. The pill of a client that is off, or of one that refused the password, says it whole.
+const hasReason = (warning: Warning) => (warning.kind === "newer_file" ? !!warning.written_by : !!warning.reason) && !["no_media_path", "setting_needed"].includes(warning.kind) && warning.client !== "off" && warningReason(warning) !== warningWord(warning);
 
 function ReasonValue({ warning }: { warning: Warning }) {
   const reason = warning.reason ?? "";
   if (warning.kind === "scan_refused" && warning.media_path_id) return <RefusalReason mediaPathId={warning.media_path_id} reason={reason} />;
   // A file's name and a field's key stay as they are.
-  if (warning.kind === "newer_file") return <>{writtenBy(warning)}</>;
+  if (warning.kind === "newer_file") return <>{warning.written_by}</>;
   if (warning.kind === "item_off") return <>{warningReason(warning)}</>;
   return <>{warning.kind === "relay_too_old" ? withCode(capitalized(reason)) : capitalized(sizesFound(warningReason(warning)))}</>;
 }
@@ -744,7 +741,7 @@ function aboutWords(warning: Warning, names: Names, clientName: string): string 
   if (warning.metadata_source) return METADATA_SOURCE_LABEL[warning.metadata_source];
   if (warning.kind === "client_unavailable") return clientName;
   if (warning.kind === "history_unreadable") return historySource(warning);
-  if (isAutomations(warning.kind)) return failedAutomation(warning.message).name;
+  if (isAutomations(warning.kind)) return automationOf(warning);
   if (warning.kind === "newer_file") return warning.reason ?? "";
   if (warning.item) return itemWords(warning.item);
   if (isCertificates(warning.kind)) return CUSTOM_CERTIFICATE;

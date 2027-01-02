@@ -120,31 +120,21 @@ fn request_message(host: &str, error: &reqwest::Error) -> String {
     }
 }
 
-/// Why a call got no answer, as a person reads it: one word, never a library's chain.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum NoAnswer {
-    /// Closed or reset, before the answer or in the middle of its body.
-    ConnectionClosed,
-    TimedOut,
-    /// Nothing listens, or a proxy would not reach the host.
-    Refused,
-    TlsFailed,
-    DnsFailed,
-    Failed,
+bowerbird_core::text_enum! {
+    /// Why a call got no answer: one word, never a library's chain.
+    pub enum NoAnswer ("no answer") {
+        /// Closed or reset, before the answer or in the middle of its body.
+        ConnectionClosed = "connection_closed",
+        TimedOut = "timed_out",
+        /// Nothing listens, or a proxy would not reach the host.
+        Refused = "refused",
+        TlsFailed = "tls_failed",
+        DnsFailed = "dns_failed",
+        Failed = "failed",
+    }
 }
 
 impl NoAnswer {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Self::ConnectionClosed => "connection_closed",
-            Self::TimedOut => "timed_out",
-            Self::Refused => "refused",
-            Self::TlsFailed => "tls_failed",
-            Self::DnsFailed => "dns_failed",
-            Self::Failed => "failed",
-        }
-    }
-
     /// Read from the io errors in the chain first, then its words: rustls and hyper name
     /// a missing close_notify or a cut body only in text.
     pub fn of(error: &reqwest::Error) -> Self {

@@ -27,10 +27,11 @@ use bowerbird_core::title::clean_name;
 use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
     ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
-    FileFacts, Incomplete, Kind, LanguagePoints, Languages, Library, LibraryPath, LoggedEvent,
-    MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState,
-    Percent, Profile, Quality, RefusalCause, Release, SearchFailure, SearchTerms, SeedingRule,
-    Size, Spoken, Title, TitleFlag, Want, Warning, WarningKind, date,
+    FileFacts, INDEXER_STEP, Incomplete, JobStep, Kind, LanguagePoints, Languages, Library,
+    LibraryPath, LoggedEvent, MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part,
+    PartNumber, PartState, Percent, Profile, Quality, RefusalCause, Release, SearchFailure,
+    SearchTerms, SeedingRule, Size, Spoken, StepName, Title, TitleFlag, Want, Warning, WarningKind,
+    date,
 };
 use bowerbird_library::copy_checks::CopyCheck;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles, Overwrite};
@@ -66,8 +67,7 @@ use crate::feed::{self, Worked};
 use crate::first_lookup::Again;
 use crate::job::{
     self, Alternatives, DownloadCancel, Job, JobRow, JobState, LinkTries, NewSeedingOut,
-    NewStepResult, OtherTitleHolds, Ranking, SHADOW_STEP, Stage, Starts, StepDetail, StepOutcome,
-    Transition,
+    NewStepResult, OtherTitleHolds, Ranking, Stage, Starts, StepDetail, StepOutcome, Transition,
 };
 use crate::judged_library::JudgedLibrary;
 use crate::last_search;
@@ -469,7 +469,7 @@ impl NoRoom {
 /// words. With no line the error is not the disk's.
 fn refused_by_disk(
     stage: Stage,
-    step: &str,
+    step: JobStep,
     error: OperationError,
     line: Option<String>,
 ) -> NewStepResult {
@@ -1646,7 +1646,7 @@ impl Engine {
     ) -> NewStepResult {
         let line = self.disk_fault_line(media_path_id, source, &error).await;
         let full = error.disk_fault == Some(DiskFault::Full);
-        let mut step = refused_by_disk(Stage::Place, "placer", error, line);
+        let mut step = refused_by_disk(Stage::Place, JobStep::Placer, error, line);
         if full {
             let free = self.free_on(media_path_id).await;
             step.no_room = Some(tried_above(file_bytes(source).await, free));
@@ -1664,7 +1664,7 @@ impl Engine {
             free: free.unwrap_or_default(),
         };
         let (outcome, reason) = (StepOutcome::Failed, no_room.reason());
-        let mut step = NewStepResult::new(Stage::Process, "processor", outcome, reason);
+        let mut step = NewStepResult::new(Stage::Process, JobStep::Processor, outcome, reason);
         step.no_room = Some(tried_above(needs, free));
         step
     }
@@ -2248,7 +2248,7 @@ impl Engine {
                 Ok(removed) => removed.map(|(outcome, detail)| {
                     NewStepResult::new(
                         stage,
-                        "download client",
+                        JobStep::DownloadClient,
                         outcome,
                         format!("{detail}: {reason}"),
                     )
@@ -2334,7 +2334,7 @@ impl Engine {
         let removed = self.remove_download((job_id, job::Hold::Own), id).await?;
         Ok(LetGo {
             step: removed.map(|(outcome, reason)| {
-                NewStepResult::new(stage, "download client", outcome, reason)
+                NewStepResult::new(stage, JobStep::DownloadClient, outcome, reason)
             }),
             seed_out: None,
         })
@@ -2382,7 +2382,7 @@ impl Engine {
         } else {
             "kept: unmanaged"
         };
-        NewStepResult::new(stage, "download client", StepOutcome::Ok, detail)
+        NewStepResult::new(stage, JobStep::DownloadClient, StepOutcome::Ok, detail)
     }
 
     /// Wants a Library scan filled go, and ones long out with nothing found ask whether
@@ -4388,7 +4388,7 @@ impl Engine {
                 part_state: PartState::Missing,
                 step: NewStepResult::new(
                     stage,
-                    "engine",
+                    JobStep::Engine,
                     StepOutcome::Failed,
                     "the job lost its release or download; start a new search",
                 ),
@@ -4407,7 +4407,7 @@ impl Engine {
             to = %transition.stage,
             state = %transition.state,
             parts = %transition.part_state,
-            step = transition.steps.last().map(|step| step.step.as_str()),
+            step = transition.steps.last().map(|step| tracing::field::display(&step.step)),
             outcome = transition.steps.last().map(|step| step.outcome.as_str()),
             reason = transition.steps.last().map(|step| step.reason.as_str()),
             "Job step"
@@ -4589,7 +4589,7 @@ impl Engine {
         let Some(profile_id) = &title.profile_id else {
             steps.push(NewStepResult::new(
                 Stage::Decide,
-                "profile",
+                JobStep::Profile,
                 StepOutcome::Failed,
                 "the title has no profile; give it one with title_set_profile",
             ));
@@ -4600,7 +4600,7 @@ impl Engine {
             Err(error) => {
                 steps.push(NewStepResult::failed(
                     Stage::Decide,
-                    format!("profile {profile_id}"),
+                    StepName::Profile(profile_id.clone()),
                     error,
                 ));
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
@@ -4626,7 +4626,7 @@ impl Engine {
             Err(error) => {
                 steps.push(NewStepResult::new(
                     Stage::Search,
-                    "collected",
+                    JobStep::Collected,
                     StepOutcome::Failed,
                     error.to_string(),
                 ));
@@ -4646,7 +4646,7 @@ impl Engine {
                 .chain(collected.into_iter().map(|kept| kept.release));
             let mut choose = NewStepResult::new(
                 Stage::Decide,
-                "choose",
+                JobStep::Choose,
                 StepOutcome::Ok,
                 "its download is still in the download client",
             );
@@ -4691,7 +4691,7 @@ impl Engine {
         if from_collected {
             steps.push(NewStepResult::new(
                 Stage::Search,
-                "collected",
+                JobStep::Collected,
                 StepOutcome::Ok,
                 format!("{} collected", decide::releases_words(collected.len())),
             ));
@@ -4760,7 +4760,7 @@ impl Engine {
         if judging == Judging::NewProfile {
             steps.push(NewStepResult::new(
                 Stage::Decide,
-                "profile",
+                JobStep::Profile,
                 StepOutcome::Ok,
                 format!("now {profile_id}"),
             ));
@@ -4779,7 +4779,7 @@ impl Engine {
             Err(error) => {
                 steps.push(NewStepResult::new(
                     Stage::Decide,
-                    "media file",
+                    JobStep::MediaFile,
                     StepOutcome::Failed,
                     error.to_string(),
                 ));
@@ -4878,7 +4878,7 @@ impl Engine {
             Err(error) => {
                 steps.push(NewStepResult::new(
                     Stage::Decide,
-                    "rule chain",
+                    JobStep::RuleChain,
                     StepOutcome::Failed,
                     error.to_string(),
                 ));
@@ -4891,7 +4891,7 @@ impl Engine {
             steps.extend(judged_steps);
             steps.push(NewStepResult::new(
                 Stage::Search,
-                job::WAIT_FOR_SEASONS_STEP,
+                JobStep::WaitForSeasons,
                 StepOutcome::Ok,
                 "a pack of several seasons waits for the other seasons' searches",
             ));
@@ -4935,7 +4935,7 @@ impl Engine {
                 steps.extend(judged_steps);
                 let mut choose = NewStepResult::new(
                     Stage::Decide,
-                    "choose",
+                    JobStep::Choose,
                     StepOutcome::Failed,
                     missed.lead.clone(),
                 );
@@ -4970,7 +4970,7 @@ impl Engine {
                 let at = date::timestamp(collect.choose_at);
                 let mut step = NewStepResult::new(
                     Stage::Decide,
-                    "collect",
+                    JobStep::Collect,
                     StepOutcome::Ok,
                     format!(
                         "choosing at {at}: {} seen, best {level}",
@@ -4999,7 +4999,7 @@ impl Engine {
         steps.extend(judged_steps);
         let mut choose = NewStepResult::new(
             Stage::Decide,
-            "choose",
+            JobStep::Choose,
             StepOutcome::Ok,
             format!("best of {}: {level}", decide::releases_words(distinct)),
         );
@@ -5211,7 +5211,7 @@ impl Engine {
         if indexers.is_empty() && offered.is_empty() {
             steps.push(NewStepResult::new(
                 Stage::Search,
-                "indexers",
+                JobStep::Indexers,
                 StepOutcome::Failed,
                 // Should only happen when a Used for changed after the Job started.
                 if any_configured {
@@ -5302,7 +5302,7 @@ impl Engine {
         id: &IndexerId,
         indexer: &dyn IndexerProtocol,
         query: &SearchQuery,
-        (step, line): (&str, Option<&TitleId>),
+        (step, line): (StepName, Option<&TitleId>),
         steps: &mut Vec<NewStepResult>,
         now: i64,
     ) -> Result<Vec<Release>, Option<SearchWait>> {
@@ -5738,7 +5738,8 @@ impl Engine {
             && (files.iter())
                 .all(|live| live.iter().any(|f| !running.shadowed_over.contains(&f.id)));
         if appeared {
-            let step = NewStepResult::new(Stage::Fetch, SHADOW_STEP, StepOutcome::Ok, "on disk");
+            let step =
+                NewStepResult::new(Stage::Fetch, JobStep::Shadow, StepOutcome::Ok, "on disk");
             return Ok(Some(ended(
                 Stage::Fetch,
                 JobState::Canceled,
@@ -5792,7 +5793,8 @@ impl Engine {
         };
         if let Some((best, judged_step, reason)) = better {
             let best = best.release;
-            let mut step = NewStepResult::new(Stage::Fetch, SHADOW_STEP, StepOutcome::Ok, reason);
+            let mut step =
+                NewStepResult::new(Stage::Fetch, JobStep::Shadow, StepOutcome::Ok, reason);
             step.release_name = Some(best.name.clone());
             let detail = judged_step.detail.as_deref().cloned();
             return Ok(Some(Transition {
@@ -5812,7 +5814,7 @@ impl Engine {
         if chosen.outcome != StepOutcome::Accepted {
             let mut step = NewStepResult::new(
                 Stage::Fetch,
-                SHADOW_STEP,
+                JobStep::Shadow,
                 StepOutcome::Ok,
                 job::JUDGED_NOT_TAKEN,
             );
@@ -6003,7 +6005,7 @@ impl Engine {
                 part_state: PartState::Missing,
                 step: NewStepResult::new(
                     Stage::Fetch,
-                    "download client",
+                    JobStep::DownloadClient,
                     StepOutcome::Failed,
                     NO_CLIENT,
                 ),
@@ -6043,7 +6045,7 @@ impl Engine {
         if let Some(id) = self.finished(release, title).await {
             let mut step = NewStepResult::new(
                 Stage::Fetch,
-                "download client",
+                JobStep::DownloadClient,
                 StepOutcome::Ok,
                 "downloaded before",
             );
@@ -6106,7 +6108,7 @@ impl Engine {
         let Some(indexer) = (self.inner.plugins.indexers)().remove(indexer_id) else {
             let mut step = NewStepResult::new(
                 Stage::Fetch,
-                "tracker",
+                JobStep::Tracker,
                 StepOutcome::Failed,
                 "its tracker is off",
             );
@@ -6263,7 +6265,7 @@ impl Engine {
                     Ok(Some((other, OtherTitleHolds::Running))) => {
                         let mut step = NewStepResult::new(
                             Stage::Fetch,
-                            "download client",
+                            JobStep::DownloadClient,
                             StepOutcome::Ok,
                             format!("waiting: its download runs as {other}"),
                         );
@@ -6283,7 +6285,7 @@ impl Engine {
                 }
                 let mut step = NewStepResult::new(
                     Stage::Fetch,
-                    "download client",
+                    JobStep::DownloadClient,
                     StepOutcome::Ok,
                     "sent to the download client",
                 );
@@ -6384,7 +6386,8 @@ impl Engine {
             "link try {failed} of {LINK_TRIES} failed: {}",
             error.message
         );
-        let mut step = NewStepResult::new(Stage::Fetch, "tracker", StepOutcome::Failed, reason);
+        let mut step =
+            NewStepResult::new(Stage::Fetch, JobStep::Tracker, StepOutcome::Failed, reason);
         step.release_name = Some(release.name.clone());
         Some(Transition {
             link_tries: Some(LinkTries {
@@ -6529,7 +6532,7 @@ impl Engine {
                 } else {
                     let mut step = NewStepResult::new(
                         Stage::Fetch,
-                        "file list",
+                        JobStep::FileList,
                         StepOutcome::Ok,
                         format!("its files are {words}"),
                     );
@@ -6643,7 +6646,7 @@ impl Engine {
                             0,
                             NewStepResult::new(
                                 Stage::Fetch,
-                                "download client",
+                                JobStep::DownloadClient,
                                 StepOutcome::Ok,
                                 match files.len() {
                                     1 => "completed, 1 file".to_owned(),
@@ -6755,7 +6758,8 @@ impl Engine {
         self.media_path_full(&short.media_path_id, short.needs, true)
             .await;
         let reason = short.reason();
-        let mut step = NewStepResult::new(Stage::Fetch, "room", StepOutcome::Ok, reason.clone());
+        let mut step =
+            NewStepResult::new(Stage::Fetch, JobStep::Room, StepOutcome::Ok, reason.clone());
         step.release_name = Some(release.name.clone());
         Some(Transition {
             no_room: Some(reason),
@@ -6947,7 +6951,7 @@ impl Engine {
         }
         let mut step = NewStepResult::new(
             Stage::Fetch,
-            job::FINISH_FIRST_STEP,
+            JobStep::FinishFirst,
             StepOutcome::Ok,
             format!("past {at}, so it finishes: {why}"),
         );
@@ -7202,7 +7206,7 @@ impl Engine {
         };
         let mut kept = NewStepResult::new(
             Stage::Fetch,
-            job::REPLACE_STEP,
+            JobStep::Replace,
             StepOutcome::Failed,
             format!("{out}: {nothing}"),
         );
@@ -7533,8 +7537,7 @@ impl Engine {
             .unwrap_or_else(|error| left_in_client(Stage::Fetch, job, release, &error));
         let mut steps: Vec<NewStepResult> = removed.step.into_iter().collect();
         let with = format!("with {}: {reason}", best.release.name);
-        let mut replace =
-            NewStepResult::new(Stage::Fetch, job::REPLACE_STEP, StepOutcome::Ok, with);
+        let mut replace = NewStepResult::new(Stage::Fetch, JobStep::Replace, StepOutcome::Ok, with);
         replace.release_name = Some(best.release.name.clone());
         steps.push(replace);
         let let_go: Vec<Vec<PartId>> = wanted
@@ -7637,6 +7640,7 @@ impl Engine {
                 // The release's own name for it, which nothing finds the file by.
                 paths: vec![clean_name(&file)],
                 reason: Some(found),
+                cause: Some(why.cause()),
                 release_id: Some(release.id.clone()),
                 release_name: Some(release.name.clone()),
                 ..NewWarning::new(WarningKind::FileIncomplete, subject, message)
@@ -7653,7 +7657,7 @@ impl Engine {
             seed_out = let_go.seed_out;
         }
         let mut step =
-            NewStepResult::new(stage, job::REFUSE_STEP, StepOutcome::Failed, reason.clone());
+            NewStepResult::new(stage, JobStep::Refuse, StepOutcome::Failed, reason.clone());
         step.release_name = Some(release.name.clone());
         step.detail = compared.as_ref().map(|compared| {
             Box::new(StepDetail::FileCompared {
@@ -7781,7 +7785,7 @@ impl Engine {
         }
         steps.push(NewStepResult::new(
             job.stage,
-            "cancel",
+            JobStep::Cancel,
             StepOutcome::Failed,
             reason,
         ));
@@ -7873,7 +7877,7 @@ impl Engine {
         let mut steps: Vec<NewStepResult> = removed.step.into_iter().collect();
         let mut refuse = NewStepResult::new(
             Stage::Fetch,
-            job::REFUSE_STEP,
+            JobStep::Refuse,
             StepOutcome::Failed,
             reason.clone(),
         );
@@ -7881,7 +7885,7 @@ impl Engine {
         steps.push(refuse);
         let mut replace = NewStepResult::new(
             Stage::Fetch,
-            job::REPLACE_STEP,
+            JobStep::Replace,
             StepOutcome::Ok,
             format!("with {}", pick.release.name),
         );
@@ -7979,7 +7983,7 @@ impl Engine {
         let reason = format!("{} · download stopped by hand", cause.as_str());
         let mut step = NewStepResult::new(
             job.stage,
-            job::REFUSE_STEP,
+            JobStep::Refuse,
             StepOutcome::Failed,
             reason.clone(),
         );
@@ -8427,7 +8431,7 @@ impl Engine {
                 let left = self.leave_client(running).await;
                 let mut step = NewStepResult::new(
                     stage,
-                    "download client",
+                    JobStep::DownloadClient,
                     left.outcome(),
                     left.words(running.client),
                 );
@@ -8581,7 +8585,7 @@ impl Engine {
                 PartState::Missing,
                 vec![NewStepResult::new(
                     Stage::Process,
-                    "download client",
+                    JobStep::DownloadClient,
                     StepOutcome::Failed,
                     format!("{reason}; give downloads their own folder"),
                 )],
@@ -8725,7 +8729,7 @@ impl Engine {
             Err(why) => {
                 steps.push(NewStepResult::new(
                     Stage::Place,
-                    "library",
+                    JobStep::Library,
                     StepOutcome::Failed,
                     why,
                 ));
@@ -8734,7 +8738,7 @@ impl Engine {
         };
         steps.push(NewStepResult::new(
             Stage::Place,
-            "media path choice",
+            JobStep::MediaPathChoice,
             StepOutcome::Ok,
             format!(
                 "{} · {} · {}",
@@ -8746,7 +8750,7 @@ impl Engine {
         let Some(media_path) = library.media_path(&choice.media_path_id).cloned() else {
             steps.push(NewStepResult::new(
                 Stage::Place,
-                "library",
+                JobStep::Library,
                 StepOutcome::Failed,
                 format!("no media path {} in config", choice.media_path_id),
             ));
@@ -8778,7 +8782,7 @@ impl Engine {
             Err(why) => {
                 steps.push(NewStepResult::new(
                     Stage::Place,
-                    job::GUARD_STEP,
+                    JobStep::Guard,
                     StepOutcome::Failed,
                     why,
                 ));
@@ -8797,7 +8801,7 @@ impl Engine {
             remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
             let (taken, loose): (Vec<DownloadFile>, Vec<DownloadFile>) =
                 files.into_iter().partition(|file| processor.takes(file));
-            let step = "processor";
+            let step = JobStep::Processor;
             let limits = (self.inner.security.get()).unpack(self.allow_unchecked_files());
             match processor.process(&taken, dir, limits).await {
                 Ok(Processed::Done { made, unread: left }) => {
@@ -8847,7 +8851,7 @@ impl Engine {
                     let reason = security_settings::program_reason(&program);
                     steps.push(NewStepResult::new(
                         Stage::Process,
-                        "verify",
+                        JobStep::Verify,
                         StepOutcome::Rejected,
                         format!("{archive}, not unpacked: {reason}"),
                     ));
@@ -8897,7 +8901,11 @@ impl Engine {
         let (all_parts, orders) = match read {
             Ok(read) => read,
             Err(error) => {
-                steps.push(NewStepResult::failed(Stage::Place, "store", error.into()));
+                steps.push(NewStepResult::failed(
+                    Stage::Place,
+                    JobStep::Store,
+                    error.into(),
+                ));
                 return Placing::Failed(steps);
             }
         };
@@ -8913,7 +8921,7 @@ impl Engine {
             "matched the download's files to parts"
         );
         if !unread.is_empty() {
-            let step = "processor";
+            let step = JobStep::Processor;
             if let Some(needed) = needed_unread(&unread, &wanted, &matches, &files) {
                 let reason = needed.reason.clone();
                 steps.push(NewStepResult::new(
@@ -8982,7 +8990,11 @@ impl Engine {
         let (inputs, lengths, judged) = match read {
             Ok(read) => read,
             Err(error) => {
-                steps.push(NewStepResult::failed(Stage::Place, "store", error.into()));
+                steps.push(NewStepResult::failed(
+                    Stage::Place,
+                    JobStep::Store,
+                    error.into(),
+                ));
                 return Placing::Failed(steps);
             }
         };
@@ -9074,8 +9086,12 @@ impl Engine {
                 .iter()
                 .map(|(path, _)| path.display().to_string())
                 .collect();
-            let mut matched =
-                NewStepResult::new(Stage::Place, "matcher", StepOutcome::Ok, shown.join(" + "));
+            let mut matched = NewStepResult::new(
+                Stage::Place,
+                JobStep::Matcher,
+                StepOutcome::Ok,
+                shown.join(" + "),
+            );
             if wanted.len() > 1 {
                 matched.reason = format!("{}: {}", labels.join(", "), matched.reason);
             }
@@ -9179,7 +9195,7 @@ impl Engine {
                 Some((_, Some(error))) if Blame::of_unchecked(error.why) == Blame::Person => {
                     steps.push(NewStepResult::new(
                         Stage::Place,
-                        "verify",
+                        JobStep::Verify,
                         StepOutcome::Failed,
                         cannot_read(&error),
                     ));
@@ -9248,7 +9264,7 @@ impl Engine {
                 Ok(reason) => {
                     steps.push(NewStepResult::new(
                         Stage::Place,
-                        "verify",
+                        JobStep::Verify,
                         StepOutcome::Ok,
                         format!("{file_name}: {reason}"),
                     ));
@@ -9261,7 +9277,7 @@ impl Engine {
                     }
                     steps.push(NewStepResult::new(
                         Stage::Place,
-                        "verify",
+                        JobStep::Verify,
                         StepOutcome::Rejected,
                         reason.clone(),
                     ));
@@ -9272,7 +9288,7 @@ impl Engine {
                     let reason = format!("{shown_name}: {reason}");
                     steps.push(NewStepResult::new(
                         Stage::Place,
-                        "verify",
+                        JobStep::Verify,
                         StepOutcome::Rejected,
                         reason.clone(),
                     ));
@@ -9354,7 +9370,7 @@ impl Engine {
                 (Err(reason), _) => {
                     steps.push(NewStepResult::new(
                         Stage::Place,
-                        "naming",
+                        JobStep::Naming,
                         StepOutcome::Failed,
                         reason,
                     ));
@@ -9377,7 +9393,7 @@ impl Engine {
                 Err(error) => {
                     steps.push(NewStepResult::new(
                         Stage::Place,
-                        "placer",
+                        JobStep::Placer,
                         StepOutcome::Failed,
                         format!("recording {placed_path} before placing it: {error}"),
                     ));
@@ -9399,7 +9415,7 @@ impl Engine {
                 Overwrite::AlreadyPlaced { bytes } => {
                     steps.push(NewStepResult::new(
                         Stage::Place,
-                        "placer",
+                        JobStep::Placer,
                         StepOutcome::Ok,
                         // A take of the Release a held file came from finds it too.
                         if resumed {
@@ -9427,7 +9443,7 @@ impl Engine {
                 Overwrite::Refused(reason) => {
                     steps.push(NewStepResult::new(
                         Stage::Place,
-                        job::GUARD_STEP,
+                        JobStep::Guard,
                         StepOutcome::Failed,
                         reason,
                     ));
@@ -9452,7 +9468,7 @@ impl Engine {
                 if let Err(error) = recorded {
                     steps.push(NewStepResult::new(
                         Stage::Place,
-                        "placer",
+                        JobStep::Placer,
                         StepOutcome::Failed,
                         format!("recording {placed_path} before placing it: {error}"),
                     ));
@@ -9506,7 +9522,7 @@ impl Engine {
             waiting_pieces.extend(waiting);
             steps.push(NewStepResult::new(
                 Stage::Place,
-                "placer",
+                JobStep::Placer,
                 StepOutcome::Ok,
                 format!("{placed_path} in {media_path_id}: {}", placed.placed_as),
             ));
@@ -9561,7 +9577,7 @@ impl Engine {
         if !left.is_empty() {
             steps.push(NewStepResult::new(
                 Stage::Place,
-                "placer",
+                JobStep::Placer,
                 StepOutcome::Failed,
                 format!(
                     "{}: placed without its other pieces, not recorded",
@@ -9623,7 +9639,7 @@ impl Engine {
             if !unmatched_labels.is_empty() {
                 steps.push(NewStepResult::new(
                     Stage::Place,
-                    "matcher",
+                    JobStep::Matcher,
                     StepOutcome::Failed,
                     reason.clone(),
                 ));
@@ -10233,9 +10249,9 @@ impl Engine {
                 .unwrap_or_else(|error| Err(std::io::Error::other(error)));
             if let Err(error) = replaced {
                 let step = if error.kind() == std::io::ErrorKind::AlreadyExists {
-                    job::GUARD_STEP
+                    JobStep::Guard
                 } else {
-                    "placer"
+                    JobStep::Placer
                 };
                 steps.push(NewStepResult::new(
                     Stage::Place,
@@ -10272,7 +10288,7 @@ impl Engine {
         methods: &[PlacementMethod],
     ) -> Result<Placed, Unplaced> {
         let failed_step = |reason: String| {
-            NewStepResult::new(Stage::Place, "placer", StepOutcome::Failed, reason)
+            NewStepResult::new(Stage::Place, JobStep::Placer, StepOutcome::Failed, reason)
         };
         let temp = destination.placing_path(job_id);
         if let Some(temp) = temp.clone() {
@@ -10330,7 +10346,7 @@ impl Engine {
         // A file came to the destination after the Guard's check: the Guard's to explain,
         // and a person's to settle.
         if error.kind == ErrorKind::Conflict {
-            let step = NewStepResult::failed(Stage::Place, job::GUARD_STEP, error);
+            let step = NewStepResult::failed(Stage::Place, JobStep::Guard, error);
             return Err(step.into());
         }
         let step = self.not_placed(media_path_id, source.as_path(), error);
@@ -10705,7 +10721,7 @@ fn lost_to<T>(stage: Stage, error: OperationError) -> Result<Option<T>, Lost> {
         ))),
         _ => Err(Lost::Stop(Stop {
             part_state: PartState::Missing,
-            step: NewStepResult::failed(stage, "download client", error),
+            step: NewStepResult::failed(stage, JobStep::DownloadClient, error),
         })),
     }
 }
@@ -10821,7 +10837,7 @@ fn let_go_starts(job_parts: &[PartId], chosen: &Judged, judged: &[Judged]) -> Op
 pub(crate) fn asked_terms(steps: &[NewStepResult]) -> Vec<SearchTerms> {
     (steps.iter())
         // Not the Releases another Job found: no Tracker was asked for them.
-        .filter(|step| step.step.starts_with("indexer "))
+        .filter(|step| step.step.starts_with(INDEXER_STEP))
         .filter_map(|step| match step.detail.as_deref() {
             Some(StepDetail::Searched {
                 indexer_ids,
@@ -10843,24 +10859,24 @@ pub(crate) fn asked_terms(steps: &[NewStepResult]) -> Vec<SearchTerms> {
 /// The Search step for Releases a Job judges without asking for them: a Feed's, or those
 /// the Job `found_by` names found.
 fn offered_step(offered: &[Release], found_by: Option<&JobId>) -> NewStepResult {
-    let mut from: Vec<String> = offered
+    let mut from: Vec<IndexerId> = offered
         .iter()
-        .map(|release| release.indexer_id.to_string())
+        .map(|release| release.indexer_id.clone())
         .collect();
     from.dedup();
     let (step, reason) = match found_by {
         Some(job_id) => (
-            format!("job {job_id}"),
+            StepName::Job(job_id.clone()),
             format!("{} releases found before", offered.len()),
         ),
         None => (
-            format!("feed {}", from.join(", ")),
+            StepName::Feed(from.clone()),
             format!("{} releases from the feed", offered.len()),
         ),
     };
     let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
     step.detail = Some(Box::new(StepDetail::Searched {
-        indexer_ids: from.iter().map(|id| IndexerId::new(id.as_str())).collect(),
+        indexer_ids: from,
         releases: offered.len(),
         feed: found_by.is_none(),
         terms: None,
@@ -11129,13 +11145,12 @@ impl Asking<'_> {
         season_asked: bool,
     ) -> (Vec<NewStepResult>, Option<Vec<Release>>, Option<SearchWait>) {
         let mut steps = Vec::new();
-        let step = format!("indexer {id}");
         let first = engine
             .search_on(
                 id,
                 indexer,
                 self.query,
-                (&step, self.line),
+                (StepName::Indexer(id.clone(), None), self.line),
                 &mut steps,
                 self.now,
             )
@@ -11154,7 +11169,7 @@ impl Asking<'_> {
         if let Some((label, _)) = season.filter(|_| season_asked) {
             steps.push(NewStepResult::new(
                 Stage::Search,
-                format!("indexer {id} ({label})"),
+                StepName::Indexer(id.clone(), Some(label.to_string())),
                 StepOutcome::Ok,
                 job::SEASON_ASKED,
             ));
@@ -11172,9 +11187,9 @@ impl Asking<'_> {
             if by_name && indexer.search_terms(asked).await == terms {
                 continue;
             }
-            let step = format!("indexer {id} ({label})");
+            let step = StepName::Indexer(id.clone(), Some(label.to_string()));
             let more = engine
-                .search_on(id, indexer, asked, (&step, self.line), &mut steps, self.now)
+                .search_on(id, indexer, asked, (step, self.line), &mut steps, self.now)
                 .await;
             let mut more = more.unwrap_or_else(|wait| {
                 held_back = held_back.or(wait.filter(|w| w.why != NotSearched::Unanswered));
@@ -12522,7 +12537,7 @@ fn rejudged_words(transition: &Transition) -> String {
 pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStepResult {
     let mut step = NewStepResult::new(
         Stage::Decide,
-        "rule chain",
+        JobStep::RuleChain,
         judged.outcome,
         judged.reason.clone(),
     );
@@ -12568,8 +12583,8 @@ fn waits(mut steps: Vec<NewStepResult>, owed: Owed) -> Transition {
     }
     let until = date::timestamp(wait.until);
     let (step, detail) = match wait.why {
-        NotSearched::QuotaSpent => (job::QUOTA_STEP, StepDetail::QuotaSpent { resets_at: until }),
-        _ => (job::RATE_LIMIT_STEP, StepDetail::RateLimited { until }),
+        NotSearched::QuotaSpent => (JobStep::Quota, StepDetail::QuotaSpent { resets_at: until }),
+        _ => (JobStep::RateLimit, StepDetail::RateLimited { until }),
     };
     let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, wait.why.words());
     step.detail = Some(Box::new(detail));
@@ -12774,7 +12789,7 @@ fn left_in_client(stage: Stage, job: &Job, release: &Release, error: &OperationE
     LetGo {
         step: Some(NewStepResult::new(
             stage,
-            "download client",
+            JobStep::DownloadClient,
             StepOutcome::Failed,
             format!("left in the client: {}", error.message),
         )),
@@ -12867,7 +12882,7 @@ fn shadowed(
     };
     let mut step = NewStepResult::new(
         Stage::Fetch,
-        SHADOW_STEP,
+        JobStep::Shadow,
         StepOutcome::Ok,
         "nothing downloaded",
     );
@@ -12891,7 +12906,7 @@ fn shadow_choice_dropped() -> Transition {
             PartState::Searching,
             vec![NewStepResult::new(
                 Stage::Fetch,
-                SHADOW_STEP,
+                JobStep::Shadow,
                 StepOutcome::Ok,
                 job::SHADOW_DROPPED,
             )],

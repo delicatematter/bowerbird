@@ -180,7 +180,7 @@ const warning = (kind: WarningDetail["kind"], more: Partial<WarningDetail>): War
 });
 
 export const WARNINGS: WarningDetail[] = [
-  warning("scan_refused", { media_path_id: "standup", reason: "/library/standup does not exist" }),
+  warning("scan_refused", { media_path_id: "standup", reason: "/library/standup does not exist", cause: "not_loaded" }),
   warning("client_unavailable", { client: "off", reason: "no download client configured" }),
 ];
 
@@ -255,7 +255,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; files?: bo
   settings_get: (): SettingsGetOutput => ({ fields: SETTINGS, restarting: false, values }),
   system_info: (): SystemInfoOutput => ({
     scopes: ["read", "request", "manage", "delete", "metrics"],
-    certificate: { state: "active", expires_at: "2027-03-01T00:00:00Z" },
+    certificate: { state: "active", ended: false, expires_at: "2027-03-01T00:00:00Z" },
     runs_as: "1000:1000",
     container: true,
     commit: "0123456789abcdef",

@@ -10,7 +10,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tokio::sync::watch;
 
-use crate::id::ConfigItemId;
+use crate::id::{ConfigItemId, MediaPathId};
 use crate::text_enum;
 
 /// A kind's valid items by id, replaced on every save that touches the kind.
@@ -87,6 +87,22 @@ pub struct ValidationError {
     /// /media/films", "at least one media path". Never "must": a page shows it beside the
     /// form's own refusals.
     pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<FieldCause>,
+}
+
+/// A refusal a page acts on; its `message` holds the words.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "code", rename_all = "snake_case")]
+pub enum FieldCause {
+    /// The secret it names is not set: the item is unfinished, not wrong.
+    UnsetSecret,
+    /// No such key.
+    UnknownKey,
+    /// The saved secret it names is not sent to what was typed.
+    SecretNotSent,
+    /// The folder overlaps another media path.
+    Overlaps { media_path_id: MediaPathId },
 }
 
 impl ValidationError {
@@ -94,7 +110,13 @@ impl ValidationError {
         Self {
             field: field.into(),
             message: message.into(),
+            cause: None,
         }
+    }
+
+    pub fn because(mut self, cause: FieldCause) -> Self {
+        self.cause = Some(cause);
+        self
     }
 }
 

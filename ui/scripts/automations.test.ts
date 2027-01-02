@@ -34,7 +34,7 @@ import {
   type Automation,
 } from "../src/automations.ts";
 import type { Trigger } from "../src/types.ts";
-import { failedAutomation, unnamedCaller } from "../src/words.ts";
+import { unnamedCaller, warningReason } from "../src/words.ts";
 
 const MADE = "fn run(event) { [] }";
 const family: Automation = { name: "Family", enabled: true, priority: 1, triggers: ["title.metadata_refreshed"], conditions: [{ fact: "genre", test: "is", values: ["Family"] }], actions: { tag_add: ["family"] } };
@@ -267,8 +267,10 @@ test("an automation is named as one where its name is not known", () => {
   assert.equal(unnamedCaller("user_1"), "user_1");
 });
 
-test("a failed automation's warning splits into its name and its error", () => {
-  assert.deepEqual(failedAutomation("Kids: films: line 3, column 7: no: such"), { name: "Kids: films", error: "3:7 no: such" });
-  assert.deepEqual(failedAutomation("Kids: took too long"), { name: "Kids", error: "took too long" });
-  assert.equal(failedAutomation("Kids: films: webhook: 500 from a.example").name, "Kids: films");
+test("a failed automation's warning gives its error without its name, whatever the name holds", () => {
+  const error = (kind: "automation_failed" | "webhook_failed", said: string) =>
+    warningReason({ kind, reason: "kids", item: { kind: "automation", id: "kids", name: "Kids: films" }, message: `Kids: films: ${said}` });
+  assert.equal(error("automation_failed", "line 3, column 7: no: such"), "3:7 no: such");
+  assert.equal(error("automation_failed", "took too long"), "took too long");
+  assert.equal(error("webhook_failed", "webhook: 500 from a.example"), "500 from a.example");
 });

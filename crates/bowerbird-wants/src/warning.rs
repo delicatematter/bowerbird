@@ -23,7 +23,7 @@ use bowerbird_core::words;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     DiskFault, Dismissal, Event, EventBus, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
-    WarningAnswer, WarningItem, WarningKind, WebhookSave, date,
+    WarningAnswer, WarningCause, WarningItem, WarningKind, WebhookSave, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -71,6 +71,9 @@ pub struct NewWarning {
     /// Relative to their Media path.
     pub paths: Vec<String>,
     pub reason: Option<String>,
+    pub cause: Option<WarningCause>,
+    /// A `newer_file`'s.
+    pub written_by: Option<String>,
     /// A `client_unavailable`'s.
     pub client: Option<ClientState>,
     /// A `file_incomplete`'s refused Release.
@@ -90,6 +93,8 @@ impl NewWarning {
             part_ids: Vec::new(),
             paths: Vec::new(),
             reason: None,
+            cause: None,
+            written_by: None,
             client: None,
             release_id: None,
             release_name: None,
@@ -127,6 +132,10 @@ pub(crate) struct WarningRecord {
     /// A `not_merged`'s reason constant.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_apart: Option<KeptApart>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<WarningCause>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_by: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<WarningItem>,
     /// A `media_path_full`'s: the largest file that did not fit.
@@ -211,6 +220,8 @@ fn insert_kept_apart(
         release_id: new.release_id.clone(),
         release_name: new.release_name.clone(),
         kept_apart,
+        cause: new.cause,
+        written_by: new.written_by.clone(),
         item: new.item.clone(),
         bytes: None,
         waiting: false,
@@ -411,6 +422,8 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         dismissed: warning.dismissed,
         titles,
         kept_apart: warning.kept_apart,
+        cause: warning.cause,
+        written_by: warning.written_by,
     })
 }
 
@@ -963,8 +976,15 @@ pub fn automation_failed(
     error: &str,
 ) -> Result<Option<LoggedEvent>, StoreError> {
     let message = format!("{name}: {error}");
+    let item = WarningItem {
+        kind: "automation".to_owned(),
+        id: id.as_str().to_owned(),
+        name: name.to_owned(),
+        field: None,
+    };
     let Some(open) = open_for(connection, &Subject::Automation, kind, id.as_str())? else {
         let new = NewWarning {
+            item: Some(item),
             reason: Some(id.as_str().to_owned()),
             ..NewWarning::new(kind, Subject::Automation, message)
         };
@@ -975,6 +995,7 @@ pub fn automation_failed(
         return Ok(None);
     }
     record.message = message;
+    record.item = Some(item);
     record.dismissed = None;
     write_raised(connection, &record).map(Some)
 }
@@ -1044,14 +1065,16 @@ pub fn settings_needed(
     needed: &BTreeSet<String>,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let message = |key: &str| format!("{key}: not set, so what needs it is off");
-    about_keys(connection, WarningKind::SettingNeeded, needed, message)
+    about_keys(connection, WarningKind::SettingNeeded, needed, |key| {
+        NewWarning::new(WarningKind::SettingNeeded, Subject::Settings, message(key))
+    })
 }
 
 fn about_keys(
     connection: &Connection,
     kind: WarningKind,
     found: &BTreeSet<String>,
-    message: impl Fn(&str) -> String,
+    new: impl Fn(&str) -> NewWarning,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let mut logged = Vec::new();
     let mut open = BTreeSet::new();
@@ -1066,7 +1089,7 @@ fn about_keys(
     for key in found.difference(&open) {
         let new = NewWarning {
             reason: Some(key.clone()),
-            ..NewWarning::new(kind, Subject::Settings, message(key))
+            ..new(key)
         };
         logged.push(insert(connection, &new, Vec::new())?);
     }
@@ -1131,17 +1154,27 @@ pub fn held_back(connection: &Connection) -> Result<Vec<HeldBack>, StoreError> {
     Ok(held)
 }
 
-/// Keeps one `newer_file` open for each file of `newer`, which gives the Bowerbird it is from.
+/// Keeps one `newer_file` open for each file of `newer`, which gives the Bowerbird it is from
+/// where that is known.
 pub fn newer_files(
     connection: &Connection,
-    newer: &BTreeMap<String, String>,
+    newer: &BTreeMap<String, Option<String>>,
 ) -> Result<Vec<LoggedEvent>, StoreError> {
     let files = newer.keys().cloned().collect();
+    let written_by = |file: &str| newer.get(file).cloned().flatten();
     let message = |file: &str| {
-        let from = newer.get(file).map_or("", String::as_str);
-        format!("{file} is from {from}")
+        let from = written_by(file);
+        format!(
+            "{file} is from {}",
+            from.as_deref().unwrap_or("a newer Bowerbird")
+        )
     };
-    about_keys(connection, WarningKind::NewerFile, &files, message)
+    about_keys(connection, WarningKind::NewerFile, &files, |file| {
+        NewWarning {
+            written_by: written_by(file),
+            ..NewWarning::new(WarningKind::NewerFile, Subject::Settings, message(file))
+        }
+    })
 }
 
 fn about_items(

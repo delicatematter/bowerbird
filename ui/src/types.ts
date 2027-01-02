@@ -732,6 +732,8 @@ export type CanceledDownload = {
 export type CertificateState = {
   /** What is served meanwhile; only while `failed`. */
   effect?: string | null;
+  /** The certificate in the files has ended, and `reason` says that. */
+  ended: boolean;
   /** RFC 3339, UTC: when the certificate served now expires. */
   expires_at?: string | null;
   /** Why the files cannot be used; only while `failed`. */
@@ -1580,6 +1582,18 @@ export type Field = {
   shape: Shape;
 };
 
+/** A refusal a page acts on; its `message` holds the words. */
+export type FieldCause = {
+  code: "unset_secret";
+} | {
+  code: "unknown_key";
+} | {
+  code: "secret_not_sent";
+} | {
+  code: "overlaps";
+  media_path_id: MediaPathId;
+};
+
 /** One the library holds or a video beside it. */
 export type FileAt = {
   media_path_id: MediaPathId;
@@ -1633,6 +1647,8 @@ export type FilmSource = "tmdb" | "relay";
 
 /** One finding on one held file. */
 export type Finding = {
+  /** What the file's `file_incomplete` warning gives as its `cause`. */
+  cause?: WarningCause | null;
   /** `duplicate`: this file, then the other title's files for the same film or episode. */
   files?: FileCopy[];
   /** `short` and `long`: the minutes the file runs. */
@@ -1828,6 +1844,9 @@ export type HeldQuality = {
 
 /** Why a form sign-in is held. */
 export type HoldWhy = "refused" | "unexpected";
+
+/** Why a run had nothing to do. */
+export type Idle = "no_feed" | "no_client";
 
 /** What a run did, or has done so far. */
 export type ImportCounts = {
@@ -4186,6 +4205,7 @@ export type SampleOutcome = {
 
 /** Why one value was refused: a setting, a config item's field or a secret. */
 export type SaveFieldError = {
+  cause?: FieldCause | null;
   /** Dotted path, or a secret's name; empty for the whole item. */
   field: string;
   id: ConfigItemId | null;
@@ -4307,6 +4327,8 @@ export type ScheduleRun = {
   /** RFC 3339, UTC; absent while it runs. */
   finished_at: string | null;
   id: ScheduleRunId;
+  /** Why it had nothing to do; `outcome` holds its words. */
+  idle?: Idle | null;
   /** What it did, or why it failed, in a few words; absent while it runs. */
   outcome: string | null;
   /**
@@ -4317,6 +4339,8 @@ export type ScheduleRun = {
   schedule_id: ScheduleId;
   /** RFC 3339, UTC. */
   started_at: string;
+  /** RFC 3339, UTC: it did nothing before this, and runs then. */
+  waits_until?: string | null;
 };
 
 /** A `schedule_run_` id: one run of a schedule. */
@@ -5827,6 +5851,7 @@ export type User = {
 export type UserId = string;
 
 export type ValidationError = {
+  cause?: FieldCause | null;
   /** Dotted path inside the item; empty for the item as a whole. */
   field: string;
   /**
@@ -6047,6 +6072,11 @@ export type WantsBetterReason = "below_top_level" | "off_target";
 export type Warning = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
+  /**
+   * What a `scan_refused` or a `file_incomplete` found, where the kind says too little;
+   * `reason` holds its words.
+   */
+  cause?: WarningCause | null;
   /** Where the download client stands, for a `client_unavailable`. */
   client?: ClientState | null;
   /** Left out of the warnings count, still open; raising it again clears this. */
@@ -6101,14 +6131,24 @@ export type Warning = {
   titles?: Title[];
   /** The want it asks about, if any; answering may change it. */
   want_id: WantId | null;
+  /** The Bowerbird a `newer_file` is from, where that is known. */
+  written_by?: string | null;
 };
 
 export type WarningAnswer = "keep" | "cancel" | "want" | "remove" | "yours" | "ours";
+
+/** What was found in a media path or a file. */
+export type WarningCause = "empty" | "unpack_failed" | "cannot_open" | "not_loaded" | "shorter" | "cut_short" | "unreadable";
 
 /** A warning as `warning_list` and `warning_get` answer it; events carry the warning alone. */
 export type WarningDetail = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
+  /**
+   * What a `scan_refused` or a `file_incomplete` found, where the kind says too little;
+   * `reason` holds its words.
+   */
+  cause?: WarningCause | null;
   /** Where the download client stands, for a `client_unavailable`. */
   client?: ClientState | null;
   /** Left out of the warnings count, still open; raising it again clears this. */
@@ -6170,6 +6210,8 @@ export type WarningDetail = {
   titles?: Title[];
   /** The want it asks about, if any; answering may change it. */
   want_id: WantId | null;
+  /** The Bowerbird a `newer_file` is from, where that is known. */
+  written_by?: string | null;
   /** An `update_conflict`'s field as your file has it; null where it is not set. */
   yours?: unknown;
 };
@@ -7076,6 +7118,8 @@ export type ScheduleRunOutput = {
   /** RFC 3339, UTC; absent while it runs. */
   finished_at: string | null;
   id: ScheduleRunId;
+  /** Why it had nothing to do; `outcome` holds its words. */
+  idle?: Idle | null;
   /** What it did, or why it failed, in a few words; absent while it runs. */
   outcome: string | null;
   /**
@@ -7086,6 +7130,8 @@ export type ScheduleRunOutput = {
   schedule_id: ScheduleId;
   /** RFC 3339, UTC. */
   started_at: string;
+  /** RFC 3339, UTC: it did nothing before this, and runs then. */
+  waits_until?: string | null;
 };
 
 export type ScheduleSetOutput = {
@@ -7812,6 +7858,11 @@ export type WarningDismissOutput = {
 export type WarningGetOutput = {
   /** What `warning_answer` takes for this kind. */
   answers: WarningAnswer[];
+  /**
+   * What a `scan_refused` or a `file_incomplete` found, where the kind says too little;
+   * `reason` holds its words.
+   */
+  cause?: WarningCause | null;
   /** Where the download client stands, for a `client_unavailable`. */
   client?: ClientState | null;
   /** Left out of the warnings count, still open; raising it again clears this. */
@@ -7873,6 +7924,8 @@ export type WarningGetOutput = {
   titles?: Title[];
   /** The want it asks about, if any; answering may change it. */
   want_id: WantId | null;
+  /** The Bowerbird a `newer_file` is from, where that is known. */
+  written_by?: string | null;
   /** An `update_conflict`'s field as your file has it; null where it is not set. */
   yours?: unknown;
 };
@@ -9075,6 +9128,12 @@ export type Nudge = {
   name: "certificate";
 };
 
+/** What a step result is about, where its name holds no id. */
+export type JobStep = "cancel" | "collected" | "cross-seed" | "download client" | "engine" | "file list" | "indexers" | "library" | "matcher" | "media file" | "media path choice" | "naming" | "pick" | "placer" | "processor" | "profile" | "room" | "store" | "tracker" | "verify" | "choose" | "collect" | "finish first" | "guard" | "quota" | "rate limit" | "refuse" | "replace" | "rule chain" | "shadow" | "step aside" | "wait for seasons";
+
+/** Why a call got no answer: one word, never a library's chain. */
+export type NoAnswer = "timed_out" | "tls_failed" | "dns_failed" | "failed" | "connection_closed" | "refused";
+
 /**
  * Which source serves each; by default the project's relay, which needs no key, so a fresh
  * instance can look titles up. Switching keeps every title: a refresh reads its episodes
@@ -9187,3 +9246,6 @@ export const READ_OPERATIONS: readonly string[] = [
   "warning_list",
   "webhook_key_get",
 ];
+
+/** How the name of each search of a tracker starts. */
+export const INDEXER_STEP = "indexer ";

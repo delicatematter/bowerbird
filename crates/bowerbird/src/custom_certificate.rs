@@ -45,6 +45,8 @@ pub struct CertificateState {
     /// Why the files cannot be used; only while `failed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reason: Option<String>,
+    /// The certificate in the files has ended, and `reason` says that.
+    pub ended: bool,
     /// What is served meanwhile; only while `failed`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub effect: Option<String>,
@@ -313,6 +315,7 @@ const PLAIN: &str = "served over plain HTTP";
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Failure {
     reason: String,
+    ended: bool,
     effect: &'static str,
 }
 
@@ -366,6 +369,7 @@ impl CustomCertificate {
                 let failed = match read(files) {
                     Ok(usable) => {
                         let late = not_in_time(usable.validity, now);
+                        let ended = usable.validity.not_after <= now;
                         // One that has run out is served all the same: plain HTTP would send
                         // passwords in the clear. It takes the place of no valid one.
                         let better = (certificates.served())
@@ -373,7 +377,7 @@ impl CustomCertificate {
                         if late.is_none() || !better {
                             certificates.serve(Some(usable));
                         }
-                        late.map(|refusal| refusal.reason)
+                        late.map(|refusal| (refusal.reason, ended))
                     }
                     Err(refused) => {
                         let reasons: Vec<String> = (refused.into_iter())
@@ -384,7 +388,7 @@ impl CustomCertificate {
                                 }
                             })
                             .collect();
-                        Some(reasons.join("; "))
+                        Some((reasons.join("; "), false))
                     }
                 };
                 let effect = match certificates.served() {
@@ -392,7 +396,11 @@ impl CustomCertificate {
                     Some(served) if not_in_time(served.validity, now).is_some() => OUT_OF_TIME,
                     Some(_) => LAST_GOOD,
                 };
-                let failed = failed.map(|reason| Failure { reason, effect });
+                let failed = failed.map(|(reason, ended)| Failure {
+                    reason,
+                    ended,
+                    effect,
+                });
                 let ending = (certificates.served())
                     .filter(|served| ends_soon(served.validity, now))
                     .map(|served| format!("ends on {}", day(served.validity.not_after)));
@@ -426,7 +434,7 @@ impl CustomCertificate {
     /// Makes the Warnings match what was last read.
     async fn warn(&self) -> anyhow::Result<()> {
         let Said { failed, ending } = self.last().1;
-        let failed = failed.map(|Failure { reason, effect }| format!("{effect}; {reason}"));
+        let failed = failed.map(|Failure { reason, effect, .. }| format!("{effect}; {reason}"));
         warning_checks::store_and_publish(&self.0.store, &self.0.bus, move |connection| {
             warning::certificate(connection, failed.as_deref(), ending.as_deref())
         })
@@ -468,6 +476,7 @@ impl CustomCertificate {
                 state: CertificateWord::Off,
                 expires_at: None,
                 reason: None,
+                ended: false,
                 effect: None,
             });
         };
@@ -482,6 +491,7 @@ impl CustomCertificate {
                 None => CertificateWord::Active,
             },
             expires_at: self.ends().map(date::timestamp),
+            ended: (failed.as_ref()).is_some_and(|failed| failed.ended),
             effect: (failed.as_ref()).map(|failed| failed.effect.to_owned()),
             reason: failed.map(|failed| failed.reason),
         })

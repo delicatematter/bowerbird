@@ -24,6 +24,7 @@ import {
   scoreParts,
   sizeLabel,
   spacedSizes,
+  isStep,
   stepWords,
   shownError,
 } from "./words";
@@ -247,7 +248,7 @@ function Steps({ steps }: { steps: StepResult[] }) {
           <tbody>
             {steps.map((step, index) => {
               const words = stepWords(step.step, step.stage);
-              if (words == null || saidAgain(step, steps.slice(index + 1))) return null;
+              if (saidAgain(step, steps.slice(index + 1))) return null;
               return (
                 <TableRow rowStyle="plain" key={index}>
                   <td className={`step-word${step.outcome === "ok" ? " tone-info" : step.outcome === "rejected" || step.outcome === "failed" ? " tone-error" : ""}`}>{step.detail?.name === "missed" ? JOB_OUTCOME_LABEL[step.detail.missed.outcome ?? "failed"] : words}</td>
@@ -284,8 +285,8 @@ function Outcome({ step }: { step: StepResult }) {
       </>
     );
   }
-  if (step.step === "media path choice") return <>{mediaPathWords(step.reason)}</>;
-  if (step.step === "refuse") {
+  if (isStep(step, "media path choice")) return <>{mediaPathWords(step.reason)}</>;
+  if (isStep(step, "refuse")) {
     const compared = step.detail?.name === "file_compared" ? step.detail.compared : undefined;
     return (
       <>
@@ -298,7 +299,7 @@ function Outcome({ step }: { step: StepResult }) {
 
 /** A Step that refused the Release says why; the give-up after it says it once. */
 const saidAgain = (step: StepResult, later: StepResult[]) =>
-  step.outcome === "rejected" && later.some((next) => next.step === "refuse" && next.reason === step.reason);
+  step.outcome === "rejected" && later.some((next) => isStep(next, "refuse") && next.reason === step.reason);
 
 function gather(steps: StepResult[]): Offered[] {
   const offered: Offered[] = [];

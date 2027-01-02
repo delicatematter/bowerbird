@@ -67,6 +67,7 @@ import type {
   Job,
   JobOutcome,
   JobState,
+  JobStep,
   JobSummary,
   Kind,
   LevelSummary,
@@ -75,6 +76,7 @@ import type {
   ListedCheck,
   MetadataSourceName,
   MoveRefused,
+  NoAnswer,
   OperationError,
   Part,
   Placed,
@@ -85,6 +87,7 @@ import type {
   Resolution,
   Revision,
   RunCause,
+  ScheduleRun,
   SeedingRule,
   Title,
   TitleFile,
@@ -100,6 +103,7 @@ import type {
   WantState,
   Warning,
   WarningAnswer,
+  WarningCause,
   WarningKind,
   FixtureExpect,
   WebhookSave,
@@ -302,17 +306,9 @@ export const RUN_CAUSE_LABEL: Record<RunCause, string> = {
 /** The custom certificate's state while its files cannot be used, as its Warning's pill; one in use shows only when it ends. */
 export const CERTIFICATE_FAILED = "Files refused";
 
-/** `new_releases`'s outcome with no Feed, as `polled` in `bowerbird/src/schedule_work.rs` words it. */
-export const NO_FEED_OUTCOME = "no feed";
-
-/** A `stuck_downloads` run's outcome when no download client is set up or it did not answer, as the server writes it. */
-export const NO_CLIENT_OUTCOME = "no download client answered";
-
-/** A run's outcome as Last run reads it: the server's `waiting until <time>` in local time. */
-export function runWords(outcome: string, now: number): string {
-  const until = /^waiting until (\S+)$/.exec(outcome)?.[1];
-  return until ? waitingUntilLabel(until, now) : capitalized(outcome);
-}
+/** A run's outcome as Last run reads it: one that waited says until when, in local time. */
+export const runWords = (run: Pick<ScheduleRun, "outcome" | "waits_until">, now: number): string =>
+  run.waits_until ? waitingUntilLabel(run.waits_until, now) : capitalized(run.outcome ?? "");
 
 /** A Feed's error under its Tracker's name, which the server's lead would say twice. */
 export const feedError = (error: string | null) => shownError(error?.replace("The site: ", "") ?? null);
@@ -1936,11 +1932,6 @@ export function sizeRange(min: number | null, max: number | null, per: "" | "/h"
 /** A Media path whose disk may not be mounted (BEHAVIORS.md 8.4), as its Warning and its scan's refusal name it. */
 export const NOT_LOADED_LABEL = "Media path not loaded";
 
-/** The reasons `Absent` gives (crates/bowerbird-library/src/absent.rs): a `scan_refused` carries no cause of its own. */
-const NOT_LOADED_REASON = /^\/.* (does not exist$|does not read: |holds none of the \d+ media files? recorded there$)/;
-
-const isNotLoaded = (warning: Pick<Warning, "kind" | "reason">) => warning.kind === "scan_refused" && NOT_LOADED_REASON.test(warning.reason ?? "");
-
 /** A Warning's kind as its pill, beside the subject it names (Title, source, Tracker, Media path). */
 export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   not_imported: "Not imported",
@@ -1976,6 +1967,17 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   newer_file: "From a newer Bowerbird",
 };
 
+/** What a Warning or a Library Doctor finding says in place of its kind's word. */
+const WARNING_CAUSE_WORDS: Record<WarningCause, string> = {
+  not_loaded: NOT_LOADED_LABEL,
+  shorter: LENGTH_LABEL.shorter,
+  cut_short: WARNING_KIND_LABEL.file_incomplete,
+  empty: WARNING_KIND_LABEL.file_incomplete,
+  unpack_failed: WARNING_KIND_LABEL.file_incomplete,
+  unreadable: UNCHECKED_LABEL.unreadable,
+  cannot_open: UNCHECKED_LABEL.cannot_open,
+};
+
 /** What was found, for a Warning that names no reason, Title, Release or file. */
 export const WARNING_FOUND_LABEL: Partial<Record<WarningKind, string>> = {
   still_wanted: "No release found",
@@ -2000,8 +2002,7 @@ export function findingWords(finding: Finding): string {
   if (finding.found_minutes != null && finding.listed_minutes != null)
     return dotJoined([FINDING_WORDS[finding.kind], minutesFound(finding.found_minutes, finding.listed_minutes)]);
   const reason = finding.other ?? finding.reason ?? "";
-  // Only a file cut short is given by its size, and its Warning says Incomplete.
-  const word = /^[\d.]+ ?([KMGT]B|bytes)\b/.test(reason) ? WARNING_KIND_LABEL.file_incomplete : FINDING_WORDS[finding.kind];
+  const word = finding.cause ? WARNING_CAUSE_WORDS[finding.cause] : FINDING_WORDS[finding.kind];
   return dotJoined([word, ...(reason && reason !== word.toLowerCase() ? [sizesFound(reason)] : [])]);
 }
 
@@ -2066,21 +2067,17 @@ const NEEDED_WORDS: Record<string, string> = {
 export const neededWords = (warning: Pick<Warning, "reason">) => NEEDED_WORDS[warning.reason ?? ""] ?? warning.reason ?? "";
 
 /** What follows a closed Warning's subject: " matched", or ": No Media path closed" where its word alone would not say which Warning it was. */
-export function warningClosedWords(warning: Pick<Warning, "kind" | "client" | "reason">, saved?: WebhookSave | null): string {
+export function warningClosedWords(warning: Pick<Warning, "kind" | "client" | "cause">, saved?: WebhookSave | null): string {
   if (saved) return `: ${WEBHOOK_SAVE_WORDS[saved.change]}${saved.not_sent > 0 ? ` · ${countOf(saved.not_sent, "waiting webhook")} not sent` : ""}`;
-  if (isNotLoaded(warning)) return " loaded again";
+  if (warning.cause === "not_loaded") return " loaded again";
   const word = WARNING_CLOSED_LABEL[warning.kind];
   return word === "closed" ? `: ${warningWord(warning)} closed` : ` ${word}`;
 }
 
-/** A Warning's pill: a `client_unavailable` says the client's state, an unreadable file the word its card uses, a file that will not open says so, a Media path not loaded says that. */
-export function warningWord(warning: Pick<Warning, "kind" | "client" | "reason">): string {
+/** A Warning's pill: a `client_unavailable` says the client's state, one with a cause its cause's word. */
+export function warningWord(warning: Pick<Warning, "kind" | "client" | "cause">): string {
   if (warning.kind === "client_unavailable" && warning.client && warning.client !== "ready") return CLIENT_STATE_WORDS[warning.client];
-  if (isNotLoaded(warning)) return NOT_LOADED_LABEL;
-  if (warning.kind === "file_incomplete" && warning.reason === "unreadable") return UNCHECKED_LABEL.unreadable;
-  if (warning.kind === "file_incomplete" && warning.reason === "cannot open") return UNCHECKED_LABEL.cannot_open;
-  if (warning.kind === "file_incomplete" && / min listed, /.test(warning.reason ?? "")) return LENGTH_LABEL.shorter;
-  return WARNING_KIND_LABEL[warning.kind];
+  return warning.cause ? WARNING_CAUSE_WORDS[warning.cause] : WARNING_KIND_LABEL[warning.kind];
 }
 
 /** What the save that closed a `webhook_failed` did to its Automation. */
@@ -2089,12 +2086,8 @@ const WEBHOOK_SAVE_WORDS: Record<WebhookSave["change"], string> = { saved: "save
 /** Whether a Warning is about an Automation: its reason is the Automation's id. */
 export const isAutomations = (kind: WarningKind) => kind === "automation_failed" || kind === "webhook_failed";
 
-/** An Automation's Warning's message as the Automation's name and its error. */
-export function failedAutomation(message: string): { name: string; error: string } {
-  const at = /: (line \d+|webhook: )/.exec(message)?.index ?? message.indexOf(": ");
-  if (at < 0) return { name: message, error: "" };
-  return { name: message.slice(0, at), error: runError(message.slice(at + 2)) };
-}
+/** The Automation a Warning is about, by its name. */
+export const automationOf = (warning: Pick<Warning, "item" | "reason">) => warning.item?.name ?? warning.reason ?? "";
 
 /** An Automation's error, its place as its page writes it: "4:67 no field nme". */
 export const runError = (error: string) => shownError(error.replace(/^line (\d+)(?:, column (\d+))?: /, (_, line, column) => (column ? `${line}:${column} ` : `${line} `)));
@@ -2102,11 +2095,13 @@ export const runError = (error: string) => shownError(error.replace(/^line (\d+)
 /** Why its last run failed, and its last webhook. */
 export const runErrors = (run: LastRun | null | undefined): string[] => [run?.error, run?.webhook_error].flatMap((error) => (error ? [runError(error)] : []));
 
+const withoutLead = (text: string, lead: string) => (text.startsWith(lead) ? text.slice(lead.length) : text);
+
 /** A Warning's reason, without the "webhook" its pill says; a failing Tracker's goes on with the Adapter's own words, such as how to sign in again. */
-export function warningReason(warning: Pick<Warning, "kind" | "indexer_id" | "reason" | "message">): string {
+export function warningReason(warning: Pick<Warning, "kind" | "indexer_id" | "item" | "reason" | "message">): string {
   const lead = `${warning.indexer_id}: `;
   const whole = warning.kind === "indexer_failing" && warning.message.startsWith(`${lead}${warning.reason}: `);
-  if (isAutomations(warning.kind)) return failedAutomation(warning.message).error.replace(/^webhook: /i, "");
+  if (isAutomations(warning.kind)) return runError(withoutLead(warning.message, `${automationOf(warning)}: `)).replace(/^webhook: /i, "");
   return shownError(whole ? warning.message.slice(lead.length) : (warning.reason ?? ""));
 }
 
@@ -2237,12 +2232,9 @@ export function itemTroubleWord(file: Pick<Item, "item" | "errors">): string | n
   return file.errors.length > 0 ? INVALID : null;
 }
 
-/** `UNSET_SECRET` in bowerbird-settings' items.rs. */
-const UNSET_SECRET = /^Secret is not set$/;
-
 /** `itemTroubleWord` for a Tracker's file: one that only waits for a Secret is not wrong. */
 export const trackerTroubleWord = (file: Pick<Item, "item" | "errors">) =>
-  itemTroubleWord({ item: file.item, errors: file.errors.filter((error) => !UNSET_SECRET.test(error.message)) });
+  itemTroubleWord({ item: file.item, errors: file.errors.filter((error) => error.cause?.code !== "unset_secret") });
 
 export const NOT_VALID_YAML = "Not valid YAML";
 
@@ -2265,7 +2257,7 @@ export function seedingWords(rule: SeedingRule): string {
   return terms.join(all ? " + " : " · ");
 }
 
-/** Each transport word `NoAnswer::as_str` writes, and `HttpError::Unreadable`'s, in plain words before the host. */
+/** Each `NoAnswer` word, and `HttpError::Unreadable`'s, in plain words before the host. */
 const NO_ANSWER_WORDS: Record<string, string> = {
   timed_out: "no answer in time from",
   dns_failed: "no address found for",
@@ -2274,7 +2266,7 @@ const NO_ANSWER_WORDS: Record<string, string> = {
   tls_failed: "secure connection failed with",
   failed: "no answer from",
   unreadable_body: "unreadable answer from",
-};
+} satisfies Record<NoAnswer | "unreadable_body", string>;
 
 /** `DiskFault`'s words and `NO_SAFE_MOVE`'s: the text after one says it in full. */
 const DISK_FAULTS = ["disk_full", "read_only", "no_permission", "disk_error", "no_safe_move"];
@@ -2662,8 +2654,10 @@ export function downloadsLabel(served: DownloadProgress[], withPercent = true): 
   return withPercent ? `${word} ${percent(downloadsFraction(downloads))}` : word;
 }
 
-/** A Job's Step in words, never its name; `null` hides it. An unknown Step reads as its Stage. */
-export function stepWords(step: string, stage: Stage): string | null {
+export const isStep = (step: Pick<StepResult, "step">, name: JobStep) => step.step === name;
+
+/** A Job's Step in words, never its name; one without words of its own reads as its Stage. */
+export function stepWords(step: string, stage: Stage): string {
   return STEP_WORDS[step] ?? STATES[stage].word;
 }
 
@@ -2682,7 +2676,6 @@ const STEP_WORDS: Record<string, string> = {
   verify: "Checked",
   matcher: "Recognized",
   "media path choice": "Media path",
-  "placement script": "Media path",
   library: "Library",
   naming: "Named",
   guard: "Kept a file safe",
@@ -2691,7 +2684,7 @@ const STEP_WORDS: Record<string, string> = {
   cancel: "Stopped",
   "step aside": TAKEN_OVER_LABEL,
   engine: "Stopped",
-};
+} satisfies Partial<Record<JobStep, string>>;
 
 /** A Level whose `remux_only` is on, where the Level is drawn. */
 export const REMUX_ONLY_WORD = "Remux only";

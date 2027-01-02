@@ -23,7 +23,9 @@ use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DownloadFigures, DownloadFile, DownloadState,
     ReadFailure,
 };
-use bowerbird_core::{Mode, PartState, Release, Want, WantState, Warning, WarningKind};
+use bowerbird_core::{
+    Mode, PartState, Release, Want, WantState, Warning, WarningCause, WarningKind,
+};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning, Subject};
@@ -236,6 +238,7 @@ async fn a_downloaded_video_is_refused_with_a_warning_only_when_certainly_short(
                 "verify",
                 "runs 45 mins, under half the film's 1 hr 40 mins",
                 "100 min listed, 45 min found",
+                WarningCause::Shorter,
             )),
             1,
         ),
@@ -264,6 +267,7 @@ async fn a_downloaded_video_is_refused_with_a_warning_only_when_certainly_short(
                 "verify",
                 "cut short: 1.85KB of 5.56KB",
                 "5.56KB expected, 1.85KB found",
+                WarningCause::CutShort,
             )),
             0,
         ),
@@ -276,13 +280,14 @@ async fn a_downloaded_video_is_refused_with_a_warning_only_when_certainly_short(
                 "processor",
                 "unpack failed: 0 bytes",
                 "unpack failed: 0 bytes",
+                WarningCause::UnpackFailed,
             )),
             0,
         ),
     ] {
         let ran = run(running, &videos, unpacked).await;
         let (mut refusals, mut warnings) = (Vec::new(), Vec::new());
-        if let Some((cause, reason, warned)) = refused {
+        if let Some((cause, reason, warned, _)) = refused {
             let file = &ran.files[0];
             refusals.push((cause.to_owned(), format!("{file}: {reason}")));
             warnings.push((file.clone(), warned.to_owned(), ran.taken[0].clone()));
@@ -290,6 +295,9 @@ async fn a_downloaded_video_is_refused_with_a_warning_only_when_certainly_short(
         assert_eq!(ran.refused, refusals, "{case}: refused");
         assert_eq!(ran.placed, placed, "{case}: placed");
         assert_eq!(said(&ran.raised), warnings, "{case}: raised");
+        let causes: Vec<_> = ran.raised.iter().map(|warning| warning.cause).collect();
+        let found = refused.map(|(.., found)| Some(found));
+        assert_eq!(causes, Vec::from_iter(found), "{case}: its cause");
         let open = incomplete(&ran.rig).await;
         if placed == 0 {
             assert_eq!(said(&open), warnings, "{case}: open until a file is placed");

@@ -8,7 +8,7 @@ use bowerbird_core::config::ChangedValue;
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::plugin::{ClientLeft, ClientState};
 use bowerbird_core::{
-    CallContext, Caller, Operation, OperationError, Registry, RegistryError, TokenScope,
+    CallContext, Caller, FieldCause, Operation, OperationError, Registry, RegistryError, TokenScope,
 };
 use bowerbird_secrets::{Plaintext, SecretName};
 use schemars::JsonSchema;
@@ -287,6 +287,8 @@ pub struct SaveFieldError {
     /// Dotted path, or a secret's name; empty for the whole item.
     pub field: String,
     pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cause: Option<FieldCause>,
     /// An adapter refused for its check: `adapter_check`'s problems.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub problems: Vec<Value>,
@@ -305,6 +307,7 @@ impl SaveFieldError {
             id,
             field: field.into(),
             message: message.into(),
+            cause: None,
             problems: Vec::new(),
         }
     }
@@ -533,8 +536,9 @@ impl Operation for SettingsSave {
                     let (unset, set): (Vec<_>, Vec<_>) = next
                         .difference(&named)
                         .partition(|(_, name)| !setting.contains(name) && !secrets.is_set(name));
-                    errors.extend(unset.into_iter().map(|(field, _)| {
-                        SaveFieldError::new(None, None, field.clone(), UNSET_SECRET)
+                    errors.extend(unset.into_iter().map(|(field, _)| SaveFieldError {
+                        cause: Some(FieldCause::UnsetSecret),
+                        ..SaveFieldError::new(None, None, field.clone(), UNSET_SECRET)
                     }));
                     let foreign: Vec<SaveFieldError> = (set.into_iter())
                         .filter_map(|named| foreign_setting_secret(named, own))
@@ -584,8 +588,9 @@ impl Operation for SettingsSave {
             };
             let moved: Vec<ItemError> = moved.into_iter().filter(|error| !told(error)).collect();
             let refused = changed_since.into_iter().chain(refused).chain(moved);
-            errors.extend(refused.map(|error| {
-                SaveFieldError::new(Some(error.kind), Some(error.id), error.field, error.message)
+            errors.extend(refused.map(|error| SaveFieldError {
+                cause: error.cause,
+                ..SaveFieldError::new(Some(error.kind), Some(error.id), error.field, error.message)
             }));
         }
         let (mut notes, mut then) = (Vec::<ItemNote>::new(), Vec::new());

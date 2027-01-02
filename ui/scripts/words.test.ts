@@ -139,7 +139,7 @@ test("a warning's word is its cause's where it has one", () => {
   for (const client of ["off", "down", "refused"] as const) {
     assert.equal(warningWord({ kind: "client_unavailable", client }), CLIENT_STATE_WORDS[client]);
   }
-  assert.equal(warningWord({ kind: "file_incomplete", reason: "cannot open" }), UNCHECKED_LABEL.cannot_open);
+  assert.equal(warningWord({ kind: "file_incomplete", cause: "cannot_open" }), UNCHECKED_LABEL.cannot_open);
   assert.equal(warningWord({ kind: "file_incomplete" }), WARNING_KIND_LABEL.file_incomplete);
 });
 
@@ -290,7 +290,7 @@ test("the one library is named once; other config items by kind and id", () => {
 });
 
 test("a tracker's file is in trouble when it does not load, not while it only waits for a secret", () => {
-  const unset = { field: "api_key", message: "Secret is not set" };
+  const unset = { field: "api_key", message: "Secret is not set", cause: { code: "unset_secret" } } as const;
   const refused = { field: "rate_limit.calls", message: "required" };
   assert.equal(trackerTroubleWord({ item: {}, errors: [] }), null);
   assert.equal(trackerTroubleWord({ item: {}, errors: [unset] }), null);
@@ -870,9 +870,9 @@ test("a doctor finding gives what was found, then what it should be, and only a 
   const finding = (kind: Finding["kind"], more: Partial<Finding> = {}) => findingWords({ kind, ...more } as Finding);
   assert.deepEqual(numbersIn(finding("long", { found_minutes: 90, listed_minutes: 57 })), ["1", "30", "57"]);
   assert.deepEqual(numbersIn(finding("short", { found_minutes: 59, listed_minutes: 142 })), ["59", "2", "22"]);
-  const cut = finding("unreadable", { reason: "4.26GB expected, 3.64GB found" });
+  const cut = finding("unreadable", { cause: "cut_short", reason: "4.26GB expected, 3.64GB found" });
   assert.deepEqual(numbersIn(cut), ["3.64", "4.26"]);
-  assert.notEqual(cut.split(" ")[0], finding("unreadable", { reason: "no header" }).split(" ")[0]);
+  assert.notEqual(cut.split(" ")[0], finding("unreadable", { cause: "unreadable", reason: "4.26GB" }).split(" ")[0]);
 });
 
 test("a stored failure reads in plain words with its host or free room, never its code; other text is as written", () => {

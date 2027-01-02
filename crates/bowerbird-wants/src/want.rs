@@ -24,11 +24,12 @@ use bowerbird_core::title::{
 use bowerbird_core::want::whole_seasons;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Attempt, AttemptOutcome, BestSeen, Caller, Choosing,
-    CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, Judged, KeptApart,
-    Kind, LanguagePoints, Languages, LoggedEvent, Missed, Namesakes, NotSearched, Nudge, Part,
-    PartActivity, PartChange, PartNumber, PartState, Rate, Resolution, RunningJob, Scope,
-    SeasonChange, Selection, Size, Tag, TagOrigin, Title, TitleFlag, Want, WantDetail, WantFacts,
-    WantProgress, WantState, Warning, WarningKind, counts_toward_done, date,
+    CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, JobState, JobStep,
+    Judged, KeptApart, Kind, LanguagePoints, Languages, LoggedEvent, Missed, Namesakes,
+    NotSearched, Nudge, Part, PartActivity, PartChange, PartNumber, PartState, Rate, Resolution,
+    RunningJob, Scope, SeasonChange, Selection, Size, Stage, Tag, TagOrigin, Title, TitleFlag,
+    Want, WantDetail, WantFacts, WantProgress, WantState, Warning, WarningKind, counts_toward_done,
+    date,
 };
 use bowerbird_profiles::{Fit, Profiles, Rank, TrackerOrder};
 use rusqlite::{Connection, OptionalExtension, Params, ToSql, params};
@@ -1282,10 +1283,10 @@ pub fn with_missed(connection: &Connection, wants: &mut [WantDetail]) -> Result<
 pub fn missed(connection: &Connection, title_id: &TitleId) -> Result<Vec<Missed>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT (SELECT json_extract(body, '$.detail') FROM step_result
-                 WHERE job_id = job.id AND json_extract(body, '$.step') = 'choose'
+                 WHERE job_id = job.id AND json_extract(body, '$.step') = ?3
                  ORDER BY id DESC LIMIT 1)
          FROM job
-         WHERE json_extract(job.body, '$.state') = 'failed' AND job.id IN (
+         WHERE json_extract(job.body, '$.state') = ?4 AND job.id IN (
              SELECT (SELECT max(job_id) FROM job_part WHERE part_id = part.id)
              FROM part WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') = ?2)
              AND json_extract(job.body, '$.updated_at') >= coalesce((
@@ -1293,9 +1294,11 @@ pub fn missed(connection: &Connection, title_id: &TitleId) -> Result<Vec<Missed>
                  WHERE want.title_id = ?1), '')
          ORDER BY job.id DESC",
     )?;
-    let rows = statement.query_map((title_id, PartState::Missing.as_str()), |row| {
-        row.get::<_, Option<String>>(0)
-    })?;
+    let (step, failed) = (JobStep::Choose.as_str(), JobState::Failed.as_str());
+    let rows = statement.query_map(
+        (title_id, PartState::Missing.as_str(), step, failed),
+        |row| row.get::<_, Option<String>>(0),
+    )?;
     let mut all = Vec::new();
     for detail in rows {
         let Some(detail) = detail? else { continue };
@@ -1326,7 +1329,7 @@ pub fn with_best_seen(connection: &Connection, wants: &mut [WantDetail]) -> Resu
     )?;
     let mut offered = connection.prepare(
         "SELECT DISTINCT json_extract(body, '$.detail.indexer_id') FROM step_result
-         WHERE job_id = ?1 AND json_extract(body, '$.step') = 'rule chain'
+         WHERE job_id = ?1 AND json_extract(body, '$.step') = ?3
              AND lower(json_extract(body, '$.release_name')) = lower(?2)
              AND json_extract(body, '$.detail.indexer_id') IS NOT NULL
          ORDER BY 1",
@@ -1362,9 +1365,14 @@ pub fn with_best_seen(connection: &Connection, wants: &mut [WantDetail]) -> Resu
                 continue;
             }
             let indexers = offered
-                .query_map((&missed.job_id, &best.release_name), |row| {
-                    Ok(IndexerId::new(row.get::<_, String>(0)?))
-                })?
+                .query_map(
+                    (
+                        &missed.job_id,
+                        &best.release_name,
+                        JobStep::RuleChain.as_str(),
+                    ),
+                    |row| Ok(IndexerId::new(row.get::<_, String>(0)?)),
+                )?
                 .collect::<Result<Vec<_>, _>>()?;
             want.best_seen.push(BestSeen {
                 season,
@@ -1404,7 +1412,8 @@ pub fn with_last_attempt(
             let searched = title_searched_at(connection, &want.want.title.id)?;
             let newest = job
                 .query_row((&want.want.title.id, PartState::Skipped.as_str()), |row| {
-                    let (state, stage): (String, String) = (row.get(0)?, row.get(1)?);
+                    let state: JobState = record::parsed(row, 0)?;
+                    let stage: Stage = record::parsed(row, 1)?;
                     let (choosing, shadowed, id, updated): (bool, bool, JobId, String) =
                         (row.get(2)?, row.get(5)?, row.get(3)?, row.get(4)?);
                     Ok((state, stage, choosing, shadowed, id, updated))
@@ -1412,11 +1421,11 @@ pub fn with_last_attempt(
                 .optional()?;
             match newest {
                 Some((state, stage, choosing, shadowed, id, updated)) => {
-                    let ended = match state.as_str() {
-                        "failed" => Some(ended_outcome(connection, &id)?),
+                    let ended = match state {
+                        JobState::Failed => Some(ended_outcome(connection, &id)?),
                         _ => None,
                     };
-                    let outcome = job_outcome(&state, &stage, choosing, shadowed, ended);
+                    let outcome = job_outcome(state, stage, choosing, shadowed, ended);
                     // A search still running is dated no earlier than its Job, so Searching
                     // never stands beside an older search's time.
                     let at = match searched {
@@ -1488,17 +1497,19 @@ pub fn last_look_ups<'a>(
 /// Nothing found reads Nothing found yet: a Want with a last search is not canceled, so its
 /// Feeds and searches go on looking.
 fn job_outcome(
-    state: &str,
-    stage: &str,
+    state: JobState,
+    stage: Stage,
     choosing: bool,
     shadowed: bool,
     ended: Option<JobOutcome>,
 ) -> AttemptOutcome {
     match (state, ended) {
-        ("running", _) if choosing => AttemptOutcome::Choosing,
-        ("running", _) if matches!(stage, "search" | "decide") => AttemptOutcome::Searching,
-        ("running", _) if shadowed => AttemptOutcome::Shadowed,
-        ("running" | "succeeded", _) => AttemptOutcome::Taken,
+        (JobState::Running, _) if choosing => AttemptOutcome::Choosing,
+        (JobState::Running, _) if matches!(stage, Stage::Search | Stage::Decide) => {
+            AttemptOutcome::Searching
+        }
+        (JobState::Running, _) if shadowed => AttemptOutcome::Shadowed,
+        (JobState::Running | JobState::Succeeded, _) => AttemptOutcome::Taken,
         (_, Some(JobOutcome::NothingFound)) => AttemptOutcome::NothingFoundYet,
         (_, Some(JobOutcome::NoneFit)) => AttemptOutcome::NoneFit,
         (_, Some(JobOutcome::Canceled)) => AttemptOutcome::Canceled,
@@ -1506,36 +1517,39 @@ fn job_outcome(
     }
 }
 
-/// What a failed Job came to, from its newest step: a person's
+/// The id and the record of the Job's newest step but those about a cross-seed, which come
+/// after the Job ended.
+pub fn newest_step(
+    connection: &Connection,
+    job_id: &JobId,
+) -> Result<Option<(String, String)>, StoreError> {
+    let newest = connection.query_row(
+        "SELECT id, body FROM step_result
+         WHERE job_id = ?1 AND json_extract(body, '$.step') != ?2
+         ORDER BY id DESC LIMIT 1",
+        (job_id, JobStep::CrossSeed.as_str()),
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    );
+    Ok(newest.optional()?)
+}
+
+/// What a failed Job came to, from its [`newest_step`]: a person's
 /// cancel's `refuse` step reads canceled; a `choose` that took nothing reads by its Missed
 /// ([`Missed::outcome`]); any other end failed. Every reader of a Job's outcome asks here.
 pub fn ended_outcome(connection: &Connection, job_id: &JobId) -> Result<JobOutcome, StoreError> {
-    // The same newest step as the engine's `job::last_step`; keep the two in step.
-    let newest: Option<(String, Option<String>)> = connection
-        .query_row(
-            "SELECT json_extract(body, '$.step'), json_extract(body, '$.detail')
-             FROM step_result WHERE job_id = ?1 ORDER BY id DESC LIMIT 1",
-            [job_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    let Some((step, Some(detail))) = newest else {
+    let Some((_, body)) = newest_step(connection, job_id)? else {
         return Ok(JobOutcome::Failed);
     };
-    if step != "choose" && step != "refuse" {
-        return Ok(JobOutcome::Failed);
-    }
-    let mut value: serde_json::Value = serde_json::from_str(&detail)?;
-    match (
-        step.as_str(),
-        value.get("name").and_then(serde_json::Value::as_str),
-    ) {
+    let mut step: serde_json::Value = serde_json::from_str(&body)?;
+    // A name with an id in it is no `JobStep`, and no end either.
+    let name = step["step"].as_str().and_then(|name| name.parse().ok());
+    match (name, step["detail"]["name"].as_str()) {
         // The engine's `StepDetail::Canceled`.
-        ("refuse", Some("canceled")) => return Ok(JobOutcome::Canceled),
-        ("choose", Some("missed")) => {}
+        (Some(JobStep::Refuse), Some("canceled")) => return Ok(JobOutcome::Canceled),
+        (Some(JobStep::Choose), Some("missed")) => {}
         _ => return Ok(JobOutcome::Failed),
     }
-    let missed: Missed = serde_json::from_value(value["missed"].take())?;
+    let missed: Missed = serde_json::from_value(step["detail"]["missed"].take())?;
     Ok(missed.outcome())
 }
 
@@ -10662,6 +10676,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_cross_seed_step_after_the_end_leaves_the_outcome() {
+        with_store(|connection| {
+            let ember = matched_film(
+                connection,
+                "Ember Road",
+                1,
+                "2001-05-01",
+                "2026-03-01T00:00:00Z",
+            )?;
+            let part_id = parts(connection, &ember.title.id)?[0].id.clone();
+            let job_id = insert_job(
+                connection,
+                &ember.title.id,
+                &[&part_id],
+                None,
+                ("failed", "choose"),
+                "2026-12-10T10:00:00Z",
+                true,
+            )?;
+            let ended = ended_outcome(connection, &job_id)?;
+            assert_eq!(ended, JobOutcome::NoneFit);
+            let step = serde_json::json!({ "step": JobStep::CrossSeed, "outcome": "ok" });
+            connection.execute(
+                "INSERT INTO step_result (id, job_id, body) VALUES (?1, ?2, ?3)",
+                (JobId::generate().as_str(), &job_id, step.to_string()),
+            )?;
+            assert_eq!(ended_outcome(connection, &job_id)?, ended);
+            Ok(())
+        })
+        .await;
+    }
+
+    #[tokio::test]
     async fn the_last_attempt_reads_the_newest_job_not_canceled_or_the_match_try() {
         with_store(|connection| {
             let ember = matched_film(
@@ -10782,17 +10829,66 @@ mod tests {
             Some(JobOutcome::Canceled),
         );
         for (state, stage, choosing, shadowed, ended, word) in [
-            ("running", "decide", true, false, None, Choosing),
-            ("running", "search", false, false, None, Searching),
-            ("running", "decide", false, false, None, Searching),
-            ("running", "fetch", false, false, None, Taken),
-            ("running", "fetch", false, true, None, Shadowed),
-            ("succeeded", "place", false, false, None, Taken),
-            ("failed", "decide", false, false, none_fit, NoneFit),
-            ("failed", "decide", false, false, nothing, NothingFoundYet),
-            ("failed", "decide", false, false, failed, Failed),
-            ("failed", "fetch", false, false, failed, Failed),
-            ("failed", "fetch", false, false, canceled, Canceled),
+            (
+                JobState::Running,
+                Stage::Decide,
+                true,
+                false,
+                None,
+                Choosing,
+            ),
+            (
+                JobState::Running,
+                Stage::Search,
+                false,
+                false,
+                None,
+                Searching,
+            ),
+            (
+                JobState::Running,
+                Stage::Decide,
+                false,
+                false,
+                None,
+                Searching,
+            ),
+            (JobState::Running, Stage::Fetch, false, false, None, Taken),
+            (JobState::Running, Stage::Fetch, false, true, None, Shadowed),
+            (JobState::Succeeded, Stage::Place, false, false, None, Taken),
+            (
+                JobState::Failed,
+                Stage::Decide,
+                false,
+                false,
+                none_fit,
+                NoneFit,
+            ),
+            (
+                JobState::Failed,
+                Stage::Decide,
+                false,
+                false,
+                nothing,
+                NothingFoundYet,
+            ),
+            (
+                JobState::Failed,
+                Stage::Decide,
+                false,
+                false,
+                failed,
+                Failed,
+            ),
+            (JobState::Failed, Stage::Fetch, false, false, failed, Failed),
+            (
+                JobState::Failed,
+                Stage::Fetch,
+                false,
+                false,
+                canceled,
+                Canceled,
+            ),
         ] {
             assert_eq!(
                 job_outcome(state, stage, choosing, shadowed, ended),

@@ -2855,7 +2855,7 @@ mod tests {
         Container, PartMetadata, Picture, ReleaseDates, TitleMetadata, Unchecked,
     };
     use bowerbird_core::{EventBus, Kind, PartNumber, PartState, Scope, Tag};
-    use bowerbird_core::{ExternalIds, FileNumbering};
+    use bowerbird_core::{ExternalIds, FileNumbering, WarningCause};
     use bowerbird_wants::want::{self, NewWant};
 
     use std::sync::Mutex;
@@ -5525,9 +5525,9 @@ mod tests {
     /// one; once dismissed, no failure opens another; a read that works closes it.
     #[tokio::test]
     async fn a_failed_read_is_tried_at_every_scan_and_warns_once_from_the_second() {
-        for (failing, word) in [
-            (Finds::Unparsed, "unreadable"),
-            (Finds::Unopened, "cannot open"),
+        for (failing, word, cause) in [
+            (Finds::Unparsed, "unreadable", WarningCause::Unreadable),
+            (Finds::Unopened, "cannot open", WarningCause::CannotOpen),
         ] {
             let dir = tempfile::tempdir().unwrap();
             let media_path = dir.path().join("media");
@@ -5545,7 +5545,7 @@ mod tests {
                 let open = open_warnings(&store).await;
                 let found: Vec<_> = (open.into_iter())
                     .filter(|w| w.kind == WarningKind::FileIncomplete)
-                    .map(|w| (w.id, w.reason, w.dismissed.is_some()))
+                    .map(|w| (w.id, w.reason, w.dismissed.is_some(), w.cause))
                     .collect();
                 found
             };
@@ -5558,6 +5558,7 @@ mod tests {
             let warned = unreadable().await;
             assert_eq!(warned.len(), 1);
             assert_eq!(warned[0].1.as_deref(), Some(word));
+            assert_eq!(warned[0].3, Some(cause));
             assert_eq!(opens(&store, &media_path, &reader).await, 1);
             for _ in 0..10 {
                 assert_eq!(opens(&store, &media_path, &reader).await, 1);
@@ -5666,7 +5667,9 @@ mod tests {
                 .unwrap_err();
             assert_eq!(error.kind, ErrorKind::Unavailable, "{error}");
         }
-        assert_eq!(refused().await.len(), 1, "once, not once a scan");
+        let open = refused().await;
+        assert_eq!(open.len(), 1, "once, not once a scan");
+        assert_eq!(open[0].cause, Some(WarningCause::NotLoaded));
 
         let confirmed = LibraryScanInput {
             confirm_gone: true,

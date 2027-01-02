@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::store::StoreError;
 use bowerbird_core::store::record;
 use bowerbird_core::{
-    ErrorKind, Nudge, OperationError, PieceFile, Release, TorrentHashes, TorrentPieces,
+    ErrorKind, JobStep, Nudge, OperationError, PieceFile, Release, TorrentHashes, TorrentPieces,
     unambiguous_torrent_files,
 };
 use rusqlite::Connection;
@@ -26,8 +26,7 @@ use crate::beside::Beside;
 use crate::engine::{Engine, RETRY_SECONDS};
 use crate::feed::Worked;
 use crate::job::{
-    self, CROSS_SEED_STEP, JobRecord, NewStepResult, Seeding, SeedingOut, Stage, StepDetail,
-    StepOutcome,
+    self, JobRecord, NewStepResult, Seeding, SeedingOut, Stage, StepDetail, StepOutcome,
 };
 use crate::partial::{self, FILES_DIFFER, Partial, SeedFolderMade};
 use crate::plugins::CrossSeedTo;
@@ -173,7 +172,7 @@ fn said(
     outcome: StepOutcome,
     reason: impl Into<String>,
 ) -> NewStepResult {
-    let mut step = NewStepResult::new(stage, CROSS_SEED_STEP, outcome, reason);
+    let mut step = NewStepResult::new(stage, JobStep::CrossSeed, outcome, reason);
     step.release_name = release_name;
     step.detail = Some(Box::new(StepDetail::CrossSeeded {
         indexer_id: indexer_id.clone(),

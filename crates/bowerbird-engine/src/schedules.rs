@@ -13,7 +13,8 @@ pub(crate) use schedule::timing;
 pub use defaults::{SCHEDULE_DEFAULTS, ScheduleDefault};
 pub use operations::{ScheduleIdInput, ScheduleListOutput, ScheduleSetInput, register};
 pub use schedule::{
-    Follows, Outcome, Run, Schedule, ScheduleRef, ScheduleRun, Schedules, TrackersOn, Work, work,
+    Follows, Idle, Outcome, Run, Schedule, ScheduleRef, ScheduleRun, Schedules, TrackersOn, Work,
+    work,
 };
 
 pub const TABLES: Tables = Tables {

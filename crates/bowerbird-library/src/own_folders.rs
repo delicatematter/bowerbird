@@ -11,7 +11,7 @@ use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
-use bowerbird_core::{Library, ValidationError};
+use bowerbird_core::{FieldCause, Library, ValidationError};
 
 /// Where Bowerbird writes and removes files of its own, each by name.
 #[derive(Debug, Clone, Default)]
@@ -69,7 +69,13 @@ impl OwnFolders {
     /// saying what its path takes.
     pub fn validate(&self, library: &Library) -> Vec<ValidationError> {
         (self.clashes(library).into_iter())
-            .map(|(id, clash)| ValidationError::new(format!("media_paths.{id}.path"), clash.takes))
+            .map(|(id, clash)| {
+                let error = ValidationError::new(format!("media_paths.{id}.path"), clash.takes);
+                match clash.with {
+                    Some(media_path_id) => error.because(FieldCause::Overlaps { media_path_id }),
+                    None => error,
+                }
+            })
             .collect()
     }
 
@@ -117,6 +123,7 @@ impl OwnFolders {
                 let clash = Clash {
                     named: format!("Media path {id} {} {folder}", overlap.words()),
                     takes: overlap.takes(&folder),
+                    with: None,
                 };
                 found.entry((*id).clone()).or_insert(clash);
             }
@@ -133,10 +140,12 @@ impl OwnFolders {
                 let ours = Clash {
                     named: named.clone(),
                     takes: overlap.takes(&format!("media path {other_id}")),
+                    with: Some((*other_id).clone()),
                 };
                 let theirs = Clash {
                     named,
                     takes: overlap.turned().takes(&format!("media path {id}")),
+                    with: Some((*id).clone()),
                 };
                 found.entry((*id).clone()).or_insert(ours);
                 found.entry((*other_id).clone()).or_insert(theirs);
@@ -150,6 +159,8 @@ impl OwnFolders {
 struct Clash {
     named: String,
     takes: String,
+    /// The other Media path; none for one of Bowerbird's own folders.
+    with: Option<MediaPathId>,
 }
 
 /// How a Media path stands to a folder it overlaps.
@@ -533,6 +544,25 @@ mod tests {
                 (path("a"), "A folder apart from media path b".into()),
                 (path("b"), "A folder apart from media path a".into()),
             ]
+        );
+        let causes = |media_paths: &[(&str, PathBuf)]| -> Vec<Option<FieldCause>> {
+            (own.validate(&library(media_paths)).into_iter())
+                .map(|error| error.cause)
+                .collect()
+        };
+        let with = |id: &str| {
+            Some(FieldCause::Overlaps {
+                media_path_id: MediaPathId::new(id),
+            })
+        };
+        assert_eq!(causes(&[("films", base.clone())]), [None], "its own folder");
+        assert_eq!(
+            causes(&[
+                ("all", base.join("pool")),
+                ("films", base.join("pool/films")),
+            ]),
+            [with("films"), with("all")],
+            "each names the other"
         );
         let warned = own.overlaps(&library(&[("films", base.clone())]));
         assert_eq!(

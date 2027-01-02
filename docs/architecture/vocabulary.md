@@ -42,6 +42,7 @@ Bowerbird's own nouns are plain words: [rule 81](../design-language.md#words-hin
 | Name languages | `TitleFacts::name_languages` | `name_languages` | How many languages a title's name is translated into at the metadata source. It stands in for votes where the source counts none; it says nothing about audio. |
 | Warning | `Warning`, `WarningId`, `WarningKind`, `WarningAnswer`, `WarningDetail`, `warning::Subject`, `warning::Answered` | `warning`, `warning_list`, `warning_get`, `warning_answer`, `warning.raised`, `warning.answered`, `warning.closed` | Something a person should decide, about one title, media path, tracker, source or setting. Its kinds are `WarningKind`. |
 | Described | `title::DESCRIBED`, `want::forget_described` | | What a metadata source says of a title beyond its name. No event stores it. |
+| Warning cause | `WarningCause`, `Warning::cause`, `Finding::cause`, `Incomplete::cause` | `cause`, `not_loaded`, `shorter`, `cut_short`, `empty`, `unpack_failed`, `unreadable`, `cannot_open` | What a warning or a Library Doctor finding found, in one word. Pages choose its label by it, never by its `reason`. |
 | Dismissed | `Dismissal`, `Warning::dismissed` | `dismissed`, `warning_dismiss`, `warning.dismissed` | A warning set aside. It is still open and can be answered. |
 | Restored | `Event::WarningRestored` | `undo` on `warning_dismiss`, `warning.restored` | A dismissed warning a person brought back. |
 | Hard error | `HardError`, `HardErrorKind`, `TrackersCause` | `hard_errors` (`system_info`), `download_client`, `media_paths`, `media_path_defaults`, `trackers`, `missing`, `client`, `none_on`, `none_working` | A state in which Bowerbird cannot do its work until a person fixes something. Never stored. Not a warning. |
@@ -135,7 +136,7 @@ Bowerbird's own nouns are plain words: [rule 81](../design-language.md#words-hin
 | Last attempt | `Attempt`, `AttemptOutcome`, `WantDetail::last_attempt` | `last_attempt`, `outcome`, `shadowed`, `none_fit`, `nothing_found_yet`, `canceled`, `several`, `refused`, `unanswered` | A want's last search, or its match attempt while unmatched, with what came of it in one word. |
 | Job outcome | `JobOutcome`, `Missed::outcome`, `want::ended_outcome` | `outcome`, `nothing_found`, `none_fit`, `canceled`, `failed` | What a failed job came to. Not the job state `canceled`. |
 | Search at | `WantDetail::search_at`, `want::SearchAtOf`, `Engine::search_starts` | `search_at` | When the next search for one of a want's parts should start, foreseen from the worker's queues. |
-| Step | | `step` | One plugin invocation within a stage. |
+| Step | `JobStep`, `StepName`, `INDEXER_STEP` | `step` | One plugin invocation within a stage. `JobStep` holds every name but those with an id in them. |
 | Step result | `StepResult`, `StepResultId` | `step_result` | The recorded outcome and reason of one step. |
 | Comparison | `Comparison`, `ComparisonReason`, `Facts`, `Fact`, `HdrSeen`, `Target`, `words::comparison_line`, `words::fact_cell`; `comparisonWords`, `reasonWords`, `factCell`, `differenceCell`, `litFact`, `Comparisons`, `FactTable` (`ui/src/comparison.tsx`) | `compared`, `reason`, `better`, `decided`, `held`, `release`, `held.target`, `release.target`, `over_max`, `parts`, `bytes_per_hour_up_to`, `incomplete`, `min_increase` | A release held against a file it would replace: both sides' facts and the one `ComparisonReason` that decided. |
 | File comparison | `FileComparison`, `FileFacts`, `FileFact`, `StepDetail::FileCompared`; `FileCompared` (`ui/src/comparison.tsx`) | `compared`, `file_compared`, `decided`, `held`, `new`, `running_seconds`, `audio`, `resolution`, `bytes_per_hour` | A video refused after download held against the file it would replace, both read from their headers. |
@@ -656,6 +657,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Percent | `Percent`, `NotAPercent` | `percent` | A number with `%`, `10%`: every setting that is a share. |
 | Frequency | `Frequency`, `NotAFrequency` | `frequency` | A count per span, `6/m`, `1000/d`, `1/2h`: every setting that is a count per time. Not a rate. |
 | Schedule run | `ScheduleRun`, `ScheduleRunId`, `Outcome`, `Event::ScheduleRan`, `Nudge::Schedule` | `schedule_run`, `schedule.ran`, `running_since`, `outcome` | One run of a schedule. |
+| Idle | `Idle`, `Outcome::idle` | `idle`, `no_feed`, `no_client` | Why a schedule's run had nothing to do, in one word. |
 | Run cause | `RunCause`, `RUN_CAUSE_LABEL` | `cause`, `watch_sync_on`, `watch_sync_off`, `prowlarr_saved`, `list_saved` | What started a schedule run that neither its time nor a caller started. Pages say Sync on, Sync off, Prowlarr saved, List saved. |
 | Onboarding | `OnboardingState`, `Event::OnboardingSkipped`, `ONBOARDING_PATH`, `onboarding::unfinished`, `closedBySetup`, `stepMark`, `STEP_MARK_WORDS` | `onboarding_get`, `onboarding_skip`, `onboarding.skipped`, `unfinished`, `/start` | The steps after Setup, on `/start`. |
 | Logged event | `LoggedEvent` | | An event with its log `id` and `happened_at`. |
@@ -715,7 +717,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Config change | `Change`, `Written`, `ConfigChange`, `changed_fields`, `ChangedValue`, `changed_values` | `config`, `changes`, `config.updated`, `changed`, `values` | An item to create, replace or delete, and its record in `config.updated`. `changed` holds the fields an update changed, `values` each one before and after, with a secret field's left null. |
 | Save items | `SaveItems`, `InSave` | | A save's items as a kind's check sees them, before they are written. |
 | Config action | `ConfigAction` | `action` | `create`, `update` or `delete`. |
-| Validation error | `ValidationError`, `ItemError`, `SaveFieldError` | `errors`, `field` | Why an item is refused, naming the field. |
+| Validation error | `ValidationError`, `ItemError`, `SaveFieldError`, `FieldCause` | `errors`, `field`, `cause`, `unset_secret`, `unknown_key`, `secret_not_sent`, `overlaps` | Why an item is refused, naming the field. A `cause` is set where a page acts on it. |
 | Observability | `Observability`, `LogLevel` | `server.log_level`, `server.metrics.enabled` | Logs and metrics. |
 | Log level | `LogLevel` | `log_level` | The lowest level of Bowerbird's own lines written: `debug`, `info`, `warn`, `error` or `fatal`. Not a profile's level. |
 | Gauges | `SetGauges`, `ScrapeRecorder`, `<area>::gauges::set` | `/metrics` | Metrics read from the store or memory at each scrape. [metrics.md](../metrics.md). |

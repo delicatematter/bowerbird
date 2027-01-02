@@ -403,6 +403,8 @@ mod tests {
             answers: Vec::new(),
             titles: Vec::new(),
             kept_apart: None,
+            cause: None,
+            written_by: None,
             item: None,
         }
     }

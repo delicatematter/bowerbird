@@ -231,14 +231,17 @@ impl Checked {
         Ok(())
     }
 
-    /// Each file a newer Bowerbird wrote, and that Bowerbird.
-    fn newer(&self, connection: &Connection) -> Result<BTreeMap<String, String>, StoreError> {
+    /// Each file a newer Bowerbird wrote, and that Bowerbird where the log has it.
+    fn newer(
+        &self,
+        connection: &Connection,
+    ) -> Result<BTreeMap<String, Option<String>>, StoreError> {
         let newer = self.upgrades.iter().filter(|upgrade| upgrade.is_newer());
         newer
             .map(|upgrade| {
                 let file = format!("{}.yaml", upgrade.name);
                 let by = event_log::config_updated_by(connection, &file)?;
-                Ok((file, by.unwrap_or_else(|| "a newer Bowerbird".to_owned())))
+                Ok((file, by))
             })
             .collect()
     }
@@ -1211,6 +1214,7 @@ mod tests {
             message.starts_with("profiles.yaml is from Bowerbird "),
             "{message}"
         );
+        assert!(open[0]["written_by"].is_string(), "{open:?}");
         drop(app);
         let app = start_shipping(dir.path(), &PATCHES, LEVELS[2]).expect("started");
         assert_eq!(warnings(&app).await, Vec::<Value>::new());

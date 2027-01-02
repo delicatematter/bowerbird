@@ -496,6 +496,8 @@ async fn a_run_unfinished_at_start_ends_interrupted() {
         by: None,
         cause: None,
         quota_resets_at: None,
+        idle: None,
+        waits_until: None,
     };
     h.store
         .call(move |c| {

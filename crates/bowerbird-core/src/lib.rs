@@ -17,6 +17,7 @@ pub mod free_text;
 mod frequency;
 pub mod id;
 mod incomplete;
+mod job_step;
 pub mod known_site;
 pub mod language;
 pub mod library;
@@ -66,8 +67,8 @@ pub use comparison::{
     HdrSeen, Target,
 };
 pub use config::{
-    ChangedValue, ConfigAction, ConfigChange, ConfigKind, InSave, KindReceiver, RemoveRefusedOf,
-    SaveItems, ValidationError,
+    ChangedValue, ConfigAction, ConfigChange, ConfigKind, FieldCause, InSave, KindReceiver,
+    RemoveRefusedOf, SaveItems, ValidationError,
 };
 pub use event::{
     ChosenWhy, CleanupReason, Event, MatchedFile, ReplacedFile, WebhookSave, WebhookSaveChange,
@@ -75,6 +76,7 @@ pub use event::{
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
+pub use job_step::{INDEXER_STEP, JobState, JobStep, Stage, StepName};
 pub use language::{Language, LanguagePoints, Languages, Spoken, language_words, languages_words};
 pub use library::{Library, LibraryPath, MediaPath, PlacementRule};
 pub use longer::Longer;
@@ -113,6 +115,7 @@ pub use want::{
     counts_toward_done,
 };
 pub use warning::{
-    Dismissal, KeptApart, Warning, WarningAnswer, WarningDetail, WarningItem, WarningKind,
+    Dismissal, KeptApart, Warning, WarningAnswer, WarningCause, WarningDetail, WarningItem,
+    WarningKind,
 };
 pub use watched::{WatchHistory, WatchedEpisode, WatchedFilm, WatchedShow};

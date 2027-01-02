@@ -2,7 +2,7 @@
 //! never held long, and the rows of ended Sessions and Tokens. Reads the engine's, events' and auth's
 //! tables (`job`, `refusal`, `sink_cursor`, `credential`, `feedback`): the binary always creates them.
 
-use bowerbird_core::{Event, EventBus, Span};
+use bowerbird_core::{Event, EventBus, JobStep, Span};
 use bowerbird_settings::Live;
 use rusqlite::Connection;
 
@@ -65,9 +65,14 @@ const UNNEEDED_JOB: &str = concat!(
 );
 
 /// A step judging one Release from one Indexer: most of a Job's rows. The engine's
-/// `judged_step` writes it; this crate cannot see that.
-const JUDGED_STEP: &str = "json_extract(step_result.body, '$.step') = 'rule chain'
-    AND json_extract(step_result.body, '$.release_name') IS NOT NULL";
+/// `judged_step` writes it.
+fn judged_step() -> String {
+    format!(
+        "json_extract(step_result.body, '$.step') = '{}'
+             AND json_extract(step_result.body, '$.release_name') IS NOT NULL",
+        JobStep::RuleChain
+    )
+}
 
 /// Deletes up to `limit` Jobs that ended before `before` (Unix seconds), with their Parts
 /// and step results; returns how many. Each Part's latest Job stays: the worker's search
@@ -119,13 +124,14 @@ pub fn trim_jobs(connection: &mut Connection, before: i64, limit: u32) -> Result
         "CREATE TEMP TABLE IF NOT EXISTS trimmed_job (id TEXT PRIMARY KEY);
          DELETE FROM temp.trimmed_job;",
     )?;
+    let judged_step = judged_step();
     let trimmed = transaction.execute(
         &format!(
             "INSERT INTO temp.trimmed_job (id)
              SELECT job.id FROM job
              WHERE {UNNEEDED_JOB}
                AND EXISTS (SELECT 1 FROM step_result
-                           WHERE step_result.job_id = job.id AND {JUDGED_STEP})
+                           WHERE step_result.job_id = job.id AND {judged_step})
              LIMIT ?2"
         ),
         (before, limit),
@@ -133,7 +139,7 @@ pub fn trim_jobs(connection: &mut Connection, before: i64, limit: u32) -> Result
     transaction.execute(
         &format!(
             "DELETE FROM step_result
-             WHERE job_id IN (SELECT id FROM temp.trimmed_job) AND {JUDGED_STEP}"
+             WHERE job_id IN (SELECT id FROM temp.trimmed_job) AND {judged_step}"
         ),
         [],
     )?;

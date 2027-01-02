@@ -7,7 +7,7 @@ use bowerbird_core::id::{AdapterId, ConfigItemId, IndexerId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::store::Store;
 use bowerbird_core::{Access, KindReceiver};
-use bowerbird_core::{ConfigKind, ErrorKind, OperationError, Percent, ValidationError};
+use bowerbird_core::{ConfigKind, ErrorKind, FieldCause, OperationError, Percent, ValidationError};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use url::Url;
@@ -390,12 +390,13 @@ impl Indexers {
                 (Some(value), _) => value.clone(),
                 (None, None) => self.secret(id, name)?,
                 (None, Some(why)) => {
-                    errors.push(ValidationError::new(
-                        format!("tracker.{access}"),
-                        format!(
-                            "saved secret {name} not sent: {why}. Give its value in `secrets`, or save first"
-                        ),
-                    ));
+                    let message = format!(
+                        "saved secret {name} not sent: {why}. Give its value in `secrets`, or save first"
+                    );
+                    errors.push(
+                        ValidationError::new(format!("tracker.{access}"), message)
+                            .because(FieldCause::SecretNotSent),
+                    );
                     continue;
                 }
             };

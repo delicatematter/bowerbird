@@ -10,10 +10,9 @@ import { useNow, type LiveMessage } from "../live";
 import { STATES } from "../states";
 import type { Schedule, ScheduleListOutput, ScheduleName, ScheduleRun, SystemInfoOutput } from "../types";
 import {
-  NO_CLIENT_OUTCOME,
-  NO_FEED_OUTCOME,
   RUN_CAUSE_LABEL,
   RUN_FAILED_LABEL,
+  capitalized,
   RUNNING_LABEL,
   everyError,
   CLIENT_STATE_WORDS,
@@ -181,7 +180,7 @@ function Row({ schedule }: { schedule: Schedule }) {
 function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: string }) {
   const now = useNow();
   if (!last) return null;
-  const said = runWords(outcome ?? last.outcome ?? "", now);
+  const said = outcome === undefined ? runWords(last, now) : capitalized(outcome);
   const waited = last.quota_resets_at && !last.failed ? [STATES.quota_spent.word] : [];
   const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
   return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...waited, ...(said ? [last.failed ? shownError(failedRunWords(said)) : said] : [])]} />;
@@ -190,7 +189,7 @@ function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: s
 /** A `stuck_downloads` that reached no download client says why, in the client's own word. */
 function LastStuck({ last }: { last: ScheduleRun | undefined }) {
   const info = useLoad("system_info", () => call<SystemInfoOutput>("system_info", {}));
-  if (last?.outcome !== NO_CLIENT_OUTCOME) return <LastRun last={last} />;
+  if (last?.idle !== "no_client") return <LastRun last={last} />;
   const off = info.status === "ready" && info.value.hard_errors.some((error) => error.client === "off");
   return <LastRun last={last} outcome={info.status === "ready" ? CLIENT_STATE_WORDS[off ? "off" : "down"] : ""} />;
 }
@@ -202,7 +201,7 @@ function LastPoll({ last }: { last: ScheduleRun | undefined }) {
   if (!last && unread.length === 0) return null;
   return (
     <div className="cell-lines">
-      <LastRun last={last} outcome={!last?.failed && last?.outcome === NO_FEED_OUTCOME ? "" : undefined} />
+      <LastRun last={last} outcome={last?.idle === "no_feed" ? "" : undefined} />
       {unread.map((feed) => (
         <span key={feed.indexer_id} className="cell-note">
           <Link to={trackerPage(feed.indexer_id)}>
@@ -232,7 +231,7 @@ function LastScan({ last }: { last: ScheduleRun | undefined }) {
     return at && (!ran || Date.parse(at) > Date.parse(ran)) ? [{ id: media_path.media_path_id, at }] : [];
   });
   const newest = newer.map((scan) => scan.at).sort().at(-1);
-  if (!newest) return <LastRun last={last} outcome={last?.outcome?.startsWith("scanned ") ? `${countOf(last.outcome.split(",").length, "media path")} scanned` : undefined} />;
+  if (!newest) return <LastRun last={last} />;
   return (
     <Joined parts={[<When at={newest} />, `${countOf(newer.length, "media path")} scanned`]} />
   );

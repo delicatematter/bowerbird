@@ -32,7 +32,7 @@ const NOT_EXPORTED: OperationError = { kind: "invalid_input", message: "Not an e
 async function unknownKeys(text: string): Promise<OperationError | undefined> {
   const config = [{ kind: AUTOMATION, id: "import", item: JSON.parse(text) as unknown }];
   const { errors } = await call<SettingsSaveOutput>("settings_save", { config, plan: true });
-  const unknown = errors.filter((error) => error.message.startsWith("unknown key"));
+  const unknown = errors.filter((error) => error.cause?.code === "unknown_key");
   return unknown.length > 0 ? { kind: "invalid_input", message: unknown.map((error) => `\`${error.field}\` ${error.message}`).join("; ") } : undefined;
 }
 
