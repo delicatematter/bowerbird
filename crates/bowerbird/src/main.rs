@@ -86,6 +86,8 @@ mod tuning_save;
 mod tvdb_source;
 #[cfg(test)]
 mod ui_types;
+#[cfg(test)]
+mod unknown_names;
 mod warning_checks;
 mod webhooks;
 #[cfg(test)]

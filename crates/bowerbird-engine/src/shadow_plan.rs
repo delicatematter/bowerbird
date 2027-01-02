@@ -302,7 +302,12 @@ impl Engine {
     async fn shadow_plan(&self, title_id: Option<TitleId>) -> Result<ShadowPlanOutput, StoreError> {
         let profiles = self.inner.plugins.profiles.clone();
         (self.inner.store)
-            .read(move |c| plan(c, &profiles, title_id))
+            .read(move |c| {
+                if let Some(title_id) = &title_id {
+                    want::title(c, title_id)?;
+                }
+                plan(c, &profiles, title_id)
+            })
             .await
     }
 

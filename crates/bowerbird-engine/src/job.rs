@@ -360,7 +360,8 @@ pub(crate) fn drop_shadow_upgrades(
 }
 
 /// Asks the worker to let go of `downloading` and go on with `pick` in its place
-/// (BEHAVIORS.md 1.24). The Job is the person's pick from here. Refused when the Job has since
+/// (BEHAVIORS.md 1.24). The Job is the person's pick from here, and is answered with the pick's
+/// Release and Parts, which it stores once the worker has let go. Refused when the Job has since
 /// moved to another Download or ended.
 pub(crate) fn ask_pick_over(
     connection: &Connection,
@@ -371,6 +372,7 @@ pub(crate) fn ask_pick_over(
 ) -> Result<Job, StoreError> {
     let mut record = still_downloading(connection, downloading)?;
     let fileless = fileless(connection, &pick.parts)?;
+    let (release, part_ids) = (pick.release.clone(), pick.parts.clone());
     record.cancel = Some(DownloadCancel {
         client_download_id: record.client_download_id.clone(),
         by,
@@ -382,7 +384,13 @@ pub(crate) fn ask_pick_over(
         record_step(connection, &record.id, step)?;
     }
     want::set_picked(connection, &fileless, true)?;
-    Ok(get(connection, &record.id)?.job)
+    Ok(Job {
+        part_ids,
+        release_id: Some(release.id),
+        release_name: Some(release.name),
+        client_download_id: None,
+        ..get(connection, &record.id)?.job
+    })
 }
 
 /// Takes `parts` from `downloading`, which goes on for the rest, for a pick of `release`.
@@ -2967,6 +2975,20 @@ pub(crate) fn latest_judged(
         .into_iter()
         .rev()
         .find(|step| step.release_name.as_deref() == Some(release_name)))
+}
+
+/// Whether a Profile change ruled out the Job's Download of `release_name` with nothing else
+/// that fits: its newest [`REPLACE_STEP`] says so. The Title's `search_again` flag does not: it
+/// has other causes.
+pub(crate) fn found_ruled_out(
+    connection: &Connection,
+    id: &JobId,
+    release_name: &str,
+) -> Result<bool, StoreError> {
+    let steps = steps_of(connection, id, Some(REPLACE_STEP))?;
+    Ok(steps.last().is_some_and(|step| {
+        step.outcome == StepOutcome::Failed && step.release_name.as_deref() == Some(release_name)
+    }))
 }
 
 /// The label of a one-episode Job's search for its season, after the episode found nothing.

@@ -17,7 +17,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, TitleId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{PartState, Release};
-use bowerbird_engine::{EngineSettings, Indexers};
+use bowerbird_engine::{EngineSettings, Indexers, SearchedFor};
 use bowerbird_wants::want;
 use common::{DAY, GB, Rig, World, hd, now};
 use serde_json::{Value, json};
@@ -100,6 +100,14 @@ impl Harness {
             })
             .await
             .unwrap();
+    }
+
+    /// What a save of these Trackers says it starts.
+    async fn first_read_searches(&self, trackers: &[&str]) -> usize {
+        let every =
+            |id: &&str| -> (IndexerId, SearchedFor) { (IndexerId::new(*id), Box::new(|_| true)) };
+        let trackers = trackers.iter().map(every).collect();
+        self.engine.first_read_searches(trackers).await.unwrap()
     }
 
     async fn film(&self, name: &str) -> TitleId {
@@ -198,6 +206,8 @@ async fn an_added_tracker_is_asked_once_a_season_a_minute_apart() {
 
     let added = h.add("added", true);
     let feed_off = h.add("feed-off", false);
+    assert_eq!(h.first_read_searches(&["before"]).await, 0, "read before");
+    assert_eq!(h.first_read_searches(&["before", "added"]).await, 4);
     h.engine.follow(now()).await;
     let queued = h.queued().await;
     assert_eq!(queued.len(), 4, "{queued:#?}");
@@ -244,6 +254,7 @@ async fn trackers_added_together_share_each_search() {
     h.film("Arrow Lake").await;
     h.film("Ember Road").await;
     let trackers = [h.add("one", true), h.add("two", true)];
+    assert_eq!(h.first_read_searches(&["one", "two"]).await, 2);
     h.engine.follow(now()).await;
     assert_eq!(h.queued().await.len(), 2);
     h.start().work(3 * MINUTE).await;

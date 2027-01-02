@@ -28,7 +28,7 @@ use bowerbird_profiles::Profiles;
 use bowerbird_settings::config::{Change, Config};
 use bowerbird_wants::cleanup::{self, CleanupState};
 use bowerbird_wants::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
-use bowerbird_wants::{DatedPart, PartGroup, by_season, want, warning};
+use bowerbird_wants::{DatedPart, PartGroup, by_season, tag, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -636,6 +636,7 @@ impl Operation for TitleListRefusals {
         let refusals = self
             .store
             .call(move |c| {
+                want::title(c, &input.title_id)?;
                 let parts: Vec<PartId> = want::parts(c, &input.title_id)?
                     .into_iter()
                     .map(|part| part.id)
@@ -785,6 +786,9 @@ impl Operation for MatchAttemptList {
         let output = self
             .store
             .call(move |c| {
+                if let Some(title_id) = &filter.title_id {
+                    want::title(c, title_id)?;
+                }
                 let adopted = want::adopted_progress(c)?;
                 let (match_attempts, total) = match_attempt::list(c, filter)?;
                 Ok(MatchAttemptListOutput {
@@ -1398,6 +1402,34 @@ pub struct TitleList {
     kept_page: KeptPageOf,
 }
 
+impl TitleList {
+    /// Refuses a filter by a Media path, Profile or Tag there is none of.
+    async fn refuse_unknown(
+        &self,
+        (media_path_id, profile_id, tags): (Option<MediaPathId>, Option<ProfileId>, Vec<Tag>),
+    ) -> Result<(), OperationError> {
+        if let Some(id) = &media_path_id {
+            self.library_config.media_path(id)?;
+        }
+        if let Some(id) = &profile_id {
+            self.profiles.get(id)?;
+        }
+        if tags.is_empty() {
+            return Ok(());
+        }
+        let used = self.store.read(|c| tag::in_use(c)).await?;
+        let Some(unused) = tags.iter().find(|tag| !used.contains(tag)) else {
+            return Ok(());
+        };
+        let known: Vec<&str> = used.iter().map(Tag::as_str).collect();
+        Err(OperationError::new(
+            ErrorKind::NotFound,
+            format!("no title has the tag {unused}"),
+        )
+        .with_hint(format!("known: {}", known.join(", "))))
+    }
+}
+
 impl Operation for TitleList {
     const NAME: &'static str = "title_list";
     const DESCRIPTION: &'static str = "The library's titles with a file on disk (`held` asks for \
@@ -1414,6 +1446,11 @@ impl Operation for TitleList {
         input: TitleListInput,
     ) -> Result<TitleListOutput, OperationError> {
         let offset = input.offset;
+        let named = (
+            input.media_path_id.clone(),
+            input.profile_id.clone(),
+            input.tags.clone(),
+        );
         let library = self.library_config.library();
         let asked = input.media_path_id;
         let mut filter = TitleFilter {
@@ -1558,6 +1595,10 @@ impl Operation for TitleList {
             })
             .collect();
         let (titles, total) = page;
+        // Only then: a Profile that does not load still has its Titles.
+        if total == 0 {
+            self.refuse_unknown(named).await?;
+        }
         Ok(TitleListOutput {
             page: Page::new(titles, total, offset),
             media_paths,
@@ -2218,6 +2259,15 @@ impl Operation for JobList {
             .store
             .read(move |connection| {
                 let (jobs, total) = job::list(connection, &filter)?;
+                // A job outlives its want.
+                if total == 0 {
+                    if let Some(title_id) = &filter.title_id {
+                        want::title(connection, title_id)?;
+                    }
+                    if let Some(want_id) = &filter.want_id {
+                        want::get(connection, want_id)?;
+                    }
+                }
                 Ok(Page::new(summarize(connection, jobs)?, total, input.offset))
             })
             .await?;

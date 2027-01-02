@@ -74,7 +74,7 @@ pub use pacing::PastJob;
 pub use pick::{ListedRelease, TitleListReleasesInput, TitleListReleasesOutput, decide_of};
 pub use plugins::{
     CrossSeedTo, CrossSeeding, DownloadClientNow, FormerClient, HitAndRunThreshold, Indexers,
-    MustFinish, Plugins, SeedingRules, has_indexer, is_searched,
+    MustFinish, Plugins, SearchedFor, SeedingRules, has_indexer, is_searched,
 };
 pub use refusal::{FailedLink, Refusal};
 pub use release_rank::RankedRelease;

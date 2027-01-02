@@ -5,12 +5,13 @@ use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_core::id::{ConfigItemId, EventId, JellyfinSinkId, PlexServerId, TitleId};
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
-    CallContext, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError, Page, Reached,
-    Registry, RegistryError, ToolClass, date,
+    CallContext, ErrorKind, Event, Limit, LoggedEvent, NoInput, Offset, Operation, OperationError,
+    Page, Reached, Registry, RegistryError, ToolClass, date,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::Secrets;
 use bowerbird_settings::config::KindReceiver;
+use bowerbird_wants::want;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -101,6 +102,14 @@ impl Operation for EventList {
         _: CallContext,
         input: EventListInput,
     ) -> Result<EventListOutput, OperationError> {
+        if let Some(name) = (input.names.iter()).find(|name| !Event::NAMES.contains(&name.as_str()))
+        {
+            return Err(OperationError::new(
+                ErrorKind::InvalidInput,
+                format!("no event is named {name}"),
+            )
+            .with_hint(format!("known: {}", Event::NAMES.join(", "))));
+        }
         let query = event_log::Recent {
             names: input.names,
             title_id: input.title_id,
@@ -114,6 +123,16 @@ impl Operation for EventList {
             .store
             .read(move |connection| {
                 let page = event_log::recent(connection, &query)?;
+                // A title's events outlive it.
+                if let (0, Some(title_id)) = (page.total, &query.title_id) {
+                    let of_it = event_log::Recent {
+                        title_id: query.title_id.clone(),
+                        ..event_log::Recent::default()
+                    };
+                    if event_log::recent(connection, &of_it)?.total == 0 {
+                        want::title(connection, title_id)?;
+                    }
+                }
                 let by = page.items.iter().filter_map(|e| e.event.by());
                 let callers = caller_names(connection, date::now_seconds(), by)?;
                 Ok((page, callers, event_log::oldest_at(connection)?))

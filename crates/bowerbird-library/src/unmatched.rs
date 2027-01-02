@@ -25,9 +25,7 @@ use crate::episode_matcher;
 use crate::film_matcher::{Unmatchable, is_main_video};
 use crate::found::StoredFound;
 use crate::library_config::LibraryConfig;
-use crate::library_scan::{
-    MediaPathUnmatched, Unmatched, no_library, no_media_path, read_unmatched, write_unmatched,
-};
+use crate::library_scan::{MediaPathUnmatched, Unmatched, read_unmatched, write_unmatched};
 use crate::media_file::{self, Adopted, Joins, NewMediaFile};
 use crate::recognize::FileRead;
 use crate::same_file;
@@ -88,11 +86,7 @@ fn media_path_dir(
     library_config: &LibraryConfig,
     media_path_id: &MediaPathId,
 ) -> Result<std::path::PathBuf, OperationError> {
-    let library = library_config.library().ok_or_else(no_library)?;
-    let media_path = library
-        .media_path(media_path_id)
-        .ok_or_else(|| no_media_path(&library, media_path_id))?;
-    Ok(media_path.path.clone())
+    Ok(library_config.media_path(media_path_id)?.path)
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

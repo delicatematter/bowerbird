@@ -892,6 +892,9 @@ impl Operation for WarningList {
                 };
                 let (warnings, total) =
                     warning::list_page(connection, filter, input.offset.get(), input.limit.get())?;
+                if let (0, Some(want_id)) = (total, &input.want_id) {
+                    want::get(connection, want_id)?;
+                }
                 let wants = title_wants(connection, &served, &warnings)?;
                 let warnings = warnings
                     .into_iter()

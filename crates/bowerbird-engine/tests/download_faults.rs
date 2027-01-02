@@ -22,8 +22,8 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, InfoHash, Kind, OperationError, Part,
-    PartState, Profile, RefusalCause, Release, Scope, Scoring, TorrentHashes, WarningKind,
-    confined,
+    PartState, Profile, RefusalCause, Release, Scope, Scoring, TitleFlag, TorrentHashes,
+    WarningKind, confined,
 };
 use bowerbird_engine::Plugins;
 use bowerbird_profiles::Profiles;
@@ -2156,6 +2156,29 @@ async fn a_ruled_out_download_with_nothing_else_stays_flagged_until_a_feed_bring
             );
             assert_eq!(offered.flags().await, Value::Null, "{case}: replaced");
         }
+    }
+}
+
+/// A Title flagged for another reason, such as a media path that did not load, is not one whose
+/// Download a change ruled out: levels saved without their searches leave it running.
+#[tokio::test]
+async fn a_feed_leaves_a_flagged_download_that_no_search_ruled_out() {
+    for of in BOTH {
+        let only = vec![release(names(of)[0], None)];
+        let mut offered = offered_with(of, World::new(), only).await;
+        let [first, second] = offered.names;
+        offered.downloading_first().await;
+        let title_id = offered.title_id.clone();
+        let flagged = offered.store.call(move |c| {
+            let parts = want::parts(c, &title_id)?;
+            let parts: Vec<_> = parts.into_iter().map(|part| part.id).collect();
+            want::set_flag(c, &title_id, TitleFlag::SearchAgain, &parts)
+        });
+        assert!(flagged.await.unwrap(), "{of:?}");
+        offered.edit_profile("up", cut(), None).await;
+        offered.feed_brings(second).await;
+        assert_eq!(offered.replaced(), [], "{of:?}");
+        assert_eq!(offered.taken(), [first], "{of:?}");
     }
 }
 

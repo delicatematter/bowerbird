@@ -512,6 +512,9 @@ pub fn judge(
                     .cloned()
             }),
         };
+        if fit.is_err() || upgrade.as_ref().is_some_and(|upgrade| !upgrade.better) {
+            decision.verdict = Verdict::Reject;
+        }
         explained.push(ExplainedRelease {
             rank: 0,
             name: release.name,
@@ -563,9 +566,7 @@ impl ExplainedRelease {
     }
 
     fn takeable(&self) -> bool {
-        self.ranked.is_some()
-            && self.decision.verdict == Verdict::Accept
-            && self.upgrade.as_ref().is_none_or(|u| u.better)
+        self.decision.verdict == Verdict::Accept
     }
 }
 
@@ -609,16 +610,14 @@ fn rank(releases: &mut [ExplainedRelease], takes_largest: &dyn Fn(usize) -> bool
         // Decide reads these before the Level.
         let title_first =
             release.decision.rejects_whole() || release.decision.rejects_at_any_size();
+        let reasons: Vec<String> = (release.decision.rejections())
+            .map(|r| r.decision.reason.clone())
+            .collect();
         release.why = if let Some(reason) = &release.turned_down {
             format!("turned down: {reason}")
         } else if let (Some(lacked), false) = (&release.lacked, title_first) {
             format!("meets no level: {}, {lacked}", release.quality)
-        } else if release.decision.verdict == Verdict::Reject {
-            let reasons: Vec<String> = release
-                .decision
-                .rejections()
-                .map(|r| r.decision.reason.clone())
-                .collect();
+        } else if !reasons.is_empty() {
             format!("turned down: {}", reasons.join("; "))
         } else if let Some(refusal) = refusal {
             refusal
@@ -855,6 +854,27 @@ mod tests {
             "{ranked:#?}"
         );
         assert_eq!(ranked[1].why, "score_short · 5529 → 5557");
+    }
+
+    /// The Rules take both; the level or the held file turns one down.
+    #[test]
+    fn the_verdict_is_reject_for_a_release_with_no_level_or_not_better() {
+        let web = ("Alien.1979.1080p.WEB-DL.x264-GRP", 14 * GB, 50);
+        let low = ("Alien.1979.480p.DVDRip.x264-GRP", 2 * GB, 50);
+        let held = Some(("Alien (1979) [WEBDL-1080p].mkv", 14 * GB));
+        for (case, release, on_disk, verdict) in [
+            ("meets a level", web, None, Verdict::Accept),
+            ("meets none", low, None, Verdict::Reject),
+            ("no better than the file", web, held, Verdict::Reject),
+        ] {
+            let ranked = run_over("hd-web", &[release], on_disk);
+            assert_eq!(ranked[0].decision.verdict, verdict, "{case}: {ranked:#?}");
+            assert_eq!(
+                ranked[0].decision.rejections().count(),
+                0,
+                "{case}: {ranked:#?}"
+            );
+        }
     }
 
     #[test]

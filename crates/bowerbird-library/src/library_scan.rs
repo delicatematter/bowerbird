@@ -1218,9 +1218,13 @@ impl Operation for LibraryUnmatched {
         input: LibraryUnmatchedInput,
     ) -> Result<LibraryUnmatchedOutput, OperationError> {
         let running = input.running;
+        let media_path_id = input.media_path_id.clone();
         let mut output = (self.store)
             .call(move |connection| unmatched_page(connection, &input))
             .await?;
+        if let (0, Some(id)) = (output.page.total, &media_path_id) {
+            self.library_config.media_path(id)?;
+        }
         // A removed Media path's stay stored, for its folder added again (`re_added`).
         if let Some(library) = self.library_config.library() {
             (output.ignored).retain(|id, _| library.media_path(id).is_some());

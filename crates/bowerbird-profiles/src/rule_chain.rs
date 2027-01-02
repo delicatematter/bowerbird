@@ -46,6 +46,8 @@ pub const RULE_CHAIN: [(&str, Rule); 8] = [
 /// What the whole chain says about one release.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct ChainDecision {
+    /// `release_explain`'s is final: `reject` also when every rule accepts the release but it
+    /// meets no level or does not better the file it would replace.
     pub verdict: Verdict,
     /// One per rule, in chain order. Before them, for a title in the library, what rules the
     /// release out whatever the rules say, such as `refused` or `left_out`.
