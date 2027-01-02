@@ -3,7 +3,6 @@
 //! media file on disk is accepted only when it is better than that file.
 
 use std::collections::{HashMap, HashSet};
-use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, JobId, PartId, TitleId};
 use bowerbird_core::plugin::{Candidate, EpisodeOrder, NameChecks, Parser, Verdict};
@@ -19,7 +18,7 @@ use bowerbird_profiles::{
     ChainDecision, CompiledProfile, Fit, Measured, OnDisk, Provenance, Rank, Running, Scored,
     TrackerOrder, Unmet,
 };
-use bowerbird_titles::want::{self, TrackerOrderOf};
+use bowerbird_titles::want;
 use rusqlite::Connection;
 
 use crate::job::{Collect, Collected, Ranking, RuledOut, StepOutcome};
@@ -322,24 +321,6 @@ fn own_measure(parsed: &ParsedRelease, wanted: &Wanted<'_>, bytes: Option<u64>) 
         running,
         hdr_unread: false,
     }
-}
-
-/// Read from the Trackers in Config even when a Feed offered the Releases, so a Feed's
-/// pick and a search's agree.
-pub(crate) fn tracker_order(indexers: &Indexers, title: &Title) -> TrackerOrder {
-    let mut order = TrackerOrder::default();
-    for (id, indexer) in indexers() {
-        let points = indexer.points(title.kind);
-        if points != 0 {
-            order.points.insert(id, points);
-        }
-    }
-    order
-}
-
-/// [`tracker_order`] for the store's Want reads, read from Config on each call.
-pub fn tracker_order_of(indexers: Arc<Indexers>) -> TrackerOrderOf {
-    Arc::new(move |title| tracker_order(indexers.as_ref(), title))
 }
 
 /// The Trackers a Release may be chosen from for the Title: in Config and used for it.

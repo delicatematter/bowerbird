@@ -146,8 +146,6 @@ pub struct FakeFeed {
     pub used_for: Vec<UsedForRule>,
     /// Set, its site has no search: only its Feed is read.
     pub feed_only: bool,
-    pub film_points: i64,
-    pub show_points: i64,
     pub torrents: Mutex<HashMap<String, TorrentFile>>,
     pub fetched: Mutex<Vec<String>>,
     /// Every link asked for fails so.
@@ -291,13 +289,6 @@ impl IndexerProtocol for FakeFeed {
 
     fn searched_for(&self, title: &Title) -> bool {
         !self.feed_only && self.used_for(title)
-    }
-
-    fn points(&self, kind: Kind) -> i64 {
-        match kind {
-            Kind::Film => self.film_points,
-            Kind::Show => self.show_points,
-        }
     }
 
     fn quota_resets_at(&self) -> BoxFuture<'_, Option<i64>> {

@@ -167,7 +167,7 @@ mod tests {
             engine_settings.clone(),
             Live::fixed(Default::default()),
             Live::fixed(MatchingSettings::default()),
-            Arc::new(std::collections::BTreeMap::new),
+            Arc::new(|_| Default::default()),
             profiles.clone(),
         );
         register(
@@ -176,11 +176,7 @@ mod tests {
             &http,
             secrets,
             &store,
-            (
-                &profiles,
-                decide_of,
-                bowerbird_engine::tracker_order_of(Arc::new(std::collections::BTreeMap::new)),
-            ),
+            (&profiles, decide_of, Arc::new(|_| Default::default())),
             (
                 engine_settings,
                 Live::fixed(Default::default()),

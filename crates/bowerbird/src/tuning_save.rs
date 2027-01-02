@@ -491,6 +491,29 @@ mod tests {
         }
     }
 
+    /// The points of a Tracker that is off count for the film held from it: with only
+    /// another Tracker on, 100 more offer nothing, and taking them away offers that film.
+    #[tokio::test]
+    async fn a_held_file_keeps_the_points_of_a_tracker_that_is_off() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = held_films(dir.path()).await;
+        let mut other = tracker(0);
+        other["id"] = json!("other");
+        other["item"]["username"] = json!("tracker.other.username");
+        other["item"]["password"] = json!("tracker.other.password");
+        let secrets = json!({"tracker.other.username": "x", "tracker.other.password": "x"});
+        let add = json!({"config": [other], "secrets": secrets});
+        let added = call(&app, "settings_save", add).await;
+        assert_eq!(added["errors"], json!([]), "{added}");
+        for (points, expected) in [(0, &[][..]), (100, &[]), (0, &["Elm Road"])] {
+            let mut off = tracker(points);
+            off["item"]["enabled"] = json!(false);
+            let saved = call(&app, "settings_save", json!({"config": [off]})).await;
+            assert_eq!(saved["errors"], json!([]), "{saved}");
+            assert_eq!(offered(&app).await, expected, "{points}");
+        }
+    }
+
     /// A show whose only episode off Tracker `ok` was picked: less for that Tracker lets no
     /// other of its files be replaced, so the show is offered only while nothing is picked.
     #[tokio::test]

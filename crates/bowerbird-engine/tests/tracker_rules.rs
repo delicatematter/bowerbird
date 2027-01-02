@@ -1,4 +1,4 @@
-//! A Tracker's Used for and Preferred for, through searches and Feeds.
+//! A Tracker's Used for, through searches and Feeds.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -27,20 +27,11 @@ fn rule(kind: Kind, tags: &[&str]) -> UsedForRule {
     }
 }
 
-/// A Tracker's `(film_points, show_points)`: none.
-const NONE: (i64, i64) = (0, 0);
-/// Liked for films.
-const FILMS: (i64, i64) = (500, 0);
-/// Liked for shows.
-const SHOWS: (i64, i64) = (0, 500);
-
-/// A Tracker with a Feed, its `search_for` and its points as given.
-fn tracker(used_for: Vec<UsedForRule>, (film_points, show_points): (i64, i64)) -> Arc<FakeFeed> {
+/// A Tracker with a Feed, its `search_for` as given.
+fn tracker(used_for: Vec<UsedForRule>) -> Arc<FakeFeed> {
     Arc::new(FakeFeed {
         has_feed: true,
         used_for,
-        film_points,
-        show_points,
         ..FakeFeed::default()
     })
 }
@@ -90,8 +81,8 @@ async fn search(rig: &Rig, title_id: &TitleId) -> Vec<String> {
 /// used for everything, as before.
 #[tokio::test]
 async fn a_tracker_used_for_shows_only_is_never_searched_for_a_film() {
-    let shows = tracker(vec![rule(Kind::Show, &[])], NONE);
-    let general = tracker(Vec::new(), NONE);
+    let shows = tracker(vec![rule(Kind::Show, &[])]);
+    let general = tracker(Vec::new());
     let rig = rig(&[("shows", &shows), ("general", &general)]);
     let title_id = film(&rig, "Glass Orchard").await;
     let name = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
@@ -109,7 +100,7 @@ async fn a_tracker_used_for_shows_only_is_never_searched_for_a_film() {
 /// With no Tracker to search for the Title, a person's search lists nothing and says why.
 #[tokio::test]
 async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
-    let shows = tracker(vec![rule(Kind::Show, &[])], NONE);
+    let shows = tracker(vec![rule(Kind::Show, &[])]);
     let feed_only = Arc::new(FakeFeed {
         has_feed: true,
         feed_only: true,
@@ -144,7 +135,7 @@ async fn a_pick_with_no_tracker_used_for_the_title_is_refused() {
 async fn a_feed_release_from_a_tracker_not_used_for_the_title_is_passed_over() {
     let name = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
     for used_for in [Kind::Film, Kind::Show] {
-        let tracker = tracker(vec![rule(used_for, &[])], NONE);
+        let tracker = tracker(vec![rule(used_for, &[])]);
         let rig = rig(&[("tracker", &tracker)]);
         let start = now();
         rig.engine.follow(start).await;
@@ -163,27 +154,6 @@ async fn a_feed_release_from_a_tracker_not_used_for_the_title_is_passed_over() {
             assert_eq!(rejects.len(), 1);
             assert!(rejects[0].passed_over);
         }
-    }
-}
-
-/// A Tracker's show number adds nothing to a film's Release; its film number does.
-/// Without it the larger wins.
-#[tokio::test]
-async fn a_trackers_show_number_adds_to_a_shows_release_and_not_to_a_films() {
-    for (points, expected) in [(SHOWS, "B"), (FILMS, "A")] {
-        let liked = tracker(Vec::new(), points);
-        let general = tracker(Vec::new(), NONE);
-        let rig = rig(&[("liked", &liked), ("general", &general)]);
-        let title_id = film(&rig, "Glass Orchard").await;
-        let name = |group: &str| format!("Glass.Orchard.2019.2160p.WEB-DL.x265-{group}");
-        liked.find(vec![offer("liked", &name("A"), 10, 50)]);
-        general.find(vec![offer("general", &name("B"), 40, 50)]);
-
-        assert_eq!(
-            search(&rig, &title_id).await,
-            [name(expected)],
-            "{points:?}"
-        );
     }
 }
 
@@ -233,8 +203,8 @@ async fn jobs_of(world: &World, title_id: &TitleId) -> i64 {
 #[tokio::test(start_paused = true)]
 async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() {
     let world = World::new();
-    let shows = tracker(vec![rule(Kind::Show, &[])], NONE);
-    let both = tracker(vec![rule(Kind::Show, &[]), rule(Kind::Film, &[])], NONE);
+    let shows = tracker(vec![rule(Kind::Show, &[])]);
+    let both = tracker(vec![rule(Kind::Show, &[]), rule(Kind::Film, &[])]);
     let widened = Arc::new(AtomicBool::new(false));
     let plugins = Plugins {
         indexers: widening(&shows, &both, &widened),
@@ -344,8 +314,8 @@ async fn replacing(
     general_offers: (&str, u64),
 ) -> Vec<String> {
     let world = World::new();
-    let liked = tracker(Vec::new(), SHOWS);
-    let general = tracker(Vec::new(), NONE);
+    let liked = tracker(Vec::new());
+    let general = tracker(Vec::new());
     let indexers = vec![
         ("liked", Arc::clone(&liked) as _),
         ("general", Arc::clone(&general) as _),
@@ -355,6 +325,7 @@ async fn replacing(
     }}));
     let plugins = Plugins {
         indexers: common::indexers(indexers),
+        tracker_order: common::points(&[("liked", 500)]),
         profiles: profiles.clone(),
         ..world.plugins()
     };

@@ -229,11 +229,11 @@ impl ReadOnlyMediaPath {
     }
 }
 
-/// The Trackers' rungs for a Title now. The engine area gives it: Trackers live in Config.
+/// The Trackers' points for a Title now, on or off. The binary gives it: Trackers live in Config.
 pub type TrackerOrderOf = Arc<dyn Fn(&Title) -> TrackerOrder + Send + Sync>;
 
-/// Whether some Tracker in Config now serves the Title, as [`Served`] says. The engine area gives it, as
-/// [`TrackerOrderOf`].
+/// Whether some Tracker in Config now serves the Title, as [`Served`] says. The engine
+/// area gives it.
 pub type HasIndexer = Arc<dyn Fn(&Title) -> bool + Send + Sync>;
 
 /// Every Want's Title, its Media paths and Parts, and its held ones as [`Served::judged_of`] judges them.

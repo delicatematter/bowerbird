@@ -855,7 +855,7 @@ impl Engine {
         let title = target.title.clone();
         let parts = target.parts.clone();
         let wanted = target.wanted.clone();
-        let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), &target.title);
+        let order = (self.inner.plugins.tracker_order)(&target.title);
         let used = decide::used(self.inner.plugins.indexers.as_ref(), &target.title);
         let languages = self.languages(&title);
         let allow_unchecked_files = self.allow_unchecked_files();

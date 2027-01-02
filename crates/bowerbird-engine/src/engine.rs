@@ -2489,7 +2489,7 @@ impl Engine {
     pub fn facts_of(&self) -> bowerbird_library::doctor::FactsOf {
         let profiles = self.inner.plugins.profiles.clone();
         let settings = self.inner.settings.clone();
-        let order_of = crate::decide::tracker_order_of(Arc::clone(&self.inner.plugins.indexers));
+        let order_of = Arc::clone(&self.inner.plugins.tracker_order);
         Arc::new(move |connection, part_id, file| {
             let languages = settings.get().languages.clone();
             held_facts(
@@ -4560,7 +4560,7 @@ impl Engine {
         let job = &running.job;
         let fed = running.fed();
         let plugins = &self.inner.plugins;
-        let order = decide::tracker_order(plugins.indexers.as_ref(), title);
+        let order = (plugins.tracker_order)(title);
         let used = decide::used(plugins.indexers.as_ref(), title);
         let languages = self.languages(title);
         let allow_unchecked_files = self.allow_unchecked_files();
@@ -7522,7 +7522,7 @@ impl Engine {
                 });
             }
         }
-        let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
+        let order = (self.inner.plugins.tracker_order)(title);
         let languages = self.languages(title);
         let allow_unchecked_files = self.allow_unchecked_files();
         let names = self.name_checks();
@@ -9094,7 +9094,7 @@ impl Engine {
         let languages = self.languages(title);
         let parsed = parser.parse_release(release);
         let release_in = languages.spoken_of(&parsed.languages, parsed.several_tracks);
-        let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
+        let order = (self.inner.plugins.tracker_order)(title);
         let running = &inputs.running;
         let release_running = {
             let orders = Orders::new(&orders, &all_parts);

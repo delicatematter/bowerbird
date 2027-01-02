@@ -49,9 +49,6 @@ pub trait IndexerProtocol: Send + Sync {
     /// a Feed alone is never asked, nor counted as asked.
     fn searched_for(&self, title: &Title) -> bool;
 
-    /// The points it adds to a Release of a Title of `kind`.
-    fn points(&self, kind: Kind) -> i64;
-
     /// While its daily quota is spent, when it resets, Unix seconds. Calls nothing.
     fn quota_resets_at(&self) -> BoxFuture<'_, Option<i64>> {
         Box::pin(async { None })

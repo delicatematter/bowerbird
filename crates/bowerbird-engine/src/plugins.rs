@@ -8,6 +8,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{Percent, SeedingRule, Title};
 use bowerbird_profiles::Profiles;
+use bowerbird_titles::want::TrackerOrderOf;
 
 /// The plugins a Job runs over. Built once in `main.rs`. A missing download client fails
 /// Fetch with the reason recorded. The Parser is not one:
@@ -17,6 +18,8 @@ pub struct Plugins {
     /// Matches pending Wants as the worker paces them.
     pub metadata_source: Arc<dyn MetadataSource>,
     pub indexers: Arc<Indexers>,
+    /// Every Tracker's points, on or off: a held file keeps those of the one it came from.
+    pub tracker_order: TrackerOrderOf,
     pub profiles: Profiles,
     pub download_client: Arc<DownloadClientNow>,
     pub former_client: Arc<FormerClient>,

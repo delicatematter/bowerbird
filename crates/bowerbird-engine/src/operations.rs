@@ -1750,7 +1750,7 @@ impl Operation for TitleRead {
         let served = self.engine.served();
         let profiles = inner.plugins.profiles.clone();
         let live_library = inner.live_library.clone();
-        let order_of = crate::decide::tracker_order_of(Arc::clone(&inner.plugins.indexers));
+        let order_of = Arc::clone(&inner.plugins.tracker_order);
         let languages = self.engine.listed_languages();
         let approves_after = inner.cleanup.get().approves_after();
         let due = want::Due::of(&self.engine.match_at_of(), &self.engine.search_at_of()).await?;

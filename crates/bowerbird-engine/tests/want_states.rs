@@ -285,7 +285,7 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
         &profiles(),
         world.live_library.config(),
         &served,
-        &bowerbird_engine::tracker_order_of(indexers),
+        &plugins.tracker_order,
         &bowerbird_titles::testing::default_languages(),
         &bowerbird_titles::testing::no_ask_again(),
         &bowerbird_titles::testing::no_match_at(),

@@ -1318,6 +1318,7 @@ pub(crate) mod testing {
         let plugins = Plugins {
             metadata_source: Arc::new(FakeMetadataSource::default()),
             indexers: Arc::new(BTreeMap::new),
+            tracker_order: Arc::new(|_| Default::default()),
             profiles: Profiles::new(tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1),
             download_client: Arc::new(move || Some(client.clone())),
             former_client: Arc::new(|_, _| None),

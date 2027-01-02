@@ -20,11 +20,12 @@ use bowerbird_core::plugin::{
     SearchQuery,
 };
 use bowerbird_core::{
-    ErrorKind, Kind, OperationError, Release, Span, Title, WantDetail, WantState, date,
+    ErrorKind, OperationError, Release, Span, Title, WantDetail, WantState, date,
 };
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
-use bowerbird_titles::want;
+use bowerbird_profiles::TrackerOrder;
+use bowerbird_titles::want::{self, TrackerOrderOf};
 use common::{GB, WEEK, World, now};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -75,6 +76,7 @@ struct Harness {
     tracker: Arc<FakeFeed>,
     /// The tracker alone unless a test sets others, then [`Harness::restart`]s.
     indexers: Arc<Indexers>,
+    tracker_order: TrackerOrderOf,
     /// Profiles by id; Dune has `p`.
     profiles: Value,
     wait_for_better: Span,
@@ -108,7 +110,9 @@ impl Harness {
         let tracker = FakeFeed::new(true);
         let indexers = common::indexers(vec![("tracker", tracker.clone())]);
         let wait_for_better = Span::hours(1);
-        let engine = engine(&world, &indexers, &profiles, wait_for_better);
+        let tracker_order = common::points(&[]);
+        let plugged = (&indexers, &tracker_order);
+        let engine = engine(&world, plugged, &profiles, wait_for_better);
         // One two-hour episode of a running show, so its Want stays open once it is held:
         // only an open Want chases a better copy within a Level.
         let want = world
@@ -118,6 +122,7 @@ impl Harness {
             world,
             tracker,
             indexers,
+            tracker_order,
             profiles,
             wait_for_better,
             engine,
@@ -137,7 +142,7 @@ impl Harness {
     fn restart(&mut self) {
         self.engine = engine(
             &self.world,
-            &self.indexers,
+            (&self.indexers, &self.tracker_order),
             &self.profiles,
             self.wait_for_better,
         );
@@ -152,7 +157,7 @@ impl Harness {
     fn read_containers_as(&mut self, reads: Reads) {
         self.engine = engine_with(
             &self.world,
-            &self.indexers,
+            (&self.indexers, &self.tracker_order),
             &self.profiles,
             self.wait_for_better,
             Arc::new(reads),
@@ -415,7 +420,7 @@ impl Harness {
             &common::profiles(self.profiles.clone()),
             self.live_library.config(),
             &self.engine.served(),
-            &bowerbird_engine::tracker_order_of(self.indexers.clone()),
+            &self.tracker_order,
             &bowerbird_titles::testing::default_languages(),
             &self.engine.ask_again_of(),
             &self.engine.match_at_of(),
@@ -530,7 +535,7 @@ impl Harness {
     /// The Want as its page shows it.
     async fn want(&self) -> WantDetail {
         let title_id = self.title_id.clone();
-        let order_of = bowerbird_engine::tracker_order_of(self.indexers.clone());
+        let order_of = self.tracker_order.clone();
         let profiles = common::profiles(self.profiles.clone());
         self.store
             .call(move |c| {
@@ -559,13 +564,13 @@ impl Harness {
 
 fn engine(
     world: &World,
-    indexers: &Arc<Indexers>,
+    (indexers, tracker_order): (&Arc<Indexers>, &TrackerOrderOf),
     profiles: &Value,
     wait_for_better: Span,
 ) -> Engine {
     engine_with(
         world,
-        indexers,
+        (indexers, tracker_order),
         profiles,
         wait_for_better,
         world.plugins().container_reader,
@@ -574,13 +579,14 @@ fn engine(
 
 fn engine_with(
     world: &World,
-    indexers: &Arc<Indexers>,
+    (indexers, tracker_order): (&Arc<Indexers>, &TrackerOrderOf),
     profiles: &Value,
     wait_for_better: Span,
     container_reader: Arc<dyn ContainerReader>,
 ) -> Engine {
     let plugins = Plugins {
         indexers: indexers.clone(),
+        tracker_order: tracker_order.clone(),
         profiles: common::profiles(profiles.clone()),
         container_reader,
         ..world.plugins()
@@ -1106,11 +1112,8 @@ async fn the_want_page_ranks_by_tracker_points_as_the_job_does() {
         if upgrade {
             h.hold("1080p", 10).await;
         }
-        let first = Arc::new(FakeFeed {
-            has_feed: true,
-            show_points: 1,
-            ..FakeFeed::default()
-        });
+        let first = FakeFeed::new(true);
+        h.tracker_order = common::points(&[("first", 1)]);
         h.indexers = common::indexers(vec![
             ("tracker", h.tracker.clone()),
             ("first", first.clone()),
@@ -1153,14 +1156,8 @@ async fn the_want_page_ranks_by_tracker_points_as_the_job_does() {
 async fn the_want_page_ranks_each_indexers_copy_as_the_job_does() {
     for way in [Way::Feed, Way::Search] {
         let mut h = Harness::new(way, profile(json!([uhd()]))).await;
-        let indexer = || {
-            Arc::new(FakeFeed {
-                has_feed: true,
-                show_points: 1,
-                ..FakeFeed::default()
-            })
-        };
-        let (first, second) = (indexer(), indexer());
+        let (first, second) = (FakeFeed::new(true), FakeFeed::new(true));
+        h.tracker_order = common::points(&[("first", 1), ("second", 1)]);
         h.indexers = common::indexers(vec![
             ("tracker", h.tracker.clone()),
             ("first", first.clone()),
@@ -1666,8 +1663,9 @@ async fn title_search_searches_a_held_episode_its_profile_wants_better_than() {
 }
 
 /// The tracker, but once armed its next search waits for `open`: the worker has read the
-/// Job and its Title and not yet written what it judged. With `judging`, its next `points`
-/// waits instead, blocking its thread: a Feed poll has read its Targets and not yet written.
+/// Job and its Title and not yet written what it judged. With `judging`, the next read
+/// of its points waits instead, blocking its thread: a Feed poll has read its Targets and not
+/// yet written.
 struct Paused {
     tracker: Arc<FakeFeed>,
     judging: bool,
@@ -1687,6 +1685,14 @@ impl Paused {
             open: Notify::new(),
         });
         h.indexers = common::indexers(vec![("tracker", paused.clone())]);
+        let judged = paused.clone();
+        h.tracker_order = Arc::new(move |_| {
+            if judged.pauses(true) {
+                judged.entered.notify_one();
+                futures::executor::block_on(judged.open.notified());
+            }
+            TrackerOrder::default()
+        });
         h.restart();
         paused
     }
@@ -1725,14 +1731,6 @@ impl IndexerProtocol for Paused {
 
     fn searched_for(&self, title: &Title) -> bool {
         self.tracker.searched_for(title)
-    }
-
-    fn points(&self, kind: Kind) -> i64 {
-        if self.pauses(true) {
-            self.entered.notify_one();
-            futures::executor::block_on(self.open.notified());
-        }
-        self.tracker.points(kind)
     }
 
     fn fetch_link<'a>(

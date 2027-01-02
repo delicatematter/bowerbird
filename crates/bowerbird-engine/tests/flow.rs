@@ -1723,7 +1723,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
             &h.profiles,
             h.live_library.config(),
             &h.engine.served(),
-            &bowerbird_engine::tracker_order_of(indexers),
+            &h.plugins.tracker_order,
             &bowerbird_titles::testing::default_languages(),
             &h.engine.ask_again_of(),
             &h.engine.match_at_of(),

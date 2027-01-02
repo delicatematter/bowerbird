@@ -1454,10 +1454,6 @@ impl IndexerProtocol for AdapterIndexer {
         self.indexer.searched_for(title, &self.adapter.search)
     }
 
-    fn points(&self, kind: Kind) -> i64 {
-        self.indexer.points(kind)
-    }
-
     fn quota_resets_at(&self) -> BoxFuture<'_, Option<i64>> {
         async move {
             let quota = self.http.quota(&self.rate_limit_key).await?;

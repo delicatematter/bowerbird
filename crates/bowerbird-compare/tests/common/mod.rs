@@ -184,6 +184,7 @@ impl World {
                 titles: vec![lantern_bay()],
             }),
             indexers: Arc::new(move || indexers.clone()),
+            tracker_order: Arc::new(|_| Default::default()),
             profiles,
             download_client: Arc::new(move || Some(client.clone() as _)),
             former_client: Arc::new(|_, _| None),
@@ -300,12 +301,10 @@ impl World {
                     engine_settings.clone(),
                     bowerbird_config::Live::fixed(Default::default()),
                     bowerbird_config::Live::fixed(bowerbird_engine::MatchingSettings::default()),
-                    std::sync::Arc::new(std::collections::BTreeMap::new),
+                    std::sync::Arc::new(|_| Default::default()),
                     bowerbird_profiles::Profiles::shipped().clone(),
                 ),
-                bowerbird_engine::tracker_order_of(std::sync::Arc::new(
-                    std::collections::BTreeMap::new,
-                )),
+                std::sync::Arc::new(|_| Default::default()),
             ),
             (
                 engine_settings,

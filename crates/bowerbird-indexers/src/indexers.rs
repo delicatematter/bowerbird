@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Arc, Mutex};
 
 use crate::script::{ScriptHost, ScriptLimits};
@@ -7,7 +7,9 @@ use bowerbird_core::id::{AdapterId, ConfigItemId, IndexerId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::store::Store;
 use bowerbird_core::{Access, KindReceiver};
-use bowerbird_core::{ConfigKind, ErrorKind, FieldCause, OperationError, Percent, ValidationError};
+use bowerbird_core::{
+    ConfigKind, ErrorKind, FieldCause, Kind, OperationError, Percent, ValidationError,
+};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use url::Url;
@@ -157,6 +159,14 @@ impl Indexers {
         let adapters = || self.adapters().get(&tracker.adapter)?.hit_and_run_threshold;
         let at = tracker.hit_and_run_threshold.or_else(adapters)?;
         Some((at, self.name(id, &tracker)))
+    }
+
+    /// Each Tracker's points for Titles of `kind`, on or off, where they are not 0.
+    pub fn points(&self, kind: Kind) -> HashMap<IndexerId, i64> {
+        (self.items().iter())
+            .map(|(id, tracker)| (id.clone(), tracker.points(kind)))
+            .filter(|(_, points)| *points != 0)
+            .collect()
     }
 
     /// What pages call the Tracker: its own name, else its Adapter's, else its id.

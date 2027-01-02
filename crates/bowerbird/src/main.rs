@@ -115,9 +115,10 @@ use bowerbird_engine::{
 use bowerbird_http::HttpClient;
 use bowerbird_indexers::CrossSeedMatch;
 use bowerbird_indexers::script::ScriptHost;
-use bowerbird_profiles::Profiles;
+use bowerbird_profiles::{Profiles, TrackerOrder};
 use bowerbird_secrets::Secrets;
 use bowerbird_titles::Retention;
+use bowerbird_titles::want::TrackerOrderOf;
 
 use crate::arguments::Arguments;
 pub(crate) use crate::folders::Folders;
@@ -361,13 +362,17 @@ fn app(
         let (at, tracker) = shares_of.hit_and_run_threshold(id)?;
         Some(MustFinish { at, tracker })
     });
+    let points_of = Arc::clone(&built);
+    let tracker_order: TrackerOrderOf = Arc::new(move |title| TrackerOrder {
+        points: points_of.points(title.kind),
+    });
     let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
     let decide_of = bowerbird_engine::decide_of(
         store.clone(),
         engine_settings.clone(),
         storage_settings.clone(),
         matching.clone(),
-        Arc::clone(&indexers),
+        Arc::clone(&tracker_order),
         profiles.clone(),
     );
     bowerbird_profiles::register(
@@ -387,11 +392,7 @@ fn app(
         &http,
         &secrets,
         &store,
-        (
-            &profiles,
-            decide_of,
-            bowerbird_engine::tracker_order_of(Arc::clone(&indexers)),
-        ),
+        (&profiles, decide_of, Arc::clone(&tracker_order)),
         (
             engine_settings.clone(),
             storage_settings.clone(),
@@ -413,7 +414,7 @@ fn app(
         bus.clone(),
         plugins(
             Arc::clone(&metadata_source),
-            Arc::clone(&indexers),
+            (Arc::clone(&indexers), Arc::clone(&tracker_order)),
             profiles.clone(),
             (download_client, former_client),
             seeding_rules,
@@ -455,7 +456,7 @@ fn app(
         &profiles,
         &libraries,
         &served,
-        &bowerbird_engine::tracker_order_of(Arc::clone(&indexers)),
+        &tracker_order,
         &languages_of,
         &engine.ask_again_of(),
         &engine.match_at_of(),
@@ -859,7 +860,7 @@ struct SourceConstants {
 /// The one place plugins are chosen.
 fn plugins(
     metadata_source: Arc<dyn MetadataSource>,
-    indexers: Arc<Indexers>,
+    (indexers, tracker_order): (Arc<Indexers>, TrackerOrderOf),
     profiles: Profiles,
     (download_client, former_client): (Arc<DownloadClientNow>, Arc<FormerClient>),
     seeding_rules: Arc<SeedingRules>,
@@ -869,6 +870,7 @@ fn plugins(
     Plugins {
         metadata_source,
         indexers,
+        tracker_order,
         profiles,
         download_client,
         former_client,

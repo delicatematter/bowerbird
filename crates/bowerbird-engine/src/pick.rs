@@ -26,7 +26,8 @@ use bowerbird_profiles::{
     ChainDecision, CompiledProfile, DecideOf, Decided, Profiles, REJECT_DISC, REJECT_EXTRAS,
     TITLE_MATCH, TrackerOrder, Unmet,
 };
-use bowerbird_titles::{automation, cleanup, want};
+use bowerbird_titles::want::{self, TrackerOrderOf};
+use bowerbird_titles::{automation, cleanup};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -37,7 +38,6 @@ use crate::engine::{
     Asker, DecideInputs, Engine, Gathered, asked_terms, decide_inputs_at, judged_step,
 };
 use crate::job::{self, Job, NewStepResult, RuledOut, Stage, StepOutcome};
-use crate::plugins::Indexers;
 use crate::refusal::Refused;
 use crate::release_rank::RankedRelease;
 use crate::{EngineSettings, MatchingSettings};
@@ -1067,18 +1067,18 @@ pub fn decide_of(
     settings: Live<EngineSettings>,
     storage: Live<crate::StorageSettings>,
     matching: Live<MatchingSettings>,
-    indexers: Arc<Indexers>,
+    order_of: TrackerOrderOf,
     profiles: Profiles,
 ) -> DecideOf {
     Arc::new(move |title_id, profile_id, offered| {
         let (store, settings) = (store.clone(), settings.get());
         let allow_unchecked_files = storage.get().allow_unchecked_files;
         let names = matching.get().names();
-        let (indexers, profiles) = (Arc::clone(&indexers), profiles.clone());
+        let (order_of, profiles) = (Arc::clone(&order_of), profiles.clone());
         Box::pin(async move {
             let profile = profiles.compiled(&profile_id)?;
             let subject = store.call(move |c| stored(c, &title_id, None)).await?;
-            let order = decide::tracker_order(indexers.as_ref(), &subject.title);
+            let order = order_of(&subject.title);
             let at = DecideSettings {
                 languages: Languages::new(&settings.languages, &subject.title),
                 allow_unchecked_files,
@@ -1125,15 +1125,15 @@ fn explained(
 impl Engine {
     /// What Decide ranks `title`'s Releases by now.
     pub(crate) fn ranked_by(&self, title: &Title) -> RankedBy {
-        let indexers = self.inner.plugins.indexers.as_ref();
+        let plugins = &self.inner.plugins;
         RankedBy {
-            order: decide::tracker_order(indexers, title),
+            order: (plugins.tracker_order)(title),
             read: DecideSettings {
                 languages: self.languages(title),
                 allow_unchecked_files: self.allow_unchecked_files(),
                 names: self.name_checks(),
             },
-            used: decide::used(indexers, title),
+            used: decide::used(plugins.indexers.as_ref(), title),
         }
     }
 
@@ -1144,7 +1144,7 @@ impl Engine {
             self.inner.settings.clone(),
             self.inner.storage.clone(),
             self.inner.matching.clone(),
-            Arc::clone(&self.inner.plugins.indexers),
+            Arc::clone(&self.inner.plugins.tracker_order),
             self.inner.plugins.profiles.clone(),
         )
     }

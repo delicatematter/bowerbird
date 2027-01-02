@@ -387,14 +387,12 @@ async fn a_release_chosen_by_its_size_is_not_taken_for_the_files_its_torrent_hol
 async fn an_imported_files_release_in_archives_is_not_taken_again() {
     let another = "Glass.Orchard.2019.1080p.BluRay.x264-ELSE";
     for (offered, takes) in [(NAME, vec![]), (another, vec![vec![0]])] {
-        let tracker = Arc::new(FakeFeed {
-            has_feed: true,
-            film_points: 500,
-            ..FakeFeed::default()
-        });
+        let tracker = FakeFeed::new(true);
         (tracker.torrents.lock().unwrap()).insert(offered.into(), torrent(&[]));
         tracker.find(vec![sized(offered, HELD + HELD / 50)]);
-        let rig = rig(&tracker);
+        let mut rig = rig(&tracker);
+        rig.plugins.tracker_order = common::points(&[("tracker", 500)]);
+        rig.restart();
         let (want, part_id) = adopted_film(&rig).await;
         (rig.store)
             .call(move |c| {
