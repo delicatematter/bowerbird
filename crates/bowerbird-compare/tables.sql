@@ -89,13 +89,6 @@ CREATE TABLE IF NOT EXISTS import_found (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- Every film or show a source held at its last whole read, by its TMDB or TVDB id.
-CREATE TABLE IF NOT EXISTS import_title (
-    source TEXT NOT NULL,
-    external_id INTEGER NOT NULL,
-    PRIMARY KEY (source, external_id)
-) STRICT;
-
 -- Setup's Import from when it has read its sources until all of it is in, so a restart goes on
 -- with it; `body` is its `Kept`. No API key is in it.
 CREATE TABLE IF NOT EXISTS import_waiting (

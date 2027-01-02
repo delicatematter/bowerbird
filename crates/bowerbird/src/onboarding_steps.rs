@@ -242,11 +242,6 @@ async fn a_step_gone_on_from_stays_passed_and_does_not_end_setup() {
         };
         assert_eq!(pass().await["change"], "passed");
         assert_eq!(pass().await["change"], Value::Null);
-        // Setup had these steps once.
-        let old = "INSERT INTO onboarding_step_passed (step) VALUES ('agent'), ('tracker')";
-        (app.store.call(move |c| Ok(c.execute(old, [])?)))
-            .await
-            .unwrap();
     }
     let app = crate::app_offline(dir.path());
     app.engine.begin_onboarding().await;
@@ -258,7 +253,7 @@ async fn a_step_gone_on_from_stays_passed_and_does_not_end_setup() {
     );
 }
 
-/// An install that ended setup, or never had one, before steps were recorded: a start leaves it open.
+/// An install that ended setup, or had a Media path before it began, is not asked at a start.
 #[tokio::test]
 async fn an_install_already_set_up_never_goes_back_to_setup() {
     for ended in [true, false] {

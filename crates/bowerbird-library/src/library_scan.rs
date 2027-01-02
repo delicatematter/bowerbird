@@ -5529,7 +5529,7 @@ mod tests {
         std::mem::take(&mut *reader.opens.lock().unwrap())
     }
 
-    /// Files held before scans read HDR are opened once each. A file a Job
+    /// Held files with no recorded read of their headers are opened once each. A file a Job
     /// placed is too.
     #[tokio::test]
     async fn held_files_are_read_for_their_hdr_once_each() {
@@ -5569,7 +5569,7 @@ mod tests {
     }
 
     /// `count` episodes recorded by a first scan, then left needing their headers read,
-    /// as files held before scans recorded their reads are.
+    /// as after a read that failed.
     async fn held_needing_headers(dir: &Path, count: usize) -> (Store, PathBuf) {
         let media_path = dir.join("media");
         let episodes = (1..=25).flat_map(|s| (1..=24).map(move |e| (s, e)));

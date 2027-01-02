@@ -30,11 +30,9 @@ pub struct Release {
     /// The tracker's page for it, for a person to look at.
     pub info_url: Option<String>,
     /// Lowercase, when the tracker gives it.
-    #[serde(default)]
     pub info_hash: Option<InfoHash>,
     /// The audio language its category states, as one ending in `_hun` may. Held beside
     /// those the name states.
-    #[serde(default)]
     pub category_language: Option<Language>,
     /// The language its tracker marks only as a dub added to the original, as some mark
     /// Hungarian: a release stating that one alone holds the original too.

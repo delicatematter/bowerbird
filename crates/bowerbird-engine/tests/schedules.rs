@@ -548,39 +548,6 @@ async fn a_run_that_did_nothing_updates_its_last_run_and_logs_no_event() {
     );
 }
 
-#[tokio::test]
-async fn an_unknown_key_in_a_stored_schedule_is_ignored_and_gone_after_its_next_write() {
-    let h = harness();
-    let scan = h.schedule(ScheduleName::LibraryScan).await;
-    let id = scan.id.clone();
-    let retired = move |c: &rusqlite::Connection| -> Result<bool, rusqlite::Error> {
-        c.query_row(
-            "SELECT json_type(body, '$.retired') IS NOT NULL FROM schedule WHERE id = ?1",
-            [id.as_str()],
-            |r| r.get(0),
-        )
-    };
-    let id = scan.id.clone();
-    h.store
-        .call(move |c| {
-            c.execute(
-                "UPDATE schedule SET body = json_set(body, '$.retired', 'gone') WHERE id = ?1",
-                [id.as_str()],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    assert!(
-        h.schedule(ScheduleName::LibraryScan).await.enabled,
-        "read past it"
-    );
-
-    h.set(&scan.id, Some(false), None).await;
-    let kept = h.store.call(move |c| Ok(retired(c)?)).await.unwrap();
-    assert!(!kept, "the write left it out");
-}
-
 /// A long run answers at once, as started. While it runs, a second call is refused and a
 /// due run is not started beside it. Its end is read from `schedule_list` and its
 /// `schedule.ran`, and the next run counts from it.

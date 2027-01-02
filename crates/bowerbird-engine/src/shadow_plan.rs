@@ -69,7 +69,7 @@ pub struct HeldQuality {
     pub modifier: Option<Modifier>,
     /// Set for a cam and the like, which no profile takes.
     pub pre_release: Option<Source>,
-    /// Why its resolution is not known; none for a file no scan read since this was kept.
+    /// Why its resolution is not known; none while its headers are not read.
     pub no_resolution: Option<Unchecked>,
 }
 

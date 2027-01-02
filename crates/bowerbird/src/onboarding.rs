@@ -137,15 +137,14 @@ impl Onboarding {
     }
 }
 
-/// A step only an older or a newer build has is left out.
 fn passed(connection: &Connection) -> Result<Vec<OnboardingStep>, StoreError> {
     let mut read = connection.prepare("SELECT step FROM onboarding_step_passed")?;
     let steps = read
         .query_map([], |row| row.get::<_, String>(0))?
         .collect::<Result<Vec<_>, _>>()?;
     Ok((steps.into_iter())
-        .filter_map(|step| serde_json::from_value(Value::String(step)).ok())
-        .collect())
+        .map(|step| serde_json::from_value(Value::String(step)))
+        .collect::<Result<_, _>>()?)
 }
 
 pub struct OnboardingGet(Onboarding);

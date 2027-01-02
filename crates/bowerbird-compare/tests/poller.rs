@@ -499,10 +499,9 @@ fn cutoffs(list: &Value) -> Vec<(String, String)> {
     rows
 }
 
-/// A source with no last read is read back 30 days. Every record is kept once, and
-/// one kept without its size gains it.
+/// A source with no last read is read back 30 days, and every record is kept once.
 #[tokio::test]
-async fn a_source_with_no_last_read_is_read_back_and_a_kept_record_gains_its_size() {
+async fn a_source_with_no_last_read_is_read_back() {
     let stand_in = StandIn::default();
     let url = stand_in.serve().await;
     let world = World::new();
@@ -510,20 +509,12 @@ async fn a_source_with_no_last_read_is_read_back_and_a_kept_record_gains_its_siz
     stand_in.set(1);
     poller.round(1).await;
     stand_in.asked();
-    // Its last read cleared by hand, its records kept without a size.
+    // Its last read cleared by hand.
     world
         .store
-        .call(|c| {
-            c.execute("DELETE FROM compare_last_read", [])?;
-            c.execute(
-                "UPDATE compare_record SET body = json_remove(body, '$.bytes')",
-                [],
-            )?;
-            Ok(())
-        })
+        .call(|c| Ok(c.execute("DELETE FROM compare_last_read", [])?))
         .await
         .unwrap();
-    assert_eq!(world.kept(ImportSource::Sonarr).await[0].1.bytes, None);
 
     let started = date::now_seconds();
     poller.round(2).await;
@@ -533,8 +524,6 @@ async fn a_source_with_no_last_read_is_read_back_and_a_kept_record_gains_its_siz
         "read back 30 days"
     );
     assert_eq!(world.ids(ImportSource::Sonarr).await, [101, 102, 103]);
-    let kept = world.kept(ImportSource::Sonarr).await;
-    assert_eq!(kept[0].1.bytes, Some(1_500_000_000), "gained its size");
 
     stand_in.set(2);
     poller.round(3).await;

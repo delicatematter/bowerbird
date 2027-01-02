@@ -267,7 +267,7 @@ impl Store {
         }
     }
 
-    /// [`Store::call`] on this thread, for a rewrite at start: nothing is served yet.
+    /// [`Store::call`] on this thread, at start: nothing is served yet.
     pub fn call_at_start<T>(
         &self,
         f: impl FnOnce(&mut Connection) -> Result<T, StoreError>,

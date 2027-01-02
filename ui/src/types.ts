@@ -1609,7 +1609,7 @@ export type FileCopy = {
   /** The language it is heard in, as a comparison reads it. */
   language: Language | null;
   media_path_id: MediaPathId;
-  /** Why its resolution is not known; none for a file no scan read since this was kept. */
+  /** Why its resolution is not known; none while its headers are not read. */
   no_resolution: Unchecked | null;
   path: LibraryPath;
   resolution: Resolution | null;
@@ -1825,7 +1825,7 @@ export type HeldFile = {
 export type HeldQuality = {
   /** A remux or a full disc, by its name; else none. */
   modifier: Modifier | null;
-  /** Why its resolution is not known; none for a file no scan read since this was kept. */
+  /** Why its resolution is not known; none while its headers are not read. */
   no_resolution: Unchecked | null;
   /** Set for a cam and the like, which no profile takes. */
   pre_release: Source | null;
@@ -4649,7 +4649,7 @@ export type SiteResponse = {
   body: string;
   /** Names lowercased. A `set-cookie` reads `<set-cookie>`. */
   headers: Record<string, string>;
-  /** RFC 3339, UTC: what `ago` counts back from. `null` in one kept before Bowerbird noted it. */
+  /** RFC 3339, UTC: what `ago` counts back from. `null` in a fixture without it. */
   received_at: string | null;
   state: unknown;
   status: number;
@@ -4666,7 +4666,7 @@ export type SiteResponseInput = {
   body: string;
   /** Names lowercased. A `set-cookie` reads `<set-cookie>`. */
   headers: Record<string, string>;
-  /** RFC 3339, UTC: what `ago` counts back from. `null` in one kept before Bowerbird noted it. */
+  /** RFC 3339, UTC: what `ago` counts back from. `null` in a fixture without it. */
   received_at?: string | null;
   state?: unknown;
   status: number;
@@ -5331,7 +5331,7 @@ export type TitleFile = {
   quality: Quality;
   /** The release a file with no `release_name` was recognized as. */
   recognized?: Recognized | null;
-  /** The release a job placed it from; none for an adopted file or one placed before. */
+  /** The release a job placed it from; none for an adopted file. */
   release_name?: string | null;
   revision: Revision;
   running_seconds?: number | null;

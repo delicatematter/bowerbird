@@ -33,23 +33,15 @@ pub(crate) fn source_of(part: &ComparedPart) -> ImportSource {
     }
 }
 
-/// What an Import read of its sources' films and shows.
+/// What an Import read of its sources' files.
 #[derive(Debug, Default)]
 pub(crate) struct TheirRead {
     cutoffs: Vec<FileCutoff>,
-    titles: Vec<(ImportSource, u64)>,
 }
 
 impl TheirRead {
     pub(crate) fn add(&mut self, item: &SourceItem) {
         self.cutoffs.extend(FileCutoff::of(item));
-        let (source, id) = match item.kind {
-            Kind::Film => (ImportSource::Radarr, item.ids.tmdb_id),
-            Kind::Show => (ImportSource::Sonarr, item.ids.tvdb_id),
-        };
-        if let Some(id) = id {
-            self.titles.push((source, id));
-        }
     }
 }
 
@@ -74,17 +66,6 @@ pub(crate) fn keep(
              ON CONFLICT (source) DO UPDATE SET read_at = excluded.read_at",
             (source.as_str(), date::timestamp(read_at)),
         )?;
-        transaction.execute(
-            "DELETE FROM import_title WHERE source = ?1",
-            [source.as_str()],
-        )?;
-        for (_, id) in read.titles.iter().filter(|(of, _)| *of == source) {
-            let Ok(id) = i64::try_from(*id) else { continue };
-            transaction.execute(
-                "INSERT OR REPLACE INTO import_title (source, external_id) VALUES (?1, ?2)",
-                (source.as_str(), id),
-            )?;
-        }
     }
     {
         let mut upsert = transaction.prepare(

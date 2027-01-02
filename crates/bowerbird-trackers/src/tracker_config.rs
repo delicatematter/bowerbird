@@ -374,7 +374,6 @@ mod tests {
         assert_eq!(needs_name(&tracker(json!({}))).len(), 1);
     }
 
-    /// A Tracker saved before `match` is Strict.
     #[test]
     fn cross_seeding_is_strict_until_it_says_partial() {
         for (saved, takes) in [
@@ -387,12 +386,6 @@ mod tests {
             let read = tracker(json!({"cross_seeding": saved})).cross_seeding;
             assert_eq!(read.takes, takes);
         }
-    }
-
-    /// A Tracker saved before `proxy` reaches its site directly.
-    #[test]
-    fn a_tracker_saved_before_proxy_reads_with_none() {
-        assert_eq!(tracker(json!({})).proxy, None);
     }
 
     /// 0% would hold every download, and past 100% none.

@@ -6177,9 +6177,9 @@ fn on_disk(
     let mut lowest: HashMap<TitleId, Option<Resolution>> = HashMap::new();
     for row in rows {
         let (id, resolution) = row?;
-        // A resolution this build does not know counts as unknown.
         let resolution: Option<Resolution> = resolution
-            .and_then(|text| serde_json::from_value(serde_json::Value::String(text)).ok());
+            .map(|text| serde_json::from_value(serde_json::Value::String(text)))
+            .transpose()?;
         let low = lowest.entry(id).or_insert(resolution);
         *low = (*low).min(resolution);
     }
