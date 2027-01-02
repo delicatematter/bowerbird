@@ -53,10 +53,10 @@ The media path is chosen first, before any download, so a title that cannot be p
 
 ### The method is found by trying, for each file
 **Chose:** one order everywhere, `PlacementMethod::ORDER`: `hardlink`, `reflink` (`FICLONE`), `block_share` (`copy_file_range`), `copy`. The first that works places the file, and `fell_back` keeps why each before it did not.
-- A Move to across filesystems uses `PlacementMethod::APART`, the same without `hardlink`. On one filesystem and mount the file is renamed, so a copy is made only where a link cannot reach, and the old name is deleted once the copy is checked.
+- A Move to across filesystems uses `PlacementMethod::APART`, the same without `hardlink`. On one filesystem and mount the file is renamed, so a copy is made only where a link cannot reach, and the old name is deleted once the disk has confirmed the copy.
 - Every method but `copy` goes on to the next on any error but a full disk, since each filesystem refuses in its own way. ZFS answers a `reflink` of data not on disk yet with `EAGAIN`, so that one is tried three times, two seconds apart. A `copy` never goes on.
 - A copy, clone or block share takes the source's mode. An error from that is let pass: some mounts take the bytes and refuse the mode, and no other method would do better.
-- `serve` still writes a 64 KiB file in each media path at startup, after its path changes, and every ten minutes while it fails or is read-only. That is only to find a read-only mount, by the write that fails.
+- `serve` writes one small file in each media path at startup, after its path changes, and every ten minutes while it fails or is read-only. The write finds a read-only mount.
 
 **Over:** a filesystem saved for each media path, found by a probe or picked by hand.
 **Because:** a refused method costs one system call, and the saved filesystem was wrong as soon as the disk under the path changed, or was never saved.
@@ -66,7 +66,7 @@ The media path is chosen first, before any download, so a title that cannot be p
 **Chose:** each question goes to the filesystem, about the folder it concerns.
 - A move tries the rename and copies on `EXDEV`. Its plan shows which by renaming a name that does not exist (`renames_between`), which answers `EXDEV` or `ENOENT` and writes nothing.
 - A download needs room in each folder it is written to, by that folder's own free space.
-- Cleanup deletes only where free space reads low: at the media path and in the file's own folder, since a disk can be mounted between the two. `Placer::settle` (`syncfs`) runs before that read and after each delete, because btrfs gives the room back only at its next commit, 20 to 35 s later.
+- Cleanup deletes only where free space reads low: at the media path and in the file's own folder, since a disk can be mounted between the two. On btrfs `Placer::settle` (`syncfs`) runs before that read and after each delete, because btrfs gives the room back only at its next commit, 20 to 35 s later.
 
 **Over:** comparing device numbers, sizes and free space, and reading the ZFS pool from the mount table.
 **Because:** no such comparison is right everywhere, and Cleanup deletes files by it. Docker on a Mac gives every disk one device number, and two btrfs subvolumes of one disk have two. Two empty disks of one size read as one.
@@ -108,7 +108,7 @@ The media path is chosen first, before any download, so a title that cannot be p
 **Chose:** a job's step names a placed file `hard link`, `shared` or `copy` (`PlacedAs`). A clone is shared. A file `copy_file_range` placed is shared when both folders are on one ZFS pool, by the dataset names in `/proc/self/mountinfo`, and a copy otherwise. A file renamed out of the unpack folder is `move`.
 **Over:** naming the call, which said `block_share` for a full copy; measuring what each placement wrote; comparing device ids.
 **Because:** the call succeeds either way, and ext4 between two mounts copies every byte in the kernel. Outside ZFS, a filesystem that can share blocks does so at `FICLONE`. A counter also moves for other programs' writes. Every dataset has its own device id, so ids cannot tell two datasets of one pool from two pools.
-- Between two ZFS pools `copy_file_range` is never tried: it falls back with the two pool names, since the call would succeed as a kernel copy, slower than `copy`.
+- Between two ZFS pools `copy_file_range` places the file as a kernel copy, and it reads copy.
 - A pool with block cloning off copies, and still reads shared.
 
 **Revisit if:** another filesystem shares blocks only through `copy_file_range`.
@@ -133,11 +133,11 @@ The media path is chosen first, before any download, so a title that cannot be p
 
 **Revisit if:** a client that sets aside a download's whole size at the start keeps releases waiting.
 
-### `copy` is a read/write loop over the data, keeping holes
-**Chose:** our own loop. It reads only the ranges `SEEK_DATA` and `SEEK_HOLE` name and sets the length, so a sparse source stays sparse. Where the filesystem refuses those seeks (`EINVAL`, `ENOTSUP`), it copies every byte. It stops at the source's length when placement began, since a finished download does not grow.
-**Over:** `std::fs::copy` or `std::io::copy`.
-**Because:** on Linux both call `copy_file_range` with their own round size. That would make `copy` an unaligned try at block sharing and leave no real copy to fall back on. Copied byte for byte, a 30 GB sparse file takes 30 GB of disk.
-**Revisit if:** std offers a copy that never calls `copy_file_range`.
+### `copy` is the standard library's copy
+**Chose:** `std::io::copy`, which copies every byte.
+**Over:** our own loop that skips the holes of a sparse file.
+**Because:** a downloaded film has no holes worth keeping.
+**Revisit if:** sparse downloads are seen to fill a library.
 
 ## Films and episodes in pieces
 

@@ -327,7 +327,6 @@ Choose with the person first:
 | `still_wanted` | `keep` | Goes on looking, and asks again after the same wait. |
 | `still_wanted` | `cancel` | Stops the search for the episodes it names, and cancels the want once nothing else is asked for. A film's want is canceled. |
 | `parts_unlisted` | `keep` | The files stay, and Bowerbird does not ask about those episodes again. |
-| `videos_beside` | `keep` | The other videos stay on disk. |
 | `read_only` | `keep` | Closes the warning. The media path stays read-only, and nothing is downloaded for it. |
 
 To leave a missing file missing, do not answer. Nothing is downloaded for it until someone answers `want`. `warning_dismiss` sets the warning aside, and takes `undo`.

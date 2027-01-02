@@ -3009,6 +3009,10 @@ table:not(.rows) > tbody > tr.current .tag.edited {
   text-align: right;
 }
 
+.seasons td[colspan] {
+  text-align: left;
+}
+
 .seasons :is(td, td > div) > span + .pill,
 .seasons :is(td, td > div) > span + [role="status"]:not(:empty) {
   margin-left: var(--space-3);

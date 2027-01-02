@@ -33,7 +33,6 @@ mod own_folder;
 mod pacing;
 mod partial;
 mod pick;
-mod placing;
 mod plugins;
 mod refusal;
 mod release_rank;

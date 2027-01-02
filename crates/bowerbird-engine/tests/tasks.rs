@@ -152,8 +152,7 @@ impl Lib {
         let across = Arc::new(Across::default());
         self.rig.plugins.placer = across.clone();
         self.rig.restart();
-        self.engine.remove_placing_leftovers().await;
-        self.engine.remove_unpack_folders(None).await;
+        self.engine.remove_unpack_folders().await;
         self.engine.requeue_cut_short_tasks().await;
         across
     }
@@ -233,131 +232,6 @@ async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
     assert_eq!(lib.profile_of(&a).await, "uhd");
     assert!(lib.in_place("archive", &b) && !lib.in_place("films", &b));
     assert!(lib.in_place("films", &d) && !lib.in_place("archive", &d));
-}
-/// Three copies of 10, 10 and 5 bytes with 16 free: the second does not fit beside the first,
-/// the smaller third does. The plan and the apply answer alike. A copy still queued takes
-/// its room from every later move, however it is asked; once it has ended, only the free space
-/// counts.
-#[tokio::test]
-async fn copies_past_the_room_are_refused_in_one_list_and_beside_the_queued_ones() {
-    let lib = lib(Arc::new(Across {
-        free: Some(16),
-        ..Across::default()
-    }));
-    let (a, b, c, tiny) = (
-        lib.film("Birch Lane").await,
-        lib.film("Cedar Glen").await,
-        lib.film("Dunes").await,
-        lib.film("E").await,
-    );
-    let no_room = |step: &str, reason: &Value, needs: &str| {
-        let reason = reason.as_str().unwrap_or_default();
-        assert!(
-            reason.contains(needs) && reason.contains("16 B"),
-            "{step}: {reason}"
-        );
-    };
-    let changes = moves_to_archive(&[&a, &b, &c]);
-    let planned = lib
-        .call("task_add", json!({"changes": changes, "plan": true}))
-        .await;
-    for (step, added) in [
-        ("plan", planned["items"].as_array().unwrap().clone()),
-        ("apply", lib.add(changes).await),
-    ] {
-        assert!(added[0]["refused"].is_null(), "{step}: {added:?}");
-        no_room(step, &added[1]["refused"], "20 B");
-        let refused = added[1]["refused"].as_str().unwrap();
-        assert!(refused.starts_with("no_room"), "{step}: {refused}");
-        assert!(added[2]["refused"].is_null(), "{step}: {added:?}");
-    }
-
-    let later = lib.add(moves_to_archive(&[&b])).await;
-    no_room("beside the queued", &later[0]["refused"], "25 B");
-    for name in ["title_move", "title_update"] {
-        let mut input = json!({"title_id": b.id, "media_path_id": "archive", "plan": true});
-        let planned = lib.call(name, input.clone()).await;
-        assert_eq!(planned["refused"][0]["cause"], "no_room", "{name}");
-        no_room(name, &planned["refused"][0]["reason"], "25 B");
-        input["plan"] = json!(false);
-        if name == "title_move" {
-            input["files"] = planned["files"].clone();
-        }
-        assert!(lib.try_call(name, input).await.is_err(), "{name}");
-    }
-    assert_eq!(lib.tasks().await.len(), 2, "only the two that fit queued");
-    let fits = lib.add(moves_to_archive(&[&tiny])).await;
-    assert!(
-        fits[0]["refused"].is_null(),
-        "one that still fits: {fits:?}"
-    );
-
-    lib.engine.run_tasks().await;
-    for film in [&a, &c, &tiny] {
-        assert!(lib.in_place("archive", film), "ran: {}", film.folder);
-    }
-    assert!(
-        lib.in_place("films", &b) && !lib.in_place("archive", &b),
-        "ran: the refused one stays"
-    );
-    let ended = lib.add(moves_to_archive(&[&b])).await;
-    assert!(ended[0]["refused"].is_null(), "once they ended: {ended:?}");
-}
-
-/// Copies to two Media paths take each other no room: each has 16 bytes free, and gets 10.
-#[tokio::test]
-async fn copies_to_two_media_paths_are_not_added_up() {
-    let lib = lib(Arc::new(Across {
-        free: Some(16),
-        ..Across::default()
-    }));
-    let (a, b) = (lib.film("Birch Lane").await, lib.film("Cedar Glen").await);
-    lib.add(moves_to_archive(&[&a])).await;
-    lib.engine.run_tasks().await;
-    assert!(lib.in_place("archive", &a));
-    let added = lib
-        .add(json!([
-            {"kind": "file.move", "title_id": a.id, "media_path_id": "films"},
-            {"kind": "file.move", "title_id": b.id, "media_path_id": "archive"},
-        ]))
-        .await;
-    assert!(
-        added.iter().all(|item| item["refused"].is_null()),
-        "{added:?}"
-    );
-}
-
-/// The free space is already without what a running copy wrote: 6 of its 10 bytes are there,
-/// so 14 free hold its last 4 and another 10.
-#[tokio::test]
-async fn a_running_copy_takes_only_the_room_it_has_left() {
-    let across = Arc::new(Across {
-        free: Some(14),
-        stall: Some(1),
-        ..Across::default()
-    });
-    let lib = lib(across.clone());
-    let (a, b) = (lib.film("Birch Lane").await, lib.film("Cedar Glen").await);
-    let added = lib.add(moves_to_archive(&[&a])).await;
-    let task = added[0]["task_ids"][0].as_str().unwrap();
-    let engine = lib.engine.clone();
-    let running = tokio::spawn(async move { engine.run_tasks().await });
-    across.stalled.notified().await;
-    let added = lib.add(moves_to_archive(&[&b])).await;
-    assert!(!added[0]["refused"].is_null(), "nothing written yet");
-    let staged = format!("archive/.bowerbird-move-{task}/{}", a.folder);
-    let staged = lib.path(staged);
-    std::fs::create_dir_all(&staged).unwrap();
-    std::fs::write(staged.join(".half"), b"Birch ").unwrap();
-    let added = lib.add(moves_to_archive(&[&b])).await;
-    assert!(added[0]["refused"].is_null(), "6 bytes written: {added:?}");
-    running.abort();
-}
-
-fn moves_to_archive(films: &[&Film]) -> Value {
-    (films.iter())
-        .map(|film| json!({"kind": "file.move", "title_id": film.id, "media_path_id": "archive"}))
-        .collect()
 }
 
 /// A canceled Task never runs; the one before it does. A Task that ran cannot be canceled.
@@ -673,7 +547,7 @@ struct Stuck {
 }
 
 impl Placer for Stuck {
-    fn place(
+    fn place_file(
         &self,
         _: SourcePath,
         destination: DestinationPath,
@@ -701,7 +575,7 @@ impl Placer for Stuck {
 }
 
 /// A move whose copy moves no byte for 10 minutes quits on its own: its Task fails
-/// with its reason, the half-written copy is gone and the film is whole where it was. Another
+/// with its reason, the next scan removes the half-written copy and the film is whole where it was. Another
 /// Title's Profile change runs beside it.
 #[tokio::test(start_paused = true)]
 async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_runs() {
@@ -741,7 +615,10 @@ async fn a_move_whose_copy_moves_no_byte_for_10_minutes_fails_and_then_the_next_
             ),
         ]
     );
-    assert_eq!(lib.archive(), Vec::<String>::new(), "the half-written copy");
+    // Nothing is asked of a disk that does not answer.
+    assert!(!lib.archive().is_empty(), "the half-written copy");
+    lib.engine.scan_library().await.unwrap().unwrap();
+    assert!(lib.archive().is_empty(), "scanned");
     assert_eq!(
         read(&lib.path(format!("films/{0}/{0}.mkv", a.folder))),
         b"Amber Field"

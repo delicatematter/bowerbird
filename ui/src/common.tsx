@@ -252,7 +252,8 @@ export function useLoad<T>(
         reloadAt = Date.now();
         due.add(self);
       }
-      if (change.kind === "reload" || (touches && value !== undefined && touches(change, value))) later.soon();
+      // One before the first answer cannot be weighed, and that answer may miss it: it asks for one more read.
+      if (change.kind === "reload" || (touches && (value === undefined ? inFlight : touches(change, value)))) later.soon();
     });
     return () => {
       current = false;
@@ -791,12 +792,12 @@ export function ReleaseName({ name, className, mark }: { name: string; className
 
 /**
  * A folder path in a table cell. It wraps only after a `/`, never at a `-`, so its column never shrinks below its
- * longest folder name.
+ * longest folder name. `file`: of a file, whose name also wraps after a `.` or a `-`.
  */
-export function PathName({ path }: { path: string }) {
+export function PathName({ path, file = false }: { path: string; file?: boolean }) {
   return (
     <code className="path">
-      {path.split(/(?<=\/)/).map((piece, at) => (
+      {path.split(file ? /(?<=[/.-])/ : /(?<=\/)/).map((piece, at) => (
         <Fragment key={at}>
           {at > 0 && <wbr />}
           <span>{piece}</span>

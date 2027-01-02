@@ -13,12 +13,11 @@ use bowerbird_core::id::{
     WantId,
 };
 use bowerbird_core::plugin::{
-    Blame, CHECKING, Candidate, ClientDownload, ClientDownloadId, ClientState, Container,
-    DestinationPath, DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile,
-    DownloadFiles, DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName, FailingCause,
-    FetchedLink, IndexerProtocol, NameChecks, Picture, Placed, PlacedAs, PlacementMethod,
-    Processed, Retire, SearchQuery, SourcePath, StorageProbe, Stuck, StuckKind, Tracks, Unchecked,
-    Unread, cannot_read, past_the_cache, unchecked,
+    CHECKING, Candidate, ClientDownload, ClientDownloadId, ClientState, Container, DownloadClient,
+    DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress,
+    DownloadState, EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol,
+    NameChecks, Picture, Placed, PlacedAs, Processed, SearchQuery, SourcePath, StorageProbe, Stuck,
+    StuckKind, Unread, is_trial_name, past_the_cache,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -26,20 +25,21 @@ use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::title::clean_name;
 use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
-    ChosenWhy, DiskFault, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact,
-    FileFacts, INDEXER_STEP, Incomplete, JobStep, Kind, LanguagePoints, Languages, Library,
+    ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact, FileFacts,
+    FileFault, INDEXER_STEP, Incomplete, JobStep, Kind, LanguagePoints, Languages, Library,
     LibraryPath, LoggedEvent, MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part,
     PartNumber, PartState, Percent, Profile, Quality, RefusalCause, Release, SearchFailure,
     SearchTerms, SeedingRule, Size, Spoken, StepName, Title, TitleFlag, Want, Warning, WarningKind,
     date,
 };
 use bowerbird_library::copy_checks::CopyCheck;
-use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles, Overwrite};
-use bowerbird_library::media_file::{Header, PartOnDisk};
+use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles};
+use bowerbird_library::media_file::PartOnDisk;
 use bowerbird_library::{
-    FEATURE_LENGTH, FileMatch, LibraryConfig, LibraryScan, LibraryScanInput, MediaFile,
-    MediaPathChoice, NewMediaFile, Overruled, STANDS, TitleMediaPaths, gauges, in_flight,
-    media_file, media_path_storage, missing_from_disk, naming, onboarding,
+    Confirmed, FileAt, FileMatch, Files, LibraryConfig, LibraryScan, LibraryScanInput, MediaFile,
+    MediaPathChoice, NewMediaFile, Overruled, STANDS, Source, To, Why, gauges, in_flight,
+    is_unpack_folder_name, media_file, media_path_storage, missing_from_disk, naming, onboarding,
+    unpack_folder_name,
 };
 use bowerbird_metadata::{Matched, NoMatch};
 use bowerbird_profiles::{
@@ -77,7 +77,6 @@ use crate::matching_settings::MatchingSettings;
 use crate::own_folder;
 use crate::pacing::{self, Asks, Pacer, SearchClock};
 use crate::partial::Leaving;
-use crate::placing;
 use crate::plugins::{Plugins, SearchedFor};
 use crate::refusal::{self, NewRefusal, Refused};
 use crate::same_file::{self, ByList, FileLists, PlacedFrom};
@@ -88,9 +87,13 @@ use crate::seeding;
 use crate::stall::{self, At, StuckFor, Watch};
 use crate::storage_settings::StorageSettings;
 use crate::task::{self, OWN, Owed, OwedSearch, TaskRecord};
-use crate::task_handlers::{TITLE_LOOKUP, TITLE_REFRESH};
+use crate::task_handlers::{TITLE_LOOKUP, TITLE_REFRESH, not_deleted};
 use crate::transfer::{self, Transfer};
 use crate::verify;
+
+mod verifying;
+
+use verifying::{Verified, VerifiedVideo, Verifying, videos_of};
 
 /// The reason of a `client_unavailable` raised at start, and of a step that needed a client.
 const NO_CLIENT: &str = "no download client configured";
@@ -102,9 +105,13 @@ const PROFILE_CHANGED: &str = "profile changed";
 /// the client turning down adds.
 pub(crate) const RETRY_SECONDS: i64 = 600;
 
-/// The failed try at which a Release is refused for its link.
+/// Why a Release is refused whose video had no Profile to be checked by.
+const PROFILE_NOT_LOADED: &str = "its profile did not load, so its video was not checked";
+
+/// The failed try at which a Release is refused for its link, or for a Profile that does not
+/// load.
 const LINK_TRIES: u32 = 5;
-/// The wait after a link's first failed try, doubled at each: the fifth is 2.5 hours in.
+/// The wait after the first failed try, doubled at each: the fifth is 2.5 hours in.
 const LINK_WAIT: i64 = 600;
 
 /// How long a Tracker goes unanswered before its `tracker_unavailable` is raised. A site
@@ -174,6 +181,7 @@ pub(crate) struct Inner {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
+    pub(crate) files: Files,
     pub(crate) library_config: LibraryConfig,
     pub(crate) mode: Mode,
     scan: LibraryScan,
@@ -455,7 +463,7 @@ impl NoRoom {
     fn reason(&self) -> String {
         format!(
             "{} · no room on media path {}: needs {}, has {}",
-            DiskFault::Full,
+            FileFault::Full,
             self.media_path_id,
             bowerbird_core::words::size(self.needs),
             bowerbird_core::words::size(self.free)
@@ -767,16 +775,9 @@ enum Stopping<'a> {
     Download(&'a DownloadCancel, &'a Release),
 }
 
-/// A film's piece placed under its placing name, waiting to replace the old piece at `path`.
-struct WaitingPiece {
-    part: PartId,
-    path: LibraryPath,
-    cleared: Cleared,
-    at: PathBuf,
-}
-
 /// Why one file was not placed.
 enum Unplaced {
+    /// The Download waits, and every file of it is placed again.
     NotLoaded,
     Failed(Box<NewStepResult>),
 }
@@ -787,12 +788,21 @@ impl From<NewStepResult> for Unplaced {
     }
 }
 
+/// A Download's files as Place takes them.
+struct Unpacked {
+    /// The loose ones, then those made of the archives.
+    files: Vec<DownloadFile>,
+    unread: Vec<Unread>,
+    /// The folder those were made in.
+    into: Option<PathBuf>,
+}
+
 /// How Place ended.
 enum Placing {
     /// The Job is canceled; nothing was placed.
     Canceled,
     Done(Transition),
-    /// The Media path is not loaded: the Download waits for it.
+    /// The Media path is not loaded: the Download waits.
     NotLoaded,
     /// Nothing placed, and not the Release's fault.
     Failed(Vec<NewStepResult>),
@@ -826,6 +836,7 @@ impl Engine {
             library_config.clone(),
             plugins.container_reader.clone(),
         );
+        let files = Files::new(library_config.clone(), Arc::clone(&plugins.placer));
         Self {
             inner: Arc::new(Inner {
                 scan,
@@ -873,6 +884,7 @@ impl Engine {
                 store,
                 bus,
                 plugins,
+                files,
                 library_config,
                 mode,
                 wake: Notify::new(),
@@ -1185,9 +1197,7 @@ impl Engine {
         tokio::spawn(async move { live.read_live_progress().await });
         let engine = self.clone();
         tokio::spawn(async move {
-            engine.remove_placing_leftovers().await;
-            engine.remove_unpack_folders(None).await;
-            // After the sweep: it would remove a move's copy folder a Task had just begun.
+            engine.remove_unpack_folders().await;
             let tasks = engine.clone();
             tokio::spawn(async move { tasks.work_tasks().await });
             engine.begin_onboarding().await;
@@ -1209,9 +1219,8 @@ impl Engine {
 
     /// Probes each Media path at startup, one added or given another path at once, and a Media
     /// path that failed as soon as its folder appears, or else every ten minutes (a disk mounted
-    /// later). One not loaded is not probed until it is, since a probe writes. A missing folder
-    /// is created first when the Media path has never held a file. A
-    /// failure is logged once until it changes. A path added since `probes.library` is scanned once
+    /// later). One not loaded is not probed until it is, since a probe writes. A failure is logged
+    /// once until it changes. A path added since `probes.library` is scanned once
     /// probed. Without `probing`, it only scans.
     async fn probe_media_paths(&self, probes: &mut MediaPathProbes, probing: bool) {
         const RETRY: Duration = Duration::from_secs(600);
@@ -1253,17 +1262,13 @@ impl Engine {
                 let failed = (probes.media_paths.get(media_path_id))
                     .filter(|last| !due && last.path == media_path.path)
                     .and_then(|last| last.failed.clone());
-                let (engine, id, path) =
-                    (self.clone(), media_path_id.clone(), media_path.path.clone());
+                let (engine, path) = (self.clone(), media_path.path.clone());
                 let probe = async move {
                     let exists = folder_exists(&path).await;
                     if failed.is_some_and(|failed| {
                         failed.existed == exists && failed.at.elapsed() < RETRY
                     }) {
                         return None;
-                    }
-                    if !exists {
-                        engine.create_root_folder(&id, &path).await;
                     }
                     let found = engine.inner.plugins.placer.probe(path.clone()).await;
                     let existed = found.is_ok() || folder_exists(&path).await;
@@ -1297,11 +1302,7 @@ impl Engine {
                             error: READ_ONLY.to_owned(),
                         })
                     }
-                    Ok(found) => {
-                        tracing::info!(media_path = %media_path_id, filesystem = %found.filesystem,
-                        methods = ?found.methods, "probed a media path's storage");
-                        None
-                    }
+                    Ok(_) => None,
                     Err(error) => {
                         if before.as_ref().is_none_or(|before| before.error != *error) {
                             tracing::warn!(media_path = %media_path_id, %error, "probing a media path's storage");
@@ -1335,18 +1336,12 @@ impl Engine {
         }
     }
 
-    /// Whether a probe may write in the Media path: it is loaded, or it never held a file, so
-    /// its folder may be made.
+    /// Whether a probe may write in the Media path: it is loaded.
     async fn probe_writes(
         &self,
         library: &Library,
         media_path: &MediaPath,
     ) -> Result<bool, StoreError> {
-        let id = media_path.id.clone();
-        let new = (self.inner.store).read(move |c| media_file::media_path_is_new(c, &id));
-        if new.await? {
-            return Ok(true);
-        }
         self.look(library, media_path, STANDS).await?;
         Ok(!self.not_loaded(library).await?.contains(&media_path.id))
     }
@@ -1401,34 +1396,25 @@ impl Engine {
         true
     }
 
-    /// The disk's failure as a constant and one line, never its own text; `None` when the
+    /// The fault as a constant and one line, never its own text; `None` when the
     /// message is Bowerbird's.
-    pub(crate) async fn disk_fault_line(
+    pub(crate) async fn fault_line(
         &self,
         media_path_id: &MediaPathId,
         source: &Path,
         error: &OperationError,
     ) -> Option<String> {
-        let mut fault = error.disk_fault?;
-        if fault == DiskFault::Full {
+        let mut fault = error.file_fault?;
+        if fault == FileFault::Full {
             let bytes = file_bytes(source).await;
             self.media_path_full(media_path_id, bytes, false).await;
         }
-        if matches!(fault, DiskFault::ReadOnly | DiskFault::NoPermission)
+        if matches!(fault, FileFault::ReadOnly | FileFault::NoPermission)
             && self.turned_read_only(media_path_id).await
         {
-            fault = DiskFault::ReadOnly;
+            fault = FileFault::ReadOnly;
         }
-        let line = match fault {
-            DiskFault::Full => "no space left on",
-            DiskFault::ReadOnly => "Bowerbird cannot write to",
-            DiskFault::NoPermission => "no permission to put the file on",
-            DiskFault::Other => "the file could not be put on",
-        };
-        Some(format!(
-            "{} · {line} media path {media_path_id}",
-            fault.as_str()
-        ))
+        Some(fault.line(media_path_id))
     }
 
     /// Raises the Media path's `media_path_full`: it had no room for a file of `bytes`, or a
@@ -1649,8 +1635,8 @@ impl Engine {
         source: &Path,
         error: OperationError,
     ) -> NewStepResult {
-        let line = self.disk_fault_line(media_path_id, source, &error).await;
-        let full = error.disk_fault == Some(DiskFault::Full);
+        let line = self.fault_line(media_path_id, source, &error).await;
+        let full = error.file_fault == Some(FileFault::Full);
         let mut step = refused_by_disk(Stage::Place, JobStep::Placer, error, line);
         if full {
             let free = self.free_on(media_path_id).await;
@@ -1678,37 +1664,6 @@ impl Engine {
         let library = self.inner.library_config.library()?;
         let path = library.media_path(media_path_id)?.path.clone();
         self.free_bytes(Some(path)).await
-    }
-
-    /// Only for a Media path that never held a file: for one that did, a missing folder is a
-    /// disk not mounted, and creating it would fill the disk underneath. `create_dir`, not
-    /// `create_dir_all`: the parent must be there already.
-    async fn create_root_folder(&self, media_path_id: &MediaPathId, path: &Path) {
-        let id = media_path_id.clone();
-        let fresh = self
-            .inner
-            .store
-            .call(move |c| media_file::media_path_is_new(c, &id))
-            .await;
-        match fresh {
-            Ok(true) => {}
-            Ok(false) => return,
-            Err(error) => {
-                tracing::error!(media_path = %media_path_id, %error, "reading a media path's files");
-                return;
-            }
-        }
-        let folder = path.to_owned();
-        let created = tokio::task::spawn_blocking(move || std::fs::create_dir(folder)).await;
-        match created {
-            Ok(Ok(())) => tracing::info!(media_path = %media_path_id, path = %path.display(),
-                "created a media path's folder"),
-            // The probe that follows says what is wrong.
-            Ok(Err(_)) => {}
-            Err(error) => {
-                tracing::error!(media_path = %media_path_id, %error, "creating a media path's folder")
-            }
-        }
     }
 
     /// Scans every Media path in this call, not as Tasks, and makes a Title with no Want of what
@@ -1797,7 +1752,8 @@ impl Engine {
 
     /// Queues a `title.search` for each Title with Parts flagged [`TitleFlag::SearchAgain`] that no
     /// Download holds; [`job::apply`] takes the flag from them once every Tracker asked has
-    /// answered, so a canceled Task leaves it. A Title whose Media path is not loaded keeps it.
+    /// answered, so a canceled Task leaves it. A Title whose Media path or Profile is not loaded
+    /// keeps it.
     /// Answers how many Titles it queued.
     pub async fn search_again(&self) -> Result<usize, StoreError> {
         let flag = TitleFlag::SearchAgain;
@@ -1833,6 +1789,10 @@ impl Engine {
                         }
                     }
                     let title = want::title(&transaction, &title_id)?;
+                    if (title.profile_id.as_ref()).is_some_and(|id| profiles.compiled(id).is_err())
+                    {
+                        return Ok(false);
+                    }
                     // No file of a Locked Title nor a pick: its flag goes now.
                     let mut groups = search_now(&transaction, &profiles, &title)?;
                     for group in &mut groups {
@@ -4415,6 +4375,7 @@ impl Engine {
         let (offered, from_feed) = (basis.offered.clone(), basis.from_feed.clone());
         let followed_only = basis.followed_only;
         let claims = transition.parts.clone();
+        let files = self.inner.files.clone();
         let library_config = self.inner.library_config.clone();
         // The Profile, `choose_at`, what a Feed offered, the Parts another Job holds or
         // whether they are still wanted may have moved while this judged outside the store.
@@ -4437,7 +4398,8 @@ impl Engine {
                 {
                     return Ok(None);
                 }
-                let applied =
+                let stage = transition.stage;
+                let mut applied =
                     job::apply(&transaction, &job, transition, Some(&library_config), now)?;
                 if let Some(owed) = owed {
                     task::owe(
@@ -4448,11 +4410,18 @@ impl Engine {
                         owed.wait,
                     )?;
                 }
-                transaction.commit()?;
-                // After the commit and before the lock is let go: see library.md, "A scan
-                // decides what is gone under the store's lock".
-                for cleared in &applied.retired {
-                    delete_cleared(cleared);
+                // The Job has ended and its new file is in use, whatever stays.
+                let going = std::mem::take(&mut applied.retired);
+                let (went, mut stayed) =
+                    commit_and_delete(&files, transaction, going, LISTED_BESIDE)?;
+                let kept = applied.kept.drain(..);
+                stayed.extend(kept.map(|why| format!("{why}; {LISTED_BESIDE}")));
+                let placed = applied.placed.take();
+                match job::record_deleted(c, &job.id, stage, placed, went, &stayed) {
+                    Ok(logged) => applied.events.extend(logged),
+                    Err(error) => {
+                        tracing::error!(job_id = %job.id, %error, ?stayed, "recording what came of old files")
+                    }
                 }
                 Ok(Some(applied))
             })
@@ -4473,14 +4442,6 @@ impl Engine {
         self.started(applied.started.iter());
         self.started(applied.took_from.iter());
         self.inner.bus.nudge(Nudge::Job { job_id });
-        if title.kind == Kind::Film
-            && let Some(file) = applied.upgraded.first()
-        {
-            // The Job has already succeeded; a failed Warning must not fail it.
-            if let Err(error) = self.warn_beside(&title, file).await {
-                tracing::warn!(title_id = %title.id, %error, "raising a videos_beside warning");
-            }
-        }
         if applied.took_from.is_empty() {
             Ok(Advanced::Moved)
         } else {
@@ -4600,6 +4561,7 @@ impl Engine {
                     StepName::Profile(profile_id.clone()),
                     error,
                 ));
+                self.flag_search_again(job, unskipped(held.iter())).await;
                 return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
             }
         };
@@ -6343,6 +6305,12 @@ impl Engine {
                     client_download_id: Some(id),
                     client: client.kind(),
                     client_address: Some(client.address()),
+                    // The same count serves its Profile once the Download is complete.
+                    link_tries: (running.link_tries_of(release)).map(|tries| LinkTries {
+                        failed: 0,
+                        next_at: 0,
+                        ..tries.clone()
+                    }),
                     listed: read_at_fetch,
                     torrent_name,
                     events: vec![event],
@@ -6408,9 +6376,8 @@ impl Engine {
             tracing::warn!(%indexer_id, %error, "the tracker is unavailable; retrying");
             return None;
         }
-        let before = (running.link_tries_of(release)).map_or(0, |tries| tries.failed);
-        let failed = before.saturating_add(1);
-        if failed >= LINK_TRIES {
+        let (failed, tries) = failed_again(running.link_tries_of(release), release, now);
+        if tries.is_none() {
             let reason = format!("its link failed {failed} times: {}", error.message);
             let refused = (RefusalCause::NotAdded, reason);
             return self.refuse_link(job, title, held, release, refused).await;
@@ -6423,11 +6390,7 @@ impl Engine {
             NewStepResult::new(Stage::Fetch, JobStep::Tracker, StepOutcome::Failed, reason);
         step.release_name = Some(release.name.clone());
         Some(Transition {
-            link_tries: Some(LinkTries {
-                release_id: release.id.clone(),
-                failed,
-                next_at: now.saturating_add(LINK_WAIT << before),
-            }),
+            link_tries: tries,
             ..ended(
                 Stage::Fetch,
                 JobState::Running,
@@ -6984,6 +6947,17 @@ impl Engine {
         Some(transition)
     }
 
+    /// Flags `parts` of the Job's Title: the `search_again` Schedule searches for them. Answers
+    /// whether some lacked the flag.
+    async fn flag_search_again(&self, job: &Job, parts: Vec<PartId>) -> bool {
+        let (title_id, flag) = (job.title_id.clone(), TitleFlag::SearchAgain);
+        let flagged = (self.inner.store).call(move |c| want::set_flag(c, &title_id, flag, &parts));
+        flagged.await.unwrap_or_else(|error| {
+            tracing::warn!(job_id = %job.id, %error, "flagging a title search_again");
+            false
+        })
+    }
+
     /// Keeps a Download past the share its Tracker makes it finish from, though `better`
     /// would replace it, and flags its Title: the `search_again` Schedule searches
     /// once it is done. Said once per Download.
@@ -6995,16 +6969,8 @@ impl Engine {
         better: Option<&Release>,
         why: &str,
     ) -> Option<Transition> {
-        let (title_id, parts) = (job.title_id.clone(), unskipped(held.iter()));
-        let flag = TitleFlag::SearchAgain;
-        let flagged = (self.inner.store).call(move |c| want::set_flag(c, &title_id, flag, &parts));
-        match flagged.await {
-            Ok(true) => {}
-            Ok(false) => return None,
-            Err(error) => {
-                tracing::warn!(job_id = %job.id, %error, "flagging a title search_again");
-                return None;
-            }
+        if !(self.flag_search_again(job, unskipped(held.iter()))).await {
+            return None;
         }
         let mut step = NewStepResult::new(
             Stage::Fetch,
@@ -7806,9 +7772,9 @@ impl Engine {
             .await
     }
 
-    /// Ends the Job `canceled` and lets go of its Download (`let_go`). Safe: placing ends a
-    /// Job, so a running one has placed nothing, and Fetch refuses a Download outside
-    /// Bowerbird's category. `None` while the client is unreachable.
+    /// Ends the Job `canceled` and lets go of its Download (`let_go`). A running one
+    /// has recorded nothing it placed: placing ends a Job, unless its Media path went away. Fetch
+    /// refuses a Download outside Bowerbird's category. `None` while the client is unreachable.
     async fn cancel(
         &self,
         job: &Job,
@@ -8621,6 +8587,19 @@ impl Engine {
         stop: &AtomicBool,
     ) -> Option<Transition> {
         let job = &running.job;
+        let failed = |steps| ended(Stage::Place, JobState::Failed, PartState::Missing, steps);
+        // A pick overrules the Profile: Verify still reads the file, but no Level is asked.
+        let profile = if job.picked {
+            None
+        } else {
+            match self
+                .profile_to_check_by(running, title, &held, release)
+                .await
+            {
+                Ok(profile) => Some(profile),
+                Err(waits) => return *waits,
+            }
+        };
         let found = match self.of_this_client(running) {
             Ok(()) => self.files(Stage::Process, id).await,
             Err(lost) => Err(lost),
@@ -8649,13 +8628,6 @@ impl Engine {
             );
             return Some(self.seed_out_ended(job, release, failed, true));
         }
-        // The old file goes only because Decide judged this one an upgrade over it, or a
-        // person picked it to replace the old one.
-        let profile = title
-            .profile_id
-            .as_ref()
-            .and_then(|id| self.inner.plugins.profiles.compiled(id).ok());
-        let retire = profile.is_some() || job.picked;
         // Before retiring the old file or joining its folder: one a tidy script moved is
         // replaced where it is now, and its old folder is not made again.
         if let Err(error) = self.find_moved(&title.id, true).await {
@@ -8666,19 +8638,22 @@ impl Engine {
         } else {
             Overruled::default()
         };
-        // A pick overrules the Profile: Verify still reads the file, but no Level is asked.
+        let mut unpacked = None;
         let placing = self
             .place(
                 &job.id,
                 title,
-                (profile.as_ref().filter(|_| !job.picked), overruled),
+                (profile.as_ref(), overruled),
                 held.clone(),
                 release,
                 (&save_path, files),
                 stop,
+                &mut unpacked,
             )
             .await;
-        self.remove_unpack_folders(Some(&job.id)).await;
+        if let Some((media_path, dir)) = unpacked {
+            remove_unpack_folder(media_path, dir).await;
+        }
         let with_placed = |mut transition: Transition| {
             let placed: Vec<Part> = held
                 .iter()
@@ -8715,10 +8690,7 @@ impl Engine {
                     },
                 );
             }
-            Transition {
-                retire,
-                ..transition
-            }
+            transition
         };
         match placing {
             Placing::Canceled | Placing::NotLoaded => None,
@@ -8727,10 +8699,7 @@ impl Engine {
                 Some(self.seed_out_ended(job, release, with_placed(transition), true))
             }
             Placing::Done(transition) => Some(with_placed(transition)),
-            Placing::Failed(steps) => {
-                let failed = ended(Stage::Place, JobState::Failed, PartState::Missing, steps);
-                Some(self.seed_out_ended(job, release, failed, true))
-            }
+            Placing::Failed(steps) => Some(self.seed_out_ended(job, release, failed(steps), true)),
             Placing::Refuse(refusing) => {
                 let refusing = Refusing {
                     placed: refusing.placed.map(with_placed),
@@ -8739,6 +8708,53 @@ impl Engine {
                 self.refuse(job, title, &held, release, refusing).await
             }
         }
+    }
+
+    /// The Title's Profile, without which the video is not checked, so not placed. One that does
+    /// not load is tried again as a failing link is ([`Self::link_failed`]), then the Release is
+    /// refused.
+    async fn profile_to_check_by(
+        &self,
+        running: &JobRow,
+        title: &Title,
+        held: &[Part],
+        release: &Release,
+    ) -> Result<CompiledProfile, Box<Option<Transition>>> {
+        let now = bowerbird_core::date::now_seconds();
+        let tries = running.link_tries_of(release);
+        if tries.is_some_and(|tries| tries.next_at > now) {
+            return Err(Box::new(None));
+        }
+        let compiled =
+            (title.profile_id.as_ref()).map(|id| self.inner.plugins.profiles.compiled(id));
+        let error = match compiled {
+            Some(Ok(profile)) => return Ok(profile),
+            Some(Err(error)) => error.message,
+            None => "the title has no profile".to_owned(),
+        };
+        let (failed, tries) = failed_again(tries, release, now);
+        let mut step = NewStepResult::new(
+            Stage::Place,
+            JobStep::Profile,
+            StepOutcome::Failed,
+            format!("profile try {failed} of {LINK_TRIES} failed: {error}"),
+        );
+        step.release_name = Some(release.name.clone());
+        let Some(tries) = tries else {
+            let refused = (RefusalCause::Verify, PROFILE_NOT_LOADED.to_owned());
+            let refusing = refusing(Stage::Place, held, refused, vec![step]);
+            let refused = self.refuse(&running.job, title, held, release, refusing);
+            return Err(Box::new(refused.await));
+        };
+        Err(Box::new(Some(Transition {
+            link_tries: Some(tries),
+            ..ended(
+                Stage::Process,
+                JobState::Running,
+                PartState::Processing,
+                vec![step],
+            )
+        })))
     }
 
     /// What a pick of `release` for `title` overruled in its name. An agent's never did (4.8).
@@ -8756,6 +8772,113 @@ impl Engine {
         Overruled {
             other_title: decision.rejects(TITLE_MATCH),
             extras: decision.rejects(REJECT_EXTRAS),
+        }
+    }
+
+    /// What the Processor makes of the archives among `files`, in a folder in the Media path, so that
+    /// moving it into place is a rename. The caller removes the folder that `unpacks` then names.
+    async fn unpack(
+        &self,
+        (job_id, media_path, held): (&JobId, &MediaPath, &[Part]),
+        files: Vec<DownloadFile>,
+        unpacks: &mut Option<(PathBuf, PathBuf)>,
+        steps: &mut Vec<NewStepResult>,
+    ) -> Result<Unpacked, Box<Placing>> {
+        let processor = (self.inner.plugins.processor.as_ref())
+            .filter(|processor| files.iter().any(|file| processor.takes(file)));
+        let Some(processor) = processor else {
+            return Ok(Unpacked {
+                files,
+                unread: Vec::new(),
+                into: None,
+            });
+        };
+        let dir = media_path.path.join(unpack_folder_name(job_id));
+        *unpacks = Some((media_path.path.clone(), dir.clone()));
+        // A run a restart cut short left files there, and placing never replaces one.
+        remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
+        let (taken, loose): (Vec<DownloadFile>, Vec<DownloadFile>) =
+            files.into_iter().partition(|file| processor.takes(file));
+        let step = JobStep::Processor;
+        let limits = (self.inner.security.get()).unpack(self.allow_unchecked_files());
+        match processor.process(&taken, &dir, limits).await {
+            Ok(Processed::Done { made, unread: left }) => {
+                if let Some(empty) = unpacked_empty(&made).await {
+                    let name = empty.path.file_name().unwrap_or_default().to_string_lossy();
+                    let why = Incomplete::UnpackFailed;
+                    let reason = format!("{name}: {}", why.words());
+                    steps.push(NewStepResult::new(
+                        Stage::Process,
+                        step,
+                        StepOutcome::Rejected,
+                        reason.clone(),
+                    ));
+                    let mut refusing = refused(
+                        Stage::Process,
+                        held,
+                        (RefusalCause::Processor, reason),
+                        std::mem::take(steps),
+                    );
+                    if let Placing::Refuse(refusing) = &mut refusing {
+                        refusing.incomplete = Some((name.into_owned(), why));
+                    }
+                    return Err(Box::new(refusing));
+                }
+                if left.is_empty() {
+                    steps.push(NewStepResult::new(
+                        Stage::Process,
+                        step,
+                        StepOutcome::Ok,
+                        match made.len() {
+                            1 => "1 file".to_owned(),
+                            n => format!("{n} files"),
+                        },
+                    ));
+                }
+                Ok(Unpacked {
+                    files: loose.into_iter().chain(made).collect(),
+                    unread: left,
+                    into: Some(dir),
+                })
+            }
+            Ok(Processed::NoRoom { needs }) => {
+                // What it wrote is no longer counted as taken.
+                remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
+                steps.push(self.not_unpacked(&media_path.id, needs).await);
+                Err(Box::new(Placing::Failed(std::mem::take(steps))))
+            }
+            Ok(Processed::HoldsProgram { archive, program }) => {
+                // Only its list was read, so it is a check and no unpacking.
+                let reason = security_settings::program_reason(&program);
+                steps.push(NewStepResult::new(
+                    Stage::Process,
+                    JobStep::Verify,
+                    StepOutcome::Rejected,
+                    format!("{archive}, not unpacked: {reason}"),
+                ));
+                let refusing =
+                    refusing_program(Stage::Process, held, &program, std::mem::take(steps));
+                Err(Box::new(Placing::Refuse(refusing)))
+            }
+            Ok(Processed::Refused { reason }) => {
+                steps.push(NewStepResult::new(
+                    Stage::Process,
+                    step,
+                    StepOutcome::Rejected,
+                    reason.clone(),
+                ));
+                Err(Box::new(refused(
+                    Stage::Process,
+                    held,
+                    (RefusalCause::Processor, reason),
+                    std::mem::take(steps),
+                )))
+            }
+            Err(error) => {
+                let line = self.fault_line(&media_path.id, &dir, &error).await;
+                steps.push(refused_by_disk(Stage::Process, step, error, line));
+                Err(Box::new(Placing::Failed(std::mem::take(steps))))
+            }
         }
     }
 
@@ -8778,8 +8901,9 @@ impl Engine {
         release: &Release,
         (save_path, files): (&Path, Vec<DownloadFile>),
         stop: &AtomicBool,
+        // The Media path and the folder in it that the caller removes.
+        unpacks: &mut Option<(PathBuf, PathBuf)>,
     ) -> Placing {
-        let plugins = &self.inner.plugins;
         let mut steps = Vec::new();
         let (library, choice) = match self.choose_media_path(title).await {
             Ok(chosen) => chosen,
@@ -8814,28 +8938,23 @@ impl Engine {
             return Placing::Failed(steps);
         };
         let media_path_id = choice.media_path_id;
+        let (of, config) = (library.clone(), self.inner.library_config.clone());
+        let checked = (self.inner.store)
+            .call(move |c| Guard::new(c, of, &config))
+            .await;
         // A failed check refuses: placing where it may not is what it guards against.
-        let guard = {
-            let (library, config) = (library.clone(), self.inner.library_config.clone());
-            self.inner
-                .store
-                .call(move |c| Guard::new(c, library, &config))
-                .await
-                .map_err(|error| format!("checking media path {media_path_id}: {error}"))
-        };
-        if let Ok(guard) = &guard
-            && guard.absent(&media_path_id).is_some()
-        {
-            return self.not_placed_yet(&library, &media_path).await;
-        }
-        let guard = {
-            guard.and_then(|guard| match guard.refused(&media_path_id) {
+        let guard = match checked {
+            Ok(guard) if guard.absent(&media_path_id).is_some() => {
+                return self.not_placed_yet(&library, &media_path).await;
+            }
+            Ok(guard) => match guard.refused(&media_path_id) {
                 Some(why) => Err(why.to_owned()),
-                None => Ok(guard),
-            })
+                None => Ok(Arc::new(guard)),
+            },
+            Err(error) => Err(format!("checking media path {media_path_id}: {error}")),
         };
         let guard = match guard {
-            Ok(guard) => Arc::new(guard),
+            Ok(guard) => guard,
             Err(why) => {
                 steps.push(NewStepResult::new(
                     Stage::Place,
@@ -8846,105 +8965,18 @@ impl Engine {
                 return Placing::Failed(steps);
             }
         };
-        // In the Media path, so moving what it made into place is a rename.
-        let unpacked = plugins
-            .processor
-            .as_ref()
-            .filter(|processor| files.iter().any(|file| processor.takes(file)))
-            .map(|processor| (processor, media_path.path.join(unpack_folder_name(job_id))));
-        let mut unread = Vec::new();
-        let files = if let Some((processor, dir)) = &unpacked {
-            // A run a restart cut short left files there, and placing never replaces one.
-            remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
-            let (taken, loose): (Vec<DownloadFile>, Vec<DownloadFile>) =
-                files.into_iter().partition(|file| processor.takes(file));
-            let step = JobStep::Processor;
-            let limits = (self.inner.security.get()).unpack(self.allow_unchecked_files());
-            match processor.process(&taken, dir, limits).await {
-                Ok(Processed::Done { made, unread: left }) => {
-                    if let Some(empty) = unpacked_empty(&made).await {
-                        let name = empty.path.file_name().unwrap_or_default().to_string_lossy();
-                        let why = Incomplete::UnpackFailed;
-                        let reason = format!("{name}: {}", why.words());
-                        steps.push(NewStepResult::new(
-                            Stage::Process,
-                            step,
-                            StepOutcome::Rejected,
-                            reason.clone(),
-                        ));
-                        let mut refusing = refused(
-                            Stage::Process,
-                            &held,
-                            (RefusalCause::Processor, reason),
-                            steps,
-                        );
-                        if let Placing::Refuse(refusing) = &mut refusing {
-                            refusing.incomplete = Some((name.into_owned(), why));
-                        }
-                        return refusing;
-                    }
-                    if left.is_empty() {
-                        steps.push(NewStepResult::new(
-                            Stage::Process,
-                            step,
-                            StepOutcome::Ok,
-                            match made.len() {
-                                1 => "1 file".to_owned(),
-                                n => format!("{n} files"),
-                            },
-                        ));
-                    }
-                    unread = left;
-                    loose.into_iter().chain(made).collect()
-                }
-                Ok(Processed::NoRoom { needs }) => {
-                    // What it wrote is no longer counted as taken.
-                    remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
-                    steps.push(self.not_unpacked(&media_path_id, needs).await);
-                    return Placing::Failed(steps);
-                }
-                Ok(Processed::HoldsProgram { archive, program }) => {
-                    // Only its list was read, so it is a check and no unpacking.
-                    let reason = security_settings::program_reason(&program);
-                    steps.push(NewStepResult::new(
-                        Stage::Process,
-                        JobStep::Verify,
-                        StepOutcome::Rejected,
-                        format!("{archive}, not unpacked: {reason}"),
-                    ));
-                    let refusing = refusing_program(Stage::Process, &held, &program, steps);
-                    return Placing::Refuse(refusing);
-                }
-                Ok(Processed::Refused { reason }) => {
-                    steps.push(NewStepResult::new(
-                        Stage::Process,
-                        step,
-                        StepOutcome::Rejected,
-                        reason.clone(),
-                    ));
-                    return refused(
-                        Stage::Process,
-                        &held,
-                        (RefusalCause::Processor, reason),
-                        steps,
-                    );
-                }
-                Err(error) => {
-                    let line = self.disk_fault_line(&media_path_id, dir, &error).await;
-                    steps.push(refused_by_disk(Stage::Process, step, error, line));
-                    return Placing::Failed(steps);
-                }
-            }
-        } else {
-            files
+        let unpacking = (job_id, &media_path, &held[..]);
+        let Unpacked {
+            files,
+            unread,
+            into,
+        } = match self.unpack(unpacking, files, unpacks, &mut steps).await {
+            Ok(unpacked) => unpacked,
+            Err(ended) => return *ended,
         };
         if stop.load(Ordering::Relaxed) {
             return Placing::Canceled;
         }
-        // Only a file made in the Unpack folder moves: a Download's keeps seeding.
-        let moving: Vec<PlacementMethod> = std::iter::once(PlacementMethod::Move)
-            .chain(PlacementMethod::ORDER)
-            .collect();
         let held_ids: Vec<PartId> = held.iter().map(|part| part.id.clone()).collect();
         // A Part skipped since the grab is not placed.
         let wanted: Vec<Part> = held
@@ -9002,29 +9034,6 @@ impl Engine {
                 format!("done; unread, not needed: {}", reasons.join("; ")),
             ));
         }
-        // One video per path, with every Part it holds, in the Parts' order. A film in
-        // numbered pieces is one video of every piece.
-        type Pieces = Vec<(PathBuf, Option<(bowerbird_library::Joined, u32)>)>;
-        let mut videos: Vec<(Pieces, Vec<&Part>)> = Vec::new();
-        for part in &wanted {
-            let found: Pieces = matches
-                .iter()
-                .filter(|m| m.part_id == part.id)
-                .map(|m| (m.path.clone(), m.piece))
-                .collect();
-            let Some((path, piece)) = found.first() else {
-                continue;
-            };
-            if piece.is_some() {
-                videos.push((found, vec![part]));
-                continue;
-            }
-            let path = path.clone();
-            match videos.iter_mut().find(|(pieces, _)| pieces[0].0 == path) {
-                Some((_, parts)) => parts.push(part),
-                None => videos.push((vec![(path, None)], vec![part])),
-            }
-        }
         // The Release names quality and edition better than a file inside it; Verify
         // corrects the resolution from the container. Every video is verified before any
         // is placed, so a refused Release leaves nothing in the Library.
@@ -9055,9 +9064,7 @@ impl Engine {
                 return Placing::Failed(steps);
             }
         };
-        let matching = self.inner.matching.get();
         let languages = self.languages(title);
-        let allow_unchecked_files = self.allow_unchecked_files();
         let parsed = parser.parse_release(release);
         let release_in = languages.spoken_of(&parsed.languages, parsed.several_tracks);
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
@@ -9070,337 +9077,82 @@ impl Engine {
             let over = decide::measured_over(&named, &held_ids, &inputs.uncounted);
             decide::running_of(title.kind, running, &over)
         };
-        let mut verified = Vec::with_capacity(videos.len());
-        // Each video measured no better than a held file: its Parts, and why.
-        let mut no_better_parts: Vec<(Vec<PartId>, String)> = Vec::new();
-        let by_folder = match title.kind {
-            Kind::Film => Vec::new(),
-            Kind::Show => bowerbird_library::named_by_folder(&files),
+        let verifying = Verifying {
+            job_id,
+            reader: self.inner.plugins.container_reader.as_ref(),
+            title,
+            release,
+            profile,
+            overruled,
+            files: &files,
+            wanted: &wanted,
+            read_as: &read_as,
+            inputs: &inputs,
+            lengths: &lengths,
+            matching: &self.inner.matching,
+            languages: &languages,
+            release_in,
+            release_running,
+            order: &order,
+            allow_unchecked_files: self.allow_unchecked_files(),
         };
-        for (pieces, parts) in videos {
-            let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();
-            let names: Vec<String> = pieces
-                .iter()
-                .map(|(path, _)| {
-                    path.file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into()
-                })
-                .collect();
-            // Pieces numbered only by their folders share a file name.
-            let alike = names.iter().skip(1).any(|name| *name == names[0]);
-            let shown_names: Vec<String> = if alike {
-                pieces
-                    .iter()
-                    .zip(&names)
-                    .map(|((path, _), name)| {
-                        let folder = path.parent().and_then(Path::file_name);
-                        let folder = folder.unwrap_or_default().to_string_lossy();
-                        format!("{folder}/{name}")
-                    })
-                    .collect()
-            } else {
-                names.clone()
-            };
-            let file_name = shown_names.join(" + ");
-            let joined = pieces[0].1.map(|(joined, _)| joined);
-            let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
-            let file_running = decide::running_of(title.kind, running, &part_ids);
-            // The Library never joins an episode's pieces, and one piece is not the episode
-            // or the film.
-            let in_pieces = match (joined, title.kind) {
-                (Some(_), Kind::Show) => Some("an episode in numbered pieces"),
-                (Some(_), Kind::Film) => None,
-                (None, _) if !matching.refuse_one_disc_of_a_set => None,
-                (None, kind) => match bowerbird_library::lone_piece(kind, &pieces[0].0) {
-                    // A disc-marked video that runs the whole listed length is no disc of it.
-                    // An assumed length or an unread one cannot show that.
-                    Some(why) if !file_running.assumed => {
-                        let read = plugins.container_reader.read(&pieces[0].0).await;
-                        let runs = read.ok().flatten().and_then(|container| container.duration);
-                        let listed = Duration::from_secs(file_running.length.seconds());
-                        let whole =
-                            runs.is_some_and(|runs| bowerbird_library::runs_whole(runs, listed));
-                        (!whole).then_some(why)
-                    }
-                    why => why,
-                },
-            }
-            .map(|why| (RefusalCause::NoVideo, why.to_owned()));
-            let named = in_pieces.or_else(|| {
-                let judged = (pieces.iter().zip(&names))
-                    .filter(|((path, _), _)| !by_folder.contains(&path.as_path()));
-                judged.map(|(_, name)| name).find_map(|name| {
-                    let release = &release.name;
-                    bowerbird_library::names_another(
-                        title, &parts, release, name, &read_as, overruled,
-                    )
-                    .map(|another| (RefusalCause::WrongVideo, another))
-                })
-            });
-            let shown: Vec<String> = pieces
-                .iter()
-                .map(|(path, _)| path.display().to_string())
-                .collect();
-            let mut matched = NewStepResult::new(
-                Stage::Place,
-                JobStep::Matcher,
-                StepOutcome::Ok,
-                shown.join(" + "),
-            );
-            if wanted.len() > 1 {
-                matched.reason = format!("{}: {}", labels.join(", "), matched.reason);
-            }
-            if let Some((cause, why)) = named {
-                matched.outcome = StepOutcome::Rejected;
-                matched.reason = format!("{}: {why}", matched.reason);
-                steps.push(matched);
-                let refusal = (cause, format!("{file_name}: {why}"));
-                return refused(Stage::Place, &wanted, refusal, steps);
-            }
-            steps.push(matched);
-            let mut parsed = parser.parse_release(release);
-            let judged_bytes = decide::share(release.bytes, release_running, file_running);
-            let own_bytes = pieces
-                .iter()
-                .map(|(path, _)| files.iter().find(|file| file.path == *path))
-                .map(|file| file.map(|file| file.bytes))
-                .sum::<Option<u64>>();
-            // Per Part, as Decide judged it.
-            let parts_in_file = parts.len().max(1) as u64;
-            let sized = |bytes: Option<u64>| {
-                let claimed = parsed
-                    .quality
-                    .with_size(bytes.map(|bytes| bytes / parts_in_file));
-                let measured = Measured {
-                    bytes,
-                    running: file_running,
-                    hdr_unread: false,
-                };
-                (claimed, measured)
-            };
-            // Decide's share, not the file's own bytes: a sample left out of a narrow size range
-            // would drop the file below the Level that took it. Verify measures it
-            // over the container's running time.
-            let (claimed, measured) = sized(judged_bytes.or(own_bytes));
-            let mut claim = (claimed, measured);
-            let mut unchecked_why = None;
-            // The first piece that cannot be read is the one a refusal names.
-            let mut read = Vec::with_capacity(pieces.len());
-            let mut unread = None;
-            for (index, (path, _)) in pieces.iter().enumerate() {
-                match plugins.container_reader.read(path).await {
-                    Ok(Some(container)) => read.push(container),
-                    Ok(None) => unread = Some((index, None)),
-                    Err(error) => unread = Some((index, Some(error))),
-                }
-                if unread.is_some() {
-                    break;
-                }
-            }
-            let headers: Vec<(Header, Option<Tracks>)> = (read.iter())
-                .map(|container| (Header::from(container), Some(container.tracks.clone())))
-                .collect();
-            let mut shown_name = file_name.clone();
-            // A video placed on its size alone has no tracks or length to judge.
-            let all_read = unread.is_none();
-            let checked = match unread {
-                None => {
-                    let piece_lengths: Vec<Option<Duration>> =
-                        read.iter().map(|c| c.duration).collect();
-                    let whole = Container {
-                        duration: piece_lengths
-                            .iter()
-                            .try_fold(Duration::ZERO, |sum, length| Some(sum + (*length)?)),
-                        ..read[0].clone()
-                    };
-                    if joined
-                        .is_some_and(|joined| !bowerbird_library::certain(joined, &piece_lengths))
-                    {
-                        let reason = "numbered pieces, not certainly one film".to_owned();
-                        Err((RefusalCause::Verify, reason, None))
-                    } else {
-                        let short = matching.refuse_film_under_half_length;
-                        verify::verify(title.kind, &whole, claimed, measured, profile, short)
-                            .map(|v| {
-                                parsed.quality = v.quality;
-                                (v.reason, v.quality, v.measured)
-                            })
-                            .map_err(|refused| (refused.cause, refused.reason, refused.incomplete))
-                    }
-                }
-                Some((index, None)) => {
-                    let path = &pieces[index].0;
-                    shown_name.clone_from(&shown_names[index]);
-                    let why = unchecked(path).unwrap_or(Unchecked::Container);
-                    unchecked_why = Some(why);
-                    // A piece unread cannot show its set is one film.
-                    if allow_unchecked_files && joined.is_none() {
-                        // The file's own size: the Release's share would re-pass Decide's check.
-                        let (claimed, measured) = sized(own_bytes);
-                        // Sized alike, so a left-out sample is never "below the claim".
-                        claim = (claimed, measured);
-                        verify::size_only(why, claimed, measured, profile)
-                            .map(|reason| (reason, claimed, measured))
-                            .map_err(|reason| (RefusalCause::BelowClaim, reason, None))
-                    } else {
-                        let reason = verify::unchecked_reason(why).to_owned();
-                        Err((RefusalCause::Unchecked, reason, None))
-                    }
-                }
-                Some((_, Some(error))) if Blame::of_unchecked(error.why) == Blame::Person => {
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Verify,
-                        StepOutcome::Failed,
-                        cannot_read(&error),
-                    ));
-                    return Placing::Failed(steps);
-                }
-                Some((index, Some(error))) => {
-                    let path = &pieces[index].0;
-                    shown_name.clone_from(&shown_names[index]);
-                    // On disk: the client lists the size the file should have.
-                    let size = tokio::fs::metadata(path)
-                        .await
-                        .map_or(0, |metadata| metadata.len());
-                    Err((
-                        RefusalCause::Verify,
-                        format!("{}: {error}", verify::unchecked_reason(error.why)),
-                        Incomplete::of_unchecked(error.why, size, error.declared_bytes),
-                    ))
-                }
-            };
-            let mut no_better = false;
-            let checked = checked.and_then(|(reason, quality, measured)| {
-                // A pick comes with no Profile: it is taken in any language (4.8).
-                if let Some(why) = profile.and_then(|_| wrong_language(&languages, &read)) {
-                    return Err((RefusalCause::WrongLanguage, why, None));
-                }
-                let short = profile.and_then(|profile| {
-                    falls_short(
-                        profile,
-                        &inputs,
-                        &part_ids,
-                        claim,
-                        (&languages, release_in, &release.indexer_id, &order),
-                        (&quality, measured),
-                        title.kind,
-                    )
-                });
-                match short {
-                    Some(Short::BelowClaim(why)) => Err((RefusalCause::BelowClaim, why, None)),
-                    Some(Short::NoBetter(why)) => {
-                        no_better = true;
-                        Err((RefusalCause::NotBetter, why, None))
-                    }
-                    None => {
-                        let (held, listed) = lengths.of(&part_ids);
-                        // As the language, a pick is placed anyway (4.8).
-                        let judged = profile.filter(|_| all_read);
-                        match judged.and_then(|_| matching_refusal(&matching, &read, held, listed))
-                        {
-                            Some((cause, why)) => Err((cause, why, None)),
-                            None => Ok(reason),
-                        }
-                    }
-                }
-            });
-            tracing::debug!(
-                %job_id,
-                file = %file_name,
-                judged_bytes,
-                own_bytes,
-                running = ?file_running,
-                unchecked = ?unchecked_why,
-                refused = checked.as_ref().err().map(|(cause, ..)| cause.as_str()),
-                "verified a video"
-            );
-            match checked {
-                Ok(reason) => {
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Verify,
-                        StepOutcome::Ok,
-                        format!("{file_name}: {reason}"),
-                    ));
-                }
-                // A pack's other videos still place: only this one's Parts keep their files.
-                Err((_, reason, _)) if no_better => {
-                    let mut reason = format!("{shown_name}: {reason}");
-                    if wanted.len() > 1 {
-                        reason = format!("{}: {reason}", labels.join(", "));
-                    }
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Verify,
-                        StepOutcome::Rejected,
-                        reason.clone(),
-                    ));
-                    no_better_parts.push((part_ids, reason));
-                    continue;
-                }
-                Err((cause, reason, incomplete)) => {
-                    let reason = format!("{shown_name}: {reason}");
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Verify,
-                        StepOutcome::Rejected,
-                        reason.clone(),
-                    ));
-                    let compared =
-                        file_compared(cause, &read, own_bytes, || lengths.facts(&part_ids));
-                    let mut refusing = refused(Stage::Place, &wanted, (cause, reason), steps);
-                    if let Placing::Refuse(refusing) = &mut refusing {
-                        refusing.incomplete = incomplete.map(|why| (shown_name, why));
-                        refusing.compared = compared.map(Box::new);
-                    }
-                    return refusing;
-                }
-            }
-            for (index, (path, piece)) in pieces.into_iter().enumerate() {
-                verified.push((
-                    path,
-                    parts.clone(),
-                    parsed.clone(),
-                    unchecked_why,
-                    headers.get(index).cloned().unwrap_or_default(),
-                    judged_bytes,
-                    piece,
-                ));
-            }
-        }
+        let videos = videos_of(&wanted, &matches);
+        let Verified {
+            videos: verified,
+            no_better: no_better_parts,
+        } = match verifying.videos(videos, &mut steps).await {
+            Ok(verified) => verified,
+            Err(ended) => return *ended,
+        };
         if verified.is_empty()
             && let Some((_, reason)) = no_better_parts.first()
         {
             let refusal = (RefusalCause::NotBetter, reason.clone());
             return refused(Stage::Place, &wanted, refusal, steps);
         }
+        let existing = {
+            let parts: Vec<Part> = (verified.iter())
+                .map(|video| video.parts[0].clone())
+                .collect();
+            let (id, guard) = (media_path_id.clone(), guard.clone());
+            (self.inner.store)
+                .call(move |c| {
+                    let folder =
+                        |part| media_file::existing_folder(c, part, &id, |file| guard.there(file));
+                    parts.iter().map(folder).collect::<Result<Vec<_>, _>>()
+                })
+                .await
+        };
+        let existing = match existing {
+            Ok(existing) => existing,
+            Err(error) => {
+                steps.push(NewStepResult::new(
+                    Stage::Place,
+                    JobStep::Library,
+                    StepOutcome::Failed,
+                    format!("reading where its files are: {error}"),
+                ));
+                return Placing::Failed(steps);
+            }
+        };
         // The last point that places nothing: once placing starts, it ends and is recorded.
         if stop.load(Ordering::Relaxed) {
             return Placing::Canceled;
         }
-        let mut media_files = Vec::new();
-        let mut waiting_pieces: Vec<WaitingPiece> = Vec::new();
-        let mut went = false;
+        let mut media_files: Vec<NewMediaFile> = Vec::new();
+        let mut not_loaded = false;
         let naming = self.inner.library_config.naming();
-        for (path, parts, parsed, unchecked_why, (header, tracks), judged_bytes, piece) in verified
-        {
-            let existing = {
-                let (part, id) = (parts[0].clone(), media_path_id.clone());
-                let guard = guard.clone();
-                self.inner
-                    .store
-                    .call(move |c| {
-                        media_file::existing_folder(c, &part, &id, |file| guard.there(file))
-                    })
-                    .await
-                    .unwrap_or_else(|error| {
-                        tracing::warn!(%error, "reading where a title's files are");
-                        None
-                    })
-            };
+        for (video, existing) in verified.into_iter().zip(existing) {
+            let VerifiedVideo {
+                path,
+                parts,
+                parsed,
+                unchecked: unchecked_why,
+                header,
+                tracks,
+                judged_bytes,
+                piece,
+            } = video;
             // Moved away and not found again, the scan refused: placed as for a Part
             // with no file, rather than in a folder made again.
             let existing = match existing {
@@ -9434,149 +9186,31 @@ impl Engine {
                     continue;
                 }
             };
-            let holding = (job_id.clone(), media_path_id.clone(), placed_path.clone());
-            let recorded = self
-                .inner
-                .store
-                .call(move |c| {
-                    let (job, id, at) = (holding.0.as_str(), &holding.1, &holding.2);
-                    let resumed = in_flight::named_by(c, job, id, at)?;
-                    in_flight::record(c, job, id, at)?;
-                    Ok(resumed)
-                })
-                .await;
-            let resumed = match recorded {
-                Ok(resumed) => resumed,
-                Err(error) => {
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Placer,
-                        StepOutcome::Failed,
-                        format!("recording {placed_path} before placing it: {error}"),
-                    ));
-                    continue;
-                }
+            let at = FileAt {
+                media_path_id: media_path_id.clone(),
+                path: placed_path.clone(),
             };
-            let retiring = match self
-                .overwrite(
-                    &guard,
-                    (&media_path_id, &placed_path),
-                    title,
-                    (&parts, &judged),
-                    &path,
-                )
-                .await
-            {
-                Overwrite::Free => None,
-                Overwrite::Retire(cleared) => Some(cleared),
-                Overwrite::AlreadyPlaced { bytes } => {
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Placer,
-                        StepOutcome::Ok,
-                        // A take of the Release a held file came from finds it too.
-                        if resumed {
-                            format!("{placed_path} in {media_path_id}, placed before a restart")
-                        } else {
-                            format!("{placed_path} in {media_path_id}, already in place")
-                        },
-                    ));
-                    media_files.extend(parts.iter().map(|part| NewMediaFile {
-                        part_id: part.id.clone(),
-                        media_path_id: media_path_id.clone(),
-                        path: placed_path.clone(),
-                        bytes,
-                        quality: parsed.quality,
-                        resolution: header.resolution(unchecked_why),
-                        revision: parsed.revision,
-                        unchecked: unchecked_why,
-                        judged_bytes,
-                        header,
-                        tracks: tracks.clone(),
-                        piece: piece.map(|(_, number)| number),
-                    }));
-                    continue;
-                }
-                Overwrite::Refused(reason) => {
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Guard,
-                        StepOutcome::Failed,
-                        reason,
-                    ));
-                    continue;
-                }
-            };
-            let mut destination = DestinationPath::new(media_path.path.join(placed_path.as_str()));
-            // A piece under an old piece's name waits beside it, named as a placing file,
-            // until every piece is placed: then the old pieces are replaced together.
-            let mut retiring = retiring;
-            let mut waiting = None;
-            if piece.is_some()
-                && let Some(at) = destination.placing_path(job_id)
-                && let Some(cleared) = retiring.take()
-            {
-                let (job, recording) = (job_id.clone(), at.clone());
-                let recorded = self
-                    .inner
-                    .store
-                    .call(move |c| placing::record(c, &job, &recording))
-                    .await;
-                if let Err(error) = recorded {
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Placer,
-                        StepOutcome::Failed,
-                        format!("recording {placed_path} before placing it: {error}"),
-                    ));
-                    continue;
-                }
-                destination = DestinationPath::new(at.clone());
-                waiting = Some(WaitingPiece {
-                    part: parts[0].id.clone(),
-                    path: placed_path.clone(),
-                    cleared,
-                    at,
-                });
-            }
-            let made = (unpacked.as_ref())
-                .map(|(_, dir)| dir)
-                .filter(|dir| path.starts_with(dir));
+            let made = into.as_ref().filter(|dir| path.starts_with(dir));
             let source = match made {
-                Some(dir) => SourcePath::in_folder(dir, &path),
-                None => SourcePath::in_download(save_path, &path),
+                Some(dir) => Source::Made(SourcePath::in_folder(dir, &path)),
+                None => Source::Download(SourcePath::in_download(save_path, &path)),
             };
-            let placed = match self
-                .place_at(
-                    job_id,
-                    source,
-                    destination,
-                    (&guard, &media_path_id, &placed_path),
-                    retiring,
-                    if made.is_some() {
-                        &moving
-                    } else {
-                        &PlacementMethod::ORDER
-                    },
-                )
-                .await
-            {
+            let may_place = self.may_place(job_id, &library, at, title, &parts, &judged);
+            let placed = match may_place.await {
+                Ok(to) => self.place_at(job_id, source, to).await,
+                Err(unplaced) => Err(unplaced),
+            };
+            let placed = match placed {
                 Ok(placed) => placed,
-                Err(unplaced) => {
-                    if let Some(piece) = waiting {
-                        self.forget_placing(piece.at).await;
-                    }
-                    match unplaced {
-                        Unplaced::NotLoaded => {
-                            went = true;
-                            break;
-                        }
-                        Unplaced::Failed(step) => steps.push(*step),
-                    }
+                Err(Unplaced::NotLoaded) => {
+                    not_loaded = true;
+                    break;
+                }
+                Err(Unplaced::Failed(step)) => {
+                    steps.push(*step);
                     continue;
                 }
             };
-            waiting_pieces.extend(waiting);
             steps.push(NewStepResult::new(
                 Stage::Place,
                 JobStep::Placer,
@@ -9600,52 +9234,12 @@ impl Engine {
                 });
             }
         }
-        if went || (!waiting_pieces.is_empty() && !still_loaded(&guard, &media_path_id).await) {
-            // What this run placed is found in place by the next one; the waiting pieces are
-            // removed, and placed again.
-            let mut unplaced = held_ids.clone();
-            self.replace_pieces(job_id, waiting_pieces, &mut unplaced)
-                .await;
+        if not_loaded {
+            // What this run placed is placed again by the next one.
             return self.not_placed_yet(&library, &media_path).await;
         }
-        // Recorded, half a film would retire the whole one it replaces. Its pieces placed
-        // under new names stay on disk, named in a step.
-        let mut halved: Vec<PartId> = wanted
-            .iter()
-            .map(|part| part.id.clone())
-            .filter(|id| {
-                let placed = media_files.iter().filter(|f| f.part_id == *id).count();
-                placed > 0 && placed < matches.iter().filter(|m| m.part_id == *id).count()
-            })
-            .collect();
-        let waiting_paths: Vec<LibraryPath> = waiting_pieces
-            .iter()
-            .map(|piece| piece.path.clone())
-            .collect();
-        steps.extend(
-            self.replace_pieces(job_id, waiting_pieces, &mut halved)
-                .await,
-        );
-        let left: Vec<String> = media_files
-            .iter()
-            .filter(|file| halved.contains(&file.part_id) && !waiting_paths.contains(&file.path))
-            .map(|file| file.path.to_string())
-            .collect();
-        if !left.is_empty() {
-            steps.push(NewStepResult::new(
-                Stage::Place,
-                JobStep::Placer,
-                StepOutcome::Failed,
-                format!(
-                    "{}: placed without its other pieces, not recorded",
-                    left.join(", ")
-                ),
-            ));
-        }
-        if !halved.is_empty() {
-            media_files.retain(|file| !halved.contains(&file.part_id));
-        }
-        let unconfirmed = unconfirmed(&media_path.path, &media_files).await;
+        steps.extend(leave_out_halves(&wanted, &matches, &mut media_files));
+        let confirmed = self.confirm_placed(&media_files, &judged).await;
         let no_better_ids: Vec<PartId> = (no_better_parts.iter())
             .flat_map(|(ids, _)| ids.iter().cloned())
             .collect();
@@ -9658,7 +9252,7 @@ impl Engine {
             Placing::Done(Transition {
                 media_files,
                 placed_in: Some(media_path.path),
-                unconfirmed,
+                confirmed,
                 judged,
                 ..ended(
                     Stage::Place,
@@ -9724,7 +9318,7 @@ impl Engine {
                 let placed = Transition {
                     media_files,
                     placed_in: Some(media_path.path),
-                    unconfirmed,
+                    confirmed,
                     judged,
                     ..ended(Stage::Place, JobState::Failed, PartState::Missing, steps)
                 };
@@ -9787,10 +9381,7 @@ impl Engine {
             .await
         {
             Ok(placed) => placed,
-            Err(error) => {
-                tracing::warn!(%error, title_id = %title.id, "reading where a title's files are");
-                TitleMediaPaths::default()
-            }
+            Err(error) => return Err(format!("reading where its files are: {error}")),
         };
         let library = self
             .inner
@@ -9834,7 +9425,8 @@ impl Engine {
         let library_config = self.inner.library_config.clone();
         let unplaceable_of = self.unplaceable_of();
         let hit_and_runs = self.hit_and_runs();
-        let (title, hit_and_run, files, cleared, kept, logged, removed) = self
+        let disk = self.inner.files.clone();
+        let (title, hit_and_run, files, went, kept, logged, removed) = self
             .inner
             .store
             .call(move |c| {
@@ -9865,10 +9457,7 @@ impl Engine {
                 }
                 let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
                 let ClearedFiles {
-                    cleared,
-                    deleted,
-                    kept,
-                    ..
+                    cleared, mut kept, ..
                 } = if delete {
                     match clear_files(&transaction, &library_config, &files, &going)? {
                         Ok(cleared) => cleared,
@@ -9886,7 +9475,7 @@ impl Engine {
                         title,
                         stopped,
                         files,
-                        cleared,
+                        cleared.len(),
                         kept,
                         Vec::new(),
                         removes,
@@ -9907,28 +9496,24 @@ impl Engine {
                     }
                 }
                 let title = want::title(&transaction, &title_id)?;
+                let going = cleared.into_iter().map(|file| (file.cleared, file.path));
+                let (went, stayed) = delete_not_wanted(&disk, transaction, going, LISTED_REMOVED)?;
+                kept.extend(stayed);
                 let event = Event::TitleRemoved {
                     by,
                     title: title.clone(),
                     files_deleted: delete,
-                    files: deleted,
+                    files: went.clone(),
                     kept: kept.clone(),
                 };
-                logged.push(bowerbird_core::store::event_log::append(
-                    &transaction,
-                    &event,
-                )?);
-                transaction.commit()?;
-                for file in &cleared {
-                    delete_cleared(file);
-                }
-                Ok(Ok((title, stopped, files, cleared, kept, logged, true)))
+                logged.push(bowerbird_core::store::event_log::append(c, &event)?);
+                Ok(Ok((title, stopped, files, went.len(), kept, logged, true)))
             })
             .await??;
         for event in logged {
             self.inner.bus.publish(event);
         }
-        let change = removed.then(|| match cleared.len() {
+        let change = removed.then(|| match went {
             0 => "removed".to_owned(),
             1 => "removed · 1 file deleted".to_owned(),
             n => format!("removed · {n} files deleted"),
@@ -9948,11 +9533,12 @@ impl Engine {
     /// `file.keep`, with [`bowerbird_library::doctor::keep`]'s rules. Dropped files are
     /// deleted while `storage.delete_files_of_removed_titles` is on, so it is refused in Shadow then, as
     /// a removal is. A plan checks and changes nothing. An apply refuses without its plan's
-    /// `deletes_files`, and when deleting has changed since. Returns the kept file's Title.
+    /// `deletes_files`, and when deleting has changed since. Returns the kept file's Title,
+    /// and why each dropped file that stays on disk does.
     pub async fn keep_file(
         &self,
-        kept: bowerbird_library::doctor::FileAt,
-        dropped: Vec<bowerbird_library::doctor::FileAt>,
+        kept: FileAt,
+        dropped: Vec<FileAt>,
         commit: want::Commit,
         by: String,
         shown_deletes: Option<bool>,
@@ -9972,6 +9558,7 @@ impl Engine {
         let reader = Arc::clone(&self.inner.plugins.container_reader);
         let read = bowerbird_library::doctor::read_kept(reader.as_ref(), &library_config, &kept);
         let read = read.await;
+        let files = self.inner.files.clone();
         let (title_id, logged) = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
@@ -10001,27 +9588,6 @@ impl Engine {
                     return Ok(Ok((title_id, Vec::new())));
                 }
                 let mut logged = done.logged;
-                let event = Event::TitleDeduplicated {
-                    by: by.clone(),
-                    title: want::title(&transaction, &title_id)?,
-                    media_path_id: kept_at.media_path_id,
-                    path: kept_at.path.as_str().to_owned(),
-                    dropped: dropped
-                        .iter()
-                        .map(|at| at.path.as_str().to_owned())
-                        .collect(),
-                    files_deleted: delete,
-                    files: (dropped.iter().filter(|_| delete))
-                        .filter_map(|at| {
-                            let media_path = library.media_path(&at.media_path_id)?;
-                            Some(media_path.path.join(at.path.as_str()))
-                        })
-                        .collect(),
-                };
-                logged.push(bowerbird_core::store::event_log::append(
-                    &transaction,
-                    &event,
-                )?);
                 for removed in &done.removed {
                     let event = Event::TitleRemoved {
                         by: by.clone(),
@@ -10035,9 +9601,45 @@ impl Engine {
                         &event,
                     )?);
                 }
+                let title = want::title(&transaction, &title_id)?;
+                let going = done.cleared.into_iter().map(|file| {
+                    let at = file.at().clone();
+                    (file, Why::Kept(kept_at.clone()), at)
+                });
+                let mut went = Vec::new();
+                for (receipt, at) in guard::receipts_before_commit(&transaction, going.collect())? {
+                    match files.delete(receipt) {
+                        Ok(true) => went.push(at),
+                        Ok(false) => {}
+                        // Undone, both files stay listed, to try again or delete one by hand.
+                        Err(error) => return Ok(Err(not_deleted(&[error.message]))),
+                    }
+                }
+                let path_of = |at: &FileAt| {
+                    let media_path = library.media_path(&at.media_path_id)?;
+                    Some(media_path.path.join(at.path.as_str()))
+                };
+                let event = Event::TitleDeduplicated {
+                    by,
+                    title,
+                    media_path_id: kept_at.media_path_id,
+                    path: kept_at.path.as_str().to_owned(),
+                    dropped: (dropped.iter())
+                        .map(|at| at.path.as_str().to_owned())
+                        .collect(),
+                    files_deleted: delete,
+                    files: went.iter().filter_map(path_of).collect(),
+                };
+                logged.push(bowerbird_core::store::event_log::append(
+                    &transaction,
+                    &event,
+                )?);
                 transaction.commit()?;
-                for file in &done.cleared {
-                    delete_cleared(file);
+                for at in &went {
+                    let folder = library.media_path(&at.media_path_id).map(|path| &path.path);
+                    if let Some((root, file)) = folder.zip(path_of(at)) {
+                        confined::remove_empty_dirs(root, file.parent().unwrap_or(&file));
+                    }
                 }
                 Ok(Ok((title_id, logged)))
             })
@@ -10135,112 +9737,32 @@ impl Engine {
         absolute
     }
 
-    /// Drops the record of a placing file once it is gone; one the Placer could not
-    /// remove stays recorded for [`Self::remove_placing_leftovers`].
-    async fn forget_placing(&self, temp: PathBuf) {
-        let gone = tokio::task::spawn_blocking({
-            let temp = temp.clone();
-            move || {
-                std::fs::symlink_metadata(&temp)
-                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-            }
-        })
-        .await
-        .unwrap_or(false);
-        if gone
-            && let Err(error) = self
-                .inner
-                .store
-                .call(move |c| placing::forget(c, &temp))
-                .await
-        {
-            tracing::warn!(%error, "forgetting a placement's placing file");
-        }
-    }
-
-    /// Removes the placing files placements recorded and a crash left in the Library.
-    /// Only at startup, before the worker places anything: none is in use.
-    pub async fn remove_placing_leftovers(&self) {
-        let recorded = match self.inner.store.call(|c| placing::all(c)).await {
-            Ok(recorded) => recorded,
-            Err(error) => {
-                tracing::error!(%error, "reading placements' placing files");
-                return;
-            }
-        };
-        if !recorded.is_empty() {
-            tracing::debug!(
-                files = recorded.len(),
-                "removing placing files a crash left"
-            );
-        }
-        let library = self.inner.library_config.library();
-        for (job_id, temp) in recorded {
-            let media_path = (library.iter())
-                .flat_map(|library| &library.media_paths)
-                .map(|media_path| media_path.path.as_path())
-                .find(|path| temp.starts_with(path));
-            let on = media_path.or(temp.parent()).unwrap_or(&temp);
-            // Asked first, not given up on: the same Job may be writing that file by the time the
-            // disk answers.
-            if self.folder_answers(on).await.is_none() {
-                continue;
-            }
-            let removing = temp.clone();
-            let removed = tokio::task::spawn_blocking(move || placing::remove(&job_id, &removing))
-                .await
-                .unwrap_or_else(|error| Err(std::io::Error::other(error)));
-            match removed {
-                Ok(()) => {
-                    let forgetting = temp.clone();
-                    if let Err(error) = self
-                        .inner
-                        .store
-                        .call(move |c| placing::forget(c, &forgetting))
-                        .await
-                    {
-                        tracing::warn!(%error, "forgetting a placement's placing file");
-                    }
-                }
-                Err(error) => {
-                    tracing::warn!(%error, path = %temp.display(), "removing a placement's placing file a crash left");
-                }
-            }
-        }
-    }
-
-    /// Removes `job`'s Unpack folder from every Media path, or with `None`, every one there and
-    /// every Move to copy's folder: only at startup, before the worker places anything, when
-    /// any is a crash's leftover.
-    pub async fn remove_unpack_folders(&self, job: Option<&JobId>) {
+    /// Removes every Unpack folder and trial file a crash left: only at startup, before the worker places
+    /// anything.
+    pub async fn remove_unpack_folders(&self) {
         let Some(library) = self.inner.library_config.library() else {
             return;
         };
         let mut roots = Vec::new();
         for media_path in library.media_paths {
             // Asked first, not given up on: a later removal could take a running Job's folder.
-            if self.folder_answers(&media_path.path).await.is_some() {
-                roots.push(media_path.path);
+            let own = media_path.own_download_folder().map(Path::to_owned);
+            for root in std::iter::once(media_path.path).chain(own) {
+                if self.folder_answers(&root).await.is_some() {
+                    roots.push(root);
+                }
             }
         }
-        let job = job.cloned();
         let removed = tokio::task::spawn_blocking(move || {
             for root in &roots {
-                let dirs: Vec<PathBuf> = match &job {
-                    Some(job) => vec![root.join(unpack_folder_name(job))],
-                    // Not mounted, or unreadable: nothing of ours can be there either.
-                    None => std::fs::read_dir(root)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(Result::ok)
-                        .filter(|entry| {
-                            let name = entry.file_name();
-                            is_unpack_folder_name(&name)
-                                || crate::moving::is_move_folder_name(&name)
-                        })
-                        .map(|entry| entry.path())
-                        .collect(),
-                };
+                // Not mounted, or unreadable: nothing of ours can be there either.
+                let dirs = (std::fs::read_dir(root).into_iter().flatten())
+                    .filter_map(Result::ok)
+                    .filter(|entry| {
+                        let name = entry.file_name();
+                        is_unpack_folder_name(&name) || is_trial_name(&name)
+                    })
+                    .map(|entry| entry.path());
                 for dir in dirs {
                     if let Err(error) = confined::remove_dir_all(root, &dir) {
                         tracing::warn!(%error, path = %dir.display(), "removing an unpack folder");
@@ -10254,138 +9776,55 @@ impl Engine {
         }
     }
 
-    /// The Guard's word on what is at `placed_path`.
-    async fn overwrite(
+    /// The Guard's word on placing at `at`, by one made now: a delete or a scan since the last file
+    /// can have ended the look [`Files`] goes by. Where the Job may place, it names the path: a
+    /// scan leaves the file to it, and a run after a crash places over what this one left.
+    async fn may_place(
         &self,
-        guard: &Guard,
-        (media_path_id, placed_path): (&MediaPathId, &LibraryPath),
+        job_id: &JobId,
+        library: &Library,
+        at: FileAt,
         title: &Title,
-        (parts, judged): (&[&Part], &JudgedFiles),
-        source: &Path,
-    ) -> Overwrite {
-        let (guard, id, at) = (guard.clone(), media_path_id.clone(), placed_path.clone());
-        let title_id = title.id.clone();
+        parts: &[&Part],
+        judged: &JudgedFiles,
+    ) -> Result<To, Unplaced> {
+        let (job_id, library) = (job_id.clone(), library.clone());
+        let (title_id, judged) = (title.id.clone(), judged.clone());
         let parts: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
-        let (judged, source) = (judged.clone(), source.to_owned());
-        let checked = self
-            .inner
-            .store
+        let (path, config) = (at.path.clone(), self.inner.library_config.clone());
+        let checked = (self.inner.store)
             .call(move |c| {
-                let own = (&parts[..], &judged);
-                guard::overwrite(c, &guard, &id, &at, &title_id, own, &source)
+                let (guard, job) = (Guard::new(c, library, &config)?, job_id.as_str());
+                let to = guard::may_place(c, &guard, &at, &title_id, &parts, &judged, job)?;
+                if to.is_ok() {
+                    in_flight::record(c, job, &at)?;
+                }
+                Ok(to)
             })
             .await;
-        checked
-            .unwrap_or_else(|error| Overwrite::Refused(format!("checking {placed_path}: {error}")))
+        let error = match checked {
+            Ok(Ok(to)) => return Ok(to),
+            Ok(Err(error)) if error.file_fault == Some(FileFault::NotLoaded) => {
+                return Err(Unplaced::NotLoaded);
+            }
+            Ok(Err(error)) => error,
+            Err(error) => {
+                OperationError::new(ErrorKind::Internal, format!("checking {path}: {error}"))
+            }
+        };
+        Err(NewStepResult::failed(Stage::Place, JobStep::Guard, error).into())
     }
 
-    /// Renames each Part's waiting pieces over its old pieces, all or none
-    /// ([`guard::replace_all`]), unless the Part is in `unplaced`; a Part whose old pieces
-    /// stay joins it. Every waiting file left is removed.
-    async fn replace_pieces(
-        &self,
-        job_id: &JobId,
-        waiting: Vec<WaitingPiece>,
-        unplaced: &mut Vec<PartId>,
-    ) -> Vec<NewStepResult> {
-        let mut steps = Vec::new();
-        let left: Vec<PathBuf> = waiting.iter().map(|piece| piece.at.clone()).collect();
-        let mut by_part: BTreeMap<PartId, Vec<(Cleared, PathBuf)>> = BTreeMap::new();
-        for piece in waiting {
-            by_part
-                .entry(piece.part)
-                .or_default()
-                .push((piece.cleared, piece.at));
-        }
-        for (part, pieces) in by_part {
-            if unplaced.contains(&part) {
-                continue;
-            }
-            let replaced = tokio::task::spawn_blocking(move || guard::replace_all(&pieces))
-                .await
-                .unwrap_or_else(|error| Err(std::io::Error::other(error)));
-            if let Err(error) = replaced {
-                let step = if error.kind() == std::io::ErrorKind::AlreadyExists {
-                    JobStep::Guard
-                } else {
-                    JobStep::Placer
-                };
-                steps.push(NewStepResult::new(
-                    Stage::Place,
-                    step,
-                    StepOutcome::Failed,
-                    format!("replacing the old pieces: {error}"),
-                ));
-                unplaced.push(part);
-            }
-        }
-        for at in left {
-            let (job, removing) = (job_id.clone(), at.clone());
-            let removed =
-                tokio::task::spawn_blocking(move || placing::remove(&job, &removing)).await;
-            if let Ok(Err(error)) = removed {
-                tracing::warn!(%error, path = %at.display(), "removing a waiting piece");
-            }
-            self.forget_placing(at).await;
-        }
-        steps
-    }
-
-    /// Records the placing file, then places `source`. The Parts' own file under the same
-    /// name is replaced by one rename once the new file is written, so a failure keeps it.
-    /// Whether the Media path is loaded is asked again once the file is written: nothing takes
-    /// its final name in one that is not.
-    async fn place_at(
-        &self,
-        job_id: &JobId,
-        source: SourcePath,
-        destination: DestinationPath,
-        (guard, media_path_id, placed_path): (&Guard, &MediaPathId, &LibraryPath),
-        retiring: Option<Cleared>,
-        methods: &[PlacementMethod],
-    ) -> Result<Placed, Unplaced> {
-        let failed_step = |reason: String| {
-            NewStepResult::new(Stage::Place, JobStep::Placer, StepOutcome::Failed, reason)
-        };
-        let temp = destination.placing_path(job_id);
-        if let Some(temp) = temp.clone() {
-            let job_id = job_id.clone();
-            self.inner
-                .store
-                .call(move |c| placing::record(c, &job_id, &temp))
-                .await
-                .map_err(|error| {
-                    failed_step(format!(
-                        "recording {placed_path} before placing it: {error}"
-                    ))
-                })?;
-        }
-        let replacing = retiring.is_some();
-        let retire: Retire = {
-            let (guard, id) = (guard.clone(), media_path_id.clone());
-            Box::new(move |placing: &Path| {
-                if !guard.still_loaded(&id) {
-                    return Err(std::io::Error::other("the media path is not loaded"));
-                }
-                match retiring {
-                    Some(cleared) => guard::replace(&cleared, placing),
-                    None => Ok(false),
-                }
-            })
-        };
-        let placed = self
-            .inner
-            .plugins
-            .placer
-            .place(source.clone(), destination, job_id, methods, Some(retire))
-            .await;
-        if let Some(temp) = temp {
-            self.forget_placing(temp).await;
-        }
+    /// Places `source` at `to`.
+    async fn place_at(&self, job_id: &JobId, source: Source, to: To) -> Result<Placed, Unplaced> {
+        let files = &self.inner.files;
+        let (at, path) = (to.at().clone(), source.path().to_owned());
+        let replacing = matches!(to, To::Over(_));
+        let placed = files.place(job_id, source, to).await;
         tracing::debug!(
             %job_id,
-            source = %source.as_path().display(),
-            destination = %placed_path,
+            source = %path.display(),
+            destination = %at.path,
             replacing,
             method = placed.as_ref().ok().map(|placed| placed.method.as_str()),
             placed_as = placed.as_ref().ok().map(|placed| placed.placed_as.as_str()),
@@ -10393,124 +9832,53 @@ impl Engine {
             "exception.type" = placed.as_ref().err().map(|error| error.kind.as_str()),
             "placed a file"
         );
-        let error = match placed {
+        let mut error = match placed {
             Ok(placed) => return Ok(placed),
             Err(error) => error,
         };
-        if !still_loaded(guard, media_path_id).await {
+        if error.file_fault == Some(FileFault::NotLoaded) {
             return Err(Unplaced::NotLoaded);
         }
-        // A file came to the destination after the Guard's check: the Guard's to explain,
-        // and a person's to settle.
-        if error.kind == ErrorKind::Conflict {
+        // A file came to the destination after the Guard's check, or the old one changed: the
+        // Guard's to explain, and a person's to settle.
+        let fault = error.file_fault;
+        if error.kind == ErrorKind::Conflict
+            && matches!(fault, None | Some(FileFault::Taken | FileFault::Changed))
+        {
+            if fault == Some(FileFault::Changed) {
+                error.message +=
+                    "; the new file was not placed, and no file in the library was changed for it";
+            }
             let step = NewStepResult::failed(Stage::Place, JobStep::Guard, error);
             return Err(step.into());
         }
-        let step = self.not_placed(media_path_id, source.as_path(), error);
+        let step = self.not_placed(&at.media_path_id, &path, error);
         Err(step.await.into())
     }
 
-    /// After a film is placed, a `videos_beside` Warning names the other videos in the new
-    /// file's folder that may be other films: an upgrade deletes only the Part's own
-    /// files, so a person decides on the rest. A length that cannot be read counts as a
-    /// film's. Loose at the Media path, everything is beside it, so nothing is named.
-    async fn warn_beside(&self, title: &Title, file: &NewMediaFile) -> Result<(), StoreError> {
-        let Some(media_path) = self
-            .inner
-            .library_config
-            .library()
-            .and_then(|library| library.media_path(&file.media_path_id).cloned())
-        else {
-            return Ok(());
-        };
-        let Some((folder, placed)) = file.path.as_str().rsplit_once('/') else {
-            return Ok(());
-        };
-        let dir = media_path.path.join(folder);
-        let names = tokio::task::spawn_blocking(move || {
-            let Ok(entries) = std::fs::read_dir(&dir) else {
-                return Vec::new();
+    /// The new files, once the disk has confirmed every one, or why it did not: then no old file
+    /// goes for them. Not asked when there is no old file.
+    async fn confirm_placed(
+        &self,
+        placed: &[NewMediaFile],
+        judged: &JudgedFiles,
+    ) -> Result<Vec<Confirmed>, String> {
+        let mut confirmed: Vec<Confirmed> = Vec::new();
+        for file in placed.iter().filter(|_| !judged.is_empty()) {
+            let at = FileAt {
+                media_path_id: file.media_path_id.clone(),
+                path: file.path.clone(),
             };
-            entries
-                .filter_map(|entry| entry.ok())
-                .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
-                .filter_map(|entry| entry.file_name().into_string().ok())
-                // As a scan: macOS puts a hidden `._` file beside each one on exFAT.
-                .filter(|name| !name.starts_with('.'))
-                .filter(|name| bowerbird_library::is_main_video(Path::new(name)))
-                .collect::<Vec<String>>()
-        })
-        .await
-        .unwrap_or_default();
-        let mut beside = Vec::new();
-        for name in names {
-            if name == placed {
-                continue;
-            }
-            let path = LibraryPath::new(format!("{folder}/{name}"));
-            // Another Title's file is where it belongs.
-            let (media_path_id, at) = (file.media_path_id.clone(), path.clone());
-            let holders = self
-                .inner
-                .store
-                .call(move |c| media_file::live_at(c, &media_path_id, &at))
-                .await?;
-            if holders.iter().any(|part_id| *part_id != file.part_id) {
-                continue;
-            }
-            let read = self
-                .inner
-                .plugins
-                .container_reader
-                .read(&media_path.path.join(path.as_str()))
-                .await;
-            let short =
-                matches!(read, Ok(Some(Container { duration: Some(d), .. })) if d < FEATURE_LENGTH);
-            if !short {
-                beside.push(name);
+            // A file of two episodes is in `placed` for each.
+            if confirmed.iter().all(|one| *one.at() != at) {
+                let new = self.inner.files.confirm(&at).await;
+                confirmed.push(new.map_err(|error| match placed.len() {
+                    1 => error.message,
+                    _ => format!("{ALL_CONFIRMED_FIRST}: {}", error.message),
+                })?);
             }
         }
-        if beside.is_empty() {
-            return Ok(());
-        }
-        beside.sort();
-        let message = format!(
-            "{}: placed beside {}: {}",
-            title.name,
-            if beside.len() == 1 {
-                "1 video".to_owned()
-            } else {
-                format!("{} videos", beside.len())
-            },
-            beside.join(", ")
-        );
-        let new = NewWarning {
-            part_ids: vec![file.part_id.clone()],
-            paths: beside
-                .iter()
-                .map(|name| format!("{folder}/{name}"))
-                .collect(),
-            ..NewWarning::new(
-                WarningKind::VideosBeside,
-                Subject::Title(title.id.clone()),
-                message,
-            )
-        };
-        let logged = self
-            .inner
-            .store
-            .call(move |c| {
-                let open = warning::open_about(c, &new.subject, new.kind)?;
-                if let Some(same) = open.iter().find(|w| w.message == new.message) {
-                    return warning::again(c, &same.id);
-                }
-                warning::raise(c, &new).map(Some)
-            })
-            .await?;
-        if let Some(logged) = logged {
-            self.inner.bus.publish(logged);
-        }
-        Ok(())
+        Ok(confirmed)
     }
 }
 
@@ -10532,46 +9900,28 @@ fn paths_of(files: &[MediaFile]) -> Vec<LibraryPath> {
     seen.into_iter().map(|(_, path)| path.clone()).collect()
 }
 
-/// [`Guard::still_loaded`], off the runtime.
-async fn still_loaded(guard: &Guard, media_path_id: &MediaPathId) -> bool {
-    let (guard, id) = (guard.clone(), media_path_id.clone());
-    (tokio::task::spawn_blocking(move || guard.still_loaded(&id)).await).unwrap_or(false)
-}
-
-/// The Parts of `placed` with a file the disk did not confirm, each with why. One placed before
-/// a restart is asked about too.
-async fn unconfirmed(media_path: &Path, placed: &[NewMediaFile]) -> BTreeMap<PartId, String> {
-    let mut unconfirmed = BTreeMap::new();
-    for file in placed {
-        let (root, new) = (media_path.to_owned(), media_path.join(file.path.as_str()));
-        let confirmed = tokio::task::spawn_blocking(move || guard::confirm(&root, &new))
-            .await
-            .unwrap_or_else(|error| Err(io::Error::other(error)));
-        if let Err(error) = confirmed {
-            let why = format!("the disk did not confirm the new file: {error}");
-            unconfirmed.insert(file.part_id.clone(), why);
-        }
-    }
-    unconfirmed
-}
-
 /// What [`clear_files`] lets go.
 #[derive(Default)]
 pub(crate) struct ClearedFiles {
-    pub(crate) cleared: Vec<Cleared>,
-    /// The recorded size of each of `cleared`, in its order.
-    pub(crate) bytes: Vec<u64>,
-    /// Those of `cleared`, under the Media path as configured, not resolved: a Sink's path
-    /// mappings name the configured path.
-    pub(crate) deleted: Vec<PathBuf>,
+    pub(crate) cleared: Vec<ClearedFile>,
     /// Those the Guard refused, each with why.
     pub(crate) kept: Vec<String>,
     /// The files whose rows go: all but `kept`, so also those not on disk.
     pub(crate) gone: Vec<MediaFile>,
 }
 
+/// One file the Guard let go.
+pub(crate) struct ClearedFile {
+    pub(crate) cleared: Cleared,
+    /// Under the Media path as configured, not resolved: a Sink's path mappings name the
+    /// configured path.
+    pub(crate) path: PathBuf,
+    /// Its recorded size.
+    pub(crate) bytes: u64,
+}
+
 /// Asks the Guard for each of `files`, one row per file; `going` are all the rows that go. The
-/// caller marks the rows gone, commits, then calls [`delete_cleared`]. Refused whole while a
+/// caller marks the rows gone, then calls [`commit_and_delete`]. Refused whole while a
 /// Media path of them is not loaded.
 pub(crate) fn clear_files(
     transaction: &rusqlite::Connection,
@@ -10590,19 +9940,21 @@ pub(crate) fn clear_files(
         return Ok(Err(refused));
     }
     for file in files {
-        match guard::clear(transaction, &guard, &file.id, &file.part_id, going)? {
+        match guard::clear(transaction, &guard, file, going)? {
             Clearance::Delete(cleared) => {
-                all.deleted.extend(
-                    library
-                        .media_path(&file.media_path_id)
-                        .map(|m| m.path.join(file.path.as_str())),
+                let path = (library.media_path(&file.media_path_id)).map_or_else(
+                    || cleared.path().to_owned(),
+                    |media_path| media_path.path.join(file.path.as_str()),
                 );
-                all.cleared.push(cleared);
-                all.bytes.push(file.bytes);
+                all.cleared.push(ClearedFile {
+                    cleared,
+                    path,
+                    bytes: file.bytes,
+                });
             }
-            Clearance::Keep => {}
-            Clearance::Refused(reason) => {
-                all.kept.push(reason);
+            Clearance::Gone => {}
+            Clearance::Shared(error) | Clearance::Refused(error) => {
+                all.kept.push(error.message);
                 continue;
             }
         }
@@ -12705,9 +12057,8 @@ pub(crate) fn ended(
         events: Vec::new(),
         parts: None,
         media_files: Vec::new(),
-        retire: false,
         placed_in: None,
-        unconfirmed: BTreeMap::new(),
+        confirmed: Ok(Vec::new()),
         judged: JudgedFiles::default(),
         refused: None,
         let_go: false,
@@ -12815,6 +12166,36 @@ fn file_compared(
     })
 }
 
+/// Takes the files of a film placed without all its pieces out of `placed`: recorded, half a film
+/// would retire the whole one it replaces. They stay on disk, named in the step.
+fn leave_out_halves(
+    wanted: &[Part],
+    matches: &[FileMatch],
+    placed: &mut Vec<NewMediaFile>,
+) -> Option<NewStepResult> {
+    let halved: Vec<&PartId> = (wanted.iter().map(|part| &part.id))
+        .filter(|id| {
+            let pieces = placed.iter().filter(|file| file.part_id == **id).count();
+            pieces > 0 && pieces < matches.iter().filter(|m| m.part_id == **id).count()
+        })
+        .collect();
+    let (left, whole): (Vec<_>, Vec<_>) =
+        (placed.drain(..)).partition(|file| halved.contains(&&file.part_id));
+    *placed = whole;
+    let left: Vec<String> = left.iter().map(|file| file.path.to_string()).collect();
+    (!left.is_empty()).then(|| {
+        NewStepResult::new(
+            Stage::Place,
+            JobStep::Placer,
+            StepOutcome::Failed,
+            format!(
+                "{}: placed without its other pieces, not recorded",
+                left.join(", ")
+            ),
+        )
+    })
+}
+
 /// The Release cannot give its Parts what it claimed: refused for every Part still wanted.
 fn refused(
     stage: Stage,
@@ -12910,6 +12291,23 @@ fn refusing_program(
         remove_now: true,
         ..refusing(stage, held, (RefusalCause::HoldsProgram, reason), steps)
     }
+}
+
+/// One more failed try for `release`: how many that makes, and the record of it with its next
+/// try, or none at the last.
+fn failed_again(
+    tries: Option<&LinkTries>,
+    release: &Release,
+    now: i64,
+) -> (u32, Option<LinkTries>) {
+    let before = tries.map_or(0, |tries| tries.failed);
+    let failed = before.saturating_add(1);
+    let again = (failed < LINK_TRIES).then(|| LinkTries {
+        release_id: release.id.clone(),
+        failed,
+        next_at: now.saturating_add(LINK_WAIT << before),
+    });
+    (failed, again)
 }
 
 /// The Release refused for every Part still wanted.
@@ -13060,28 +12458,56 @@ pub(crate) fn deletes_as_planned(
     Err(OperationError::new(ErrorKind::Conflict, now).with_hint(hint))
 }
 
-/// The row already says replaced or gone; a file left behind is logged, not retried.
-pub(crate) fn delete_cleared(cleared: &Cleared) {
-    match guard::delete(cleared) {
-        Ok(true) => tracing::info!(path = %cleared.path().display(), "removed a media file"),
-        Ok(false) => {}
-        Err(error) => {
-            tracing::warn!(path = %cleared.path().display(), %error, "removing a media file");
+/// Of a Download of several files: one the disk did not confirm keeps the old file of every other.
+const ALL_CONFIRMED_FIRST: &str = "old files go only once every new file is safe on disk";
+
+/// What becomes of a file that stays beside the one that took its place.
+pub(crate) const LISTED_BESIDE: &str =
+    "after the next scan, press Keep this on the new file in Import";
+
+/// Of a removed Title's file.
+const LISTED_REMOVED: &str =
+    "the next scan that finds it lists it in Import, as Title removed; delete it yourself";
+
+/// Of a Title's file whose row is gone.
+pub(crate) const TAKEN_BACK: &str =
+    "the next scan that finds it takes it back into the library; then it can be deleted again";
+
+/// Commits, then deletes each file the records let go: what the caller calls those that went, and
+/// why each other stays, with what becomes of it. The caller says so, and nothing deletes it later.
+/// In one store call, so no scan commits between the two: library.md, "A scan decides what is gone
+/// under the store's lock". The caller's Event of the delete comes after, so it names no file that
+/// stayed.
+pub(crate) fn commit_and_delete<T>(
+    files: &Files,
+    transaction: rusqlite::Transaction<'_>,
+    going: Vec<(Cleared, Why, T)>,
+    next: &str,
+) -> Result<(Vec<T>, Vec<String>), StoreError> {
+    let (mut went, mut stayed) = (Vec::new(), Vec::new());
+    for (receipt, named) in guard::commit(transaction, going)? {
+        match files.delete(receipt) {
+            Ok(true) => went.push(named),
+            // Something else deleted it.
+            Ok(false) => {}
+            Err(error) => {
+                tracing::error!(%error, "a media file was not deleted");
+                stayed.push(format!("{}; {next}", error.message));
+            }
         }
     }
+    Ok((went, stayed))
 }
 
-const UNPACK_MARK: &str = ".bowerbird-unpack-";
-
-/// Hidden, so a scan never adopts what is in it; the Job id says whose it is.
-fn unpack_folder_name(job: &JobId) -> String {
-    format!("{UNPACK_MARK}{job}")
-}
-
-fn is_unpack_folder_name(name: &std::ffi::OsStr) -> bool {
-    name.to_str()
-        .and_then(|name| name.strip_prefix(UNPACK_MARK))
-        .is_some_and(|job| job.parse::<JobId>().is_ok())
+/// [`commit_and_delete`] for files nobody wants.
+pub(crate) fn delete_not_wanted<T>(
+    files: &Files,
+    transaction: rusqlite::Transaction<'_>,
+    cleared: impl Iterator<Item = (Cleared, T)>,
+    next: &str,
+) -> Result<(Vec<T>, Vec<String>), StoreError> {
+    let going = cleared.map(|(file, named)| (file, Why::NotWanted, named));
+    commit_and_delete(files, transaction, going.collect(), next)
 }
 
 async fn remove_unpack_folder(media_path: PathBuf, dir: PathBuf) {
@@ -13254,6 +12680,54 @@ mod tests {
             "Dune (2021)",
         ] {
             assert!(!is_unpack_folder_name(other.as_ref()), "{other}");
+        }
+    }
+
+    /// 5.17: recorded, half a film would retire the whole one.
+    #[test]
+    fn what_is_placed_without_all_its_pieces_is_not_recorded() {
+        let title = title(Kind::Show, &[]);
+        let wanted = season(&title);
+        let paths = ["a1.mkv", "a2.mkv", "b1.mkv", "b2.mkv"];
+        let file = |index: usize| (paths[index], wanted[index / 2].id.clone());
+        let matches = [0, 1, 2, 3].map(|index| FileMatch {
+            path: paths[index].into(),
+            part_id: file(index).1,
+            piece: None,
+        });
+        for (placed, kept, left) in [
+            (&[0, 1, 2, 3][..], &[0, 1, 2, 3][..], None),
+            (&[0, 1, 3], &[0, 1], Some("b2.mkv")),
+            (&[], &[], None),
+        ] {
+            let named = |indexes: &[usize]| -> Vec<(&str, PartId)> {
+                indexes.iter().map(|index| file(*index)).collect()
+            };
+            let mut files: Vec<NewMediaFile> = (named(placed).into_iter())
+                .map(|(path, part_id)| NewMediaFile {
+                    part_id,
+                    media_path_id: MediaPathId::new("films"),
+                    path: LibraryPath::new(path),
+                    bytes: 1,
+                    quality: Quality::default(),
+                    resolution: Err(bowerbird_core::plugin::Unchecked::Container),
+                    revision: bowerbird_core::Revision::default(),
+                    unchecked: None,
+                    judged_bytes: None,
+                    header: media_file::Header::default(),
+                    tracks: None,
+                    piece: None,
+                })
+                .collect();
+            let step = leave_out_halves(&wanted, &matches, &mut files);
+            let files: Vec<(&str, PartId)> = (files.iter())
+                .map(|file| (file.path.as_str(), file.part_id.clone()))
+                .collect();
+            assert_eq!(files, named(kept), "{placed:?}");
+            let reason = step.map(|step| step.reason);
+            let left =
+                left.map(|left| format!("{left}: placed without its other pieces, not recorded"));
+            assert_eq!(reason, left, "{placed:?}");
         }
     }
 

@@ -147,9 +147,9 @@ const TRANSIENT: OperationError["kind"][] = ["unavailable", "internal"];
 
 /**
  * Removes at once, once it has said what that does to the files and the Want, from `title_delete`'s plan. A refused plan
- * (Shadow while removing deletes files) says why and leaves the button off.
+ * (Shadow while removing deletes files) says why and leaves the button off. Files it did not delete go to `onLeft`, each with why.
  */
-export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; files: TitleFile[]; wanted: boolean; onClose: () => void }) {
+export function RemoveDialog({ title, files, wanted, onLeft, onClose }: { title: Title; files: TitleFile[]; wanted: boolean; onLeft: (reasons: string[]) => void; onClose: () => void }) {
   const [plan, setPlan] = useState<TitleDeleteOutput>();
   const [refused, setRefused] = useState<OperationError>();
   const roots = useRoots();
@@ -159,7 +159,9 @@ export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; 
   // A refused removal plans again, so the button does only what is shown.
   const remove = async () => {
     try {
-      await call<TitleDeleteOutput>("title_delete", { title_id: title.id, deletes_files: plan?.deletes_files });
+      const { kept } = await call<TitleDeleteOutput>("title_delete", { title_id: title.id, deletes_files: plan?.deletes_files });
+      const unplanned = kept.filter((reason) => !plan?.kept.includes(reason));
+      if (unplanned.length > 0) return onLeft(unplanned);
     } catch (error) {
       setPlan(undefined);
       void ask();
@@ -194,7 +196,7 @@ export function RemoveDialog({ title, files, wanted, onClose }: { title: Title; 
           Kept, shared with others:
           <ul>
             {plan.kept.map((reason) => (
-              <li key={reason}>{reason}</li>
+              <li key={reason}>{shownError(reason)}</li>
             ))}
           </ul>
         </div>

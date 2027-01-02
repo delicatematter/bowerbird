@@ -199,20 +199,25 @@ async fn a_double_episode_file_replaces_both_singles_and_two_singles_replace_it(
     assert_eq!(show.live().await, singles, "singles again");
 }
 
-/// Two single episodes replace a double, and the disk does not confirm one of them: the double
-/// stays, whichever it is, and is still held for that episode.
+/// The disk does not confirm one of a download's two files: no held file of it goes, the one the
+/// confirmed file replaces too.
 #[tokio::test]
-async fn a_double_episode_file_stays_until_both_new_files_are_confirmed() {
-    for unconfirmed in ["S02E05.2160p", "S02E06.2160p"] {
-        let mut show = Show::new(&[5, 6]).await;
-        show.grab("S02E05E06.1080p", &[]).await;
-        show.unconfirmed = Some(unconfirmed);
-        show.grab("S02.2160p", &["S02E05.2160p", "S02E06.2160p"])
-            .await;
-        let all = [E05_2160, DOUBLE_1080, E06_2160];
-        assert_eq!(show.season(), all, "{unconfirmed}");
-        assert_eq!(show.live().await, all.map(in_season), "{unconfirmed}");
+async fn one_file_not_confirmed_keeps_every_old_file_of_the_download() {
+    let mut show = Show::new(&[5, 6]).await;
+    show.grab("S02.1080p", &["S02E05.1080p", "S02E06.1080p"])
+        .await;
+    let old = show.season();
+    assert_eq!(old.len(), 2);
+    show.unconfirmed = Some("S02E06.2160p");
+    show.grab("S02.2160p", &["S02E05.2160p", "S02E06.2160p"])
+        .await;
+    let season = show.season();
+    assert_eq!(season.len(), 4, "{season:?}");
+    for name in old {
+        assert!(season.contains(&name), "{name}: {season:?}");
     }
+    let new = [E05_2160, E06_2160].map(in_season);
+    assert_eq!(show.live().await, new, "the upgrade is done");
 }
 
 /// The name has no room for 60 episodes with gaps; the rows hold them all, and a scan after

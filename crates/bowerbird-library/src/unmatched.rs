@@ -284,7 +284,7 @@ impl LibraryAdopt {
                 let mut held = Vec::new();
                 for part_id in part_ids {
                     // A second copy is listed beside the held file, as a scan lists it (8.5).
-                    if media_file::holds(&transaction, media_path_id, &part_id, &input.path, &[])? {
+                    if media_file::holds(&transaction, media_path_id, &part_id, &[])? {
                         held.push(part_id);
                         continue;
                     }

@@ -536,7 +536,7 @@ pub enum Event {
         release_name: String,
         /// The files placed, absolute, as Bowerbird sees them.
         files: Vec<PathBuf>,
-        /// The library files an upgrade's placement replaced.
+        /// The library files an upgrade's placement replaced. One that could not be deleted is not listed.
         replaced: Vec<ReplacedFile>,
     },
     /// The release is refused for these parts: its download failed, stalled or vanished,

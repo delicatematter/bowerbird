@@ -1450,12 +1450,6 @@ export type FailedTracker = {
   indexer_id: IndexerId;
 };
 
-/** A method skipped because the filesystem could not do it. */
-export type Fallback = {
-  error: string;
-  method: PlacementMethod;
-};
-
 /** An indexer's feed in `feed_list`. */
 export type Feed = {
   /**
@@ -1590,7 +1584,7 @@ export type FieldCause = {
   media_path_id: MediaPathId;
 };
 
-/** One the library holds or a video beside it. */
+/** A media file, or a video beside one. */
 export type FileAt = {
   media_path_id: MediaPathId;
   path: LibraryPath;
@@ -3077,7 +3071,7 @@ export type LoggedEvent = {
   parts: Part[];
   release_id: ReleaseId;
   release_name: string;
-  /** The library files an upgrade's placement replaced. */
+  /** The library files an upgrade's placement replaced. One that could not be deleted is not listed. */
   replaced: ReplacedFile[];
   title: Title;
   /** The want the job is for; none for an upgrade of a title with no want. */
@@ -3479,12 +3473,12 @@ export type MoveMethod = "rename" | "copy";
 
 export type MoveRefusal = {
   cause: MoveRefused;
-  /** The values behind it, e.g. the space needed and free; empty when the cause says all. */
+  /** The values behind it, e.g. the files in the way; empty when the cause says all. */
   reason: string;
 };
 
 /** Why Move to refuses. */
-export type MoveRefused = "read_only" | "shadow" | "busy" | "absent" | "overlap" | "taken" | "no_room" | "other_kind" | "shared_folder" | "loose" | "split" | "changed";
+export type MoveRefused = "read_only" | "shadow" | "busy" | "absent" | "overlap" | "other_kind" | "shared_folder" | "loose" | "split" | "changed";
 
 /** Why one is not brought in. */
 export type NameLeftOut = "no_title_year" | "no_episode" | "no_season" | "renaming_off" | "no_setting" | "spaces" | "other";
@@ -3680,9 +3674,6 @@ export type Percent = string;
 
 /** What became of the files a succeeded job placed. */
 export type Placed = "held" | "replaced" | "gone";
-
-/** How a file reaches its destination. */
-export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy" | "move";
 
 /** One media path tried for a title, and what it found. */
 export type PlacementStep = {
@@ -4948,19 +4939,11 @@ export type StepResult = {
 
 /** What a probe of a directory found. */
 export type StorageProbe = {
-  /** Why Move to cannot put a file here; placing a download still works. */
-  cannot_move?: string | null;
   /**
    * Who owns it and whom Bowerbird runs as, when that is why it is `read_only`: not a
    * read-only mount.
    */
   denied?: string | null;
-  /** What did not, and why. */
-  fell_back: Fallback[];
-  /** e.g. `zfs` or `ext4`, from `statfs`; `unknown` off Linux. */
-  filesystem: string;
-  /** What worked, in the order a placement tries them. */
-  methods: PlacementMethod[];
   /** Mounted read-only, or not writable by this process: nothing can be placed here. */
   read_only: boolean;
 };
@@ -6101,8 +6084,7 @@ export type Warning = {
   parts: Part[];
   /**
    * The files it is about, relative to their media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos, a `file_incomplete`'s file, in its download when
-   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
+   * `file_incomplete`'s file, in its download when `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
    * `parts_unlisted`'s files on disk now.
    */
   paths: string[];
@@ -6175,8 +6157,7 @@ export type WarningDetail = {
   parts: Part[];
   /**
    * The files it is about, relative to their media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos, a `file_incomplete`'s file, in its download when
-   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
+   * `file_incomplete`'s file, in its download when `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
    * `parts_unlisted`'s files on disk now.
    */
   paths: string[];
@@ -6228,7 +6209,7 @@ export type WarningItem = {
   name: string;
 };
 
-export type WarningKind = "still_wanted" | "file_gone" | "videos_beside" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "update_conflict" | "item_off" | "newer_file";
+export type WarningKind = "still_wanted" | "file_gone" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "update_conflict" | "item_off" | "newer_file";
 
 /** A title's plays, as pages read them. */
 export type WatchData = {
@@ -7519,7 +7500,7 @@ export type TitleMoveOutput = {
   applied: boolean;
   /** The media path its kind and tags pick for it now; null when none takes it. */
   by_rules: MediaPathId | null;
-  /** Another filesystem or mount: each file is copied, checked, then deleted from `from`. */
+  /** Another filesystem or mount: each file is copied, then deleted from `from`. */
   copies: boolean;
   /** The old folder, absolute, removed once its last file left; null when it has no file. */
   deletes_folder: string | null;
@@ -7568,8 +7549,8 @@ export type TitleReadOutput = {
   /** Its open `file_longer` warnings: the films that run half again their listed time. */
   file_longer?: Warning[];
   /**
-   * `search_again`: what it wants had to wait for a download to finish or for its media path
-   * to be loaded. The schedule of that name searches for it once it can be.
+   * `search_again`: what it wants had to wait for a download to finish, or for its media path
+   * or its profile to load. The schedule of that name searches for it once it can be.
    */
   flags?: TitleFlag[];
   /**
@@ -7630,6 +7611,10 @@ export type TitleReadOutput = {
   title: Title;
   /** `cut_short`, `empty` or `unreadable` when one of its files on disk is: not whole. */
   unchecked: Unchecked | null;
+  /** Each old file a move copied and could not delete, with why, until it is gone. */
+  undeleted?: string[];
+  /** Each file a move left in its old place, with why, until it is gone from there. */
+  unmoved?: string[];
   /** Each served part a running job upgrades, with that job: `upgrading`'s rule, per part. */
   upgrades: PartUpgrade[];
   /** A running job holds one of its `available` parts: an upgrade. */
@@ -7876,8 +7861,7 @@ export type WarningGetOutput = {
   parts: Part[];
   /**
    * The files it is about, relative to their media path: a `file_gone`'s gone ones, a
-   * `videos_beside`'s other videos, a `file_incomplete`'s file, in its download when
-   * `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
+   * `file_incomplete`'s file, in its download when `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
    * `parts_unlisted`'s files on disk now.
    */
   paths: string[];
@@ -8615,6 +8599,8 @@ export type TaskCancelInput = {
 export type TaskListInput = {
   /** Only the ended ones, last ended first. */
   ended?: boolean;
+  /** Only this one, whichever run it is of. */
+  id?: TaskId | null;
   /** Only those running and just ended, as `progress` counts. */
   in_progress?: boolean;
   /** The page's size. */
@@ -9118,6 +9104,9 @@ export type Nudge = {
 
 /** What a step result is about, where its name holds no id. */
 export type JobStep = "cancel" | "collected" | "cross-seed" | "download client" | "engine" | "file list" | "indexers" | "library" | "matcher" | "media file" | "media path choice" | "naming" | "pick" | "placer" | "processor" | "profile" | "room" | "store" | "tracker" | "verify" | "choose" | "collect" | "finish first" | "guard" | "quota" | "rate limit" | "refuse" | "replace" | "rule chain" | "shadow" | "step aside" | "wait for seasons";
+
+/** Why a media file was not changed. */
+export type FileFault = "disk_full" | "read_only" | "disk_error" | "not_loaded" | "taken" | "no_permission" | "overlap" | "source_unreadable" | "changed" | "not_confirmed" | "still_needed" | "other_disk";
 
 /** Why a call got no answer: one word, never a library's chain. */
 export type NoAnswer = "timed_out" | "tls_failed" | "dns_failed" | "failed" | "connection_closed" | "refused";

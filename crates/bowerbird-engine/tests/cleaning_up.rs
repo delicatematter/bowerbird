@@ -98,7 +98,7 @@ fn files_in(folder: &Path, all: &mut BTreeMap<PathBuf, (u64, u64)>) {
 }
 
 impl Placer for Disks {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -108,7 +108,7 @@ impl Placer for Disks {
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let bytes = std::fs::metadata(source.as_path()).unwrap().len();
         if self.free_bytes(destination.as_path()).unwrap() >= bytes {
-            return FilePlacer.place(source, destination, job, methods, retire);
+            return FilePlacer.place_file(source, destination, job, methods, retire);
         }
         let error = bowerbird_files::placer::PlacementError::Method {
             method: PlacementMethod::Copy,
@@ -1282,7 +1282,9 @@ async fn a_delete_that_fails_part_way_says_what_went() {
     .unwrap();
     (shelf.store)
         .call(|c| {
-            let sql = "UPDATE media_file SET body = json_set(body, '$.path',
+            let sql = "UPDATE media_file SET
+                path = 'Harbor (2002)/Season 01/Second/Harbor S01E02.mkv',
+                body = json_set(body, '$.path',
                 'Harbor (2002)/Season 01/Second/Harbor S01E02.mkv')
                 WHERE json_extract(body, '$.path') LIKE '%S01E02%'";
             assert_eq!(c.execute(sql, [])?, 1, "one row is changed");

@@ -21,7 +21,7 @@ use bowerbird_core::plugin::{
     UnpackLimits,
 };
 use bowerbird_core::{
-    DiskFault, ErrorKind, Event, ExternalIds, Kind, Mode, OperationError, PartState, Release, Want,
+    ErrorKind, Event, ExternalIds, FileFault, Kind, Mode, OperationError, PartState, Release, Want,
     WarningAnswer, WarningKind,
 };
 use bowerbird_files::placer::{FilePlacer, PlacementError};
@@ -35,16 +35,8 @@ use tokio::sync::Notify;
 
 fn probe(read_only: bool) -> StorageProbe {
     StorageProbe {
-        filesystem: "zfs".into(),
-        methods: if read_only {
-            Vec::new()
-        } else {
-            vec![PlacementMethod::Copy]
-        },
-        fell_back: Vec::new(),
         read_only,
         denied: None,
-        cannot_move: None,
     }
 }
 
@@ -478,7 +470,7 @@ struct TurnsReadOnly {
 }
 
 impl Placer for TurnsReadOnly {
-    fn place(
+    fn place_file(
         &self,
         _: SourcePath,
         _: DestinationPath,
@@ -516,7 +508,7 @@ impl Processor for RefusedUnpack {
     ) -> BoxFuture<'a, Result<Processed, OperationError>> {
         self.1.turned.store(true, Ordering::SeqCst);
         let error = OperationError {
-            disk_fault: Some(DiskFault::from(&self.0.into())),
+            file_fault: Some(FileFault::from(&self.0.into())),
             ..OperationError::new(ErrorKind::Unavailable, "creating the unpack folder")
         };
         Box::pin(std::future::ready(Err(error)))
@@ -644,7 +636,7 @@ impl Processor for Archives {
 }
 
 impl Placer for Filling {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -655,7 +647,7 @@ impl Placer for Filling {
         let bytes = std::fs::metadata(source.as_path()).unwrap().len();
         let full = self.quota.load(Ordering::SeqCst);
         if !full && bytes < self.free.load(Ordering::SeqCst) {
-            return FilePlacer.place(source, destination, job, methods, retire);
+            return FilePlacer.place_file(source, destination, job, methods, retire);
         }
         let error = PlacementError::Method {
             method: PlacementMethod::Copy,

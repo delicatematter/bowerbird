@@ -97,7 +97,7 @@ struct LinkPlacer {
 }
 
 impl Placer for LinkPlacer {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -110,13 +110,15 @@ impl Placer for LinkPlacer {
             destination.as_path().to_owned(),
         );
         if !to.to_str().unwrap().contains(".bowerbird-seed") {
-            return self.other.place(source, destination, job, methods, retire);
+            return self
+                .other
+                .place_file(source, destination, job, methods, retire);
         }
         assert_eq!(methods, [PlacementMethod::Hardlink], "never a copy");
         let disk = *self.disk.lock().unwrap();
         if disk == Disk::Links {
             *self.links.lock().unwrap() += 1;
-            return FilePlacer.place(source, destination, job, methods, retire);
+            return FilePlacer.place_file(source, destination, job, methods, retire);
         }
         *self.links.lock().unwrap() += 1;
         if disk == Disk::CannotLink {

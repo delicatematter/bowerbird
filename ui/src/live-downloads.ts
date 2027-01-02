@@ -53,12 +53,12 @@ export function rereadsLibrary(change: LiveMessage, shown: (clientDownloadId: st
   return !(change.kind === "event" && change.event.name === "config.updated");
 }
 
-/** Whether a Nudge moves what a Title's page shows: a Job moving, its metadata read again, a scan ending (it may
+/** Whether a Nudge moves what a Title's page shows: a Job moving, a Task ending (a move that failed has no Event), its metadata read again, a scan ending (it may
  * mark or clear a file not found, which no Event names), or a stored Download for
  * its Parts that the page does not show or shows in another state, since its State and Episodes count a Part
  * `queued` or `downloading` by it. A batch is not stored, so a read would not see it yet. */
 export function rereadsTitle(nudge: Nudge, got: Pick<TitleReadOutput, "title" | "seasons" | "downloads">): boolean {
-  if (nudge.name === "job") return true;
+  if (nudge.name === "job" || nudge.name === "task") return true;
   if (nudge.name === "title") return nudge.title_id === got.title.id;
   if (nudge.name === "scan") return !nudge.running;
   if (nudge.name !== "download") return false;

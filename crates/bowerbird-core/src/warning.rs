@@ -38,8 +38,7 @@ pub struct Warning {
     /// The parts it is about; empty for the whole title.
     pub parts: Vec<Part>,
     /// The files it is about, relative to their media path: a `file_gone`'s gone ones, a
-    /// `videos_beside`'s other videos, a `file_incomplete`'s file, in its download when
-    /// `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
+    /// `file_incomplete`'s file, in its download when `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
     /// `parts_unlisted`'s files on disk now.
     pub paths: Vec<String>,
     /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
@@ -173,9 +172,6 @@ text_enum! {
         /// A media file that was in the Library is gone from disk. Nothing is fetched until
         /// a person answers; the file coming back closes it.
         FileGone = "file_gone",
-        /// An upgrade left videos beside the new file that may be other films: only a
-        /// person deletes them.
-        VideosBeside = "videos_beside",
         /// A Media path is not loaded (its folder missing or unreadable, or none of its files
         /// there), or its scan was refused because it overlaps another folder or failed. Nothing
         /// in it changed. It takes no answer: the Media path loaded again, or a later scan of it
@@ -326,7 +322,7 @@ impl WarningKind {
             Self::StillWanted => &[WarningAnswer::Keep, WarningAnswer::Cancel],
             Self::FileGone => &[WarningAnswer::Want, WarningAnswer::Remove],
             Self::FileIncomplete => &[WarningAnswer::Want],
-            Self::VideosBeside | Self::PartsUnlisted | Self::ReadOnly => &[WarningAnswer::Keep],
+            Self::PartsUnlisted | Self::ReadOnly => &[WarningAnswer::Keep],
             Self::UpdateConflict => &[WarningAnswer::Yours, WarningAnswer::Ours],
             Self::ScanRefused
             | Self::MetadataUnavailable

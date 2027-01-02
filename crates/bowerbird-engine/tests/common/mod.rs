@@ -998,24 +998,26 @@ impl World {
     }
 }
 
-/// The FilePlacer, answering that every two folders are on two filesystems. With `differ`, each
-/// copy it writes is one byte off; with `stall`, the copy of that file (counting from 1) never
-/// ends, as in a process cut short. `sources` are the files it was asked to copy, in order.
-/// `free`, when set, is the room it reports at every destination; `reads_as_one` plans a rename
-/// between them, as of one filesystem.
+/// The FilePlacer, answering that every two folders are on two filesystems. With `full`,
+/// each copy finds the disk full; with `stall`, the copy of that file (counting from 1) never
+/// ends, as in a process cut short; with `cut_after`, that file gets its name and nobody learns
+/// of it. `sources` are the files it was asked to copy, in order.
+/// `reads_as_one` plans a rename between them, as of one filesystem.
 #[derive(Default)]
 pub struct Across {
-    pub differ: bool,
+    pub full: bool,
     pub stall: Option<usize>,
+    /// The disk goes in the middle of the first copy: `archive` is renamed to `away`.
+    pub pulled: bool,
+    pub cut_after: Option<usize>,
     pub placed: AtomicUsize,
     pub stalled: Notify,
     pub sources: std::sync::Mutex<Vec<PathBuf>>,
-    pub free: Option<u64>,
     pub reads_as_one: bool,
 }
 
 impl Placer for Across {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -1031,20 +1033,39 @@ impl Placer for Across {
                 .lock()
                 .unwrap()
                 .push(source.as_path().to_path_buf());
+            if self.pulled && n == 1 {
+                std::fs::write(destination.placing_path(&job).unwrap(), b"half").unwrap();
+                let archive = destination.as_path().ancestors().nth(2).unwrap();
+                #[allow(clippy::disallowed_methods, reason = "the folder the test made")]
+                std::fs::rename(archive, archive.with_file_name("away")).unwrap();
+                let gone = std::io::Error::from(std::io::ErrorKind::NotFound);
+                return Err(OperationError::new(
+                    bowerbird_core::ErrorKind::Internal,
+                    gone.to_string(),
+                ));
+            }
             if self.stall == Some(n) {
+                let cut_short = destination.placing_path(&job).unwrap();
+                std::fs::write(cut_short, b"half").unwrap();
                 self.stalled.notify_one();
                 return futures::future::pending().await;
             }
-            let path = destination.as_path().to_path_buf();
-            let placed = FilePlacer
-                .place(source, destination, &job, &methods, retire)
-                .await?;
-            if self.differ {
-                let mut bytes = std::fs::read(&path).unwrap();
-                bytes[0] ^= 1;
-                std::fs::write(&path, bytes).unwrap();
+            if self.full {
+                let id = bowerbird_core::id::MediaPathId::new("archive");
+                let (fault, at) = (
+                    bowerbird_core::FileFault::Full,
+                    LibraryPath::new("film.mkv"),
+                );
+                return Err(OperationError::file(fault, &at, &id, None));
             }
-            Ok(placed)
+            let placed = FilePlacer
+                .place_file(source, destination, &job, &methods, retire)
+                .await;
+            if self.cut_after == Some(n) {
+                self.stalled.notify_one();
+                return futures::future::pending().await;
+            }
+            placed
         }
         .boxed()
     }
@@ -1058,6 +1079,6 @@ impl Placer for Across {
     }
 
     fn free_bytes(&self, dir: &Path) -> Option<u64> {
-        self.free.or_else(|| FilePlacer.free_bytes(dir))
+        FilePlacer.free_bytes(dir)
     }
 }

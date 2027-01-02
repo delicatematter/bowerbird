@@ -8,7 +8,7 @@ use bowerbird_core::confined;
 use bowerbird_core::plugin::{
     Blame, DownloadFile, Processed, Processor, UnpackLimits, Unread, cannot_read,
 };
-use bowerbird_core::{DiskFault, ErrorKind, OperationError, Percent, Size, disk};
+use bowerbird_core::{ErrorKind, FileFault, OperationError, Percent, Size, disk};
 use bowerbird_library::{Archive, archive};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -407,8 +407,8 @@ fn unpack_level(
             unread,
         });
     }
-    let stopped = |doing, path: &Path, error: io::Error| match DiskFault::from(&error) {
-        DiskFault::Full => Stopped::NoRoom { needs },
+    let stopped = |doing, path: &Path, error: io::Error| match FileFault::from(&error) {
+        FileFault::Full => Stopped::NoRoom { needs },
         _ => unavailable(doing, path, &error).into(),
     };
     std::fs::create_dir_all(dir).map_err(|error| stopped("creating", dir, error))?;
@@ -1072,7 +1072,7 @@ fn cannot_read_at(path: &Path, error: &io::Error) -> OperationError {
 
 fn unavailable(doing: &str, path: &Path, error: &io::Error) -> OperationError {
     OperationError {
-        disk_fault: Some(DiskFault::from(error)),
+        file_fault: Some(FileFault::from(error)),
         ..OperationError::new(
             ErrorKind::Unavailable,
             format!("{doing} {}: {error}", path.display()),
@@ -1506,7 +1506,7 @@ mod tests {
         let Err(Stopped::Failed(error)) = unpacked else {
             panic!("{unpacked:?}");
         };
-        assert_eq!(error.disk_fault, Some(DiskFault::ReadOnly), "{error}");
+        assert_eq!(error.file_fault, Some(FileFault::ReadOnly), "{error}");
     }
 
     /// An archive Bowerbird cannot read is a person's to fix (an `Err`); one whose bytes it

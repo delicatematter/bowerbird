@@ -13,12 +13,13 @@ use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
-use bowerbird_core::fake::FakeFeed;
+use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
 use bowerbird_core::id::{JobId, LibraryId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacementMethod, Placer, Retire,
-    SourcePath, StorageProbe,
+    ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadFile, Placed,
+    PlacementMethod, Placer, ReadFailure, Retire, SourcePath, StorageProbe,
 };
 use bowerbird_core::{ErrorKind, Library, OperationError, PartState, Release, WarningKind};
 use bowerbird_engine::{Job, JobState, OWN};
@@ -58,6 +59,10 @@ impl Disk {
     }
 
     async fn placing(placer: Arc<dyn Placer>) -> Self {
+        Self::reading(placer, Arc::new(FakeContainerReader)).await
+    }
+
+    async fn reading(placer: Arc<dyn Placer>, reader: Arc<dyn ContainerReader>) -> Self {
         let mut world = World::with_media_paths(|dir| {
             vec![("films", dir.join("films")), ("more", dir.join("more"))]
         });
@@ -71,6 +76,7 @@ impl Disk {
         let rig = Rig::with(world, up, |plugins| {
             plugins.indexers = common::indexers(vec![("tracker", feed.clone())]);
             plugins.placer = placer;
+            plugins.container_reader = reader;
         });
         let (want, part) = rig
             .matched_film("Dune", 2021, "up", PartState::Available, None)
@@ -217,7 +223,7 @@ struct DiskGoes {
 }
 
 impl Placer for DiskGoes {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -239,7 +245,7 @@ impl Placer for DiskGoes {
                 retire(placing)
             })
         });
-        FilePlacer.place(source, destination, job, methods, retire)
+        FilePlacer.place_file(source, destination, job, methods, retire)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -247,8 +253,8 @@ impl Placer for DiskGoes {
     }
 }
 
-/// The answer from before the copy is seconds old, yet the disk is looked at again before the
-/// file takes its final name: it takes none, the held file is not replaced, and the Job waits.
+/// The disk takes the file being written with it, so nothing gets its final name: the held file is
+/// not replaced, and the Job waits.
 #[tokio::test(start_paused = true)]
 async fn a_disk_that_goes_while_a_file_is_placed_gives_it_no_final_name() {
     for before_copy in [true, false] {
@@ -281,14 +287,15 @@ async fn a_disk_that_goes_while_a_file_is_placed_gives_it_no_final_name() {
     }
 }
 
-/// Runs `then` once a file is placed.
+/// Runs `then` once a file is placed, with how many were before it.
 #[derive(Default)]
 struct AfterPlacing {
-    then: OnceLock<Box<dyn Fn() + Send + Sync>>,
+    then: OnceLock<Box<dyn Fn(usize) -> BoxFuture<'static, ()> + Send + Sync>>,
+    placed: AtomicUsize,
 }
 
 impl Placer for AfterPlacing {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -296,10 +303,11 @@ impl Placer for AfterPlacing {
         methods: &[PlacementMethod],
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let placing = FilePlacer.place(source, destination, job, methods, retire);
+        let placing = FilePlacer.place_file(source, destination, job, methods, retire);
         Box::pin(async move {
             let placed = placing.await;
-            self.then.get().unwrap()();
+            let before = self.placed.fetch_add(1, Ordering::Relaxed);
+            self.then.get().unwrap()(before).await;
             placed
         })
     }
@@ -319,12 +327,13 @@ async fn a_media_path_moved_while_an_upgrade_is_placed_keeps_its_held_file() {
     std::fs::create_dir_all(held.parent().unwrap()).unwrap();
     std::fs::copy(disk.path(HELD), &held).unwrap();
     let (library, new) = (disk.library.clone(), disk.path("new"));
-    let save = move || {
+    let save = move |_| -> BoxFuture<'static, ()> {
         library.send_modify(|libraries| {
             for library in Arc::make_mut(libraries).values_mut() {
                 library.media_paths[0].path = new.clone();
             }
         });
+        Box::pin(std::future::ready(()))
     };
     assert!(placer.then.set(Box::new(save)).is_ok());
     let job = disk.downloading().await;
@@ -335,12 +344,70 @@ async fn a_media_path_moved_while_an_upgrade_is_placed_keeps_its_held_file() {
     assert!(held.exists(), "deleted");
 }
 
+/// Every video is 1080p and runs 50 minutes.
+struct Runs;
+
+impl ContainerReader for Runs {
+    fn read<'a>(&'a self, _: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
+        let container = Container {
+            picture: Some(bowerbird_core::plugin::Picture {
+                width: 1920,
+                height: 1080,
+            }),
+            duration: Some(Duration::from_secs(50 * 60)),
+            ..Container::default()
+        };
+        Box::pin(std::future::ready(Ok(Some(container))))
+    }
+}
+
+/// A removal that deletes the file the last look found, and then a scan of a Media path with no
+/// file recorded, end while a film in three pieces is placed: each piece is placed once.
+#[tokio::test(start_paused = true)]
+async fn a_removal_and_a_scan_that_end_in_the_middle_of_a_pack_do_not_stop_it() {
+    let placer = Arc::new(AfterPlacing::default());
+    let disk = Disk::reading(placer.clone(), Arc::new(Runs)).await;
+    let (heat, _) = disk.wanted_heat().await;
+    let release = release_from("tracker", "Heat.1995.1080p.WEB-DL-GROUP");
+    disk.feed.find(vec![release]);
+    let job = disk.engine.search_title(heat).await.unwrap().remove(0);
+    disk.engine.tick().await.unwrap();
+    let (engine, dune) = (disk.engine.clone(), disk.title_id.clone());
+    let then = move |placed| -> BoxFuture<'static, ()> {
+        let (engine, dune) = (engine.clone(), dune.clone());
+        Box::pin(async move {
+            if placed == 0 {
+                let apply = want::Commit::Apply;
+                let removed = engine.remove_title(dune, apply, OWN.to_owned(), Some(true));
+                assert!(removed.await.unwrap().kept.is_empty());
+            } else {
+                engine.scan_library().await.unwrap().unwrap();
+            }
+        })
+    };
+    assert!(placer.then.set(Box::new(then)).is_ok());
+
+    std::fs::create_dir_all(disk.path("downloads")).unwrap();
+    let pieces = ["cd1", "cd2", "cd3"].map(|piece| {
+        let path = disk.path(format!("downloads/Heat.1995.{piece}.mkv"));
+        std::fs::write(&path, piece).unwrap();
+        DownloadFile { path, bytes: 3 }
+    });
+    (disk.client).complete(&ClientDownloadId::new("fake-1"), pieces.into());
+    disk.tick().await;
+    let (now_is, steps) = disk.job(&disk.engine, &job).await;
+    assert_eq!(now_is.state, JobState::Succeeded, "{steps:#?}");
+    assert!(!disk.path(HELD).exists(), "removed");
+    assert_eq!(files(&disk.path("films/Heat (1995)")).len(), 3);
+    assert_eq!(placer.placed.load(Ordering::Relaxed), 3, "once each");
+}
+
 /// The real Placer, counting its calls.
 #[derive(Default)]
 struct Counting(AtomicUsize);
 
 impl Placer for Counting {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -349,7 +416,7 @@ impl Placer for Counting {
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         self.0.fetch_add(1, Ordering::Relaxed);
-        FilePlacer.place(source, destination, job, methods, retire)
+        FilePlacer.place_file(source, destination, job, methods, retire)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {

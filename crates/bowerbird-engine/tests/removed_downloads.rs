@@ -33,7 +33,7 @@ use serde_json::json;
 struct Only(PlacementMethod);
 
 impl Placer for Only {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -47,7 +47,7 @@ impl Placer for Only {
         } else {
             &only
         };
-        FilePlacer.place(source, destination, job, methods, retire)
+        FilePlacer.place_file(source, destination, job, methods, retire)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {

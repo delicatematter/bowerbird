@@ -4,9 +4,9 @@ import { call, MAX_PAGE } from "./api";
 import { ButtonPrimary, ButtonSecondary } from "./button";
 import { Checkbox } from "./checkbox";
 import { ColumnTable, Th, type Columns } from "./columns";
-import { announceChange, Empty, ErrorBox, KindMark, Loading, Spinner, toOperationError, useAction, useChoices, useLoad } from "./common";
+import { announceChange, Empty, ErrorBox, KindMark, Loading, Spinner, toOperationError, useChoices, useLoad } from "./common";
 import { FieldError } from "./fields";
-import { FileCopies, queueKeep } from "./file-copies";
+import { Copies } from "./file-copies";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
 import { forgetMatches, useMatches, withHeld } from "./import-matches";
@@ -19,7 +19,7 @@ import { Link, redirect, useLocation } from "./router";
 import { offersNewEpisodes } from "./scope";
 import { SettingLine } from "./setting-line";
 import { TableRow } from "./table-row";
-import type { FileAt, LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, MetadataLookupOutput, Unmatchable } from "./types";
+import type { LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, MetadataLookupOutput, Unmatchable } from "./types";
 import { countOf, HELD_ALREADY, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL, shownError } from "./words";
 
 const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "32%", "310px"], narrow: ["44px", null, "52px", "82px", "66px", "26%", "240px"] };
@@ -544,26 +544,5 @@ function Dismiss({ path, busy, onDismiss }: { path: string; busy: boolean; onDis
     <ButtonSecondary label={`Dismiss ${path}`} disabled={busy} onClick={onDismiss}>
       Dismiss
     </ButtonSecondary>
-  );
-}
-
-/** A video beside a film's or episode's file: both files, and Keep this queues the one kept as a Task. */
-function Copies({ files }: { files: NonNullable<MediaPathUnmatched["files"]> }) {
-  const [kept, setKept] = useState<FileAt>();
-  const keep = useAction();
-  const choose = (at: FileAt) => {
-    setKept(at);
-    void keep.run(() => queueKeep(files, at));
-  };
-  return (
-    <>
-      <FileCopies
-        files={files}
-        kept={kept}
-        onKeep={(one) => choose({ media_path_id: one.media_path_id, path: one.path })}
-        disabled={keep.pending || (!!kept && !keep.error)}
-      />
-      {keep.error && <ErrorBox error={keep.error} />}
-    </>
   );
 }

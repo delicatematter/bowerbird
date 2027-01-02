@@ -485,8 +485,11 @@ impl Engine {
             let Some(held) = &file.held else { continue };
             let link = folder.path().join(name);
             let source = SourcePath::in_download(&folder.save_path, held);
+            let into = link.parent().unwrap_or(&link);
+            (tokio::fs::create_dir_all(into).await)
+                .map_err(|error| format!("{}: {error}", into.display()))?;
             let placed = (self.inner.plugins.placer)
-                .place(
+                .place_file(
                     source,
                     DestinationPath::new(&link),
                     job_id,

@@ -1167,8 +1167,8 @@ const ALLOW: &str = "clippy::disallowed_methods";
 
 /// Where product code may call them, and why.
 const GUARDS: &[&str] = &[
-    // The Guard: Library files.
-    "crates/bowerbird-library/src/guard.rs",
+    // Media files.
+    "crates/bowerbird-library/src/files.rs",
     // Bowerbird's own folders.
     "crates/bowerbird-core/src/confined.rs",
     // The rename into the Library, after the Guard's `destination`, and hardlinking.
@@ -1177,6 +1177,29 @@ const GUARDS: &[&str] = &[
     "crates/bowerbird-relay/src/store/files.rs",
     "crates/bowerbird-relay/src/limit.rs",
 ];
+
+/// `Files` works on the disk alone: what the records say comes to it as input, never through the
+/// store or a function it is given.
+#[test]
+fn files_knows_no_database() {
+    const FILES: &str = "crates/bowerbird-library/src/files.rs";
+    let sources = sources(&["src"]);
+    let (_, text) = (sources.iter())
+        .find(|(relative, _)| relative == FILES)
+        .expect("files.rs moved");
+    let code = &text[..tests_start(text).unwrap_or(text.len())];
+    for refused in [
+        "rusqlite",
+        "Connection",
+        "store::",
+        "Store",
+        "media_file::",
+        "want::",
+        "dyn Fn",
+    ] {
+        assert!(!code.contains(refused), "{FILES} names {refused}");
+    }
+}
 
 const REFUSED: &[&str] = &[
     "remove_file",
@@ -1188,7 +1211,7 @@ const REFUSED: &[&str] = &[
 ];
 
 /// Clippy refuses the std and tokio functions that delete, rename or copy onto a path
-/// (clippy.toml), so every such call goes through `bowerbird_library::guard` or
+/// (clippy.toml), so every such call goes through `bowerbird_library::Files` or
 /// `bowerbird_core::confined`. An `#[allow]` is the way around it; this keeps the allows
 /// to those modules and to tests (docs/architecture/file-safety.md).
 #[test]

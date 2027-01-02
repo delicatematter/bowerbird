@@ -61,12 +61,8 @@ async fn read_only_shadow() -> ReadOnly {
     std::fs::write(&held, b"video").unwrap();
     let (id, path) = (MediaPathId::new("films"), world.path("films"));
     let probe = StorageProbe {
-        filesystem: "zfs".into(),
-        methods: Vec::new(),
-        fell_back: Vec::new(),
         read_only: true,
         denied: None,
-        cannot_move: None,
     };
     world
         .store

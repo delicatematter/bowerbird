@@ -16,7 +16,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use tracing::Instrument as _;
 
-use crate::id::{TokenId, UserId};
+use crate::id::{MediaPathId, TokenId, UserId};
+use crate::library::LibraryPath;
 use crate::plugin::{ClientState, FailingCause};
 use crate::shown_text;
 use crate::title::clean_text;
@@ -106,17 +107,71 @@ crate::text_enum! {
 }
 
 crate::text_enum! {
-    /// Why a file could not be put in place, as the disk answered.
-    pub enum DiskFault ("disk fault") {
+    /// Why a media file was not changed.
+    pub enum FileFault ("file fault") {
         Full = "disk_full",
         ReadOnly = "read_only",
         /// A file or folder refused it; the rest of the disk may still be written.
         NoPermission = "no_permission",
         Other = "disk_error",
+        NotLoaded = "not_loaded",
+        /// The Media path and another folder are one, or one is in the other.
+        Overlap = "overlap",
+        /// The file to place, not the Library's disk.
+        SourceUnreadable = "source_unreadable",
+        Taken = "taken",
+        /// Another file is at the path now, or the same one with other bytes.
+        Changed = "changed",
+        /// The new file may not be on the disk whole.
+        NotConfirmed = "not_confirmed",
+        /// The records do not let the file go.
+        StillNeeded = "still_needed",
+        /// A rename there has to be a copy.
+        OtherDisk = "other_disk",
     }
 }
 
-impl From<&std::io::Error> for DiskFault {
+impl FileFault {
+    /// The constant and its one line, for a file in the Media path `id`.
+    pub fn line(self, id: &MediaPathId) -> String {
+        let line = match self {
+            Self::Full => format!("no space left on media path {id}"),
+            Self::ReadOnly => format!("Bowerbird cannot write to media path {id}"),
+            Self::NoPermission => format!("no permission to change files on media path {id}"),
+            Self::Other => format!("the file on media path {id} could not be changed"),
+            Self::NotLoaded => format!("media path {id} is not loaded"),
+            Self::Overlap => format!("media path {id} overlaps another folder"),
+            Self::SourceUnreadable => "the file to place could not be read".to_owned(),
+            Self::Taken => format!("media path {id} already has a file of this name"),
+            Self::Changed => "the file changed since it was checked".to_owned(),
+            Self::NotConfirmed => {
+                format!("could not make sure that the new file is safe on media path {id}")
+            }
+            Self::StillNeeded => "the library still needs the file".to_owned(),
+            Self::OtherDisk => "its folder at the destination is on another disk".to_owned(),
+        };
+        format!("{self} · {line}")
+    }
+
+    fn kind(self) -> ErrorKind {
+        match self {
+            Self::Overlap
+            | Self::Taken
+            | Self::Changed
+            | Self::NotConfirmed
+            | Self::StillNeeded
+            | Self::OtherDisk => ErrorKind::Conflict,
+            Self::NotLoaded => ErrorKind::Unavailable,
+            Self::Full
+            | Self::ReadOnly
+            | Self::NoPermission
+            | Self::SourceUnreadable
+            | Self::Other => ErrorKind::Internal,
+        }
+    }
+}
+
+impl From<&std::io::Error> for FileFault {
     fn from(error: &std::io::Error) -> Self {
         use std::io::ErrorKind;
         match error.kind() {
@@ -126,22 +181,6 @@ impl From<&std::io::Error> for DiskFault {
             _ => Self::Other,
         }
     }
-}
-
-/// Why Move to cannot put a file on a disk [`no_safe_rename`] is true of: a failed Task's
-/// reason, and a Media path's check.
-pub const NO_SAFE_MOVE: &str = "no_safe_move · This disk's file system cannot move files safely";
-
-/// The filesystem, or kernel, has no rename that refuses to replace: EINVAL on Linux for a
-/// filesystem without `RENAME_NOREPLACE`, ENOSYS before 3.15, ENOTSUP on macOS.
-pub fn no_safe_rename(error: &std::io::Error) -> bool {
-    use rustix::io::Errno;
-    use std::io::ErrorKind;
-    matches!(
-        error.kind(),
-        ErrorKind::Unsupported | ErrorKind::InvalidInput
-    ) || Errno::from_io_error(error)
-        .is_some_and(|errno| [Errno::OPNOTSUPP, Errno::NOSYS, Errno::NOTSUP].contains(&errno))
 }
 
 /// Runs filesystem or CPU `work` off the async runtime; a panic in it is `internal`.
@@ -177,9 +216,9 @@ pub struct OperationError {
     /// shown: the message says it.
     #[serde(skip)]
     pub client_state: Option<ClientState>,
-    /// Set by the placer when the message is the system's own text.
+    /// Set when a media file was not changed. By the placer, the message is the system's own text.
     #[serde(skip)]
-    pub disk_fault: Option<DiskFault>,
+    pub file_fault: Option<FileFault>,
     /// The scopes the caller's token lacks, when that refused the call. It tells the
     /// refusal from a `forbidden` another service gave.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -196,8 +235,25 @@ impl OperationError {
             retry_after: None,
             held_back: false,
             client_state: None,
-            disk_fault: None,
+            file_fault: None,
             lacks: Vec::new(),
+        }
+    }
+
+    /// `path`, in the Media path `id`, was not changed; `system` is the disk's own text.
+    pub fn file(
+        fault: FileFault,
+        path: &LibraryPath,
+        id: &MediaPathId,
+        system: Option<&std::io::Error>,
+    ) -> Self {
+        let mut message = format!("{path}: {}", fault.line(id));
+        if let Some(system) = system {
+            message.push_str(&format!(" ({system})"));
+        }
+        Self {
+            file_fault: Some(fault),
+            ..Self::new(fault.kind(), message)
         }
     }
 

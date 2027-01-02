@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::confined;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
-use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure};
+use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure, placing_for};
 use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, ExternalIds, Library, LibraryPath, Limit,
@@ -25,8 +25,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::absent::{self, Absent};
 use crate::copy_checks::CopyChecks;
-use crate::doctor::{self, FactsOf, FileAt, FileCopy};
+use crate::doctor::{self, FactsOf, FileCopy};
 use crate::file_warnings;
+use crate::files::FileAt;
 use crate::files_name::{self, FilesName};
 use crate::film_matcher::{
     self, Clues, Unmatchable, is_disc_file, is_disc_folder, is_main_video, named_folder, regex,
@@ -628,13 +629,15 @@ impl LibraryScan {
         let confirm_gone = options.confirm_gone;
         let reads = self.reads.clone();
         let walked = bowerbird_core::blocking(move || {
-            let top = entries(&walk_media_path, &walk_media_path, &reads)
+            let mut placing = Vec::new();
+            let top = entries(&walk_media_path, &walk_media_path, &reads, &mut placing)
                 .map_err(|error| absent::unreadable(&walk_media_path, &error))?;
             if top.is_empty() && !recorded.is_empty() && !confirm_gone {
                 return Err(absent::none_found(&walk_media_path, recorded.len()));
             }
             let recorded_count = recorded.len();
             let mut walked = walk(&walk_media_path, top, &reads, progress);
+            walked.placing.extend(placing);
             let on_disk = on_disk(&walk_media_path, recorded);
             walked.none_found =
                 (recorded_count > 0 && on_disk.found.is_none()).then_some(recorded_count);
@@ -671,6 +674,8 @@ impl LibraryScan {
                 return Err(Stopped::Recorded(refusal));
             }
         };
+        self.remove_left_behind(media_path_config, &mut walked)
+            .await?;
         self.leave_out_same_files(media_path_id, &walked, &live, &mut known, &mut awaiting)
             .await?;
         let id = media_path_id.clone();
@@ -777,6 +782,47 @@ impl LibraryScan {
             "library scan finished"
         );
         Ok(MediaPathScan::new(adoption, gone))
+    }
+
+    /// Removes each placing file the walk found that no Job or Task in flight is to rename, with
+    /// the folders it alone was in. In one store call: a placement names its destination before it
+    /// writes.
+    async fn remove_left_behind(
+        &self,
+        media_path: &MediaPath,
+        walked: &mut Walked,
+    ) -> Result<(), StoreError> {
+        let placing = std::mem::take(&mut walked.placing);
+        if placing.is_empty() || walked.none_found.is_some() {
+            return Ok(());
+        }
+        let (id, root) = (media_path.id.clone(), media_path.path.clone());
+        let emptied: HashSet<LibraryPath> = (self.store)
+            .call(move |connection| {
+                let in_flight = in_flight::paths(connection, &id)?;
+                let mut emptied = HashSet::new();
+                for left in placing {
+                    if in_flight.contains(&left.destination) {
+                        continue;
+                    }
+                    if let Err(error) = confined::remove_file(&root, &left.file) {
+                        tracing::warn!(%error, path = %left.file.display(), "removing a placing file left behind");
+                        continue;
+                    }
+                    let Some((folder, _)) = left.destination.as_str().rsplit_once('/') else {
+                        continue;
+                    };
+                    confined::remove_empty_dirs(&root, &root.join(folder));
+                    let title = folder.split('/').next().unwrap_or(folder);
+                    if !root.join(title).exists() {
+                        emptied.insert(LibraryPath::new(title));
+                    }
+                }
+                Ok(emptied)
+            })
+            .await?;
+        (walked.unmatched).retain(|unmatched| !emptied.contains(&unmatched.path));
+        Ok(())
     }
 
     /// Adds to `left_out` each new file that is one a Title holds elsewhere. Held in a Media path
@@ -1851,7 +1897,11 @@ fn leave_out_settled(
         }
     }
     walked.shows.retain(|show| !show.episodes.is_empty());
-    walked.unmatched.retain(|u| !known.contains(&u.path));
+    // A gone row's file is there again: the disk did not delete it, or it was put back.
+    let live: HashSet<_> = (media_file::live_paths(connection, media_path_id)?)
+        .into_iter()
+        .collect();
+    walked.unmatched.retain(|u| !live.contains(&u.path));
     walked
         .unmatched
         .extend(passed.into_iter().map(|path| Unmatched {
@@ -1949,6 +1999,14 @@ struct Walked {
     titles: i64,
     /// What [`adopt_chunk`] adopted ahead of the commit.
     adopted: Adoption,
+    placing: Vec<PlacingFile>,
+}
+
+/// A placing file in the folders the walk reads.
+#[derive(Debug)]
+pub(crate) struct PlacingFile {
+    file: PathBuf,
+    destination: LibraryPath,
 }
 
 impl Walked {
@@ -2291,7 +2349,12 @@ fn walk(media_path: &Path, top: Vec<Entry>, reads: &ReadCount, progress: Progres
             continue;
         }
         if entry.is_dir {
-            let Ok(inside) = entries(media_path, &media_path.join(name), reads) else {
+            let Ok(inside) = entries(
+                media_path,
+                &media_path.join(name),
+                reads,
+                &mut walked.placing,
+            ) else {
                 walked.unmatched(name, Unmatchable::Unreadable);
                 continue;
             };
@@ -2335,7 +2398,13 @@ struct Below {
 
 /// Reads `folder`'s folders to the last one, each once: a symlink may lead back up. In a folder
 /// with a video or a disc of its own only the seasons are read, as `walk` does.
-fn below(media_path: &Path, folder: &Path, inside: &[Entry], reads: &ReadCount) -> Below {
+fn below(
+    media_path: &Path,
+    folder: &Path,
+    inside: &[Entry],
+    reads: &ReadCount,
+    placing: &mut Vec<PlacingFile>,
+) -> Below {
     let folders_of = |folder: &Path, inside: &[Entry], seasons_only: bool| -> Vec<PathBuf> {
         (inside.iter())
             .filter(|entry| entry.is_dir && !entry.leads_outside)
@@ -2350,7 +2419,7 @@ fn below(media_path: &Path, folder: &Path, inside: &[Entry], reads: &ReadCount) 
         if !fs::canonicalize(&folder).is_ok_and(|real| read.insert(real)) {
             continue;
         }
-        let Ok(inside) = entries(media_path, &folder, reads) else {
+        let Ok(inside) = entries(media_path, &folder, reads, placing) else {
             continue;
         };
         let disc = holds_disc(&inside);
@@ -2411,7 +2480,8 @@ fn film_folder(
         let reason = if disc {
             Unmatchable::DiscFolder
         } else {
-            let below = below(media_path, &media_path.join(name), &rest, reads);
+            let folder = media_path.join(name);
+            let below = below(media_path, &folder, &rest, reads, &mut walked.placing);
             walked.files += below.files;
             if below.titles {
                 Unmatchable::TitlesBelow
@@ -2672,7 +2742,9 @@ fn show_folder(
             walked.unmatched(folder, Unmatchable::LeadsOutside);
             continue;
         }
-        let Ok(season_files) = entries(media_path, &media_path.join(&folder), reads) else {
+        let season_folder = media_path.join(&folder);
+        let Ok(season_files) = entries(media_path, &season_folder, reads, &mut walked.placing)
+        else {
             walked.unmatched(folder, Unmatchable::Unreadable);
             continue;
         };
@@ -2808,14 +2880,30 @@ impl ContainerReader for Counted {
 }
 
 /// Sorted by name so a report reads in order. Hidden names and dangling symlinks are skipped:
-/// a bare mount point may hold them. Follows symlinks that stay inside `media_path`.
-pub(crate) fn entries(media_path: &Path, dir: &Path, reads: &ReadCount) -> io::Result<Vec<Entry>> {
+/// a bare mount point may hold them; of those, placing files go to `placing`. Follows symlinks that
+/// stay inside `media_path`.
+pub(crate) fn entries(
+    media_path: &Path,
+    dir: &Path,
+    reads: &ReadCount,
+    placing: &mut Vec<PlacingFile>,
+) -> io::Result<Vec<Entry>> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(dir)? {
         let entry = entry?;
         reads.add();
         let name = entry.file_name();
         if name.as_encoded_bytes().starts_with(b".") {
+            if let Some(destination) = placing_for(&name) {
+                let at = dir
+                    .strip_prefix(media_path)
+                    .unwrap_or(dir)
+                    .join(destination);
+                placing.push(PlacingFile {
+                    file: entry.path(),
+                    destination: LibraryPath::new(at.to_string_lossy()),
+                });
+            }
             continue;
         }
         let Ok(metadata) = fs::metadata(entry.path()) else {
@@ -2836,7 +2924,7 @@ pub(crate) fn entries(media_path: &Path, dir: &Path, reads: &ReadCount) -> io::R
 /// The folders in `dir`, as the scan's walk reads them: neither hidden, nor a symlink leading out
 /// of `media_path`. Blocks on file I/O.
 pub fn folders_in(media_path: &Path, dir: &Path) -> io::Result<Vec<PathBuf>> {
-    let entries = entries(media_path, dir, &ReadCount::default())?;
+    let entries = entries(media_path, dir, &ReadCount::default(), &mut Vec::new())?;
     Ok(entries
         .into_iter()
         .filter(|entry| entry.is_dir && !entry.leads_outside)
@@ -2878,7 +2966,7 @@ mod tests {
 
     fn walk_all(media_path: &Path) -> Walked {
         let reads = ReadCount::default();
-        let top = entries(media_path, media_path, &reads).unwrap();
+        let top = entries(media_path, media_path, &reads, &mut Vec::new()).unwrap();
         walk(media_path, top, &reads, Progress::default())
     }
 

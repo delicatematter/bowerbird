@@ -34,6 +34,7 @@ fn served() -> Vec<Value> {
         served_schema::<bowerbird_auth::Consented>(),
         served_schema::<bowerbird_core::Nudge>(),
         served_schema::<bowerbird_core::JobStep>(),
+        served_schema::<bowerbird_core::FileFault>(),
         served_schema::<bowerbird_http::NoAnswer>(),
         served_schema::<bowerbird_core::OperationError>(),
         served_schema::<bowerbird_metadata::MetadataSettings>(),

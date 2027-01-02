@@ -483,7 +483,7 @@ pub struct MediaPathList {
 impl Operation for MediaPathList {
     const NAME: &'static str = "media_path_list";
     const DESCRIPTION: &'static str = "The library's media paths in order, each with its kinds \
-        and tags (title_explain_placement has the rule), what placing a file there can do, its \
+        and tags (title_explain_placement has the rule), whether it takes files, its \
         last scan and why scans refuse it, what it holds and its free room. `tags` is every tag \
         a title has.";
     const READ_ONLY: bool = true;

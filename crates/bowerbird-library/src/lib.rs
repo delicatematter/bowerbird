@@ -8,6 +8,7 @@ pub mod copy_checks;
 pub mod doctor;
 mod episode_matcher;
 pub mod file_warnings;
+mod files;
 mod files_name;
 mod film_matcher;
 pub mod folder_id;
@@ -42,6 +43,10 @@ pub use archive::{Archive, archive};
 pub use bowerbird_wants::want::TitleSummary;
 pub use episode_matcher::{
     file_numbers, named_by_folder, names_no_episode, names_no_episode_at_all,
+};
+pub use files::{
+    Confirmed, FileAt, Files, Identity, Source, To, Version, Why, is_unpack_folder_name,
+    unpack_folder_name,
 };
 pub use files_name::{FilesName, files_name};
 pub use film_matcher::{Identified, Unmatchable, is_main_video, is_sample};

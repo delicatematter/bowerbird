@@ -1,7 +1,7 @@
 //! The append-only `event` table; triggers reject updates, and deletes of rows younger than
 //! a day. Append in the same transaction as the change the Event describes, so the log
 //! never disagrees with the state, and publish the returned [`LoggedEvent`] on the bus
-//! after commit.
+//! after commit. The Event of a delete comes after it, as it names the files that went.
 
 use std::collections::BTreeMap;
 

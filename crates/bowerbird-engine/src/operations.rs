@@ -1617,8 +1617,14 @@ pub struct TitleReadOutput {
     /// Another media path whose tags it has: a move to offer. Null when its
     /// files are there, or where a person put them.
     pub suggested_media_path_id: Option<MediaPathId>,
-    /// `search_again`: what it wants had to wait for a download to finish or for its media path
-    /// to be loaded. The schedule of that name searches for it once it can be.
+    /// Each file a move left in its old place, with why, until it is gone from there.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub unmoved: Vec<String>,
+    /// Each old file a move copied and could not delete, with why, until it is gone.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub undeleted: Vec<String>,
+    /// `search_again`: what it wants had to wait for a download to finish, or for its media path
+    /// or its profile to load. The schedule of that name searches for it once it can be.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub flags: Vec<TitleFlag>,
     /// What of it is marked for cleanup, approved or kept.
@@ -1753,7 +1759,7 @@ impl Operation for TitleRead {
                 "give title_id or want_id",
             ));
         }
-        Ok(inner
+        let (mut read, left) = inner
             .store
             .read(move |connection| {
                 let id = match (title_id, want_id) {
@@ -1777,6 +1783,7 @@ impl Operation for TitleRead {
                     .filter(|season| season_airing(*season, status, &parts, &today))
                     .collect();
                 let files = media_file::live_of_title(connection, &id)?;
+                let left = crate::moving::left_behind(connection, &id)?;
                 let scope = want.as_ref().map(|detail| &detail.want.scope);
                 let wanted: HashMap<Option<u32>, (bool, usize)> =
                     (parts.iter().map(|part| part.season))
@@ -1866,8 +1873,10 @@ impl Operation for TitleRead {
                 let suggested_media_path_id = library_config.library().and_then(|library| {
                     media_path_choice::suggested(&library, &summary.title, current)
                 });
-                Ok(TitleReadOutput {
+                let read = TitleReadOutput {
                     suggested_media_path_id,
+                    unmoved: Vec::new(),
+                    undeleted: Vec::new(),
                     seasons,
                     media_files,
                     summary,
@@ -1897,9 +1906,19 @@ impl Operation for TitleRead {
                     flags: want::flags(connection, &id)?,
                     cleanup: cleanup::of_title(connection, &id, approves_after)?,
                     file_lists,
-                })
+                };
+                Ok((read, left))
             })
-            .await?)
+            .await?;
+        for file in self.engine.still_left(left).await? {
+            let list = if file.moved {
+                &mut read.undeleted
+            } else {
+                &mut read.unmoved
+            };
+            list.push(file.why);
+        }
+        Ok(read)
     }
 }
 
@@ -2041,29 +2060,29 @@ pub struct JobTakenOver {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Placed {
-    /// A part it placed has a live file and no later job placed that part: in the library.
+    /// A part still holds the file it placed: in the library.
     Held,
     /// A later job placed its parts and replaced a file of one.
     Replaced,
-    /// No part it placed has a live file: gone from disk.
+    /// No part holds its file, and no later job replaced one.
     Gone,
 }
 
-/// Per Part: a later Job placed it (replaced when that one's `replaced` names a file of
-/// it), else it has a live file, else it is gone. The Job is held while any Part is.
+/// The Job is held while any Part holds the file it placed, whatever later Jobs placed there: a
+/// person can keep the older file. Else it is replaced when a later Job replaced a file of a Part.
 fn placed(connection: &Connection, job: &Job) -> Result<Option<Placed>, StoreError> {
     if job.state != JobState::Succeeded || job.part_ids.is_empty() {
         return Ok(None);
     }
     let mut any_replaced = false;
     for part_id in &job.part_ids {
-        // Media files name no placing Job: a Part's live file is this Job's only while no
-        // later Job placed the Part.
-        if job::placed_after(connection, &job.title_id, part_id, &job.id)? {
-            any_replaced |= job::replaced_after(connection, &job.title_id, part_id, &job.id)?;
-        } else if !media_file::live(connection, part_id)?.is_empty() {
-            return Ok(Some(Placed::Held));
+        for file in media_file::live(connection, part_id)? {
+            if job::placed_by(connection, &job.title_id, &file)?.as_ref() == Some(&job.id) {
+                return Ok(Some(Placed::Held));
+            }
         }
+        any_replaced |= job::placed_after(connection, &job.title_id, part_id, &job.id)?
+            && job::replaced_after(connection, &job.title_id, part_id, &job.id)?;
     }
     Ok(Some(if any_replaced {
         Placed::Replaced
@@ -2508,8 +2527,8 @@ pub struct MediaPathCheck {
 
 impl Operation for MediaPathCheck {
     const NAME: &'static str = "media_path_check";
-    const DESCRIPTION: &'static str = "Say whether a folder is there and what placing a file in it \
-        can do, before it is a media path. In active it writes small test files there and removes \
+    const DESCRIPTION: &'static str = "Say whether a folder is there and takes files, before it is \
+        a media path. In active it writes small test files there and removes \
         them; with `download_folder`, in shadow too. Saves nothing.";
     const CLASS: ToolClass = ToolClass::LiveRead;
     const OPEN_WORLD: bool = false;

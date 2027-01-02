@@ -14,6 +14,7 @@ use crate::common;
 
 use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
 use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
@@ -23,13 +24,18 @@ use bowerbird_core::plugin::{
     DownloadState, PartMetadata, Picture, Placed, PlacementMethod, Placer, ReadFailure, Retire,
     SourcePath, StorageProbe, TitleMetadata,
 };
-use bowerbird_core::{ErrorKind, ExternalIds, Kind, Mode, OperationError, PartState, WarningKind};
+use bowerbird_core::{
+    ErrorKind, ExternalIds, FileFault, Kind, LibraryPath, Mode, OperationError, PartState,
+    WarningKind,
+};
 use bowerbird_engine::{Engine, Job, JobState, Plugins, StepOutcome, StepResult};
 use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_files::process::Unpack;
-use bowerbird_library::{LibraryScanOutput, MediaPathScan, OwnFolders, Unmatchable};
+use bowerbird_library::{
+    FileAt, LibraryScanOutput, MediaPathScan, OwnFolders, Unmatchable, in_flight,
+};
 use bowerbird_wants::want::{self, Commit};
-use common::{ChangingSource, Rig, World, levels, read, release_from};
+use common::{Across, ChangingSource, Rig, World, levels, read, release_from};
 use futures::future::BoxFuture;
 use serde_json::json;
 
@@ -136,6 +142,37 @@ impl Lib {
         self.row("films", path, &part).await;
         self.write("downloads/dune.mkv", NEW);
         (title, part)
+    }
+
+    /// Dune (2021) whose first Job placed a 720p file at [`OLD_PATH`], open to an upgrade.
+    async fn dune_placed(&self) -> (TitleId, PartId, Job) {
+        let (want, part) = self
+            .matched_film("Dune", 2021, "up", PartState::Missing, None)
+            .await;
+        let title = want.title.id;
+        (self.feed).find(vec![release_from("fake", FIRST_RELEASE)]);
+        let first = self.engine.search_title(title.clone()).await.unwrap();
+        self.engine.tick().await.unwrap();
+        self.write("downloads/dune-720p.mkv", OLD);
+        let (first, steps) = self.complete(&first[0], &["downloads/dune-720p.mkv"]).await;
+        assert_eq!(first.state, JobState::Succeeded, "placed: {steps:#?}");
+        assert_eq!(self.live().await, [format!("films:{OLD_PATH}")], "placed");
+        // A held film's Want is done and takes no upgrade; this stands in for a Want that
+        // `want::fulfill` reopened.
+        self.store
+            .call(|c| Ok(c.execute("UPDATE want SET body = json_remove(body, '$.done_at')", [])?))
+            .await
+            .unwrap();
+        self.write("downloads/dune.mkv", NEW);
+        (title, part, first)
+    }
+
+    /// What `job_list` says became of each of the Title's Jobs, newest first.
+    async fn history(&self, title: &TitleId) -> Vec<serde_json::Value> {
+        let listed = self.call("job_list", json!({"title_id": title})).await;
+        (listed["items"].as_array().unwrap().iter())
+            .map(|job| json!([job["id"], job["placed"]]))
+            .collect()
     }
 
     async fn upgrade_dune(&self, title_id: &TitleId) -> (Job, Vec<StepResult>) {
@@ -265,6 +302,7 @@ fn guard_step(steps: &[StepResult]) -> Option<&str> {
         .map(|s| s.reason.as_str())
 }
 
+const FIRST_RELEASE: &str = "Dune.2021.720p.WEB-DL-GROUP";
 const OLD_PATH: &str = "Dune (2021)/Dune (2021) [WEBDL-720p].mkv";
 const NEW_PATH: &str = "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";
 
@@ -295,39 +333,136 @@ async fn an_upgrade_deletes_the_parts_own_file_and_nothing_beside_it() {
 }
 
 /// Until the disk confirms the new file, a power cut can take its name back, so the old file
-/// stays and its row too. A folder that cannot be opened stands in for a disk that does not
-/// confirm. A file placed before a restart is asked about as well.
+/// stays on the disk, and the next scan lists it. A folder that cannot be opened stands in for a
+/// disk that does not confirm.
 #[tokio::test]
 async fn an_upgrade_the_disk_does_not_confirm_keeps_the_old_file() {
-    use std::os::unix::fs::PermissionsExt;
-    for placed_before in [false, true] {
-        let case = format!("placed before a restart: {placed_before}");
-        let lib = films();
-        let (title, part) = lib.dune_at(OLD_PATH).await;
-        if placed_before {
-            lib.write(&format!("films/{NEW_PATH}"), NEW);
-        }
-        let folder = lib.path("films/Dune (2021)");
-        let mode =
-            |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
-        mode(0o300);
-        let (job, steps) = lib.upgrade_dune(&title).await;
-        mode(0o755);
+    let lib = films();
+    let (title, part) = lib.dune_at(OLD_PATH).await;
+    let folder = lib.path("films/Dune (2021)");
+    set_mode(&folder, 0o300);
+    let (job, steps) = lib.upgrade_dune(&title).await;
+    set_mode(&folder, 0o755);
 
-        assert_eq!(job.state, JobState::Succeeded, "{case}: {steps:#?}");
-        assert_eq!(lib.film_bytes(OLD_PATH), OLD, "{case}");
-        assert_eq!(lib.film_bytes(NEW_PATH), NEW, "{case}");
-        let said = guard_step(&steps).unwrap_or_default();
-        assert!(
-            said.contains(OLD_PATH),
-            "{case}: names the file: {steps:#?}"
-        );
-        let mut live = lib.live().await;
-        live.sort();
-        let both = [NEW_PATH, OLD_PATH].map(|path| format!("films:{path}"));
-        assert_eq!(live, both, "{case}");
-        assert_eq!(lib.state(&part).await, PartState::Available, "{case}");
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(lib.film_bytes(OLD_PATH), OLD);
+    assert_eq!(lib.film_bytes(NEW_PATH), NEW);
+    let said = guard_step(&steps).unwrap_or_default();
+    assert!(said.contains(OLD_PATH), "names the file: {steps:#?}");
+    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
+    assert_eq!(lib.state(&part).await, PartState::Available);
+    assert_eq!(told_replaced(&lib).await, [json!([]), json!([])]);
+    assert_eq!(extras(&lib.scan().await), [OLD_PATH]);
+}
+
+/// What the Event and then the History of the one Job that placed name as replaced.
+async fn told_replaced(lib: &Lib) -> [serde_json::Value; 2] {
+    let replaced =
+        "SELECT json_extract(payload, '$.replaced') FROM event WHERE name = 'title.placed'";
+    let event: String = (lib.store)
+        .call(move |c| Ok(c.query_row(replaced, [], |row| row.get(0))?))
+        .await
+        .unwrap();
+    let jobs = lib.call("job_list", json!({})).await;
+    [
+        serde_json::from_str(&event).unwrap(),
+        jobs["items"][0]["replaced"].clone(),
+    ]
+}
+
+fn set_mode(path: &Path, mode: u32) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::set_permissions(path, PermissionsExt::from_mode(mode)).unwrap();
+}
+
+/// The real Placer, on a disk whose folder of the placed file is read-only after it.
+struct TurnsReadOnly;
+
+impl Placer for TurnsReadOnly {
+    fn place_file(
+        &self,
+        source: SourcePath,
+        destination: DestinationPath,
+        job: &JobId,
+        methods: &[PlacementMethod],
+        retire: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        let folder = destination.as_path().parent().unwrap().to_owned();
+        let placing = FilePlacer.place_file(source, destination, job, methods, retire);
+        Box::pin(async move {
+            let placed = placing.await;
+            set_mode(&folder, 0o500);
+            placed
+        })
     }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+}
+
+/// A folder whose names cannot change stands in for a disk that refuses the delete. The new file
+/// is in use, the Job says what stayed, and the next scan lists that file with Keep this, which
+/// deletes it.
+#[tokio::test]
+async fn an_old_file_the_disk_did_not_delete_ends_as_a_duplicate_file() {
+    let lib = lib_with(|_| Vec::new(), true, |_| Arc::new(TurnsReadOnly));
+    let (title, _) = lib.dune_at(OLD_PATH).await;
+    let (job, steps) = lib.upgrade_dune(&title).await;
+    set_mode(&lib.path("films/Dune (2021)"), 0o755);
+
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
+    assert_eq!(lib.film_bytes(OLD_PATH), OLD);
+    let said = guard_step(&steps).unwrap_or_default();
+    for told in [OLD_PATH, FileFault::NoPermission.as_str()] {
+        assert!(said.contains(told), "{told}: {steps:#?}");
+    }
+    assert_eq!(told_replaced(&lib).await, [json!([]), json!([])]);
+
+    for _ in 0..2 {
+        assert_eq!(extras(&lib.scan().await), [OLD_PATH]);
+        assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
+    }
+    let at = |path: &str| json!({"media_path_id": "films", "path": path});
+    let change = json!({"kind": "file.keep", "keep": at(NEW_PATH), "drop": [at(OLD_PATH)], "deletes_files": true});
+    lib.call("task_add", json!({"changes": [change], "search": true}))
+        .await;
+    lib.engine.run_tasks().await;
+    assert!(!lib.exists(OLD_PATH));
+    assert_eq!(lib.film_bytes(NEW_PATH), NEW);
+    assert!(extras(&lib.scan().await).is_empty());
+}
+
+/// Keep this on the older of two files. History and the Title's file then follow the one kept: its
+/// Job holds it, with its Release, and the newer Job's file is gone.
+#[tokio::test]
+async fn an_older_file_kept_over_its_upgrade_is_its_own_releases_again() {
+    let lib = lib_with(|_| Vec::new(), true, |_| Arc::new(TurnsReadOnly));
+    let folder = lib.path("films/Dune (2021)");
+    let (title, _, first) = lib.dune_placed().await;
+    set_mode(&folder, 0o755);
+    let (second, steps) = lib.upgrade_dune(&title).await;
+    set_mode(&folder, 0o755);
+    assert_eq!(second.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(extras(&lib.scan().await), [OLD_PATH]);
+    let upgraded = [json!([second.id, "held"]), json!([first.id, "replaced"])];
+    assert_eq!(lib.history(&title).await, upgraded);
+
+    let at = |path: &str| json!({"media_path_id": "films", "path": path});
+    let change = json!({"kind": "file.keep", "keep": at(OLD_PATH), "drop": [at(NEW_PATH)], "deletes_files": true});
+    lib.call("task_add", json!({"changes": [change], "search": true}))
+        .await;
+    lib.engine.run_tasks().await;
+    lib.scan().await;
+    assert!(!lib.exists(NEW_PATH));
+    let kept = [json!([second.id, "gone"]), json!([first.id, "held"])];
+    assert_eq!(lib.history(&title).await, kept);
+    let read = lib.call("title_read", json!({"title_id": title})).await;
+    assert_eq!(
+        read["media_files"][0]["release_name"], FIRST_RELEASE,
+        "{read}"
+    );
 }
 
 /// A placed file's source is its Release's. Renamed to a bare name outside Bowerbird, it keeps
@@ -396,35 +531,22 @@ async fn a_placed_file_keeps_its_releases_source() {
     assert_eq!(lib.source_of_dune().await, remux, "refreshed");
 }
 
-/// An upgrade deletes the old file, and its row keeps the path. A file put back
-/// there is new: a scan adopts it under a new id, and it ends a Shadow choice waiting for
-/// the Part. The Job that placed the deleted file still reads Replaced.
+/// An upgrade deletes the old file, and its row keeps the path. A file put back there is new: a
+/// scan lists it beside the held file. Once that is gone a scan adopts it under a new id, and it
+/// ends a Shadow choice waiting for the Part. The Job that placed the deleted file is held again
+/// by the same file, and reads Replaced beside another.
 #[tokio::test]
 async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
-    for choice_waits in [false, true] {
-        let case = format!("choice_waits {choice_waits}");
+    for (choice_waits, back, first_reads) in [
+        (false, OLD, "held"),
+        (false, b"another file", "replaced"),
+        (true, OLD, "held"),
+    ] {
+        let case = format!("choice_waits {choice_waits}, {first_reads}");
         let lib = films();
-        let (want, part) = lib
-            .matched_film("Dune", 2021, "up", PartState::Missing, None)
-            .await;
-        let title = want.title.id;
-        let hd = release_from("fake", "Dune.2021.720p.WEB-DL-GROUP");
-        lib.feed.find(vec![hd]);
-        let first = lib.engine.search_title(title.clone()).await.unwrap();
-        lib.engine.tick().await.unwrap();
-        lib.write("downloads/dune-720p.mkv", OLD);
-        let (first, steps) = lib.complete(&first[0], &["downloads/dune-720p.mkv"]).await;
-        assert_eq!(first.state, JobState::Succeeded, "placed: {steps:#?}");
-        assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")], "placed");
+        let (title, part, first) = lib.dune_placed().await;
         let [old] = lib.ids_at_old_path().await.try_into().unwrap();
-        // A held film's Want is done and takes no upgrade; this stands in for a Want that
-        // `want::fulfill` reopened.
-        lib.store
-            .call(|c| Ok(c.execute("UPDATE want SET body = json_remove(body, '$.done_at')", [])?))
-            .await
-            .unwrap();
 
-        lib.write("downloads/dune.mkv", NEW);
         let (second, steps) = lib.upgrade_dune(&title).await;
         assert_eq!(second.state, JobState::Succeeded, "upgraded: {steps:#?}");
         assert!(!lib.exists(OLD_PATH), "{case}: upgraded");
@@ -451,14 +573,16 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
             None
         };
 
-        lib.write(&format!("films/{OLD_PATH}"), OLD);
+        lib.write(&format!("films/{OLD_PATH}"), back);
         let engine = shadow.as_ref().unwrap_or(&lib.engine);
+        let scanned = engine.scan_library().await.unwrap().unwrap();
+        let films = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!(extras(films), [OLD_PATH], "{case}: put back");
+        assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{case}");
+
+        std::fs::remove_file(lib.path(format!("films/{NEW_PATH}"))).unwrap();
         engine.scan_library().await.unwrap().unwrap();
-        assert_eq!(
-            lib.live().await,
-            [format!("films:{NEW_PATH}"), format!("films:{OLD_PATH}")],
-            "{case}: put back"
-        );
+        assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")], "{case}");
         let [new] = lib.ids_at_old_path().await.try_into().unwrap();
         assert_ne!(new, old, "{case}: a new id, not the replaced row's");
         assert_eq!(lib.state(&part).await, PartState::Available, "{case}");
@@ -468,14 +592,10 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
             assert_eq!(newest_job(&lib).await, (1, "canceled".into()), "put back");
             continue;
         }
-        let listed = lib.call("job_list", json!({"title_id": title})).await;
-        let placed: Vec<_> = (listed["items"].as_array().unwrap().iter())
-            .map(|job| json!([job["id"], job["placed"]]))
-            .collect();
         assert_eq!(
-            placed,
-            [json!([second.id, "held"]), json!([first.id, "replaced"])],
-            "put back: {listed}"
+            lib.history(&title).await,
+            [json!([second.id, "gone"]), json!([first.id, first_reads])],
+            "{case}"
         );
     }
 }
@@ -741,8 +861,7 @@ async fn nothing_outside_the_media_path_is_written_or_deleted() {
 }
 
 /// A person linked a film in from another disk. Only a file itself is ever deleted: an upgrade
-/// leaves the link and both rows live, and removing the Title deletes the new file and names
-/// the link as kept.
+/// leaves the link and says so, and removing the Title deletes the new file only.
 #[tokio::test]
 async fn a_file_symlinked_into_the_media_path_is_never_deleted() {
     let lib = lib(|_| Vec::new(), true);
@@ -754,25 +873,16 @@ async fn a_file_symlinked_into_the_media_path_is_never_deleted() {
     let (job, steps) = lib.upgrade_dune(&title).await;
     assert_eq!(job.state, JobState::Succeeded, "upgrade: {steps:#?}");
     assert!(
-        guard_step(&steps).is_some_and(|r| r.contains("is a symlink")),
+        guard_step(&steps).is_some_and(|r| r.contains(OLD_PATH)),
         "upgrade: {steps:#?}"
     );
     assert_eq!(lib.state(&part).await, PartState::Available, "upgrade");
     assert_eq!(lib.film_bytes(OLD_PATH), OLD, "upgrade: the link");
     assert_eq!(read(&other_disk), OLD, "upgrade");
-    assert_eq!(
-        lib.live().await,
-        [format!("films:{NEW_PATH}"), format!("films:{OLD_PATH}")],
-        "upgrade"
-    );
+    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "upgrade");
 
     let removed = remove!(lib, title, Apply).unwrap();
     assert!(removed.title.removed, "removal");
-    assert!(
-        removed.kept.len() == 1 && removed.kept[0].contains("is a symlink"),
-        "removal: {:?}",
-        removed.kept
-    );
     assert_eq!(lib.film_bytes(OLD_PATH), OLD, "removal: the link");
     assert_eq!(read(&other_disk), OLD, "removal");
     assert!(!lib.exists(NEW_PATH), "removal: the new file stayed");
@@ -833,7 +943,7 @@ async fn a_file_known_under_two_titles_is_never_deleted() {
         let why = if nested {
             "is inside media path all"
         } else {
-            "a file of another title"
+            "the library still needs the file"
         };
         assert!(
             removed.kept.len() == 1 && removed.kept[0].contains(why),
@@ -893,47 +1003,41 @@ async fn a_name_differing_only_by_case_keeps_the_new_file() {
 }
 
 /// Two names of one file that differ by more than ASCII case, as `É` and `é` do on a Mac: a
-/// hard link stands in for them. The file under the new name is known as the film's own: one
-/// already placed is not deleted with the old row, and an old one is replaced.
+/// hard link stands in for them. The file under the new name is known as the film's own and is
+/// replaced.
 #[tokio::test]
 async fn an_old_name_that_is_the_new_file_is_known_as_the_same_file() {
     let old = "Dune (2021)/Düne.mkv";
-    for (held, stays) in [(NEW, true), (OLD, false)] {
-        let lib = films();
-        let (title, _) = lib.dune_at(old).await;
-        let file = lib.write(&format!("films/{old}"), held);
-        std::fs::hard_link(file, lib.path(format!("films/{NEW_PATH}"))).unwrap();
+    let lib = films();
+    let (title, _) = lib.dune_at(old).await;
+    std::fs::hard_link(
+        lib.path(format!("films/{old}")),
+        lib.path(format!("films/{NEW_PATH}")),
+    )
+    .unwrap();
 
-        let (job, steps) = lib.upgrade_dune(&title).await;
-        assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-        assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
-        assert_eq!(lib.film_bytes(NEW_PATH), NEW);
-        assert_eq!(lib.exists(old), stays);
-    }
+    let (job, steps) = lib.upgrade_dune(&title).await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")]);
+    assert_eq!(lib.film_bytes(NEW_PATH), NEW);
+    assert!(!lib.exists(old));
 }
 
-/// A restart between placing the new file and recording it: the file at the destination
-/// is this placement's own, so the run finishes and retires the old one. A stranger's file
-/// there is never replaced. Either way a file is always on disk.
+/// A file at the destination that the Job did not name is never replaced, not even one of the
+/// new file's size.
 #[tokio::test]
-async fn a_placement_cut_short_finishes_and_a_strangers_file_is_kept() {
-    for leftover in [NEW, b"a different film of another size".as_slice()] {
+async fn a_strangers_file_at_the_destination_is_kept() {
+    for left in [NEW, b"a different film of another size".as_slice()] {
         let lib = films();
         let (title, _) = lib.dune_at(OLD_PATH).await;
-        lib.write(&format!("films/{NEW_PATH}"), leftover);
+        lib.write(&format!("films/{NEW_PATH}"), left);
 
         let (job, steps) = lib.upgrade_dune(&title).await;
-        if leftover == NEW {
-            assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
-            assert!(!lib.exists(OLD_PATH));
-        } else {
-            assert!(
-                guard_step(&steps).is_some_and(|r| r.contains("is not this title's file")),
-                "{steps:#?}"
-            );
-            assert_eq!(lib.film_bytes(OLD_PATH), OLD);
-        }
-        assert_eq!(lib.film_bytes(NEW_PATH), leftover);
+        assert_eq!(job.state, JobState::Failed, "{steps:#?}");
+        let said = guard_step(&steps).unwrap_or_default();
+        assert!(said.contains(FileFault::Taken.as_str()), "{steps:#?}");
+        assert_eq!(lib.film_bytes(OLD_PATH), OLD);
+        assert_eq!(lib.film_bytes(NEW_PATH), left);
     }
 }
 
@@ -1192,97 +1296,86 @@ fn placing(lib: &Lib, job: &Job, relative: &str) -> PathBuf {
         .unwrap()
 }
 
-/// The names of the placing files still recorded.
-async fn recorded(lib: &Lib) -> Vec<String> {
-    let paths = lib
-        .store
-        .call(|c| {
-            let mut statement = c.prepare("SELECT path FROM placing ORDER BY path")?;
-            let rows = statement.query_map([], |r| r.get::<_, Vec<u8>>(0))?;
-            Ok(rows.collect::<Result<Vec<_>, _>>()?)
-        })
-        .await
-        .unwrap();
-    paths
-        .into_iter()
-        .map(|path| String::from_utf8(path).unwrap())
-        .collect()
-}
-
-async fn record(lib: &Lib, job: &Job, path: &Path) {
-    let (job, path) = (job.id.clone(), path.to_string_lossy().into_owned());
-    lib.store
-        .call(move |c| {
-            c.execute(
-                "INSERT INTO placing (path, job_id) VALUES (?1, ?2)",
-                (path.as_bytes(), &job),
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-}
-
-/// A crash at each point of placing, then a restart: before the placing file, mid-copy,
-/// and after the rename but before the row. Startup removes only a recorded placing file
-/// of its Job; look-alikes, and the placed file, stay. The Job then places again.
+/// A scan removes a placing file nothing in flight is to rename, with the folder it alone was in,
+/// and lists no folder for it. One whose Job named the destination before a crash stays, and the Job
+/// places over it; so do look-alikes.
 #[tokio::test]
-async fn a_restart_removes_what_a_crash_left_while_placing_and_nothing_else() {
+async fn a_scan_removes_what_a_crash_left_while_placing_and_nothing_else() {
     let lib = films();
     let (title, _) = lib.dune_at(OLD_PATH).await;
     let job = lib.start_upgrade(&title, "Dune.2021").await;
 
-    // Before the placing file: recorded, nothing written.
-    let never_written = placing(&lib, &job, "Dune (2021)/Never written.mkv");
-    record(&lib, &job, &never_written).await;
-    // Mid-copy.
     let partial = placing(&lib, &job, NEW_PATH);
-    std::fs::write(&partial, &NEW[..4]).unwrap();
-    record(&lib, &job, &partial).await;
-    // After the rename, before the row.
-    let renamed = placing(&lib, &job, "Dune (2021)/Renamed.mkv");
-    lib.write("films/Dune (2021)/Renamed.mkv", NEW);
-    record(&lib, &job, &renamed).await;
-    // On a disk not mounted yet.
-    let away = placing(&lib, &job, "Away (2021)/Away.mkv");
-    record(&lib, &job, &away).await;
-    // Look-alikes; the first even recorded, as if a person put a file at that name.
+    let at = FileAt {
+        media_path_id: MediaPathId::new("films"),
+        path: LibraryPath::new(NEW_PATH),
+    };
+    let owner = job.id.clone();
+    (lib.store
+        .call(move |c| in_flight::record(c, owner.as_str(), &at)))
+    .await
+    .unwrap();
+    let left = [
+        "Dune (2021)/Left.mkv",
+        "Arrival (2016)/Arrival.mkv",
+        "Loose.mkv",
+    ]
+    .map(|name| placing(&lib, &job, name));
+    std::fs::create_dir(lib.path("films/Arrival (2016)")).unwrap();
+    for file in left.iter().chain([&partial]) {
+        std::fs::write(file, &NEW[..4]).unwrap();
+    }
     let strangers = [
-        "films/Dune (2021)/.Dune (2021).mkv.bowerbird-job_0000000000000000x".to_owned(),
         "films/Dune (2021)/.Dune (2021).mkv.bowerbird-123-4-5".to_owned(),
         format!("films/Dune (2021)/Dune (2021).mkv.bowerbird-{}", job.id),
+        format!("films/.bowerbird-probe-{}", job.id),
     ];
     for stranger in &strangers {
         lib.write(stranger, b"a person's");
     }
-    record(&lib, &job, &lib.path(&strangers[0])).await;
 
-    lib.engine.remove_placing_leftovers().await;
-    assert!(!partial.exists(), "the partial copy stays");
-    assert_eq!(read(&lib.path("films/Dune (2021)/Renamed.mkv")), NEW);
+    let scanned = lib.engine.scan_library().await.unwrap().unwrap();
+    for file in &left {
+        assert!(!file.exists(), "{}", file.display());
+    }
+    assert!(!lib.path("films/Arrival (2016)").exists());
+    let unmatched = scanned.media_paths[&MediaPathId::new("films")].unmatched;
+    assert_eq!(unmatched, 0, "no emptied folder is listed");
+    assert_eq!(read(&partial), NEW[..4]);
     for stranger in &strangers {
         assert_eq!(read(&lib.path(stranger)), b"a person's", "{stranger}");
     }
-    let left = recorded(&lib).await;
-    assert_eq!(
-        left.len(),
-        2,
-        "the refused one and the one away stay recorded: {left:?}"
-    );
-    std::fs::create_dir_all(away.parent().unwrap()).unwrap();
-    std::fs::write(&away, &NEW[..4]).unwrap();
-    lib.engine.remove_placing_leftovers().await;
-    assert!(!away.exists(), "removed once its disk is back");
-    let left = recorded(&lib).await;
-    assert_eq!(left.len(), 1, "{left:?}");
 
-    // Placing again replaces a partial copy of its own rather than keep it.
-    std::fs::write(&partial, &NEW[..4]).unwrap();
     let (job, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
     assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
     assert_eq!(read(&lib.path(format!("films/{NEW_PATH}"))), NEW);
     assert!(!partial.exists(), "its own placing file stays");
-    assert_eq!(recorded(&lib).await, left);
+}
+
+/// The disk goes in the middle of a Download's copy. A scan leaves the partial copy to the Job that waits, and the Job places over it.
+#[tokio::test]
+async fn a_downloads_partial_copy_is_left_to_its_job_which_places_over_it() {
+    let pulled = Across {
+        pulled: true,
+        ..Across::default()
+    };
+    let lib = lib_with(|_| Vec::new(), false, |_| Arc::new(pulled));
+    let (title, _) = lib.dune_at(OLD_PATH).await;
+    let (job, steps) = lib.upgrade_dune(&title).await;
+    assert_eq!(job.state, JobState::Running, "{steps:#?}");
+    std::fs::rename(lib.path("away"), lib.path("films")).unwrap();
+
+    lib.call("library_scan", json!({})).await;
+    lib.engine.run_tasks().await;
+    assert_eq!(
+        tree(&lib, "films").len(),
+        2,
+        "the film and the partial copy"
+    );
+    let (job, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
+    assert_eq!(job.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(tree(&lib, "films").len(), 1);
+    assert_eq!(lib.film_bytes(NEW_PATH), NEW);
 }
 
 /// A Media path a symlink, changed after Config accepted it, now leads into the cache
@@ -1451,7 +1544,7 @@ impl Intruding {
 }
 
 impl Placer for Intruding {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -1476,8 +1569,8 @@ impl Placer for Intruding {
             Some(retire) if self.stranger => {
                 let retire: Retire = Box::new(move |placing: &Path| {
                     let saved = at.with_extension("saving");
-                    std::fs::write(&saved, STRANGER)?;
-                    std::fs::rename(&saved, &at)?;
+                    std::fs::write(&saved, STRANGER).unwrap();
+                    std::fs::rename(&saved, &at).unwrap();
                     retire(placing)
                 });
                 Some(retire)
@@ -1494,7 +1587,7 @@ impl Placer for Intruding {
             }
             retire => retire,
         };
-        FilePlacer.place(source, destination, job, methods, retire)
+        FilePlacer.place_file(source, destination, job, methods, retire)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -1538,9 +1631,74 @@ async fn an_upgrade_under_the_same_name_replaces_the_old_file_in_one_rename_or_k
         let placer = placer.lock().unwrap().clone().unwrap();
         let states = placer.states_when_retiring.lock().unwrap().clone();
         assert_eq!(states, ["available"], "{case}");
-        assert!(recorded(&lib).await.is_empty(), "{case}");
         let left = tree(&lib, "films");
         assert_eq!(left.len(), 1, "{case}: a placing file left: {left:?}");
+    }
+}
+
+/// The Title's Profile does not load once its Download is complete: nothing is placed
+/// unchecked. The Job tries again, 10, 20, 40 and 80 minutes apart, and the fifth failed try
+/// refuses the Release and searches again, with nobody asked. One that loads by then places.
+#[tokio::test]
+async fn a_profile_that_does_not_load_places_nothing_and_then_refuses_the_release() {
+    for loads_at_last in [true, false] {
+        let mut lib = films();
+        let (title, _) = lib.dune_at(OLD_PATH).await;
+        let job = lib.start_upgrade(&title, "Dune.2021").await;
+        let loaded = lib.rig.plugins.profiles.clone();
+        lib.rig.plugins.profiles = common::profiles(json!({}));
+        lib.rig.restart();
+        for failed in 1..=4 {
+            let (now, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
+            assert_eq!(now.state, JobState::Running, "{steps:#?}");
+            let (now, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
+            assert_eq!(now.state, JobState::Running, "{steps:#?}");
+            let tried = steps.iter().filter(|step| step.step == "profile").count();
+            assert_eq!(tried, failed, "none before its wait is over: {steps:#?}");
+            assert_eq!(tree(&lib, "films").len(), 1, "{steps:#?}");
+            let over = "UPDATE job SET body =
+                json_set(body, '$.link_tries.next_at', '2000-01-01T00:00:00Z')";
+            (lib.store.call(move |c| Ok(c.execute(over, [])?)))
+                .await
+                .unwrap();
+        }
+        if loads_at_last {
+            lib.rig.plugins.profiles = loaded.clone();
+            lib.rig.restart();
+        }
+        let (now, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
+        let refused = lib.call("title_list_refusals", json!({ "title_id": title }));
+        let refused = refused.await["refusals"].clone();
+        if loads_at_last {
+            assert_eq!(now.state, JobState::Succeeded, "{steps:#?}");
+            assert_eq!(lib.film_bytes(NEW_PATH), NEW);
+            assert_eq!(refused, json!([]));
+            continue;
+        }
+        assert_eq!(lib.film_bytes(OLD_PATH), OLD);
+        assert!(!lib.exists(NEW_PATH));
+        assert_eq!(refused[0]["cause"], "verify", "{refused}");
+        lib.engine.tick().await.unwrap();
+        let (_, steps) = lib.world.job(&lib.engine, &job).await;
+        let refused_at = steps
+            .iter()
+            .rposition(|step| step.step == "profile")
+            .unwrap();
+        let searched = (steps[refused_at..].iter()).any(|step| {
+            step.stage == bowerbird_engine::Stage::Search
+                || step.stage == bowerbird_engine::Stage::Decide
+        });
+        assert!(searched, "{steps:#?}");
+
+        let flags = async |lib: &Lib| {
+            let got = lib.call("title_read", json!({ "title_id": title }));
+            got.await["flags"].clone()
+        };
+        assert_eq!(lib.engine.search_again().await.unwrap(), 0, "not loaded");
+        assert_eq!(flags(&lib).await, json!(["search_again"]));
+        lib.rig.plugins.profiles = loaded;
+        lib.rig.restart();
+        assert_eq!(lib.engine.search_again().await.unwrap(), 1, "loaded");
     }
 }
 
@@ -1548,7 +1706,7 @@ async fn an_upgrade_under_the_same_name_replaces_the_old_file_in_one_rename_or_k
 struct Full;
 
 impl Placer for Full {
-    fn place(
+    fn place_file(
         &self,
         _: SourcePath,
         _: DestinationPath,
@@ -1601,45 +1759,101 @@ async fn a_placer_failure_reads_as_the_placers_error() {
     );
 }
 
-/// A crash at each point of an upgrade under the same name, then a restart: mid-copy,
-/// with the copy whole, and after the rename over the old file. The old file or the new
-/// one is always there, and each restart finishes the upgrade.
+/// The real Placer, whose first placement never ends: the process dies after its rename.
+#[derive(Default)]
+struct DiesPlaced {
+    dead: AtomicBool,
+    placed: tokio::sync::Notify,
+}
+
+impl Placer for DiesPlaced {
+    fn place_file(
+        &self,
+        source: SourcePath,
+        destination: DestinationPath,
+        job: &JobId,
+        methods: &[PlacementMethod],
+        retire: Option<Retire>,
+    ) -> BoxFuture<'_, Result<Placed, OperationError>> {
+        let placing = FilePlacer.place_file(source, destination, job, methods, retire);
+        Box::pin(async move {
+            let placed = placing.await;
+            if !self.dead.swap(true, Ordering::SeqCst) {
+                self.placed.notify_one();
+                std::future::pending::<()>().await;
+            }
+            placed
+        })
+    }
+
+    fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
+        FilePlacer.probe(dir)
+    }
+}
+
+/// A crash between the new file's rename and its record, under the old file's name or another.
+/// The Job named the destination, so the file there is its own and is placed again, whatever a
+/// power cut left of it.
 #[tokio::test]
-async fn an_upgrade_under_the_same_name_finishes_after_a_crash_at_each_point() {
+async fn an_upgrade_places_again_over_the_file_its_cut_run_placed() {
+    for (old, cut) in [
+        (OLD_PATH, false),
+        (OLD_PATH, true),
+        (NEW_PATH, false),
+        (NEW_PATH, true),
+    ] {
+        let case = format!("over {old}, cut {cut}");
+        let placer = Arc::new(DiesPlaced::default());
+        let mut lib = lib_with(|_| Vec::new(), false, |_| placer.clone());
+        let (title, part) = lib.dune_at(old).await;
+        let job = lib.start_upgrade(&title, "Dune.2021").await;
+        tokio::select! {
+            ended = lib.complete(&job, &["downloads/dune.mkv"]) => panic!("{case}: {ended:?}"),
+            () = placer.placed.notified() => {}
+        }
+        if cut {
+            // Its own bytes: the placed file can be a second name of the download.
+            std::fs::remove_file(lib.path(format!("films/{NEW_PATH}"))).unwrap();
+            lib.write(&format!("films/{NEW_PATH}"), &NEW[..4]);
+        }
+
+        lib.rig.restart();
+        let (job, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
+        assert_eq!(job.state, JobState::Succeeded, "{case}: {steps:#?}");
+        assert_eq!(lib.film_bytes(NEW_PATH), NEW, "{case}");
+        assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{case}");
+        assert_eq!(lib.state(&part).await, PartState::Available, "{case}");
+        assert_eq!(tree(&lib, "films").len(), 1, "{case}: nothing else is left");
+    }
+}
+
+/// A crash while the copy of an upgrade under the same name is written, then a restart, which
+/// finishes the upgrade.
+#[tokio::test]
+async fn an_upgrade_under_the_same_name_finishes_after_a_crash_in_its_copy() {
     #[derive(Debug, Clone, Copy, PartialEq)]
     enum Crash {
         MidCopy,
         CopyWhole,
-        Renamed,
     }
-    for crash in [Crash::MidCopy, Crash::CopyWhole, Crash::Renamed] {
+    for crash in [Crash::MidCopy, Crash::CopyWhole] {
         let lib = films();
         let (title, part) = lib.dune_at(NEW_PATH).await;
         let job = lib.start_upgrade(&title, "Dune.2021").await;
 
         let temp = placing(&lib, &job, NEW_PATH);
-        record(&lib, &job, &temp).await;
         let destination = lib.path(format!("films/{NEW_PATH}"));
         match crash {
             Crash::MidCopy => std::fs::write(&temp, &NEW[..4]).unwrap(),
             Crash::CopyWhole => std::fs::write(&temp, NEW).unwrap(),
-            Crash::Renamed => std::fs::write(&destination, NEW).unwrap(),
         }
 
-        lib.engine.remove_placing_leftovers().await;
-        assert!(!temp.exists(), "{crash:?}");
         let (job, steps) = lib.complete(&job, &["downloads/dune.mkv"]).await;
         assert_eq!(job.state, JobState::Succeeded, "{crash:?}: {steps:#?}");
         assert_eq!(read(&destination), NEW, "{crash:?}");
+        assert!(!temp.exists(), "{crash:?}");
         assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{crash:?}");
         assert_eq!(lib.state(&part).await, PartState::Available, "{crash:?}");
-        assert!(recorded(&lib).await.is_empty(), "{crash:?}");
-        // Already renamed: finished without copying again. This crash is made by hand, so no
-        // stored mark says the Job named the destination; restarts.rs crashes a real run.
-        let again = steps
-            .iter()
-            .any(|s| s.step == "placer" && s.reason.ends_with("already in place"));
-        assert_eq!(again, crash == Crash::Renamed, "{crash:?}: {steps:#?}");
     }
 }
 
@@ -1658,19 +1872,13 @@ async fn a_file_put_at_the_destination_after_the_check_is_kept() {
 
         let (job, steps) = lib.upgrade_dune(&title).await;
         assert_eq!(job.state, JobState::Failed, "{steps:#?}");
-        assert!(
-            steps
-                .iter()
-                .any(|s| s.step == "guard" && s.reason.contains("was kept")),
-            "{steps:#?}"
-        );
+        assert!(guard_step(&steps).is_some(), "{steps:#?}");
         assert_eq!(lib.film_bytes(NEW_PATH), STRANGER);
         assert_eq!(lib.state(&part).await, PartState::Available);
         if !same_name {
             assert_eq!(lib.film_bytes(OLD_PATH), OLD);
         }
         assert_eq!(lib.live().await, [format!("films:{old}")]);
-        assert!(recorded(&lib).await.is_empty());
         let left = tree(&lib, "films");
         assert!(
             left.iter().all(|(path, _)| !path.contains(".bowerbird-")),
@@ -1690,7 +1898,7 @@ struct PersonWrites {
 const THEIRS: &[u8] = b"the person's own 2160p film, put there while Bowerbird placed another";
 
 impl Placer for PersonWrites {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -1698,7 +1906,7 @@ impl Placer for PersonWrites {
         methods: &[PlacementMethod],
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let placing = FilePlacer.place(source, destination, job, methods, retire);
+        let placing = FilePlacer.place_file(source, destination, job, methods, retire);
         Box::pin(async move {
             std::fs::create_dir_all(self.at.parent().unwrap()).unwrap();
             std::fs::write(&self.at, THEIRS).unwrap();
@@ -1722,18 +1930,14 @@ async fn an_upgrade_keeps_a_file_it_was_not_judged_against() {
     #[derive(Debug, Clone, Copy, PartialEq)]
     enum Written {
         Before,
-        /// And the disk does not confirm the new file.
-        BeforeUnconfirmed,
         During,
         DuringThenScanned,
     }
-    use Written::{Before, BeforeUnconfirmed, During, DuringThenScanned};
-    use std::os::unix::fs::PermissionsExt;
+    use Written::{Before, During, DuringThenScanned};
     const REMUX: &str = "Dune (2021)/Dune (2021) [Remux-2160p].mkv";
     for (held, theirs, written) in [
         (None, REMUX, DuringThenScanned),
         (Some(OLD_PATH), OLD_PATH, Before),
-        (Some(OLD_PATH), OLD_PATH, BeforeUnconfirmed),
         (Some(OLD_PATH), OLD_PATH, During),
         (Some(OLD_PATH), OLD_PATH, DuringThenScanned),
         (Some(NEW_PATH), NEW_PATH, Before),
@@ -1741,7 +1945,7 @@ async fn an_upgrade_keeps_a_file_it_was_not_judged_against() {
         (Some(NEW_PATH), NEW_PATH, DuringThenScanned),
     ] {
         let case = format!("held {held:?}, theirs {theirs}, written {written:?}");
-        let before = matches!(written, Before | BeforeUnconfirmed);
+        let before = written == Before;
         let writes = Mutex::new(None);
         let lib = lib_with(
             |_| Vec::new(),
@@ -1773,21 +1977,12 @@ async fn an_upgrade_keeps_a_file_it_was_not_judged_against() {
         if before {
             lib.write(&format!("films/{theirs}"), THEIRS);
         }
-        let folder = lib.path("films/Dune (2021)");
-        let mode =
-            |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
-        if written == BeforeUnconfirmed {
-            mode(0o300);
-        }
 
         let (mut job, mut steps) = lib.upgrade_dune(&title).await;
         // After a scan during the copy, the next round ends the Job.
         if job.state == JobState::Running {
             lib.engine.tick().await.unwrap();
             (job, steps) = lib.world.job(&lib.engine, &job).await;
-        }
-        if written == BeforeUnconfirmed {
-            mode(0o755);
         }
         assert_eq!(lib.film_bytes(theirs), THEIRS, "{case}: {steps:#?}");
         let same_name = theirs == NEW_PATH;
@@ -1820,7 +2015,7 @@ struct ScanningAfter {
 }
 
 impl Placer for ScanningAfter {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -1828,7 +2023,7 @@ impl Placer for ScanningAfter {
         methods: &[PlacementMethod],
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let placing = FilePlacer.place(source, destination, job, methods, retire);
+        let placing = FilePlacer.place_file(source, destination, job, methods, retire);
         Box::pin(async move {
             let placed = placing.await;
             let engine = self.engine.get().unwrap();
@@ -1934,7 +2129,7 @@ struct Noting {
 }
 
 impl Placer for Noting {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -1951,7 +2146,7 @@ impl Placer for Noting {
             let inode = std::fs::metadata(source.as_path()).unwrap().ino();
             self.unpacked.lock().unwrap().push(inode);
         }
-        FilePlacer.place(source, destination, job, methods, retire)
+        FilePlacer.place_file(source, destination, job, methods, retire)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -2106,7 +2301,7 @@ async fn an_unpack_cut_short_is_cleared_and_the_next_run_places() {
     let a_persons = "films/.bowerbird-unpack-film/kept.mkv";
     lib.write(a_persons, b"a person's");
 
-    lib.engine.remove_unpack_folders(None).await;
+    lib.engine.remove_unpack_folders().await;
     assert_eq!(
         tree(&lib, "films"),
         [
@@ -2226,8 +2421,6 @@ async fn a_scanned_film_in_pieces_is_upgraded_whole() {
     assert_eq!(lib.film_bytes(NEW_PATH), NEW, "upgraded");
     assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "upgraded");
     assert_eq!(lib.state(&part).await, PartState::Available, "upgraded");
-    let beside = lib.open_warnings(WarningKind::VideosBeside).await;
-    assert!(beside.is_empty(), "{beside:?}");
 
     let films = lib.scan().await;
     assert_eq!(
@@ -2246,7 +2439,7 @@ async fn a_scanned_film_in_pieces_is_upgraded_whole() {
 
 /// BEHAVIORS.md 8.9: numbered files not clearly one film (two pieces of feature length, or
 /// `Part` pieces of unknown length) are not joined. The largest is the film. An upgrade
-/// replaces only it; the other stays, named in a Warning. A scan after does not make the
+/// replaces only it; the other stays. A scan after does not make the
 /// other the film's copy, so no later upgrade deletes it.
 #[tokio::test]
 async fn a_scanned_set_not_clearly_one_film_keeps_its_other_film_at_an_upgrade() {
@@ -2281,13 +2474,6 @@ async fn a_scanned_set_not_clearly_one_film_keeps_its_other_film_at_an_upgrade()
         assert_eq!(job.state, JobState::Succeeded, "{piece}: {steps:#?}");
         assert!(!lib.exists(&one), "{piece}");
         assert_eq!(lib.film_bytes(&two), second, "{piece}");
-        let beside = lib.open_warnings(WarningKind::VideosBeside).await;
-        assert_eq!(beside.len(), 1, "{piece}: {beside:#?}");
-        assert!(
-            beside[0].message.contains(&two_name),
-            "{piece}: {}",
-            beside[0].message
-        );
         assert_eq!(lib.state(&part).await, PartState::Available);
 
         lib.scan().await;

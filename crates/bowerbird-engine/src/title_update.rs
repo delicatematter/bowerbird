@@ -13,7 +13,6 @@ use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, LoggedEvent, NotSearched, Nudge, Operation,
     OperationError, Part, PartState, Scope, SeasonChange, Tag, TagOrigin, Title, TokenScope, date,
 };
-use bowerbird_library::guard::Cleared;
 use bowerbird_library::media_file;
 use bowerbird_library::media_path_choice::suggested;
 use bowerbird_metadata::Matched;
@@ -25,9 +24,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    ClearedFiles, Engine, JudgedTitle, Owes, asks_held, delete_cleared, downloading_under,
-    holds_nothing_asked, judge_titles, let_go, parts_to_clear, search_asked_now, search_held,
-    search_now, stops_now,
+    ClearedFile, ClearedFiles, Engine, JudgedTitle, Owes, TAKEN_BACK, asks_held, delete_not_wanted,
+    downloading_under, holds_nothing_asked, judge_titles, let_go, parts_to_clear, search_asked_now,
+    search_held, search_now, stops_now,
 };
 use crate::job::{self, Job};
 use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput};
@@ -331,7 +330,8 @@ struct Written {
     matched: bool,
     /// Something it kept is wanted again.
     kept_anew: bool,
-    cleared: Vec<Cleared>,
+    /// What to delete once the save is committed.
+    to_delete: Option<(Title, Vec<ClearedFile>)>,
     deleted: Vec<SeasonDeletion>,
     kept: Vec<String>,
     refused: Vec<SaveRefusal>,
@@ -537,20 +537,37 @@ impl Engine {
         writing: &Writing,
     ) -> Result<(TitleId, Written), OperationError> {
         let (input, writing) = (input.clone(), writing.clone());
+        let files = self.inner.files.clone();
         let (title_id, mut written) = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let (title_id, written) = write(&transaction, &input, &writing)?;
+                let (title_id, mut written) = write(&transaction, &input, &writing)?;
                 // It changed since the plan: rolled back whole.
                 if !written.refused.is_empty() {
                     let words: Vec<String> =
                         written.refused.iter().map(SaveRefusal::words).collect();
                     return Err(StoreError::Conflict(words.join("; ")));
                 }
-                transaction.commit()?;
-                for file in &written.cleared {
-                    delete_cleared(file);
+                let Some((title, cleared)) = written.to_delete.take() else {
+                    transaction.commit()?;
+                    return Ok((title_id, written));
+                };
+                let going = cleared.into_iter().map(|file| (file.cleared, file.path));
+                let (went, stayed) = delete_not_wanted(&files, transaction, going, TAKEN_BACK)?;
+                written.kept.extend(stayed);
+                match went.len() {
+                    0 => {}
+                    1 => written.said.push("1 file deleted".to_owned()),
+                    n => written.said.push(format!("{n} files deleted")),
                 }
+                let event = Event::SeasonDeleted {
+                    by: writing.by,
+                    title,
+                    seasons: input.seasons_deleted.iter().copied().collect(),
+                    files: went,
+                    kept: written.kept.clone(),
+                };
+                written.logged.push(event_log::append(c, &event)?);
                 Ok((title_id, written))
             })
             .await?;
@@ -967,7 +984,7 @@ fn write(
         written.logged.extend(logged);
     }
     if !input.seasons_deleted.is_empty() {
-        delete_seasons(transaction, input, engine, &title_id, by, &mut written)?;
+        delete_seasons(transaction, input, engine, &title_id, &mut written)?;
     }
     Ok((title_id, written))
 }
@@ -1069,7 +1086,6 @@ fn delete_seasons(
     input: &TitleUpdateInput,
     engine: &Engine,
     title_id: &TitleId,
-    by: &str,
     written: &mut Written,
 ) -> Result<(), StoreError> {
     let seasons = &input.seasons_deleted;
@@ -1099,10 +1115,8 @@ fn delete_seasons(
     let of_seasons = |part: &Part| part.season.is_some_and(|season| seasons.contains(&season));
     let ClearedFiles {
         cleared,
-        deleted,
         kept,
         gone,
-        ..
     } = match parts_to_clear(transaction, library_config, title_id, of_seasons)? {
         Ok(going) => let_go(transaction, title_id, going)?,
         Err(absent) => {
@@ -1136,19 +1150,8 @@ fn delete_seasons(
     if gone.is_empty() {
         return Ok(());
     }
-    written.said.push(match deleted.len() {
-        1 => "1 file deleted".to_owned(),
-        n => format!("{n} files deleted"),
-    });
-    let event = Event::SeasonDeleted {
-        by: by.to_owned(),
-        title: want::title(transaction, title_id)?,
-        seasons: seasons.iter().copied().collect(),
-        files: deleted,
-        kept: written.kept.clone(),
-    };
-    written.logged.push(event_log::append(transaction, &event)?);
-    written.cleared = cleared;
+    let title = want::title(transaction, title_id)?;
+    written.to_delete = Some((title, cleared));
     Ok(())
 }
 

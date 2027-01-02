@@ -553,6 +553,42 @@ const PARASITE: &str = "Parasite (2019)/Parasite (2019).mkv";
 /// What happens to the second video first, the paths kept and dropped, and the refusal.
 type Case<'a> = (&'a dyn Fn(&Path), &'a str, &'a str, String);
 
+/// The disk is not asked to confirm the kept file: a folder that cannot be opened stands in for a
+/// disk that never does. One that refuses the delete fails the Keep this: its Task says why, the
+/// held file is still the one held, and the other stays listed.
+#[tokio::test(start_paused = true)]
+async fn a_keep_deletes_on_any_disk_or_changes_nothing() {
+    use std::os::unix::fs::PermissionsExt;
+    for (refusing, mode) in [(false, 0o300), (true, 0o555)] {
+        let library = Library::deleting(Vec::new(), true);
+        let title_id = tide_and_timber(&library).await;
+        // The kept file is the larger one, which a folder's film is taken to be.
+        let mut larger = mkv(131 * MINUTE);
+        larger.extend(vec![0; 8192]);
+        library.write(TIDE_DVD, larger);
+        library.scan().await;
+        let folder = library.path("films").join(TIDE_DVD);
+        let folder = folder.parent().unwrap();
+        let set = |mode| std::fs::set_permissions(folder, PermissionsExt::from_mode(mode)).unwrap();
+        set(mode);
+        library.apply(keep(TIDE_DVD, TIDE, true)).await;
+        set(0o755);
+        let held = if refusing { TIDE } else { TIDE_DVD };
+        assert_eq!(library.held(&title_id).await, [json!(held)]);
+        assert!(library.on_disk(TIDE_DVD));
+        assert_eq!(library.on_disk(TIDE), refusing);
+        assert_eq!(library.extras().await.len(), usize::from(refusing));
+        if !refusing {
+            let file = json!([library.path("films").join(TIDE)]);
+            assert_eq!(library.deleted_files().await, file);
+        }
+        let said = library.call("task_list", json!({})).await.to_string();
+        assert_eq!(said.contains("no_permission"), refusing, "{said}");
+        library.scan().await;
+        assert_eq!(library.extras().await.len(), usize::from(refusing));
+    }
+}
+
 /// Keep this changes nothing unless the file to keep is there and each dropped file is another
 /// copy of what it holds.
 #[tokio::test(start_paused = true)]

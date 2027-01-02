@@ -196,7 +196,7 @@ pub fn adopt(
         let part_id = want::film_part(connection, &title_id)?;
         let joined = file.pieces.is_some();
         let rest = file.pieces.unwrap_or_default();
-        if holds(connection, media_path_id, &part_id, &file.path, gone)? {
+        if holds(connection, media_path_id, &part_id, gone)? {
             adoption.leave_extra(file.path, vec![part_id.clone()]);
             for piece in rest {
                 adoption.leave_extra(piece.path, vec![part_id.clone()]);
@@ -303,7 +303,7 @@ pub fn adopt(
             let mut held = Vec::new();
             for numbering in &episode.parts {
                 let part_id = show_parts.part(connection, numbering)?;
-                if holds(connection, media_path_id, &part_id, &episode.path, gone)? {
+                if holds(connection, media_path_id, &part_id, gone)? {
                     held.push(part_id);
                 } else {
                     part_ids.push(part_id);
@@ -456,24 +456,17 @@ fn film_folder_title(
     Ok(same.then_some(id))
 }
 
-/// Whether the Part holds a live file this scan did not find missing, so a new file at
-/// `path` would be its second. An upgrade retires every live file of its Part, and a video
-/// a person put beside the film may be another film. `path` where an upgrade retired the Part's own file is
-/// not second: that is the old file put back.
+/// Whether the Part holds a live file this scan did not find missing, so a new file would be its
+/// second. An upgrade retires every live file of its Part, and a video a person put beside the film
+/// may be another film. So is one where an upgrade deleted the old file: put back, or never
+/// deleted after all.
 pub(crate) fn holds(
     connection: &Connection,
     media_path_id: &MediaPathId,
     part_id: &PartId,
-    path: &LibraryPath,
     gone: &[LibraryPath],
 ) -> Result<bool, StoreError> {
-    Ok(holds_other(connection, media_path_id, part_id, &[], gone)?
-        && !ever_at(
-            connection,
-            media_path_id,
-            path.as_str(),
-            std::slice::from_ref(part_id),
-        )?)
+    holds_other(connection, media_path_id, part_id, &[], gone)
 }
 
 /// Whether the Part holds a live file this scan did not find missing. A piece of `set`,
@@ -585,7 +578,7 @@ impl Adoption {
             for numbering in &episode.parts {
                 if matches!(numbering, FileNumbering::Numbered(_))
                     && let Some(part_id) = want::find_show_part(connection, title_id, numbering)?
-                    && holds(connection, media_path_id, &part_id, &episode.path, &[])?
+                    && holds(connection, media_path_id, &part_id, &[])?
                 {
                     held.push(part_id);
                 }
@@ -626,8 +619,7 @@ impl Adoption {
     /// Records a known multi-episode file for each of its episodes whose own file went and
     /// that holds nothing now. Not where a person said which episodes it is, nor for
     /// an episode that never lost a file: Radarr or Sonarr may have said the file is not
-    /// that episode's (`relink`). Unlike [`holds`], with no put-back exception: an upgrade
-    /// that retired an episode's row here moved it off this file.
+    /// that episode's (`relink`).
     fn fill_freed(
         &mut self,
         connection: &Connection,
@@ -1202,8 +1194,7 @@ fn judge_among<T>(
     Ok(found)
 }
 
-/// Each path and Part of a row, live or not, ever in the Media path: [`ever_at`] for every
-/// path in one read.
+/// Each path and Part of a row, live or not, ever in the Media path.
 pub fn ever_held(
     connection: &Connection,
     media_path_id: &MediaPathId,
@@ -1214,22 +1205,6 @@ pub fn ever_held(
         Ok((row.get(0)?, row.get(1)?))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
-}
-
-/// Whether a row of any of `part_ids`, live or not, was ever at `path` in the Media path.
-pub fn ever_at(
-    connection: &Connection,
-    media_path_id: &MediaPathId,
-    path: &str,
-    part_ids: &[PartId],
-) -> Result<bool, StoreError> {
-    let part_ids = serde_json::to_string(part_ids)?;
-    Ok(connection.query_row(
-        "SELECT EXISTS (SELECT 1 FROM media_file WHERE media_path_id = ?1 AND path = ?2
-             AND part_id IN (SELECT value FROM json_each(?3)))",
-        (media_path_id.as_str(), path, part_ids),
-        |row| row.get(0),
-    )?)
 }
 
 /// The live rows at `path`, one per Part the file holds.
@@ -1359,6 +1334,24 @@ pub fn live_rows_at(
          ORDER BY id",
         (media_path_id.as_str(), path.as_str()),
     )
+}
+
+/// Those of the rows `ids` at `path`, live or not, each with its Part.
+pub(crate) fn at_path_among(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    path: &LibraryPath,
+    ids: &[MediaFileId],
+) -> Result<Vec<(MediaFileId, PartId)>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT id, part_id FROM media_file WHERE media_path_id = ?1 AND path = ?2
+             AND id IN (SELECT value FROM json_each(?3))",
+    )?;
+    let ids = serde_json::to_string(ids)?;
+    let rows = statement.query_map((media_path_id.as_str(), path.as_str(), ids), |row| {
+        Ok((row.get(0)?, row.get(1)?))
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// A copy of the live row `model` for `part_id`: the same file, held by one more Part.
@@ -1816,6 +1809,21 @@ fn make_room(
     Ok(())
 }
 
+/// The newest of the Part's gone and replaced files as large as `file`: the same file, wherever
+/// it was. A live one of that size is a second copy.
+fn earlier(connection: &Connection, file: &NewMediaFile) -> Result<Option<MediaFile>, StoreError> {
+    let same = read(
+        connection,
+        "SELECT id, body FROM media_file
+         WHERE part_id = ?1 AND json_extract(body, '$.bytes') = ?2
+             AND (json_extract(body, '$.gone_at') IS NOT NULL
+                 OR json_extract(body, '$.replaced_by') IS NOT NULL)
+         ORDER BY id DESC LIMIT 1",
+        (&file.part_id, i64::try_from(file.bytes).unwrap_or(i64::MAX)),
+    )?;
+    Ok(same.into_iter().next())
+}
+
 /// A file just put in a Library.
 #[derive(Debug, Clone)]
 pub struct NewMediaFile {
@@ -2191,6 +2199,11 @@ impl MediaFile {
         (self.release_name.as_deref()).or_else(|| Some(&self.recognized.as_ref()?.release_name))
     }
 
+    /// [`Self::from_release`], else the one placed at its path before the file there changed.
+    pub fn held_release(&self) -> Option<&str> {
+        (self.from_release()).or_else(|| Some(&self.placed_before.as_ref()?.release_name))
+    }
+
     /// The Tracker of [`MediaFile::from_release`].
     pub fn from_tracker(&self) -> Option<&IndexerId> {
         (self.indexer_id.as_ref()).or_else(|| self.recognized.as_ref()?.indexer_id.as_ref())
@@ -2287,6 +2300,7 @@ fn record_with(
 ) -> Result<MediaFileId, StoreError> {
     let placed_from = origin.map(|origin| origin.release);
     let kept = arrival_kept_by(connection, file)?;
+    let earlier = earlier(connection, file)?;
     make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
     let taken_over: Option<MediaFileId> = connection
         .query_row(
@@ -2345,6 +2359,23 @@ fn record_with(
         added_dub: placed_from.and_then(|release| release.added_dub),
     };
     recorded.set_resolution(file.resolution);
+    // The same file again, such as an old one kept after all: what was known of it still holds.
+    if let Some(old) = earlier.filter(|_| placed_from.is_none()) {
+        recorded = MediaFile {
+            id: recorded.id,
+            media_path_id: recorded.media_path_id,
+            path: recorded.path,
+            added_at: recorded.added_at,
+            arrived_at: (recorded.arrived_at).or_else(|| Some(old.arrived().to_owned())),
+            arrival_kept: recorded.arrival_kept,
+            piece: recorded.piece,
+            by_hand,
+            replaced_by: None,
+            gone_at: None,
+            not_found: false,
+            ..old
+        };
+    }
     write(connection, &recorded)?;
     Ok(recorded.id)
 }
@@ -2718,18 +2749,6 @@ pub fn title_has_file_in(
              AND json_extract(media_file.body, '$.replaced_by') IS NULL
              AND json_extract(media_file.body, '$.gone_at') IS NULL)",
         (title_id, media_path_id.as_str()),
-        |row| row.get(0),
-    )?)
-}
-
-/// Whether no file was ever recorded in the Media path, live, replaced or gone.
-pub fn media_path_is_new(
-    connection: &Connection,
-    media_path_id: &MediaPathId,
-) -> Result<bool, StoreError> {
-    Ok(connection.query_row(
-        "SELECT NOT EXISTS (SELECT 1 FROM media_file WHERE media_path_id = ?1)",
-        [media_path_id.as_str()],
         |row| row.get(0),
     )?)
 }

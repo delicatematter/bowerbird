@@ -136,7 +136,7 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
             </span>
           </button>
           {search.error && <ErrorBox error={search.error} />}
-          {(error ?? keep.refused) && <FieldError aside>{error ?? keep.refused}</FieldError>}
+          {((edit && error) ?? keep.refused) && <FieldError aside>{(edit && error) ?? keep.refused}</FieldError>}
         </td>
         <td className="tone-info">{season !== 0 && group.first_out_date?.slice(0, 4)}</td>
         <td className={group.parts_available > 0 ? undefined : "tone-info"}>
@@ -175,6 +175,15 @@ function SeasonRow(props: TableProps & { group: TitleSeason }) {
           )}
         </td>
       </TableRow>
+      {/* Saved, but for files that stayed: they need the width. */}
+      {!edit && error && (
+        <TableRow rowStyle="plain">
+          <td />
+          <td colSpan={5}>
+            <FieldError aside>{error}</FieldError>
+          </td>
+        </TableRow>
+      )}
       {open &&
         (group.parts ? (
           <Episodes parts={group.parts} files={got.media_files} got={got} again={again} />

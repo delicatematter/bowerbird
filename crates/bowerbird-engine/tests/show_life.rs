@@ -121,7 +121,7 @@ struct Watching {
 }
 
 impl Placer for Watching {
-    fn place(
+    fn place_file(
         &self,
         source: SourcePath,
         destination: DestinationPath,
@@ -133,7 +133,7 @@ impl Placer for Watching {
             let seen = (relative.display().to_string(), tree(&self.shows));
             self.seen.lock().unwrap().push(seen);
         }
-        FilePlacer.place(source, destination, job, methods, retire)
+        FilePlacer.place_file(source, destination, job, methods, retire)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {

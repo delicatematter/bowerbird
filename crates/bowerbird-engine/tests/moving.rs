@@ -1,5 +1,5 @@
 //! Move to, through `title_move` against real folders: a rename on one filesystem,
-//! a checked copy to another (a Placer that answers "another filesystem" stands in for one),
+//! a copy to another (a Placer that answers "another filesystem" stands in for one),
 //! and every refusal. A file that must survive is checked by its bytes.
 #![allow(
     clippy::unwrap_used,
@@ -14,13 +14,14 @@ use std::ops::Deref;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Placer, StorageProbe};
 use bowerbird_core::{Mode, OperationError, PartState, Registry};
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::gauges::Statting;
-use bowerbird_library::{LibraryConfig, media_path_storage};
+use bowerbird_library::{LibraryConfig, STANDS, media_path_storage};
 use common::{Across, Rig, World, read};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -134,6 +135,30 @@ impl Lib {
         Ok(queued)
     }
 
+    /// Moves the files to `archive`, which does not confirm the copies: the old files stay.
+    async fn move_unconfirmed(&self) {
+        use std::os::unix::fs::PermissionsExt;
+        let plan = self.plan("archive").await;
+        let input =
+            json!({"title_id": self.title, "media_path_id": "archive", "files": plan["files"]});
+        self.call("title_move", input).await;
+        let folder = self.path(format!("archive/{FOLDER}"));
+        std::fs::create_dir(&folder).unwrap();
+        let mode =
+            |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
+        mode(0o300);
+        self.engine.run_tasks().await;
+        mode(0o755);
+    }
+
+    /// How many files the Title says a move left: not moved, and copied but not deleted.
+    async fn left(&self) -> [usize; 2] {
+        let got = self
+            .call("title_read", json!({"title_id": self.title}))
+            .await;
+        ["unmoved", "undeleted"].map(|key| got[key].as_array().map_or(0, Vec::len))
+    }
+
     /// The newest run's Tasks: `(state, reason)`.
     async fn tasks(&self) -> Vec<(String, String)> {
         let listed = self.call("task_list", json!({})).await;
@@ -240,7 +265,7 @@ impl Lib {
         plan["refused"][0]["reason"].as_str().unwrap().to_owned()
     }
 
-    /// Both copies of the folder as they are on disk.
+    /// Both files whole in `films`, and none in `archive`.
     fn untouched(&self, step: &str) {
         assert_eq!(
             read(&self.path(format!("films/{FILM}"))),
@@ -253,8 +278,9 @@ impl Lib {
             "{step}: the subtitle"
         );
         assert!(
-            !self.path(format!("archive/{FOLDER}")).exists(),
-            "{step}: nothing at the destination"
+            std::fs::read_dir(self.path(format!("archive/{FOLDER}")))
+                .map_or(true, |mut files| files.next().is_none()),
+            "{step}: no file at the destination"
         );
     }
 
@@ -263,12 +289,8 @@ impl Lib {
         let path = self.path("archive");
         let recorded = self.store.call(move |c| {
             let probe = StorageProbe {
-                filesystem: "apfs".into(),
-                methods: Vec::new(),
-                fell_back: Vec::new(),
                 read_only: true,
                 denied: None,
-                cannot_move: None,
             };
             media_path_storage::record(c, &MediaPathId::new("archive"), &path, &Ok(probe))
         });
@@ -376,12 +398,12 @@ impl Lib {
 }
 
 /// A plan writes nothing, on disk or in the store. A move to another filesystem: each file
-/// copied, checked, then the old files deleted through the Guard and the emptied folder removed;
+/// copied, then the old files deleted through the Guard and the emptied folder removed;
 /// a Download's hard-linked file stays where it is. A move is no arrival, nor is another
 /// file found at the Title's own path, which a scan records under a new id: Recently added keeps
 /// the Title's place.
 #[tokio::test]
-async fn a_move_to_another_filesystem_copies_checks_deletes_and_is_no_arrival() {
+async fn a_move_to_another_filesystem_copies_deletes_and_is_no_arrival() {
     let lib = lib(Arc::new(Across::default())).await;
     let (_, later) = lib
         .matched_film("Dune Lantern", 2021, "hd", PartState::Available, None)
@@ -479,12 +501,12 @@ async fn a_move_to_another_filesystem_copies_checks_deletes_and_is_no_arrival() 
 }
 
 /// The plan read one filesystem, and the disk refuses the rename as to another: the file is
-/// copied and checked instead, and a copy that differs loses nothing. On Linux alone, which has
+/// copied instead, and a copy that fails loses nothing. On Linux alone, which has
 /// a second filesystem to write to.
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn a_rename_the_disk_refuses_is_made_as_a_copy() {
-    for differ in [false, true] {
+    for full in [false, true] {
         let shm = tempfile::TempDir::new_in("/dev/shm").unwrap();
         let archive = shm.path().join("archive");
         let world = World::with_media_paths(|dir| {
@@ -494,7 +516,7 @@ async fn a_rename_the_disk_refuses_is_made_as_a_copy() {
         assert_ne!(device(&world.path("films")), device(&archive), "two disks");
         let placer = Across {
             reads_as_one: true,
-            differ,
+            full,
             ..Across::default()
         };
         let lib = held(world, Arc::new(placer)).await;
@@ -510,7 +532,7 @@ async fn a_rename_the_disk_refuses_is_made_as_a_copy() {
         let left: Vec<_> = (std::fs::read_dir(&archive).unwrap())
             .map(|entry| entry.unwrap().file_name())
             .collect();
-        if differ {
+        if full {
             assert_eq!(states, ["failed", "failed"]);
             assert_eq!(read(&lib.path(format!("films/{FILM}"))), VIDEO);
             assert_eq!(read(&lib.path(format!("films/{SUBTITLE}"))), TEXT);
@@ -527,12 +549,11 @@ async fn a_rename_the_disk_refuses_is_made_as_a_copy() {
     }
 }
 
-/// A copy that reads back different deletes no old file, removes the copy, and the Title
-/// stays where it was.
+/// A copy the disk has no room for deletes no old file, and the Title stays where it was.
 #[tokio::test]
-async fn a_copy_that_differs_deletes_nothing_and_removes_the_copy() {
+async fn a_copy_that_fails_deletes_nothing() {
     let lib = lib(Arc::new(Across {
-        differ: true,
+        full: true,
         ..Across::default()
     }))
     .await;
@@ -542,10 +563,24 @@ async fn a_copy_that_differs_deletes_nothing_and_removes_the_copy() {
     assert!(
         tasks
             .iter()
-            .all(|(state, reason)| state == "failed" && reason.contains("differs")),
+            .all(|(state, reason)| state == "failed" && reason.contains("disk_full")),
         "{tasks:?}"
     );
-    lib.untouched("differs");
+    lib.untouched("full");
+    assert_eq!(lib.left().await, [tasks.len(), 0]);
+    let failed = lib.call("task_list", json!({})).await["items"][0]["id"].clone();
+    let (old, renamed) = (
+        lib.path(format!("films/{FILM}")),
+        lib.path("films/renamed.mkv"),
+    );
+    std::fs::rename(&old, &renamed).unwrap();
+    assert_eq!(lib.left().await, [1, 0], "one is no longer there");
+    std::fs::rename(&renamed, &old).unwrap();
+    let again = json!({"title_id": lib.title, "media_path_id": "archive", "files": plan["files"]});
+    lib.call("title_move", again).await;
+    assert_eq!(lib.left().await, [0, 0], "asked again");
+    let one = lib.call("task_list", json!({"id": failed})).await;
+    assert_eq!(one["items"][0]["state"], "failed", "of an older run: {one}");
     assert!(
         lib.archive_entries().is_empty(),
         "{:?}",
@@ -555,10 +590,9 @@ async fn a_copy_that_differs_deletes_nothing_and_removes_the_copy() {
     assert_eq!(lib.files().await, [format!("films:{FILM}")]);
 }
 
-/// A copy cut short: meanwhile the Title reads Busy. A fresh Engine's start, as `serve` runs
-/// it, removes the partial copy and deletes nothing; the Title stays.
+/// A copy cut short: meanwhile the Title reads Busy. The next start copies over the partial copy.
 #[tokio::test]
-async fn a_copy_cut_short_by_a_restart_deletes_nothing_and_the_title_stays() {
+async fn a_copy_cut_short_by_a_restart_is_made_again_over_the_partial_one() {
     let across = Arc::new(Across {
         stall: Some(1),
         ..Across::default()
@@ -566,62 +600,261 @@ async fn a_copy_cut_short_by_a_restart_deletes_nothing_and_the_title_stays() {
     let mut lib = lib(across.clone()).await;
     let plan = lib.plan("archive").await;
     let input = json!({"title_id": lib.title, "media_path_id": "archive", "files": plan["files"]});
-    let queued = lib.call("title_move", input).await;
+    lib.call("title_move", input).await;
     let running = lib.engine.clone();
     let moving = tokio::spawn(async move { running.run_tasks().await });
     across.stalled.notified().await;
-    assert_eq!(Lib::causes(&lib.plan("archive").await), ["busy"]);
-    // What the copy had written when the process died.
-    let task = queued["task_ids"][0].as_str().unwrap();
-    write(
-        &lib,
-        &format!("archive/.bowerbird-move-{task}/{SUBTITLE}"),
-        &TEXT[..4],
-    );
+    let plan = lib.plan("archive").await;
+    assert_eq!(Lib::causes(&plan), ["busy"], "{plan}");
+    let halves = || lib.on_disk().into_values().filter(|file| file == b"half");
+    assert_eq!(halves().count(), 1);
+    lib.engine.scan_library().await.unwrap().unwrap();
+    assert_eq!(halves().count(), 1, "a copy being written is no leftover");
     moving.abort();
 
     // `Engine::start`'s first steps.
     lib.rig.plugins.placer = Arc::new(Across::default());
     lib.rig.restart();
-    lib.engine.remove_placing_leftovers().await;
-    lib.engine.remove_unpack_folders(None).await;
-    lib.untouched("cut short");
-    assert!(
-        lib.archive_entries().is_empty(),
-        "{:?}",
-        lib.archive_entries()
-    );
-    assert_eq!(lib.placed().await.0, "films");
-    assert_eq!(lib.files().await, [format!("films:{FILM}")]);
+    assert_eq!(read(&lib.path(format!("films/{FILM}"))), VIDEO);
+    lib.engine.requeue_cut_short_tasks().await;
+    lib.engine.run_tasks().await;
+    assert_eq!(lib.files().await, [format!("archive:{FILM}")]);
+    assert_eq!(lib.on_disk().len(), 2, "{:?}", lib.on_disk().into_keys());
 }
 
-/// Until the disk confirms the new file, a power cut can take its name back, and the next start
-/// removes the folder it was copied in. A folder that cannot be opened stands in for a disk that
-/// does not confirm.
+/// The disk goes in the middle of a copy, or a crash cuts the copy and the disk is gone at the
+/// start. Once it is back, the partial copy refuses no move, and the next scan removes it.
 #[tokio::test]
-async fn a_copy_the_disk_does_not_confirm_keeps_the_old_file() {
-    use std::os::unix::fs::PermissionsExt;
+async fn a_partial_copy_on_a_disk_that_was_away_refuses_no_move_and_a_scan_removes_it() {
+    for (crashes, scans) in [(false, false), (false, true), (true, false), (true, true)] {
+        let case = format!("crashes {crashes}, scans {scans}");
+        let across = Arc::new(Across {
+            stall: crashes.then_some(1),
+            pulled: !crashes,
+            ..Across::default()
+        });
+        let mut lib = lib(across.clone()).await;
+        let (archive, away) = (lib.path("archive"), lib.path("away"));
+        let shown = lib.plan("archive").await;
+        if crashes {
+            let input =
+                json!({"title_id": lib.title, "media_path_id": "archive", "files": shown["files"]});
+            lib.call("title_move", input).await;
+            let running = lib.engine.clone();
+            let moving = tokio::spawn(async move { running.run_tasks().await });
+            across.stalled.notified().await;
+            moving.abort();
+            std::fs::rename(&archive, &away).unwrap();
+            lib.rig.plugins.placer = Arc::new(Across::default());
+            lib.rig.restart();
+            lib.engine.requeue_cut_short_tasks().await;
+            lib.engine.run_tasks().await;
+        } else {
+            lib.apply("archive", &shown).await.unwrap();
+        }
+        assert!(!archive.exists(), "{case}");
+        assert_eq!(lib.left().await, [2, 0], "{case}");
+        std::fs::rename(&away, &archive).unwrap();
+        assert_eq!(lib.archive_entries(), [FOLDER], "{case}: the partial copy");
+
+        if scans {
+            lib.call("library_scan", json!({})).await;
+            lib.engine.run_tasks().await;
+            assert_eq!(lib.archive_entries(), [""; 0], "{case}");
+        } else {
+            (lib.library_config.looks()).age(STANDS + Duration::from_secs(1));
+        }
+        let plan = lib.plan("archive").await;
+        assert_eq!(Lib::causes(&plan), [""; 0], "{case}: {plan}");
+        lib.apply("archive", &plan).await.unwrap();
+        assert_eq!(lib.files().await, [format!("archive:{FILM}")], "{case}");
+        assert_eq!(read(&lib.path(format!("archive/{FILM}"))), VIDEO, "{case}");
+        lib.engine.scan_library().await.unwrap().unwrap();
+        assert_eq!(lib.on_disk().len(), 2, "{case}");
+    }
+}
+
+/// The start copies again, over the copy. A start whose run fails leaves both files, and a scan
+/// lists the copy.
+#[tokio::test]
+async fn a_crash_after_a_copy_got_its_name_ends_in_a_second_copy() {
+    for loaded in [true, false] {
+        let across = Arc::new(Across {
+            cut_after: Some(2),
+            ..Across::default()
+        });
+        let mut lib = lib(across.clone()).await;
+        let plan = lib.plan("archive").await;
+        let input =
+            json!({"title_id": lib.title, "media_path_id": "archive", "files": plan["files"]});
+        lib.call("title_move", input).await;
+        let running = lib.engine.clone();
+        let moving = tokio::spawn(async move { running.run_tasks().await });
+        across.stalled.notified().await;
+        moving.abort();
+        let (film, copy) = (
+            lib.path(format!("films/{FILM}")),
+            lib.path(format!("archive/{FILM}")),
+        );
+        assert_eq!((read(&film), read(&copy)), (VIDEO.into(), VIDEO.into()));
+        // A power cut can leave the copy at its size with other bytes.
+        std::fs::write(&copy, vec![0; VIDEO.len()]).unwrap();
+
+        let (archive, away) = (lib.path("archive"), lib.path("away"));
+        if !loaded {
+            std::fs::rename(&archive, &away).unwrap();
+        }
+        let copies = Arc::new(Across::default());
+        lib.rig.plugins.placer = copies.clone();
+        lib.rig.restart();
+        lib.engine.requeue_cut_short_tasks().await;
+        lib.engine.run_tasks().await;
+
+        let held = if loaded {
+            assert_eq!(copies.sources.lock().unwrap().len(), 1);
+            assert_eq!(read(&copy), VIDEO);
+            assert!(!film.parent().unwrap().exists());
+            format!("archive:{FILM}")
+        } else {
+            std::fs::rename(&away, &archive).unwrap();
+            assert_eq!(lib.left().await, [1, 0]);
+            assert_eq!(read(&film), VIDEO);
+            lib.engine.scan_library().await.unwrap().unwrap();
+            let listed = lib.call("library_unmatched", json!({})).await;
+            let found = &listed["items"][0];
+            assert_eq!(
+                [&found["path"], &found["reason"]],
+                [FILM, "extra_video"],
+                "{listed}"
+            );
+            format!("films:{FILM}")
+        };
+        assert_eq!(lib.files().await, [held]);
+        assert_eq!(lib.count("SELECT count(*) FROM in_flight").await, 0);
+    }
+}
+
+/// A restart of the machine can give a disk another device number.
+#[tokio::test]
+async fn a_queued_move_runs_after_its_disk_got_another_device_number() {
     let lib = lib(Arc::new(Across::default())).await;
     let plan = lib.plan("archive").await;
     let input = json!({"title_id": lib.title, "media_path_id": "archive", "files": plan["files"]});
     lib.call("title_move", input).await;
-    let folder = lib.path(format!("archive/{FOLDER}"));
-    std::fs::create_dir(&folder).unwrap();
-    let mode = |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
-    mode(0o300);
+    let other = "UPDATE task SET body = json_replace(body, '$.file.identity.dev', 1)";
+    (lib.store.call(move |c| Ok(c.execute(other, [])?)).await).unwrap();
     lib.engine.run_tasks().await;
-    mode(0o755);
+    let done = ("done".to_owned(), String::new());
+    assert_eq!(lib.tasks().await, [done.clone(), done]);
+}
+
+/// Until the disk confirms the new file, a power cut can take its name back. A folder that cannot be opened stands in for a disk that
+/// does not confirm.
+#[tokio::test]
+async fn a_copy_the_disk_does_not_confirm_keeps_the_old_file() {
+    let lib = lib(Arc::new(Across::default())).await;
+    lib.move_unconfirmed().await;
 
     for (path, bytes) in [(FILM, VIDEO), (SUBTITLE, TEXT)] {
         assert_eq!(read(&lib.path(format!("films/{path}"))), bytes, "kept");
         assert_eq!(read(&lib.path(format!("archive/{path}"))), bytes, "copied");
     }
     let tasks = lib.tasks().await;
-    assert!(
-        (tasks.iter()).all(|(state, reason)| state == "done" && reason.contains("films/")),
-        "each names the file it kept: {tasks:?}"
-    );
+    for (path, next) in [(FILM, "Keep this"), (SUBTITLE, "the old file in films")] {
+        assert!(
+            (tasks.iter()).any(|(state, reason)| state == "done"
+                && reason.starts_with(path)
+                && reason.contains(next)),
+            "each names the file it kept, and only a video waits for a scan: {tasks:?}"
+        );
+    }
+    assert_eq!(lib.left().await, [0, 2]);
+    std::fs::remove_file(lib.path(format!("films/{FILM}"))).unwrap();
+    assert_eq!(lib.left().await, [0, 1], "one was deleted by hand");
     assert_eq!(lib.files().await, [format!("archive:{FILM}")]);
+}
+
+/// Keep this on the old file of a move: it is the same file, with all that was known of it.
+#[tokio::test]
+async fn an_old_file_kept_over_its_moved_copy_is_the_same_file() {
+    let lib = lib(Arc::new(Across::default())).await;
+    lib.store
+        .call(|c| {
+            let known = "UPDATE media_file SET body = json_set(body,
+                 '$.release_name', 'Copper.Harbor.2019', '$.arrived_at', '2020-01-02T03:04:05Z')";
+            Ok(c.execute(known, [])?)
+        })
+        .await
+        .unwrap();
+    let known = || async {
+        let read = lib.call("title_read", json!({"title_id": lib.title})).await;
+        let file = &read["media_files"][0];
+        ["media_path_id", "release_name", "added_at", "quality"].map(|key| file[key].clone())
+    };
+    let [_, before @ ..] = known().await;
+    assert!(before.iter().all(|fact| !fact.is_null()), "{before:?}");
+
+    lib.move_unconfirmed().await;
+    lib.engine.scan_library().await.unwrap().unwrap();
+    let at = |media_path: &str| json!({"media_path_id": media_path, "path": FILM});
+    let keep = json!({"kind": "file.keep", "keep": at("films"), "drop": [at("archive")], "deletes_files": true});
+    lib.call("task_add", json!({"changes": [keep]})).await;
+    lib.engine.run_tasks().await;
+
+    assert!(!lib.path(format!("archive/{FILM}")).exists());
+    let [media_path, after @ ..] = known().await;
+    assert_eq!(media_path, "films");
+    assert_eq!(after, before);
+}
+
+/// A folder of the Title's name with other files in it takes the Title's beside them.
+#[tokio::test]
+async fn a_folder_at_the_destination_takes_the_files_beside_its_own() {
+    for placer in [
+        Arc::new(FilePlacer) as Arc<dyn Placer>,
+        Arc::new(Across::default()),
+    ] {
+        let lib = lib(placer).await;
+        let poster = format!("archive/{FOLDER}/poster.jpg");
+        write(&lib, &poster, b"poster");
+        let plan = lib.plan("archive").await;
+        assert_eq!(Lib::causes(&plan), [""; 0], "{plan}");
+        lib.apply("archive", &plan).await.unwrap();
+        assert_eq!(lib.files().await, [format!("archive:{FILM}")]);
+        assert_eq!(read(&lib.path(&poster)), b"poster");
+        assert_eq!(lib.on_disk().len(), 3);
+    }
+}
+
+/// A file there with the name of one that moves keeps that one back, and no other.
+#[tokio::test]
+async fn a_file_of_the_same_name_at_the_destination_keeps_back_only_its_own() {
+    for placer in [
+        Arc::new(FilePlacer) as Arc<dyn Placer>,
+        Arc::new(Across::default()),
+    ] {
+        let lib = lib(placer).await;
+        write(&lib, &format!("archive/{SUBTITLE}"), b"a person's");
+        let plan = lib.plan("archive").await;
+        assert_eq!(Lib::causes(&plan), [""; 0], "{plan}");
+        lib.apply("archive", &plan).await.unwrap();
+        assert_eq!(lib.files().await, [format!("archive:{FILM}")]);
+        assert_eq!(
+            read(&lib.path(format!("archive/{SUBTITLE}"))),
+            b"a person's"
+        );
+        assert_eq!(read(&lib.path(format!("films/{SUBTITLE}"))), TEXT);
+        assert_eq!(lib.left().await, [1, 0]);
+        let tasks = lib.tasks().await;
+        let failed: Vec<_> = tasks
+            .iter()
+            .filter(|(state, _)| state == "failed")
+            .collect();
+        assert!(
+            matches!(failed[..], [(_, why)] if why.starts_with(SUBTITLE) && why.contains("archive")),
+            "{tasks:?}"
+        );
+    }
 }
 
 /// Each refusal, with its one word; an apply refused moves nothing.
@@ -629,25 +862,6 @@ async fn a_copy_the_disk_does_not_confirm_keeps_the_old_file() {
 async fn a_move_that_cannot_be_made_is_refused_with_its_cause_and_changes_no_file() {
     let shadow = lib_in(Mode::Shadow, Arc::new(FilePlacer)).await;
     shadow.refuses("archive", "shadow").await;
-
-    let taken = lib(Arc::new(FilePlacer)).await;
-    let notes = format!("archive/{FOLDER}/a person's notes.txt");
-    write(&taken, &notes, b"notes");
-    taken.refuses("archive", "taken").await;
-
-    let free = 1_000;
-    let no_room = lib(Arc::new(Across {
-        free: Some(free),
-        ..Across::default()
-    }))
-    .await;
-    let larger = vec![1; free as usize + 1];
-    write(&no_room, &format!("films/{FILM}"), &larger);
-    let reason = no_room.refuses("archive", "no_room").await;
-    assert!(
-        reason.contains("needs") && reason.contains("free"),
-        "no_room: {reason}"
-    );
 
     let shared = lib(Arc::new(FilePlacer)).await;
     let (_, other) = shared
@@ -775,4 +989,16 @@ async fn a_media_path_for_shows_only_refuses_a_film_and_one_for_both_kinds_takes
     lib.apply("both", &plan).await.unwrap();
     assert_eq!(read(&lib.path(format!("both/{FILM}"))), VIDEO, "both");
     assert_eq!(lib.files().await, [format!("both:{FILM}")], "both");
+}
+
+/// Each rename takes the one recorded file of its Media path, which says nothing of the disk.
+#[tokio::test]
+async fn a_film_moved_away_goes_right_back() {
+    let lib = lib(Arc::new(FilePlacer)).await;
+    for (to, from) in [("archive", "films"), ("films", "archive")] {
+        lib.apply(to, &lib.plan(to).await).await.unwrap();
+        assert!(lib.path(format!("{to}/{FILM}")).exists(), "{to}");
+        assert!(!lib.path(format!("{from}/{FOLDER}")).exists(), "{to}");
+        assert_eq!(lib.placed().await.0, to);
+    }
 }

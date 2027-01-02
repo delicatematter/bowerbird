@@ -3,7 +3,7 @@ import { test } from "node:test";
 import { downloadsAsked, folderAsked, lookedAsked } from "../src/folder-mark.ts";
 
 const found = { folder: true, copies: false };
-const probe = { filesystem: "ext4", methods: [], fell_back: [] };
+const probe = { read_only: false };
 const ok = (check: Parameters<typeof folderAsked>[1], saved = false) => {
   const asked = folderAsked("/media", check, saved);
   return typeof asked === "object" ? asked.ok : asked;
@@ -32,12 +32,6 @@ test("a folder that is missing, read-only or not checked has a cross with its re
     assert.equal(ok(check), false, JSON.stringify(check));
     assert.ok(reasoned(check), JSON.stringify(check));
   }
-});
-
-test("a folder on a disk that cannot move files safely passes with an attention mark", () => {
-  const check = { ...found, found: { ...probe, cannot_move: "no_safe_move · why" } };
-  const asked = folderAsked("/media", check, false);
-  assert.ok(typeof asked === "object" && asked.ok && asked.attention);
 });
 
 test("an overlap is a cross whose reason the field says, and a saved folder is not held against itself", () => {

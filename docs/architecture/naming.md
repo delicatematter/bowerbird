@@ -71,5 +71,5 @@ A scan reads a full name back to the same episodes. The rows hold every episode,
 ### A long title is cut, not the name around it
 **Chose:** the names of episodes take only the room that is left. The title in a name is at most 140 bytes, and less when the rest needs the room, cut on a character boundary. Year, quality and extension stay whole. A cut file name ends in 12 letters hashed from the whole name (`[qkzmwhtbxofa]`), so two names alike up to the cut stay apart.
 **Over:** cutting the whole name to fit; refusing to place.
-**Because:** a file name holds 255 bytes, and the [placing name](file-safety.md#a-placing-file-is-named-for-its-job-and-recorded-before-it-is-written) adds about 33, so a long or non-Latin title made `place` fail. The quality is what the parser reads back on a rescan. The hash is letters only, because the parser reads digits as numbers.
+**Because:** a file name holds 255 bytes, and the [placing name](file-safety.md#a-placing-file-is-named-for-its-job-and-a-scan-removes-one-left-behind) adds about 33, so a long or non-Latin title made `place` fail. The quality is what the parser reads back on a rescan. The hash is letters only, because the parser reads digits as numbers.
 **Revisit if:** placing names stop adding a suffix, or a filesystem with a shorter limit is supported.

@@ -10,7 +10,6 @@ use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::Placer;
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::{CleanupReason, Event, LibraryPath, LoggedEvent, Nudge, SizePer, date};
-use bowerbird_library::guard;
 use bowerbird_library::media_file;
 use bowerbird_wants::cleaned_up::{self, Deletion};
 use bowerbird_wants::cleanup::{self, Approved, NotDeleted, Pending, Unit};
@@ -20,9 +19,13 @@ use schemars::JsonSchema;
 use serde::Serialize;
 use serde_json::Map;
 
-use crate::engine::{ClearedFiles, Engine, PartsToClear, Room, let_go, parts_to_clear};
+use crate::engine::{
+    ClearedFile, ClearedFiles, Engine, PartsToClear, Room, TAKEN_BACK, delete_not_wanted, let_go,
+    parts_to_clear,
+};
 use crate::job;
 use crate::task::{self, OWN, TaskChange, TaskRecord};
+use crate::task_handlers::not_deleted;
 
 pub(crate) const TITLE_CLEAN_UP: &str = "title.clean_up";
 pub(crate) const SEASON_CLEAN_UP: &str = "season.clean_up";
@@ -180,14 +183,10 @@ impl Engine {
                     return Ok((logged, false, Vec::new()));
                 };
                 let unselected = cleanup::unselect(&transaction, one, OWN)?;
-                let ClearedFiles {
-                    cleared,
-                    bytes,
-                    deleted,
-                    kept,
-                    ..
-                } = let_go(&transaction, &one.unit.title_id, of)?;
-                let files: Vec<(PathBuf, u64)> = deleted.into_iter().zip(bytes).collect();
+                let ClearedFiles { cleared, kept, .. } =
+                    let_go(&transaction, &one.unit.title_id, of)?;
+                let named = |file: &ClearedFile| (file.path.clone(), file.bytes);
+                let files: Vec<(PathBuf, u64)> = cleared.iter().map(named).collect();
                 let mut deletion = Deletion {
                     title_id: one.unit.title_id.clone(),
                     season: one.unit.season,
@@ -199,21 +198,12 @@ impl Engine {
                     ended: false,
                 };
                 let id = cleaned_up::add(&transaction, &deletion)?;
-                transaction.commit()?;
+                let going =
+                    (cleared.into_iter()).map(|file| (file.cleared, (file.path, file.bytes)));
+                let disk = &engine.inner.files;
+                let (went, stayed) = delete_not_wanted(disk, transaction, going, TAKEN_BACK)?;
+                deletion.files = went;
                 logged.extend(unselected);
-                let mut stayed = Vec::new();
-                let files = std::mem::take(&mut deletion.files);
-                for (cleared, (path, bytes)) in cleared.iter().zip(files) {
-                    match guard::delete(cleared) {
-                        Ok(true) => {
-                            tracing::info!(path = %path.display(), "cleaned up a media file");
-                            deletion.files.push((path, bytes));
-                        }
-                        // Something else took it since it was checked.
-                        Ok(false) => {}
-                        Err(error) => stayed.push(format!("{}: {error}", path.display())),
-                    }
-                }
                 deletion.bytes = deletion.files.iter().map(|(_, bytes)| bytes).sum();
                 deletion.kept.extend(stayed.iter().cloned());
                 let transaction = c.transaction()?;
@@ -230,7 +220,7 @@ impl Engine {
             self.inner.bus.publish(event);
         }
         if !stayed.is_empty() {
-            return Err(format!("not deleted: {}", stayed.join(", ")));
+            return Err(not_deleted(&stayed));
         }
         if deleted { Ok(None) } else { nothing }
     }
@@ -303,9 +293,9 @@ impl Engine {
                 (true, false) => NotDeleted::Shared,
                 (true, true) => NotDeleted::NotFound,
             })
-        } else if !(cleared.iter().zip(&files.bytes)).all(|(file, bytes)| file.has_size(*bytes)) {
+        } else if !(cleared.iter()).all(|file| file.cleared.has_size(file.bytes)) {
             Some(NotDeleted::Changed)
-        } else if !cleared.iter().all(guard::Cleared::is_deletable) {
+        } else if !(cleared.iter()).all(|file| file.cleared.is_deletable()) {
             Some(NotDeleted::ReadOnly)
         } else {
             None

@@ -10,8 +10,7 @@ use bowerbird_core::plugin::{DestinationPath, PlacedAs, PlacementMethod, SourceP
 
 use super::filesystem::zfs_pool_of;
 use super::placement::{
-    Placement, PlacementError, probe_path, remove_leftovers, rename_noreplace, trial_file,
-    write_temp,
+    Placement, PlacementError, probe_path, rename_noreplace, trial_file, write_temp,
 };
 
 const BYTES: usize = 1 << 20;
@@ -32,8 +31,6 @@ fn check_on(
         let path = path.to_path_buf();
         move |source| PlacementError::Io { path, source }
     };
-    remove_leftovers(from).map_err(io_error(from))?;
-    remove_leftovers(into).map_err(io_error(into))?;
     let source = trial_file(from, &vec![1; BYTES]).map_err(io_error(from))?;
     let destination = probe_path(into);
     let placed = Placement {
@@ -83,21 +80,6 @@ mod tests {
                 assert_eq!(left, 0, "{case}: left behind");
             }
         }
-    }
-
-    #[test]
-    fn a_check_removes_a_crashed_ones_files_and_no_other() {
-        let (from, into) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
-        let crashed = ".bowerbird-probe-1-2";
-        let placing = format!(".{crashed}.bowerbird-{}", JobId::generate());
-        fs::write(from.path().join(crashed), "x").unwrap();
-        fs::write(into.path().join(placing), "x").unwrap();
-        fs::write(into.path().join("Heat (1995).mkv"), "x").unwrap();
-        // The temp folder is one filesystem.
-        let placed = check(from.path(), into.path()).unwrap();
-        assert_eq!(placed, PlacedAs::HardLink);
-        assert_eq!(fs::read_dir(from.path()).unwrap().count(), 0);
-        assert_eq!(fs::read_dir(into.path()).unwrap().count(), 1);
     }
 
     #[test]
