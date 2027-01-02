@@ -32,12 +32,13 @@ import {
   type Side,
 } from "../compare";
 import { Help } from "../help";
+import { wholeJob } from "../job-steps";
 import { JobStory } from "../job-story";
 import { Link, navigate, redirect, useLocation } from "../router";
 import { GridRow } from "../table-row";
 import { openTasks, TASKS_PATH, useTaskRun } from "../task-bar";
 import { TrackerName, useNames } from "../tracker-names";
-import type { BowerbirdLine, CompareListOutput, CompareRow, Facts, JobGetOutput, TheirLine } from "../types";
+import type { BowerbirdLine, CompareListOutput, CompareRow, Facts, TheirLine } from "../types";
 import {
   BOWERBIRD,
   COMPARE_OUTCOME_WORDS,
@@ -350,7 +351,7 @@ function Steps({ jobId, start }: { jobId: string; start: boolean }) {
 function Story({ jobId }: { jobId: string }) {
   const loaded = useLoad(
     `job_get:${jobId}`,
-    () => call<JobGetOutput>("job_get", { job_id: jobId }),
+    () => wholeJob(jobId),
     (change) => change.kind === "nudge" && change.nudge.name === "job" && change.nudge.job_id === jobId,
   );
   if (loaded.status === "loading") return <Loading />;

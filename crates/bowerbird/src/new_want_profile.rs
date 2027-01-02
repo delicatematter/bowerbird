@@ -105,14 +105,14 @@ async fn each_user_starts_on_4k_and_only_make_default_moves_it() {
     call(
         &app,
         &bob,
-        "title_set_profile",
+        "title_update",
         json!({"title_id": title_id, "profile_id": "1080p-compressed"}),
     )
     .await;
     call(
         &app,
         &ada,
-        "title_set_profile",
+        "title_update",
         json!({"title_id": title_id, "profile_id": "2160p-lossless"}),
     )
     .await;

@@ -115,7 +115,7 @@ impl Harness {
     /// A person gives the show `profile` on its page (2.11): its Want covers what it holds.
     async fn give_profile(&self, profile: &str) -> String {
         let input = json!({ "title_id": self.title_id, "profile_id": profile });
-        self.call("title_set_profile", input).await;
+        self.call("title_update", input).await;
         let title = self.title().await;
         title["want"]["id"].as_str().unwrap().to_owned()
     }

@@ -149,7 +149,7 @@ pub struct TitleRemoval {
 }
 
 /// What [`Engine::set_title`] did, so its caller need not read the event log.
-#[derive(Debug, Default, serde::Serialize, schemars::JsonSchema)]
+#[derive(Debug, Default)]
 pub struct Changed {
     /// What its events say, e.g. `profile none → hd ·
     /// not searched: no tracker`; null when the call changed nothing.
@@ -159,8 +159,6 @@ pub struct Changed {
     pub jobs: Vec<Job>,
     /// Why a new profile searched nothing; null when it searched or the profile stayed.
     pub not_searched: Option<NotSearched>,
-    /// It started a search. A job only judged again is not one.
-    pub searching: bool,
 }
 
 pub(crate) struct Inner {
@@ -3722,7 +3720,7 @@ impl Engine {
         }))
     }
 
-    /// What `title_set_profile` and `title_update` run. A new Profile is in effect at
+    /// What `title_update` runs. A new Profile is in effect at
     /// once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet judged, is
     /// judged again under it and chooses at once, and what [`search_now`] gives is searched like
     /// any search, through the Indexers' rate limits, not left to the Feeds.
@@ -3834,7 +3832,6 @@ impl Engine {
                 }
                 let changed = Changed {
                     change: Some(said),
-                    searching: !started.is_empty(),
                     jobs: started,
                     not_searched: unsearched,
                 };
@@ -4000,7 +3997,7 @@ impl Engine {
                     jobs.push(job::get(&transaction, &running.job.id)?.job);
                     nudges.push(running.job.id);
                 }
-                let searched = if search {
+                if search {
                     let started = if unlocked {
                         let groups = search_unlocked(&transaction, &profiles, &title)?;
                         job::start_in(&transaction, &title.id, &groups, &[], None)?
@@ -4009,11 +4006,8 @@ impl Engine {
                     };
                     did.extend(searching_words(&parts, &started));
                     nudges.extend(started.iter().map(|job| job.id.clone()));
-                    jobs.extend(started.iter().cloned());
-                    started
-                } else {
-                    Vec::new()
-                };
+                    jobs.extend(started);
+                }
                 did.extend(unsearched.map(|why| format!("not searched: {}", why.words())));
                 let settings = settings_words(&before, &title);
                 let by = Some(by);
@@ -4066,7 +4060,6 @@ impl Engine {
                     change: said.or(settings),
                     jobs,
                     not_searched: unsearched,
-                    searching: !searched.is_empty(),
                 };
                 for event in &changes {
                     events.push(event_log::append(&transaction, event)?);
@@ -4579,7 +4572,7 @@ impl Engine {
                 Stage::Decide,
                 JobStep::Profile,
                 StepOutcome::Failed,
-                "the title has no profile; give it one with title_set_profile",
+                "the title has no profile; give it one with title_update",
             ));
             return ended(Stage::Decide, JobState::Failed, PartState::Missing, steps);
         };

@@ -34,7 +34,7 @@ A restart runs again the unit it stopped in. A unit's step results are written i
 **Revisit if:** a unit gets expensive to repeat, like a long unpack.
 
 ### One step result per release in `decide`
-**Chose:** each release gets one `rule chain` step result. Every rule's decision sits in its `detail`, rejects included, since every rule always runs ([rules.md](rules.md)).
+**Chose:** each release gets one `rule chain` step result. Every rule's decision is stored in its `detail`, since every rule always runs ([rules.md](rules.md)). `job_get` serves only the rejects: a passed rule is half of a release's bytes and says nothing of why it lost.
 **Over:** one step result per rule per release.
 **Because:** a search returns dozens of releases, so a row per rule buries the output of `job_get`. The reason line already names the rules that lost it.
 **Revisit if:** someone needs to query step results by rule.
@@ -112,8 +112,8 @@ With one episode left, the pack is ruled out and the episode waits for its own r
 - the job's parts, and who holds the ones it claims
 - whether its parts are still wanted
 
-If one moved, nothing is written and the job runs again from the top. A feed poll writing to a choosing job, and `title_set_profile` judging one again, make the same check. `title_set_profile` also compares what the job collected.
-**Over:** holding the store across the search; handing what was found to the second judging; `title_set_profile` replacing only what it read and keeping a feed's later releases unjudged.
+If one moved, nothing is written and the job runs again from the top. A feed poll writing to a choosing job, and a new profile judging one again, make the same check. A new profile also compares what the job collected.
+**Over:** holding the store across the search; handing what was found to the second judging; a new profile replacing only what it read and keeping a feed's later releases unjudged.
 **Because:** a search waits for trackers outside the store, and the store has one connection. A change mid-search is rare, so a second search costs little and still goes through the rate limit. Judging collected or feed releases again asks no tracker.
 **Revisit if:** profile changes get so frequent that the repeated searches show in a tracker's budget.
 

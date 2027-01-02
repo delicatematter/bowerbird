@@ -98,6 +98,28 @@ async fn every_setting_and_config_kind_has_one_settings_subpage() {
     );
 }
 
+#[tokio::test]
+async fn settings_get_answers_the_section_asked_for_and_names_them_all_for_an_unknown_one() {
+    let (_dir, app) = crate::test_app();
+    let get = async |input: Value| {
+        let caller = Caller::User(bowerbird_core::id::UserId::generate());
+        let context = CallContext { caller };
+        app.registry.call(context, "settings_get", input).await
+    };
+    let all = get(json!({})).await.expect("every section");
+    let sections = all["fields"].as_array().expect("fields is an array");
+    assert!(sections.len() > 1);
+    for field in sections {
+        let key = field["key"].as_str().expect("a key");
+        let one = get(json!({"section": key})).await.expect(key);
+        assert_eq!(one["fields"], json!([field]), "{key}");
+        assert_eq!(one["values"], json!({key: all["values"][key]}), "{key}");
+        let unknown = format!("{key}s_");
+        let refused = get(json!({"section": unknown})).await.expect_err("unknown");
+        assert!(refused.message.contains(key), "{}", refused.message);
+    }
+}
+
 /// A Tracker's page draws each Field under the section that names it, so a new one would be
 /// missing from it.
 #[tokio::test]

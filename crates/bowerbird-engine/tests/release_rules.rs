@@ -46,14 +46,11 @@ fn judged<'a>(steps: &'a [Value], name: &str) -> &'a Value {
     &step["detail"]
 }
 
-/// `rule`'s verdict and reason on `name`.
-fn rule(steps: &[Value], name: &str, rule: &str) -> (String, String) {
-    let judged = judged(steps, name);
-    let decision = (judged["rules"].as_array().unwrap().iter())
-        .find(|decision| decision["rule"] == rule)
-        .unwrap_or_else(|| panic!("no {rule} on {name}: {judged}"));
-    let text = |key: &str| decision[key].as_str().unwrap().to_owned();
-    (text("verdict"), text("reason"))
+/// Why `rule` ruled `name` out; none when it passed.
+fn failed(steps: &[Value], name: &str, rule: &str) -> Option<String> {
+    let rules = judged(steps, name)["rules"].as_array().unwrap();
+    let decision = rules.iter().find(|decision| decision["rule"] == rule)?;
+    Some(decision["reason"].as_str().unwrap().to_owned())
 }
 
 /// The `title.matched` event carries the Chosen step's constant and count, so a page
@@ -110,10 +107,10 @@ async fn a_judged_release_keeps_its_tracker_category() {
         let output = rig.job_output(&rig.engine, &jobs[0]).await;
         let steps = output["steps"].as_array().unwrap();
         let category = judged(steps, name)["category"].clone();
-        (category, rule(steps, name, "languages").0)
+        (category, failed(steps, name, "languages").is_some())
     };
-    assert_eq!(read(bare).await, (json!("film_hun"), "reject".into()));
-    assert_eq!(read(plain).await, (Value::Null, "accept".into()));
+    assert_eq!(read(bare).await, (json!("film_hun"), true));
+    assert_eq!(read(plain).await, (Value::Null, false));
 }
 
 /// Quiet Harbor (2019), matched to metadata whose original language is `code`.
@@ -250,16 +247,8 @@ async fn a_release_naming_no_year_is_refused_beside_a_same_named_film() {
             .unwrap();
         let steps = search(&rig, want.title.id).await;
         assert_eq!(rig.taken(), Vec::from_iter(taken), "{case}");
-        let (verdict, reason) = rule(&steps, &first, "same_named");
-        if let Some(refused) = refused {
-            assert_eq!(
-                (verdict.as_str(), reason.as_str()),
-                ("reject", refused),
-                "{case}"
-            );
-        } else {
-            assert_eq!(verdict, "accept", "{case}");
-        }
+        let why = failed(&steps, &first, "same_named");
+        assert_eq!(why.as_deref(), refused, "{case}");
     }
 }
 
@@ -284,6 +273,6 @@ async fn a_job_that_ruled_out_three_releases_serves_each_once() {
         .collect();
     assert_eq!(judged, names, "{steps:#?}");
     for name in names {
-        assert_eq!(rule(&steps, name, "min_seeders").0, "reject");
+        assert!(failed(&steps, name, "min_seeders").is_some());
     }
 }

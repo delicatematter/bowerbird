@@ -386,9 +386,9 @@ async fn a_better_release_replaces_a_pick_in_shadow_only_once_asked_for() {
                 .await;
         } else {
             let set = json!({ "title_id": want.title.id, "profile_id": "hd" });
-            h.call("title_set_profile", set).await;
+            h.call("title_update", set).await;
             let back = json!({ "title_id": want.title.id, "profile_id": "uhd" });
-            h.call("title_set_profile", back).await;
+            h.call("title_update", back).await;
         }
         for round in 0..3 {
             h.run(start + 2 * DAY + round * MINUTE).await;
@@ -621,7 +621,7 @@ async fn a_file_adopted_between_decide_and_the_shadow_round_ends_the_wait() {
     let job = h.newest_job().await;
     assert_ne!(job["job"]["choose_at"], Value::Null, "choosing: {job}");
     let set = json!({ "title_id": title_id, "profile_id": "uhd" });
-    h.call("title_set_profile", set).await;
+    h.call("title_update", set).await;
     let job = h.newest_job().await;
     assert_eq!(job["job"]["release_name"], HD, "decided: {job}");
     assert_eq!(job["job"]["shadowed_at"], Value::Null, "not yet recorded");

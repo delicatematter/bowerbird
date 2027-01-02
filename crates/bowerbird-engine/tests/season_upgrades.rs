@@ -159,7 +159,7 @@ async fn episodes_a_season_search_leaves_wait_for_a_feed() {
         let h = if held {
             let h = Harness::new(MOST, "hd").await;
             let input = json!({ "title_id": h.title_id, "profile_id": "uhd" });
-            h.call("title_set_profile", input).await;
+            h.call("title_update", input).await;
             h
         } else {
             let h = Harness::missing(MOST).await;

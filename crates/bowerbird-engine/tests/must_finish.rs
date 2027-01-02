@@ -275,7 +275,7 @@ async fn a_ruled_out_download_past_the_share_finishes() {
         let plan = d.call("title_update", plan).await;
         let replaceable = plan["ruled_out"].as_array().unwrap().len();
         assert_eq!(replaceable, taken.len() - 1, "{done_gb} GB down: {plan}");
-        d.call("title_set_profile", input).await;
+        d.call("title_update", input).await;
         for _ in 0..3 {
             d.tick().await;
         }

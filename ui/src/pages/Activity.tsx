@@ -15,7 +15,6 @@ import type {
   Feed,
   FeedListOutput,
   HeldBack,
-  JobGetOutput,
   JobListOutput,
   JobSummary,
   LoggedEvent,
@@ -30,6 +29,7 @@ import { CancelDownload } from "../cancel-download";
 import { ChosenReason } from "../chosen-why";
 import { FilterBar, FilterChips, type MoreList, MoreOnScroll, retrying } from "../paged-list";
 import { eventList } from "../event-list";
+import { wholeJob } from "../job-steps";
 import { JobStory } from "../job-story";
 import { runsOf } from "../runs";
 import { TrackerName, useNames, useTrackerList } from "../tracker-names";
@@ -689,7 +689,7 @@ function Steps({ job }: { job: JobSummary }) {
   const loaded = useLoad(
     `job_get:${job.id}:${job.updated_at}`,
     async () => {
-      const { steps, held } = await call<JobGetOutput>("job_get", { job_id: job.id });
+      const { steps, held } = await wholeJob(job.id);
       // An open Job choosing: its Releases as the Want page lists them.
       if (job.state !== "running" || !job.choose_at || !job.want_id) return { steps, held };
       const { want } = await call<TitleReadOutput>("title_read", { want_id: job.want_id, seasons: [] }).catch(() => ({ want: null }));

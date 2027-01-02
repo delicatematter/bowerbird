@@ -47,7 +47,7 @@ async fn asking_again_keeps_the_profile_unless_it_names_another() {
     let added = rig.call("title_create", first).await;
     assert_eq!(added["existed"], false);
     let set = json!({"title_id": added["title"]["id"], "profile_id": "uhd"});
-    rig.call("title_set_profile", set).await;
+    rig.call("title_update", set).await;
     let logged = events(&rig).await;
 
     let again = rig.call("title_create", dune.clone()).await;
@@ -56,7 +56,7 @@ async fn asking_again_keeps_the_profile_unless_it_names_another() {
     assert_eq!(again["change"], Value::Null, "{again}");
     assert_eq!(
         again["title"]["profile_id"], "uhd",
-        "title_set_profile's profile stands"
+        "title_update's profile stands"
     );
     assert_eq!(events(&rig).await, logged, "nothing changed or logged");
 
@@ -70,7 +70,7 @@ async fn asking_again_keeps_the_profile_unless_it_names_another() {
     assert_eq!(
         fresh,
         [("title.profile_updated".to_owned(), Some(change.to_owned()))],
-        "logged as title_set_profile logs it"
+        "logged as title_update logs it"
     );
 }
 
@@ -406,7 +406,7 @@ async fn a_canceled_or_removed_film_asked_again_comes_back_on_its_want() {
 }
 
 #[tokio::test]
-async fn title_set_profile_refuses_a_profile_for_a_title_with_no_want_and_no_file() {
+async fn title_update_refuses_a_profile_for_a_title_with_no_want_and_no_file() {
     let rig = idle();
     let title_id = rig
         .store
@@ -417,7 +417,7 @@ async fn title_set_profile_refuses_a_profile_for_a_title_with_no_want_and_no_fil
         .await
         .unwrap();
     let set = json!({"title_id": title_id, "profile_id": "hd"});
-    let refused = rig.try_call("title_set_profile", set).await.unwrap_err();
+    let refused = rig.try_call("title_update", set).await.unwrap_err();
     assert_eq!(refused.kind, ErrorKind::Conflict);
     assert!(
         refused.message.contains("title_create"),

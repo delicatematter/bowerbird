@@ -12,11 +12,11 @@ This page is for an AI agent that runs Bowerbird. Bowerbird manages a media libr
 6. Never repeat or log the value of a secret. Bowerbird never shows a stored one.
 7. Never change Bowerbird's files, database or library on disk. Use the tools.
 8. When a call is refused, read `message` and `hint`. Do not look for another tool that gets around the refusal.
-9. When your token lacks a scope, tell the person which one and what you want it for. Then wait. Do not ask them to turn on more than that.
+9. A tool in the table under "Every tool" that is not in your tool list needs a scope your token lacks. When you need it, tell the person which one and what you want it for. Then wait. Do not ask them to turn on more than that.
 
 ## What your token may do
 
-A token has one or more scopes. The person ticks them when you sign in, and can change them later on Settings > Sign-in and tokens. `system_info` answers yours in `scopes`. A change counts at your next call.
+A token has one or more scopes. The person ticks them when you sign in, and can change them later on Settings > Sign-in and tokens. `system_info` answers yours in `scopes`. A change counts at your next call, and your tool list changes with it: it holds only the tools your token can call.
 
 | Scope | Allows |
 |---|---|
@@ -47,7 +47,7 @@ Bowerbird downloads by itself for everything that is wanted. So any tool that ma
 
 **At once, or within minutes:**
 
-- `title_create`, `title_search`, `title_set_pick`, `title_set_profile`, `title_clear_refusals`
+- `title_create`, `title_search`, `title_set_pick`, `title_clear_refusals`
 - `title_update`, when it wants more, changes the match or the profile, picks a release, or sets `locked: false`
 - `library_search` with `apply`, which only a person may send
 - `warning_answer` with `want`
@@ -80,7 +80,7 @@ These can remove a running download and its files from the download client:
 
 - `title_cancel`, `title_cancel_download` and `title_delete`
 - `title_update`, when it stops wanting something, locks the title, or changes the profile or the pick
-- `title_set_pick` and `title_set_profile`, when another release takes its place
+- `title_set_pick`, when another release takes its place
 - `warning_answer` with `cancel` or `remove`
 - a task that does one of these
 - the `stuck_downloads` schedule
@@ -95,8 +95,8 @@ A tracker can count that as a hit and run. A plan says so in `hit_and_run`. Tell
 | Live read | 15 | Changes no setting, want or library file. Calls another service or tests a folder. Call it when you need it, not in a loop. |
 | Settings | 15 | Changes settings or records. Starts no download and touches no media file. |
 | Download | 12 | Can start a download, now or later. A better file then replaces the held one. |
-| Files | 12 | Can move or delete library files, or delete a download's files. Many also start downloads. |
-| Person | 5 | Needs a signed-in person. An agent is refused. |
+| Files | 11 | Can move or delete library files, or delete a download's files. Many also start downloads. |
+| Person | 5 | Needs a signed-in person. An agent is refused, and its tool list leaves these out. |
 
 A tool stands in the highest class it can reach. Its MCP hints in `tools/list` follow from the class: `readOnlyHint` when it changes nothing, `destructiveHint` when what it deletes or replaces is lost, and `openWorldHint` when it reaches another service.
 
@@ -111,7 +111,6 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `title_delete` | Files | `delete` | Takes the title out. Deletes its library files while `storage.delete_files_of_removed_titles` is on, which is the default. | `title_create` brings back the title. Deleted files are lost. | Itself, `plan: true` |
 | `title_move` | Files | `manage` | Moves the title's files to another media path, one task per file. | Move it back | Itself, `plan: true` |
 | `title_set_pick` | Files | `request` | Downloads one release now. It replaces the held file even when the profile rules it out. It can stop a running download. Unlike a person's pick, it cannot take a release that reads as another film or show, or as extras. | `title_cancel_download` until it is placed. The replaced file is lost. | `title_list_releases` |
-| `title_set_profile` | Files | `request` | Changes the profile and searches now. Better files replace held ones. A running download the new profile rules out can be replaced. | Set the old profile. Replaced files are lost. | `title_update`, `plan: true`, `profile_id` |
 | `title_update` | Files | `request` | Changes the match, tags, profile, Locked, wanted seasons, Keep, media path. `seasons_deleted` deletes files. `media_path_id` moves files. Can start downloads. | Save the old values. Deleted files are lost. | Itself, `plan: true` |
 | `warning_answer` | Files | `request` | `want` searches and downloads. `cancel` stops the want and its download. `remove` takes the title out when no other file of it is on disk. `keep` leaves everything as it is. See "Answer a warning". | No | `warning_get`: its `answers` |
 | `import_rescan` | Download | `manage` | In setup only: looks again for folders the import could not see. The import then goes on by itself. | No | `import_get` |
@@ -184,7 +183,7 @@ These have nothing to undo, and need no check first:
 | `import_folder_check` | Read | `manage` | Compares a folder with one an import could not see. |
 | `import_get` | Read | `read` | The state of the import. |
 | `indexer_response` | Read | `read` | A tracker's last responses. Secrets show as markers. |
-| `job_get` | Read | `read` | One job, step by step. |
+| `job_get` | Read | `read` | One job, step by step, with why each release it judged was ruled out. |
 | `job_list` | Read | `read` | Jobs, last changed first. |
 | `library_search_get` | Read | `read` | The library search on offer, and what it found. |
 | `library_unmatched` | Read | `read` | Files the last scan could not match. |
@@ -197,7 +196,7 @@ These have nothing to undo, and need no check first:
 | `release_parse` | Read | `read` | Reads a release name. |
 | `schedule_list` | Read | `read` | Schedules, their next run and last runs. |
 | `secret_list` | Read | `read` | Secret names and what uses them. Never a value. |
-| `settings_get` | Read | `read` | Every setting, its value and where it came from. |
+| `settings_get` | Read | `read` | Every setting and its value, or those of one `section`. |
 | `shadow_plan` | Read | `read` | What a switch to active would download or replace. |
 | `sink_list` | Read | `read` | Where events are sent, and what fails. |
 | `system_info` | Read | `read` | Version, mode, your scopes, start time and hard errors. |
@@ -231,7 +230,7 @@ A download that was added in active finishes in shadow and is placed. A switch t
 
 - Every tool answers JSON text. `GET /api/v1/operations/<tool name>` with the same token describes the fields.
 - An id is a prefix and 17 letters or digits, like `want_…`. Take ids from an answer. Never make one up.
-- A list takes `offset` and `limit`, 1 to 500, 100 by default. It answers `items`, `total` and `next_offset`. On the last page `next_offset` is null.
+- A list takes `offset` and `limit`, 1 to 500, 100 by default. It answers `items`, `total` and `next_offset`. On the last page `next_offset` is null. `job_get` pages the releases it judged in the same way, 20 by default, among its `steps`.
 - A failure has `isError: true` and `{kind, message, hint}`, and `lacks` when a scope is missing. The kinds are `invalid_input`, `not_found`, `unauthenticated`, `forbidden`, `conflict`, `unavailable` and `internal`.
 - An unknown input field is refused by name.
 - So is an id, profile, media path, tag or event name that Bowerbird does not know. An empty list means that nothing fits, not that the name was wrong.

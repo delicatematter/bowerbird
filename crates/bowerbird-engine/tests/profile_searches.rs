@@ -344,21 +344,21 @@ async fn a_restart_mid_search_runs_the_task_again_and_loses_no_search() {
     }
 }
 
-/// `title_set_profile` for one Title is no Task: it starts its search at once and answers
+/// `title_update` for one Title is no Task: it starts its search at once and answers
 /// before it runs.
 #[tokio::test(start_paused = true)]
-async fn title_set_profile_searches_at_once_outside_the_queue() {
+async fn a_new_profile_searches_at_once_outside_the_queue() {
     let lib = Lib::new();
     let title_id = lib.film("Amber Field", 0).await;
 
     let set = lib
         .call(
-            "title_set_profile",
+            "title_update",
             json!({"title_id": title_id, "profile_id": "uhd"}),
         )
         .await;
 
-    assert_eq!(set["searching"], true, "{set}");
+    assert_eq!(set["jobs"].as_array().unwrap().len(), 1, "{set}");
     assert!(lib.states().await.is_empty());
     lib.engine.tick().await.unwrap();
     assert_eq!(lib.tracker.calls_for("Amber Field"), 2);
@@ -538,11 +538,11 @@ async fn a_search_of_many_titles_searches_each_once_and_only_for_a_person() {
     assert_eq!(lib.tracker.calls_for("Cedar Point"), 0);
 }
 
-/// A Profile change `title_set_profile` refuses, here for a Title with no Want and no file. The
+/// A Profile change `title_update` refuses, here for a Title with no Want and no file. The
 /// plan refuses it in the same words and counts no search. Asked for, it is answered refused, no Task is
 /// stored and no search starts (BEHAVIORS 8.39).
 #[tokio::test(start_paused = true)]
-async fn the_plan_and_the_queue_refuse_what_title_set_profile_refuses_in_its_words() {
+async fn the_plan_and_the_queue_refuse_what_title_update_refuses_in_its_words() {
     let lib = Lib::new();
     let heat = lib.store.call(|c| {
         let heat = want::title_for(c, Kind::Film, "Heat", Some(1995), &ExternalIds::default());
@@ -550,12 +550,10 @@ async fn the_plan_and_the_queue_refuse_what_title_set_profile_refuses_in_its_wor
     });
     let title_id = heat.await.unwrap();
     let input = json!({"title_id": title_id, "profile_id": "uhd"});
-    let refusal = common::try_call(&lib.registry, "title_set_profile", input).await;
+    let refusal = common::try_call(&lib.registry, "title_update", input).await;
     let refusal = refusal.unwrap_err().message;
-    assert!(
-        refusal.contains("title_create"),
-        "title_set_profile: {refusal}"
-    );
+    let refusal = refusal.strip_prefix("profile: ").unwrap();
+    assert!(refusal.contains("title_create"), "title_update: {refusal}");
 
     let changes = set_uhd(&[title_id]);
     let planned = (lib.call("task_add", json!({"changes": changes, "plan": true}))).await;

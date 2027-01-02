@@ -57,18 +57,17 @@ A locked title gets no upgrade (BEHAVIORS.md 2.10). An upgrade running when Lock
 **Revisit if:** such a catch-up takes too much of a tracker's quota.
 
 ### A change of many titles asks before it searches
-**Chose:** `task_add` and a tuner's `settings_save` take `search`, off when left out. The organizer and the tuner send their preview's switch, on when it opens. Off, a task is stored `unsearched`: it makes its change and starts nothing, and a Replace leaves its part to the feeds. A plan counts the searches either way. A call by a token with `search` is refused. A call on one title (`title_update`, `title_set_profile`, `title_search`) still searches by itself.
-**Over:** always searching; a setting; hiding `task_add` from agents, which MCP has no way to do.
+**Chose:** `task_add` and a tuner's `settings_save` take `search`, off when left out. The organizer and the tuner send their preview's switch, on when it opens. Off, a task is stored `unsearched`: it makes its change and starts nothing, and a Replace leaves its part to the feeds. A plan counts the searches either way. A call by a token with `search` is refused. A call on one title (`title_update`, `title_search`) still searches by itself.
+**Over:** always searching; a setting; hiding `task_add` from agents, which also queue changes that search nothing.
 **Because:** one press can replace terabytes, so a person accepts that churn each time.
-**Revisit if:** `tools/list` can leave an operation out.
 
 ### A new profile searches at once; it is the want's
-**Chose:** a new profile comes from `title_set_profile`, `title_update` or a repeated `title_create`. It does two things at once:
+**Chose:** a new profile comes from `title_update` or a repeated `title_create`. It does two things at once:
 
 - choosing jobs are judged again and choose
 - missing parts and held files are searched, every season of a show
 
-`title_set_profile` refuses a title with no want, and names `title_create`. Turning Locked off searches at once too, but only for held files: Locked never stopped the search for what is missing (BEHAVIORS.md 2.10).
+`title_update` refuses a profile for a title with no want and no file, and names `title_create`. Turning Locked off searches at once too, but only for held files: Locked never stopped the search for what is missing (BEHAVIORS.md 2.10).
 A season turned on searches that season alone. A repeated `title_create` that brings parts into a done want searches those, not the files it holds.
 **Over:** leaving held files to the feeds; a profile on a title nobody asked for.
 **Because:** changing the profile is asking (BEHAVIORS.md 2.8). A title has one want for life, so its profile is that want's. One path judges and searches: a repeated `title_create` reaches the engine through `want::AskAgainOf`, which it gives the store area at startup.

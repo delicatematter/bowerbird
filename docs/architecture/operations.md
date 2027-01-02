@@ -90,7 +90,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Revisit if:** a client that matters reads only `structuredContent`, or agents keep fetching output schemas: then serve them over MCP.
 
 ### Operations on one title are `title_*`
-**Chose:** what a caller does to one film or show is `title_<verb>` and takes a `title_id`, whether or not the title has a want. `title_read` also takes a `want_id`, which jobs, warnings and events carry. One operation saves (`title_update`); a profile and a pick have their own, `title_set_profile` and `title_set_pick`. What only asks the metadata source is `metadata_*`. An operation renamed leaves no alias.
+**Chose:** what a caller does to one film or show is `title_<verb>` and takes a `title_id`, whether or not the title has a want. `title_read` also takes a `want_id`, which jobs, warnings and events carry. One operation saves (`title_update`); a pick also has its own, `title_set_pick`. What only asks the metadata source is `metadata_*`. An operation renamed leaves no alias.
 **Over:** `want_*`, `tag_*` and `refusal_*` beside `title_*`; an alias for each old name.
 **Because:** a title has one want for life, so a second set of names made an agent choose between two ways to do one thing. Tools are listed on every connect, so an agent never needs an old name.
 **Revisit if:** a title can have more than one want.
@@ -150,6 +150,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 **Chose:** every list operation takes `offset` and `limit` (`bowerbird_core::Page`: 1 to 500, default 100) and answers `items`, `total` and `next_offset`.
 
 - `event_list` also takes `before` and `after`, an event id each, and `oldest_first`.
+- `job_get` pages the releases it judged, 20 by default, and leaves them among the job's other `steps`, which are on every page. So the first page says what was chosen and why, and the steps stay in order.
 - A read that answers a list without a page is named with its reason in `crates/bowerbird/src/lists.rs`, or a test fails.
 
 **Over:** each crate's own `limit` and list field; offset alone for the log.
@@ -166,7 +167,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 ## Writes
 
 ### A write answers what it did
-**Chose:** a write answers the record and what followed from the call. `title_update`, `title_set_profile` and `warning_answer` give the event's `change` words, the jobs started, or `not_searched`, the reason nothing was searched. A `file_gone` answer also gives the want it made and the search it started.
+**Chose:** a write answers the record and what followed from the call. `title_update` and `warning_answer` give the event's `change` words, the jobs started, or `not_searched`, the reason nothing was searched. A `file_gone` answer also gives the want it made and the search it started.
 **Over:** the bare record, with the outcome only in the event log.
 **Because:** an agent had to read `event_list` to learn what its own call did. Using the event's words keeps one text for the page and the agent.
 **Revisit if:** a write's outcome is more than its event says.

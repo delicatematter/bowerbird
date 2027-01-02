@@ -85,7 +85,7 @@ pub struct SettingsView {
     /// One `group` per section: each key's shape, default, choices or range, description,
     /// and `restarts` with why when a save that changes it restarts `serve`.
     pub fields: Vec<Field>,
-    /// Every section as the next start reads it, before paths resolve.
+    /// Each section as the next start reads it, before paths resolve.
     pub values: Map<String, Value>,
     /// A save changed a key whose field has `restarts`, and `serve` is restarting to apply
     /// it.

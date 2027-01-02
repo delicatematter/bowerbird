@@ -871,7 +871,7 @@ pub fn ask_again_in(
 }
 
 /// What a repeated title_create does that only the engine can: with a Profile, gives the Want
-/// that Profile as `title_set_profile` does; with none, searches what the Want takes now, as
+/// that Profile as `title_update` does; with none, searches what the Want takes now, as
 /// `title_search` does. Answers the Want and what it did, in words.
 pub type AskAgainOf = Arc<
     dyn Fn(

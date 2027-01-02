@@ -4855,7 +4855,7 @@ export type StepDetail = {
    * accepted.
    */
   ruled_out_words: string | null;
-  /** Every rule's decision, rejects included. */
+  /** The rules that ruled it out, each with why. */
   rules: RuleDecision[];
   /**
    * `per_hour` is over a running time assumed, the metadata source giving none; false
@@ -6736,12 +6736,19 @@ export type JobGetOutput = {
   /** The releases its parts' files on disk came from, where known. */
   held: string[];
   job: Job;
+  /** The `offset` of the next page; null on the last. */
+  next_offset: number | null;
   /** What a failed job came to; null for any other. */
   outcome: JobOutcome | null;
   /** Its refusals, oldest first, forgotten ones too. */
   refusals: JobRefusal[];
-  /** Every step, in order: what each plugin did and why. */
+  /**
+   * What each plugin did and why, in order: of the `judged` ones this page's, and every other
+   * one on each page.
+   */
   steps: StepResult[];
+  /** Releases judged, across every page. */
+  total: number;
 };
 
 export type JobListOutput = {
@@ -7173,7 +7180,7 @@ export type SettingsGetOutput = {
    * it.
    */
   restarting: boolean;
-  /** Every section as the next start reads it, before paths resolve. */
+  /** Each section as the next start reads it, before paths resolve. */
   values: Record<string, unknown>;
 };
 
@@ -7666,26 +7673,6 @@ export type TitleSetPickOutput = {
   part_ids: PartId[];
   /** The episodes the pick widened the title's want by, in order. */
   widened: PartNumber[];
-};
-
-export type TitleSetProfileOutput = {
-  /**
-   * What its events say, e.g. `profile none → hd ·
-   * not searched: no tracker`; null when the call changed nothing.
-   */
-  change: string | null;
-  /**
-   * The jobs a new profile judged again or started, for missing parts and held files, as
-   * they stand after.
-   */
-  jobs: Job[];
-  /** Why a new profile searched nothing; null when it searched or the profile stayed. */
-  not_searched: NotSearched | null;
-  /** It started a search. A job only judged again is not one. */
-  searching: boolean;
-  title: Title;
-  /** The want a profile gave a title that had none, over the parts it holds. */
-  want_added: WantId | null;
 };
 
 export type TitleUpdateOutput = {
@@ -8249,6 +8236,10 @@ export type JellyfinTestInput = Record<string, never>;
 
 export type JobGetInput = {
   job_id: JobId;
+  /** The page's size. */
+  limit?: number;
+  /** The previous page's `next_offset`: it counts judged releases. */
+  offset?: number;
 };
 
 export type JobListInput = {
@@ -8552,7 +8543,10 @@ export type SecretRemoveInput = {
   name: SecretName;
 };
 
-export type SettingsGetInput = Record<string, never>;
+export type SettingsGetInput = {
+  /** The first word of its keys, such as `downloads`. Omit for every section. */
+  section?: string | null;
+};
 
 export type SettingsSaveInput = {
   /** Config items to create, replace or delete. */
@@ -8856,11 +8850,6 @@ export type TitleSetPickInput = {
   /** The release's name, as title_list_releases or a job's steps list it. */
   release_name: string;
   /** With or without a want. */
-  title_id: TitleId;
-};
-
-export type TitleSetProfileInput = {
-  profile_id: ProfileId;
   title_id: TitleId;
 };
 

@@ -118,7 +118,7 @@ A want reuses the title, film or show, whatever wants held it before.
 **Because:** a refresh writes the body whole, and a season has no body.
 
 ### "Locked" is a flag beside the profile
-**Chose:** `title.locked`: no upgrades, as BEHAVIORS.md 2.10 defines it. `title_set_profile` sets the profile and `title_update` Locked, each leaving the other, so the title page shows two controls. `title.locked_chosen` marks one a person set, which an import then leaves alone. `title_create` keeps it, because an ask names parts and a profile, not whether held files may be replaced.
+**Chose:** `title.locked`: no upgrades, as BEHAVIORS.md 2.10 defines it. `title_update` sets each and leaves the other, so the title page shows two controls. `title.locked_chosen` marks one a person set, which an import then leaves alone. `title_create` keeps it, because an ask names parts and a profile, not whether held files may be replaced.
 **Over:** a `profile_decided` flag that also marks a chosen profile; a reserved profile id meaning none.
 **Because:** a profile says what to download, Locked says not to upgrade what is held, and a person needs both. A reserved id would leak into every place that compiles or lists profiles.
 **Revisit if:** something must tell a profile a person chose from one a scan gave.
