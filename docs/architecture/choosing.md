@@ -128,6 +128,7 @@ The timings and size spreads below were measured on 16 films and 10 seasons: 54 
 **Chose:** a replacement counts the points of each side's language and tracker, as the first choice does.
 - A file's language is its release's, else its own name's. A language off the list has no points.
 - A placed file keeps its tracker (`MediaFile::indexer_id`). An adopted file has none until it is recognized, and until then the release's tracker adds nothing either.
+- The points come from the config, not from the trackers Bowerbird can call, which leave out one that is off. A switch is no reason to download a file again.
 - A done want is judged the same.
 
 **Over:** judging a replacement by size alone.

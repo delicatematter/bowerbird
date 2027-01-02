@@ -8,7 +8,7 @@ use std::time::Duration;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
-use bowerbird_core::{CallContext, Caller, Kind, OperationError, Registry, Release, Title};
+use bowerbird_core::{CallContext, Caller, OperationError, Registry, Release, Title};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_profiles::Profiles;
 use futures::FutureExt as _;
@@ -294,10 +294,6 @@ impl IndexerProtocol for Answering {
 
     fn searched_for(&self, title: &Title) -> bool {
         self.feed.searched_for(title)
-    }
-
-    fn points(&self, kind: Kind) -> i64 {
-        self.feed.points(kind)
     }
 
     fn feed_page<'a>(

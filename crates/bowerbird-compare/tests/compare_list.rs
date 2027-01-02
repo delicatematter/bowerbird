@@ -71,12 +71,10 @@ impl World {
                     engine_settings.clone(),
                     bowerbird_config::Live::fixed(Default::default()),
                     bowerbird_config::Live::fixed(bowerbird_engine::MatchingSettings::default()),
-                    std::sync::Arc::new(std::collections::BTreeMap::new),
+                    std::sync::Arc::new(|_| Default::default()),
                     profiles.clone(),
                 ),
-                bowerbird_engine::tracker_order_of(std::sync::Arc::new(
-                    std::collections::BTreeMap::new,
-                )),
+                std::sync::Arc::new(|_| Default::default()),
             ),
             (
                 engine_settings,

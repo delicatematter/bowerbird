@@ -68,11 +68,7 @@ async fn lib_beside(wanted: bool, others: Vec<(&str, Arc<dyn IndexerProtocol>)>)
         OwnFolders::config(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
     world.live_library = world.live_library.clone().with_own_folders(own_folders);
     world.storage.allow_unchecked_files = false;
-    let tracker = Arc::new(FakeFeed {
-        has_feed: true,
-        film_points: 200,
-        ..FakeFeed::default()
-    });
+    let tracker = FakeFeed::new(true);
     tracker.find(vec![
         release_from("tracker", HELD),
         release_from("tracker", LOW),
@@ -83,6 +79,7 @@ async fn lib_beside(wanted: bool, others: Vec<(&str, Arc<dyn IndexerProtocol>)>)
         let mut all: Vec<(&str, Arc<dyn IndexerProtocol>)> = vec![("tracker", tracker.clone())];
         all.extend(others);
         plugins.indexers = common::indexers(all);
+        plugins.tracker_order = common::points(&[("tracker", 200)]);
         plugins.processor = Some(Arc::new(bowerbird_library::Unpack));
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         plugins.placer = Arc::new(bowerbird_library::placer::FilePlacer);

@@ -38,8 +38,8 @@ use bowerbird_engine::{
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::placer::FilePlacer;
 use bowerbird_library::{LiveLibrary, media_path_storage};
-use bowerbird_profiles::Profiles;
-use bowerbird_titles::want::{self, NewWant};
+use bowerbird_profiles::{Profiles, TrackerOrder};
+use bowerbird_titles::want::{self, NewWant, TrackerOrderOf};
 use bowerbird_titles::warning;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -180,6 +180,7 @@ impl World {
         Plugins {
             metadata_source: Arc::new(FakeMetadataSource::default()),
             indexers: Arc::new(BTreeMap::new),
+            tracker_order: points(&[]),
             profiles: profiles(serde_json::json!({})),
             download_client: Arc::new(download_client),
             // At any address: one client can have two.
@@ -665,6 +666,15 @@ pub fn indexers(all: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Arc<Indexers> {
         .map(|(id, indexer)| (IndexerId::new(id), indexer))
         .collect();
     Arc::new(move || all.clone())
+}
+
+/// The points of the Trackers in `all`, those with none left out.
+pub fn points(all: &[(&str, i64)]) -> TrackerOrderOf {
+    let points = (all.iter())
+        .map(|(id, points)| (IndexerId::new(*id), *points))
+        .collect();
+    let order = TrackerOrder { points };
+    Arc::new(move |_| order.clone())
 }
 
 /// The quality of a file whose name and headers say nothing.
