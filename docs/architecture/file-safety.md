@@ -6,16 +6,16 @@ It is about touching the wrong path. Placing the wrong film or episode over a ri
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/file-safety-dark.svg">
-  <img src="../diagrams/file-safety-light.svg" alt="A change to a file takes one of two routes. For a media file the guard first asks the records if the library or another title still needs it. Then Files asks the disk, right before the change: if the media path is loaded and apart from other folders, if the path stays inside it, if the file is a plain one and still the same as when it was checked, and if the disk has confirmed the new file that takes its place. Any no keeps the file, and Bowerbird says why. All yes deletes, replaces, places or renames it. Bowerbird's own files go through confined, which asks if the path is inside its root and if the name is exactly one Bowerbird gives.">
+  <img src="../diagrams/file-safety-light.svg" alt="A change to a file takes one of two routes. For a media file the guard first asks the records if the library or another title still needs it. Then Files asks the disk, right before the change: if the media path is loaded, if the path stays inside it, if the file is a plain one and still the same as when it was checked, and if the disk has confirmed the new file that takes its place. Any no keeps the file, and Bowerbird says why. All yes deletes, replaces, places or renames it. Bowerbird's own files go through confined, which asks if the path is inside its root and if the name is exactly one Bowerbird gives.">
 </picture>
 
 There are two routes. A media file under a media path goes through `Files` and the `Guard` in bowerbird-library. `Files` (`files.rs`) makes every change: it places, replaces, renames, confirms and deletes, and knows only the disk. The `Guard` (`guard.rs`) answers from the records whether a file is still needed, and changes nothing. A file Bowerbird made for itself, and one of a download that rTorrent cannot delete, goes through `bowerbird_core::confined`. Nothing else may call the file system's own delete and rename functions.
 
 ## What holds for every path
 
-- **One `Guard`.** It is built from the disk just before each use. It refuses a media path that now overlaps another folder, and one that is not loaded, its disk maybe not mounted. A `Cleared` file comes only from `guard::clear`, `guard::clear_unheld` and `guard::overwrite`, which take a `Guard`, so a new delete cannot skip the checks.
-- **A delete needs a receipt.** `guard::commit` commits the change, then gives one for each file. A file its rows still need is a bug, and nothing is committed. A receipt says why: other files stand in its place, each confirmed by the disk, a person keeps another file of it, or nobody wants it. `Files::delete` then checks on the disk that the file is unchanged. It answers success or the error, and an error names the file, which stays. Nothing deletes it later. A page then says which file stays, why, and what the next scan does with it. The event of the delete is logged after it, so it names as deleted only what went. `commit` and `delete` stand together in one store call: a receipt kept past a scan may name a file taken in again.
-- **`Files` checks for itself.** Each call that writes asks first if the media path overlaps another folder, if it is loaded, and if the path stays inside it. Right before it acts it compares the files with the versions it was given. "Loaded" means the file the last look found is still there. A `Guard` looks, so one is made before each call. `delete` asks neither: its receipt comes from a `Guard` made in the same store call, and it checks the file's version.
+- **One `Guard`.** It is built from the disk just before each use. It refuses a media path that now overlaps another folder, and one that is not loaded, its disk maybe not mounted. A `Cleared` file comes only from `guard::clear`, `guard::clear_unheld` and `guard::may_place`, which take a `Guard`, so a new delete cannot skip the checks.
+- **A delete needs a receipt.** `guard::commit` commits the change, then gives one for each file. A file its rows still need is a bug, and nothing is committed. Keep this alone gets its receipts before the commit (`guard::receipts_before_commit`), so a file that stays undoes the whole keep. A receipt says why: other files stand in its place, each confirmed by the disk, a person keeps another file of it, or nobody wants it. `Files::delete` then checks on the disk that the file is unchanged. It answers success or the error, and an error names the file, which stays. Nothing deletes it later. A page then says which file stays, why, and what the next scan does with it. The event of the delete is logged after it, so it names as deleted only what went. `commit` and `delete` stand together in one store call: a receipt kept past a scan may name a file taken in again.
+- **`Files` checks for itself.** Each call that writes asks first if the media path is loaded and if the path stays inside it. Right before it acts it compares the files with the versions it was given. "Loaded" means the file the last look found is still there. A `Guard` looks, so one is made before each call, and before each file of a pack. Only the `Guard` asks if the media path overlaps another folder. `delete` asks neither: its receipt comes from a `Guard` made in the same store call, and it checks the file's version.
 - **A replace needs no receipt.** The new file takes the old one's name in one rename, so every row at that name still has its file, and a hard link elsewhere keeps the old data. The old file's version is compared right before.
 - **Clippy refuses the rest.** `clippy.toml` refuses std's and tokio's `remove_file`, `remove_dir`, `remove_dir_all`, `rename`, `copy` and `hard_link`, and rustix's `renameat`, `renameat_with` and `unlinkat`. `crates/bowerbird/tests/source_rules.rs` keeps the `#[allow]`s to tests and to these modules: `files.rs` in bowerbird-library, `confined.rs` in bowerbird-core, the placer's `placement.rs` in bowerbird-files, and `store/files.rs` and `limit.rs` in bowerbird-relay, which has no library.
 - **Media paths stay apart** from Bowerbird's own folders and from each other (`OwnFolders`). Config refuses an overlap at load and at `settings_save`. A scan refuses a media path that has come to overlap since, through a symlink; `media_path_list` gives the reason in `refused`, cause `overlap`.
@@ -46,12 +46,12 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 **Place under a free name:** `Files::place` → `Placer::place_file` gives its placing file the destination's name
 - **Starts from:** Place of every job, where nothing is retired.
 - **Can touch:** nothing. A file at the destination fails the step.
-- **Held by:** the media path is loaded, asked before the copy. `guard::overwrite` first: nothing may be there, or only a file [this job placed in a run cut short](#a-file-the-job-named-is-its-own-and-is-placed-again), which goes by the next entry. The rename itself [never replaces](#placing-never-replaces-except-the-old-file-under-the-same-name-in-one-rename). A failure removes the folders down to it that are empty. A file that came after the check is kept and is a `guard` step.
+- **Held by:** the media path is loaded, asked before the copy. `guard::may_place` first: nothing may be there, or only a file [this job placed in a run cut short](#a-file-the-job-named-is-its-own-and-is-placed-again), which goes by the next entry. The rename itself [never replaces](#placing-never-replaces-except-the-old-file-under-the-same-name-in-one-rename). A failure removes the folders down to it that are empty. A file that came after the check is kept and is a `guard` step.
 
-**Replace under the same name:** `guard::overwrite` → `Overwrite::Retire`, then `Files::place` with it
+**Replace under the same name:** `guard::may_place` → `To::Over`, then `Files::place` with it
 - **Starts from:** Place of a job whose new file takes the name of the parts' own file, or of a file the job placed in a run cut short.
 - **Can touch:** that file.
-- **Held by:** the guard, as `overwrite` above, and the old file must be one [the new file was judged against](#an-upgrade-takes-only-the-files-it-was-judged-against), unchanged since. Then `place` waits until the disk has confirmed the new file, checks the version again and renames the whole new file over it. An old file gone by then is no fault: the new one takes the free name.
+- **Held by:** the guard, as `may_place` above, and the old file must be one [the new file was judged against](#an-upgrade-takes-only-the-files-it-was-judged-against), unchanged since. Then `place` waits until the disk has confirmed the new file, checks the version again and renames the whole new file over it. An old file gone by then is no fault: the new one takes the free name.
 
 ### Removing what a person asks to remove
 
@@ -79,7 +79,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - a delete cut short by a restart is ended, never made again;
   - in shadow the look queues and writes nothing, and a task queued before is refused.
 
-**Keep this on a duplicate:** `Engine::keep_file` → `doctor::keep` → `guard::clear` for a held file, `guard::clear_unheld` for a second video; then `guard::commit` and `Files::delete`
+**Keep this on a duplicate:** `Engine::keep_file` → `doctor::keep` → `guard::clear` for a held file, `guard::clear_unheld` for a second video; then `guard::receipts_before_commit`, `Files::delete`, and the commit
 - **Starts from:** a `file.keep` task. With `storage.delete_files_of_removed_titles` off, the dropped file stays and its path is ignored.
 - **Can touch:** the dropped files, which are the other files of the same film or episode.
 - **Held by:**
@@ -173,7 +173,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 
 **Probe:** `placement::probe`
 - **Starts from:** `serve` in active at startup, on a library config change, and every ten minutes while a media path fails or is read-only. Never in shadow.
-- **Can touch:** `.bowerbird-probe-<id>` in the media path, written, renamed once and removed.
+- **Can touch:** `.bowerbird-probe-<id>` in the media path, written and removed.
 - **Held by:** created with `create_new`, removed through `confined`. The job worker's start removes what a crash left, with the unpack folders, by that name alone. On a read-only mount the first write fails.
 
 **A placing file:** `DestinationPath::placing_path`, `.<name>.bowerbird-<job id>`, and `LibraryScan::remove_left_behind`
@@ -366,7 +366,7 @@ The hard link stays because of NFS, which has no rename that refuses. An NFS cli
 **Revisit if:** people need nested media paths, such as one per kind under a whole-disk media path.
 
 ### One rule, read from the disk, says a media path is loaded: for the scan, the guard and starting a download
-**Chose:** a media path is loaded when its folder lists and one media file recorded there is on disk (`absent.rs`). With nothing recorded, the folder alone decides. The file found last is tried first, so a healthy media path costs one existence check. The answer (`Looks`) stands 30 seconds, and an hour for starting a download. The placer asks again right before the final name, whatever the last answer was. [When a disk is not mounted](#when-a-disk-is-not-mounted) gives each case.
+**Chose:** a media path is loaded when its folder lists and one media file recorded there is on disk (`absent.rs`). With nothing recorded, the folder alone decides. The file found last is tried first, so a healthy media path costs one existence check. The answer (`Looks`) stands 30 seconds, and an hour for starting a download. `Files` checks the file found last again before it writes, whatever the age of the answer. A disk that goes away after that takes the file being written with it. [When a disk is not mounted](#when-a-disk-is-not-mounted) gives each case.
 **Over:** an empty folder as the only sign; a share of files that may be missing; a marker file in the media path; the filesystem's id.
 **Because:** one stray file in a bare mount point made the folder read as not empty, and a new file was then written under the mount. A share refuses deletions a person meant. A person may delete a marker file, and a network or union mount gives no steady id. The recorded files are facts Bowerbird already has. Every new media path starts empty and has nothing to lose.
 **Revisit if:** a union filesystem loses one branch and its files read gone while another branch still holds one.

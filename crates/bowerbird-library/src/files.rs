@@ -133,12 +133,13 @@ impl Source {
     }
 }
 
-/// Where a file is placed.
+/// Where a file may be placed, as [`may_place`](crate::guard::may_place) answers.
 #[derive(Debug)]
 pub enum To {
     /// Nothing is there.
     New(FileAt),
-    /// Over this old file.
+    /// Over this old file: the Parts' own under the same name, or one the Job placed in a run cut
+    /// short.
     Over(Cleared),
 }
 
@@ -221,7 +222,9 @@ impl Files {
             let first = io::Error::other(error.message.clone());
             let told = |fault, first| Err(stays(fault, &named, &at, first));
             match error.file_fault {
-                _ if !files.loaded(&at.media_path_id) => told(FileFault::NotLoaded, Some(&first)),
+                _ if files.loaded(&at.media_path_id) == Some(false) => {
+                    told(FileFault::NotLoaded, Some(&first))
+                }
                 Some(FileFault::Taken) => told(FileFault::Taken, None),
                 _ => Err(error),
             }
@@ -250,8 +253,8 @@ impl Files {
     /// Until then a power cut can undo the rename that put it there, and its old file may not go.
     /// Waits for as long as the disk writes: call it outside the store.
     pub async fn confirm(&self, file: &FileAt) -> Result<Confirmed, OperationError> {
-        let (library, file) = (self.library.library(), file.clone());
-        blocking(move || confirm(library.as_ref(), file)).await?
+        let (library, file) = (library_of(&self.library)?, file.clone());
+        blocking(move || confirm(&library, file)).await?
     }
 
     /// Deletes the file: false when it was gone already. An error names it, and it stays. Blocks
@@ -328,7 +331,7 @@ impl Files {
             let fault = match error.kind() {
                 io::ErrorKind::CrossesDevices => FileFault::OtherDisk,
                 io::ErrorKind::AlreadyExists => FileFault::Taken,
-                _ if !self.loaded(&to.media_path_id) => FileFault::NotLoaded,
+                _ if self.loaded(&to.media_path_id) == Some(false) => FileFault::NotLoaded,
                 _ => FileFault::from(&error),
             };
             let refuses = if fault == FileFault::NoPermission && to_writable {
@@ -345,19 +348,18 @@ impl Files {
     /// Where `at` is on disk, when its Media path is loaded and the path stays inside it.
     fn writable(&self, at: &FileAt) -> Result<PathBuf, OperationError> {
         let library = library_of(&self.library)?;
-        if !self.loaded(&at.media_path_id) {
+        if self.loaded(&at.media_path_id) != Some(true) {
             let path = Path::new(at.path.as_str());
             return Err(stays(FileFault::NotLoaded, path, at, None));
         }
         resolve(&library, at)
     }
 
-    /// Whether the file the last look found is there now. No look yet is a no: the caller makes a
-    /// [`Guard`](crate::guard::Guard) first.
-    fn loaded(&self, id: &MediaPathId) -> bool {
-        (self.library.library().as_ref())
-            .and_then(|library| library.media_path(id))
-            .is_some_and(|media_path| self.library.looks().still_loaded(media_path))
+    /// Whether the file the last look found is there now. None without a look: the caller makes a
+    /// [`Guard`](crate::guard::Guard) right before, and its look can be gone by the end of a copy.
+    fn loaded(&self, id: &MediaPathId) -> Option<bool> {
+        let library = self.library.library()?;
+        self.library.looks().still_loaded(library.media_path(id)?)
     }
 }
 
@@ -424,24 +426,12 @@ pub fn is_unpack_folder_name(name: &std::ffi::OsStr) -> bool {
         .is_some_and(|job| job.parse::<JobId>().is_ok())
 }
 
-fn confirm(library: Option<&Library>, at: FileAt) -> Result<Confirmed, OperationError> {
-    let Some(media_path) = library.and_then(|library| library.media_path(&at.media_path_id)) else {
-        let message = format!("{}: its media path is not in config", at.path);
-        return Err(OperationError::new(ErrorKind::NotFound, message));
-    };
-    let named = media_path.path.join(at.path.as_str());
-    let synced = || -> io::Result<()> {
-        // A link is followed: the file it names is what stays.
-        let root = fs::canonicalize(&media_path.path)?;
-        let path = fs::canonicalize(&named)?;
-        for at in path.ancestors().take_while(|at| at.starts_with(&root)) {
-            sync(at)?;
-        }
-        Ok(())
-    };
-    match synced() {
+fn confirm(library: &Library, at: FileAt) -> Result<Confirmed, OperationError> {
+    let (root, path) = resolve_from(library, &at)?;
+    let mut synced = (path.ancestors()).take_while(|one| one.starts_with(&root));
+    match synced.try_for_each(sync) {
         Ok(()) => Ok(Confirmed { at }),
-        Err(error) => Err(stays(FileFault::NotConfirmed, &named, &at, Some(&error))),
+        Err(error) => Err(stays(FileFault::NotConfirmed, &path, &at, Some(&error))),
     }
 }
 
@@ -485,6 +475,11 @@ fn still_there(path: &Path, was: &Version) -> io::Result<Still> {
 /// Where `at` is on disk, its folders resolved, if it stays inside its Media path. Folders that do
 /// not exist yet are fine: they cannot be symlinks.
 pub(crate) fn resolve(library: &Library, at: &FileAt) -> Result<PathBuf, OperationError> {
+    resolve_from(library, at).map(|(_, path)| path)
+}
+
+/// [`resolve`], behind the Media path's own folder, resolved.
+fn resolve_from(library: &Library, at: &FileAt) -> Result<(PathBuf, PathBuf), OperationError> {
     let (media_path_id, path) = (&at.media_path_id, &at.path);
     let refused = |reason: String| OperationError::new(ErrorKind::Conflict, reason);
     let Some(media_path) = library.media_path(media_path_id) else {
@@ -516,7 +511,8 @@ pub(crate) fn resolve(library: &Library, at: &FileAt) -> Result<PathBuf, Operati
             )));
         }
         let rest = joined.strip_prefix(folder).unwrap_or(relative);
-        return Ok(resolved.join(rest));
+        let path = resolved.join(rest);
+        return Ok((root, path));
     }
     Err(refused(format!("{path}: its media path is gone")))
 }
@@ -656,6 +652,18 @@ mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_file_outside_its_media_path_is_not_confirmed() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("films");
+        fs::create_dir(&root).unwrap();
+        fs::create_dir(dir.path().join("elsewhere")).unwrap();
+        fs::write(dir.path().join("elsewhere/dune.mkv"), b"film").unwrap();
+        symlink(dir.path().join("elsewhere"), root.join("Dune")).unwrap();
+        let confirmed = files(&root).confirm(&at("Dune/dune.mkv")).await;
+        assert!(confirmed.is_err(), "{confirmed:?}");
+    }
+
     #[test]
     fn a_look_reads_a_file_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
@@ -781,6 +789,30 @@ mod tests {
                 .collect();
             assert_eq!(after, expected, "{case}");
         }
+    }
+
+    /// Bowerbird deletes the file the last look found while another is written: nothing says that
+    /// the disk is away.
+    #[tokio::test]
+    async fn without_a_look_a_failure_keeps_its_own_reason() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path().join("films");
+        fs::create_dir_all(root.join("Dune")).unwrap();
+        fs::write(root.join("seen.mkv"), b"seen").unwrap();
+        fs::write(dir.path().join("film.mkv"), b"new").unwrap();
+        let mut files = files(&root);
+        let (looks, films) = (files.library.looks().clone(), films(&root));
+        looks.look(&films, vec![LibraryPath::new("seen.mkv")]);
+        let between: Between = Box::new(move || {
+            fs::remove_file(films.path.join("seen.mkv")).unwrap();
+            looks.deleted(&films.id);
+            fs::write(films.path.join("Dune/dune.mkv"), b"a stranger").unwrap();
+        });
+        files.placer = Arc::new(Copying(Mutex::new(Some(between))));
+        let source = downloaded(&dir.path().join("film.mkv"));
+        let to = To::New(at("Dune/dune.mkv"));
+        let placed = files.place(&JobId::generate(), source, to).await;
+        assert_eq!(placed.unwrap_err().file_fault, Some(FileFault::Taken));
     }
 
     #[tokio::test]

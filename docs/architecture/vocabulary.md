@@ -329,8 +329,8 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 | Folder check | `Engine::check_folder`, `FolderCheck`; UI `folderAsked`, `downloadsAsked`, `FOLDER_REASON` | `media_path_check`, `folder`, `overlaps` | A probe of a typed folder before it is a media path, recorded nowhere. |
 | Folder list | `FolderList`, `FolderListOutput`; UI `BrowseFolder` | `folder_list` | The names of the folders in one folder on the server, and with `files` of its files, to pick one with Browse. |
 | Files | `bowerbird_library::Files`, `Confirmed`, `FileAt`, `FileFault` | | Makes every change to a media file, and knows only the disk. Not the crate `bowerbird-files`, which has the placer and the unpacking. [file-safety.md](file-safety.md). |
-| Guard | `bowerbird_library::guard`, `Guard`, `Clearance`, `Overwrite` | `guard` | Answers from the records whether a media file is still needed. [file-safety.md](file-safety.md). |
-| Receipt | `guard::Receipt`, `guard::commit`, `Why` | | Lets `Files` delete one file, and says why it is not needed. Only a commit gives one. |
+| Guard | `bowerbird_library::guard`, `Guard`, `Clearance`, `may_place` | `guard` | Answers from the records whether a media file is still needed. [file-safety.md](file-safety.md). |
+| Receipt | `guard::Receipt`, `guard::commit`, `Why` | | Lets `Files` delete one file, and says why it is not needed. A commit gives one, and for Keep this `guard::receipts_before_commit`. |
 | Own folders, overlap | `OwnFolders`, `Overlap` | `overlap` | Bowerbird's own folders, which no media path may hold or lie in. |
 | Save path overlap | `save_path_overlaps`, `WarningKind::SavePathOverlap` | `save_path_overlap` | A media path that holds a download folder, or lies inside it. `settings_save` refuses to make one, and one already there raises a warning. |
 | Placing file | `DestinationPath::placing_path`, `placing_for`, `LibraryScan::remove_left_behind` | | The hidden `.<name>.bowerbird-<job id>` a placement writes before the file gets its final name. |

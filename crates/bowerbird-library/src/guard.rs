@@ -13,15 +13,15 @@ use bowerbird_core::{FileFault, Library, LibraryPath, OperationError, PartState}
 use bowerbird_wants::want;
 use rusqlite::{Connection, Transaction};
 
-use crate::files::{self, Confirmed, FileAt, Identity, Version, Why};
+use crate::files::{self, Confirmed, FileAt, Identity, To, Version, Why};
 use crate::library_config::LibraryConfig;
 use crate::media_file::{self, MediaFile};
 use crate::{absent, in_flight};
 
 /// The Library as the disk is now, and the Media paths nothing may be written to or deleted
 /// from: one overlapping another or one of Bowerbird's own folders (BEHAVIORS.md 8.10), and one that is
-/// [`Absent`](crate::Absent), so not loaded (8.4). [`Cleared`] comes only from [`clear`] and
-/// [`overwrite`], which take one; placing asks [`Guard::refused`] first.
+/// [`Absent`](crate::Absent), so not loaded (8.4). [`Cleared`] comes only from [`clear`],
+/// [`clear_unheld`] and [`may_place`], which take one.
 #[derive(Debug, Clone)]
 pub struct Guard {
     library: Library,
@@ -148,18 +148,6 @@ impl Cleared {
     }
 }
 
-/// What is at a Library path a placement means to put a file at. A placement replaces
-/// only the Parts' own file there.
-#[derive(Debug)]
-pub enum Overwrite {
-    /// Nothing there.
-    Free,
-    /// The Parts' own file under the same name, or one this Job placed in a run cut short. The
-    /// new file takes its place once it is written ([`Files::place`](crate::Files::place)).
-    Retire(Cleared),
-    Refused(OperationError),
-}
-
 /// The held files a placement judged its new file against, each as it was then: the only ones it
 /// may delete or replace. A scan can take in another while the new file is copied.
 #[derive(Debug, Clone, Default)]
@@ -249,7 +237,8 @@ pub fn clear(
     }))
 }
 
-/// A file that may be deleted now. Only [`commit`] makes one.
+/// A file that may be deleted now. [`commit`] makes one, and for Keep this
+/// [`receipts_before_commit`].
 #[derive(Debug)]
 pub struct Receipt {
     file: Cleared,
@@ -265,31 +254,32 @@ impl Receipt {
     }
 }
 
-/// Commits, then gives each file's receipt for [`Files::delete`](crate::Files), in order. Delete in
-/// the same store call: a receipt kept past a scan may name a file taken in again.
-pub fn commit(
+/// Commits, then gives each file's receipt for [`Files::delete`](crate::Files), with what the caller
+/// calls it. Delete in the same store call: a receipt kept past a scan may name a file taken in
+/// again.
+pub fn commit<T>(
     transaction: Transaction<'_>,
-    files: Vec<(Cleared, Why)>,
-) -> Result<Vec<Receipt>, StoreError> {
-    let receipts = receipts(&transaction, files)?;
+    files: Vec<(Cleared, Why, T)>,
+) -> Result<Vec<(Receipt, T)>, StoreError> {
+    let receipts = receipts_before_commit(&transaction, files)?;
     transaction.commit()?;
     Ok(receipts)
 }
 
-/// The receipts before the commit, for a change that is undone when a file stays. An error when
-/// the records still need a cleared file, which is a bug.
-pub fn receipts(
+/// [`commit`]'s receipts with nothing committed, for Keep this alone: it is undone when a file
+/// stays. An error when the records still need a cleared file, which is a bug.
+pub fn receipts_before_commit<T>(
     connection: &Connection,
-    files: Vec<(Cleared, Why)>,
-) -> Result<Vec<Receipt>, StoreError> {
+    files: Vec<(Cleared, Why, T)>,
+) -> Result<Vec<(Receipt, T)>, StoreError> {
     let mut receipts = Vec::with_capacity(files.len());
-    for (file, why) in files {
+    for (file, why, named) in files {
         if !lets_go(connection, &file, &why)? {
             let path = file.path.display();
             let error = format!("the records still need {path}, cleared for {why:?}");
             return Err(StoreError::Conflict(error));
         }
-        receipts.push(Receipt { file });
+        receipts.push((Receipt { file }, named));
     }
     Ok(receipts)
 }
@@ -379,11 +369,11 @@ pub fn clear_unheld(
     }))
 }
 
-/// What `owner`, a Job or a move's Task, finds at `at`, where it is to place a file. Only the
-/// Parts' own file may be retired, as `judged` holds it. Any other file there is one `owner` placed
+/// Whether `owner`, a Job or a move's Task, may place a file at `at`, and over what. Only the
+/// Parts' own file may be replaced, as `judged` holds it. Any other file there is one `owner` placed
 /// in a run that did not record it, if it named the path then: it names one only once nothing else
 /// is in the way.
-pub fn overwrite(
+pub fn may_place(
     connection: &Connection,
     guard: &Guard,
     at: &FileAt,
@@ -391,17 +381,16 @@ pub fn overwrite(
     parts: &[PartId],
     judged: &JudgedFiles,
     owner: &str,
-) -> Result<Overwrite, StoreError> {
+) -> Result<Result<To, OperationError>, StoreError> {
     let (located, version) = match found(guard, at, FileFault::Taken) {
         Ok(Some(found)) => found,
-        Ok(None) => return Ok(Overwrite::Free),
-        Err(error) => return Ok(Overwrite::Refused(error)),
+        Ok(None) => return Ok(Ok(To::New(at.clone()))),
+        Err(error) => return Ok(Err(error)),
     };
     let holders = same_file(connection, guard, &at.path, version.identity, &[], parts)?;
     for (holder_title, holder) in &holders {
         if holder_title != title_id || !parts.contains(&holder.part_id) {
-            let error = refused(FileFault::Taken, &located, at, holder);
-            return Ok(Overwrite::Refused(error));
+            return Ok(Err(refused(FileFault::Taken, &located, at, holder)));
         }
     }
     let held = !holders.is_empty();
@@ -409,12 +398,12 @@ pub fn overwrite(
         || in_flight::named_by(connection, owner, at)?
     {
         let rows = holders.into_iter().map(|(_, held)| (held.id, held.part_id));
-        return Ok(Overwrite::Retire(Cleared {
+        return Ok(Ok(To::Over(Cleared {
             at: at.clone(),
             path: located,
             version,
             rows: rows.collect(),
-        }));
+        })));
     }
     let fault = if held {
         FileFault::Changed
@@ -422,13 +411,13 @@ pub fn overwrite(
         FileFault::Taken
     };
     let error = OperationError::file(fault, &located, &at.media_path_id, None);
-    Ok(Overwrite::Refused(error))
+    Ok(Err(error))
 }
 
 /// Whether the gone row `file` of `title_id` may be live again: its Media path not refused,
 /// and at its path, inside the Media path once symlinks and `..` are resolved, a regular
 /// file of the size recorded that no live row of another Title holds. Anything else there
-/// is a stranger's, which [`overwrite`] refuses.
+/// is a stranger's, which [`may_place`] refuses.
 pub fn still_its_file(
     connection: &Connection,
     guard: &Guard,
@@ -809,7 +798,7 @@ mod tests {
                     panic!("not cleared");
                 };
                 change(&transaction, &part, &rows)?;
-                let receipt = commit(transaction, vec![(cleared, why)])?.remove(0);
+                let (receipt, ()) = commit(transaction, vec![(cleared, why, ())])?.remove(0);
                 between(&folder);
                 Ok(files.delete(receipt))
             });
@@ -982,7 +971,7 @@ mod tests {
                     true => Why::Replaced(vec![new]),
                     false => Why::NotWanted,
                 };
-                let receipt = commit(transaction, vec![(cleared, why)])?.remove(0);
+                let (receipt, ()) = commit(transaction, vec![(cleared, why, ())])?.remove(0);
                 Ok(files.delete(receipt).is_ok())
             });
             assert_eq!(deleted.await.unwrap_or_default(), goes);
@@ -1002,7 +991,7 @@ mod tests {
             let mut going = Vec::new();
             for id in &rows {
                 match clear(&transaction, &guard, &row(&transaction, id), &rows)? {
-                    Clearance::Delete(cleared) => going.push((cleared, Why::NotWanted)),
+                    Clearance::Delete(cleared) => going.push((cleared, Why::NotWanted, ())),
                     other => panic!("{other:?}"),
                 }
             }
@@ -1011,7 +1000,7 @@ mod tests {
             want::set_part_state(&transaction, &part, PartState::Skipped)?;
             let receipts = commit(transaction, going)?.into_iter();
             Ok(receipts
-                .map(|receipt| files.delete(receipt).is_ok())
+                .map(|(receipt, ())| files.delete(receipt).is_ok())
                 .collect::<Vec<_>>())
         });
         assert_eq!(went.await.unwrap(), [true, true]);

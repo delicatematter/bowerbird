@@ -27,8 +27,7 @@ pub trait Placer: Send + Sync {
         retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>>;
 
-    /// Writes, renames and removes a small file inside `dir`: whether Bowerbird can place files
-    /// there and move them.
+    /// Writes a small file inside `dir` and removes it: whether Bowerbird can write there.
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>>;
 
     /// Places a file it writes in `from` into `into`, both there already, as a Download's is

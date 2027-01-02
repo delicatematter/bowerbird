@@ -972,7 +972,7 @@ pub(crate) struct Applied {
     pub events: Vec<LoggedEvent>,
     /// Files of media files the new ones replaced, cleared by the Guard and still on disk, each
     /// with the new files.
-    pub retired: Vec<((Cleared, Why), ReplacedFile)>,
+    pub retired: Vec<(Cleared, Why, ReplacedFile)>,
     /// The `title.placed` of a Job with `retired` files, logged once they are deleted
     /// ([`record_deleted`]): it names those that went.
     pub placed: Option<Event>,
@@ -1682,7 +1682,7 @@ fn apply_transition(
                         match &transition.confirmed {
                             Ok(new) => {
                                 let why = Why::Replaced(new.clone());
-                                retired.push(((cleared, why), replaced_file(&old)));
+                                retired.push((cleared, why, replaced_file(&old)));
                             }
                             Err(why) => stays.push(format!("{}: {why}", cleared.path().display())),
                         }

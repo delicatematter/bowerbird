@@ -10,7 +10,6 @@ use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::Placer;
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::{CleanupReason, Event, LibraryPath, LoggedEvent, Nudge, SizePer, date};
-use bowerbird_library::guard;
 use bowerbird_library::media_file;
 use bowerbird_wants::cleaned_up::{self, Deletion};
 use bowerbird_wants::cleanup::{self, Approved, NotDeleted, Pending, Unit};
@@ -21,7 +20,8 @@ use serde::Serialize;
 use serde_json::Map;
 
 use crate::engine::{
-    ClearedFiles, Engine, PartsToClear, Room, TAKEN_BACK, delete_not_wanted, let_go, parts_to_clear,
+    ClearedFile, ClearedFiles, Engine, PartsToClear, Room, TAKEN_BACK, delete_not_wanted, let_go,
+    parts_to_clear,
 };
 use crate::job;
 use crate::task::{self, OWN, TaskChange, TaskRecord};
@@ -183,14 +183,10 @@ impl Engine {
                     return Ok((logged, false, Vec::new()));
                 };
                 let unselected = cleanup::unselect(&transaction, one, OWN)?;
-                let ClearedFiles {
-                    cleared,
-                    bytes,
-                    deleted,
-                    kept,
-                    ..
-                } = let_go(&transaction, &one.unit.title_id, of)?;
-                let files: Vec<(PathBuf, u64)> = deleted.into_iter().zip(bytes).collect();
+                let ClearedFiles { cleared, kept, .. } =
+                    let_go(&transaction, &one.unit.title_id, of)?;
+                let named = |file: &ClearedFile| (file.path.clone(), file.bytes);
+                let files: Vec<(PathBuf, u64)> = cleared.iter().map(named).collect();
                 let mut deletion = Deletion {
                     title_id: one.unit.title_id.clone(),
                     season: one.unit.season,
@@ -202,10 +198,10 @@ impl Engine {
                     ended: false,
                 };
                 let id = cleaned_up::add(&transaction, &deletion)?;
-                let named = std::mem::take(&mut deletion.files);
+                let going =
+                    (cleared.into_iter()).map(|file| (file.cleared, (file.path, file.bytes)));
                 let disk = &engine.inner.files;
-                let (went, stayed) =
-                    delete_not_wanted(disk, transaction, cleared, named, TAKEN_BACK)?;
+                let (went, stayed) = delete_not_wanted(disk, transaction, going, TAKEN_BACK)?;
                 deletion.files = went;
                 logged.extend(unselected);
                 deletion.bytes = deletion.files.iter().map(|(_, bytes)| bytes).sum();
@@ -297,9 +293,9 @@ impl Engine {
                 (true, false) => NotDeleted::Shared,
                 (true, true) => NotDeleted::NotFound,
             })
-        } else if !(cleared.iter().zip(&files.bytes)).all(|(file, bytes)| file.has_size(*bytes)) {
+        } else if !(cleared.iter()).all(|file| file.cleared.has_size(file.bytes)) {
             Some(NotDeleted::Changed)
-        } else if !cleared.iter().all(guard::Cleared::is_deletable) {
+        } else if !(cleared.iter()).all(|file| file.cleared.is_deletable()) {
             Some(NotDeleted::ReadOnly)
         } else {
             None

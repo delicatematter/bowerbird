@@ -82,7 +82,7 @@ fn free_of(blocks: u64, available: u64, block_bytes: u64) -> Option<u64> {
     (blocks > 0).then(|| available.saturating_mul(block_bytes))
 }
 
-/// Writes a small file in `dir`, renames it and removes it. A Media path that is mounted
+/// Writes a small file in `dir` and removes it. A Media path that is mounted
 /// read-only, or that this process may not write, is found by the write, which fails: it is
 /// `read_only`, not an error.
 pub fn probe(dir: &Path) -> io::Result<StorageProbe> {
@@ -246,12 +246,8 @@ fn describe(fell_back: &[Fallback]) -> String {
 }
 
 impl Placement {
-    /// Runs on the blocking pool: a copy can take minutes.
-    pub async fn place(self) -> Result<Placed, PlacementError> {
-        self.place_retiring(None).await
-    }
-
-    /// [`Self::place`], with `retire` naming the placing file once it is written.
+    /// With `retire` naming the placing file once it is written. Runs on the blocking pool: a copy
+    /// can take minutes.
     pub async fn place_retiring(self, retire: Option<Retire>) -> Result<Placed, PlacementError> {
         tokio::task::spawn_blocking(move || self.place_with(write_temp, rename_noreplace, retire))
             .await
@@ -417,23 +413,20 @@ fn publish(
         _ => link(temp, destination),
     });
     match linked {
-        Err(error) if error.kind() == AlreadyExists => already_there(temp, destination, error),
+        Err(error) if error.kind() == AlreadyExists => own_file(temp, destination, error),
         Err(_) => fs::rename(temp, destination),
         Ok(()) => Ok(()),
     }
 }
 
-/// A destination that is already `temp`'s own file, as a hard link placed twice is, is
-/// placed; anything else there is `error`.
-fn already_there(temp: &Path, destination: &Path, error: io::Error) -> io::Result<()> {
+/// What is at the taken `destination` is placed when it is `temp`'s own file, as a hard link placed
+/// twice is; anything else is `taken`.
+fn own_file(temp: &Path, destination: &Path, taken: io::Error) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
-    if error.kind() != io::ErrorKind::AlreadyExists {
-        return Err(error);
-    }
     let identity = |path| fs::symlink_metadata(path).map(|m| (m.dev(), m.ino()));
     match (identity(temp), identity(destination)) {
         (Ok(ours), Ok(there)) if ours == there => Ok(()),
-        _ => Err(error),
+        _ => Err(taken),
     }
 }
 
@@ -1233,14 +1226,12 @@ mod tests {
         assert!(said(io::ErrorKind::StorageFull).is_err());
     }
 
-    /// A crashed probe's files go at the next one; a person's never do, however alike.
-
     #[tokio::test]
     async fn a_real_placement_takes_the_hard_link() {
         let dir = Dir::new();
         let placed = dir
             .placement(&PlacementMethod::ORDER)
-            .place()
+            .place_retiring(None)
             .await
             .unwrap();
         assert_eq!(fs::read(dir.path("library/film.mkv")).unwrap(), b"film");

@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 504" width="880" height="504" role="img" aria-label="A change to a file takes one of two routes. For a media file the guard first asks the records if the library or another title still needs it. Then Files asks the disk, right before the change: if the media path is loaded and apart from other folders, if the path stays inside it, if the file is a plain one and still the same as when it was checked, and if the disk has confirmed the new file that takes its place. Any no keeps the file, and Bowerbird says why. All yes deletes, replaces, places or renames it. Bowerbird&#x27;s own files go through confined, which asks if the path is inside its root and if the name is exactly one Bowerbird gives.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 504" width="880" height="504" role="img" aria-label="A change to a file takes one of two routes. For a media file the guard first asks the records if the library or another title still needs it. Then Files asks the disk, right before the change: if the media path is loaded, if the path stays inside it, if the file is a plain one and still the same as when it was checked, and if the disk has confirmed the new file that takes its place. Any no keeps the file, and Bowerbird says why. All yes deletes, replaces, places or renames it. Bowerbird&#x27;s own files go through confined, which asks if the path is inside its root and if the name is exactly one Bowerbird gives.">
 <style>
 .b{fill:none;stroke:#24292f;stroke-width:1}
 .z{fill:none;stroke:#57606a;stroke-width:1}
@@ -37,8 +37,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="588" y="253" class="t" text-anchor="end">asks the disk, right before the change:</text>
 <rect x="82" y="268" width="119" height="64" rx="2" class="b"/>
 <text x="141.5" y="289.5" class="n" text-anchor="middle">media path</text>
-<text x="141.5" y="304.5" class="t" text-anchor="middle">loaded,</text>
-<text x="141.5" y="319.5" class="t" text-anchor="middle">apart</text>
+<text x="141.5" y="304.5" class="t" text-anchor="middle">loaded</text>
 <rect x="211" y="268" width="119" height="64" rx="2" class="b"/>
 <text x="270.5" y="289.5" class="n" text-anchor="middle">path</text>
 <text x="270.5" y="304.5" class="t" text-anchor="middle">stays</text>

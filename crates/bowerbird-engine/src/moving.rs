@@ -14,7 +14,7 @@ use bowerbird_core::{
     ErrorKind, Event, FileFault, LibraryPath, LoggedEvent, OperationError, Title, blocking,
     confined, date,
 };
-use bowerbird_library::guard::{self, Clearance, Guard, JudgedFiles, Overwrite};
+use bowerbird_library::guard::{self, Clearance, Guard, JudgedFiles};
 use bowerbird_library::{
     Confirmed, FileAt, Source, To, Version, Why, in_flight, media_file, media_path_choice,
     media_path_storage,
@@ -446,9 +446,8 @@ impl Engine {
                     return Ok(Some(error.message));
                 }
             };
-            let going = vec![(cleared, Why::Replaced(vec![new]))];
-            let (_, stayed) =
-                commit_and_delete(&files, transaction, going, vec![()], LISTED_BESIDE)?;
+            let going = vec![(cleared, Why::Replaced(vec![new]), ())];
+            let (_, stayed) = commit_and_delete(&files, transaction, going, LISTED_BESIDE)?;
             Ok(stayed.into_iter().next())
         })
         .await
@@ -795,10 +794,9 @@ fn find(
     // A run cut short after its record is this Title's file there.
     let parts = media_file::live_at(connection, to, path)?;
     let (judged, owner) = (JudgedFiles::default(), task_id.as_str());
-    let to = match guard::overwrite(connection, guard, &at, title_id, &parts, &judged, owner)? {
-        Overwrite::Free => To::New(at),
-        Overwrite::Retire(cleared) => To::Over(cleared),
-        Overwrite::Refused(error) => return Ok(Err(error.message)),
+    let to = match guard::may_place(connection, guard, &at, title_id, &parts, &judged, owner)? {
+        Ok(to) => to,
+        Err(error) => return Ok(Err(error.message)),
     };
     // Before its old Media path is asked: with its last file gone it reads not loaded.
     let gone = |path: &Path| {

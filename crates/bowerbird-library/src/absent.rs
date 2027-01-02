@@ -186,11 +186,10 @@ impl Looks {
     }
 
     /// Whether what the last look found is there now: one existence check, or one folder read
-    /// while nothing is recorded. Blocks on file I/O.
-    pub fn still_loaded(&self, media_path: &MediaPath) -> bool {
-        let Some(look) = self.last(media_path) else {
-            return false;
-        };
+    /// while nothing is recorded. None before the first look, and after one that no longer
+    /// holds. Blocks on file I/O.
+    pub fn still_loaded(&self, media_path: &MediaPath) -> Option<bool> {
+        let look = self.last(media_path)?;
         let there = look.absent.is_none()
             && match &look.last {
                 Some(last) => on_disk(&media_path.path.join(last.as_str())),
@@ -199,7 +198,7 @@ impl Looks {
         if there {
             self.keep(media_path, look.last, None);
         }
-        there
+        Some(there)
     }
 
     /// Bowerbird deleted a file there. When it was the one last found, its absence says nothing of

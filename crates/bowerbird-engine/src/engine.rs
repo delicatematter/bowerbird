@@ -33,7 +33,7 @@ use bowerbird_core::{
     date,
 };
 use bowerbird_library::copy_checks::CopyCheck;
-use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles, Overwrite};
+use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles};
 use bowerbird_library::media_file::PartOnDisk;
 use bowerbird_library::{
     Confirmed, FileAt, FileMatch, Files, LibraryConfig, LibraryScan, LibraryScanInput, MediaFile,
@@ -485,18 +485,6 @@ fn refused_by_disk(
         failed.detail = Some(Box::new(StepDetail::NotPlaced { error }));
     }
     failed
-}
-
-/// The step a file not placed fails: what the Guard explains and a person settles, or the disk's.
-fn place_step(error: &OperationError) -> JobStep {
-    match error.file_fault {
-        Some(FileFault::Taken | FileFault::Changed | FileFault::Overlap) | None
-            if error.kind == ErrorKind::Conflict =>
-        {
-            JobStep::Guard
-        }
-        _ => JobStep::Placer,
-    }
 }
 
 /// Where a Title's Download is saved and placed, and as what.
@@ -4423,9 +4411,9 @@ impl Engine {
                     )?;
                 }
                 // The Job has ended and its new file is in use, whatever stays.
-                let (going, named) = (applied.retired.drain(..)).unzip();
+                let going = std::mem::take(&mut applied.retired);
                 let (went, mut stayed) =
-                    commit_and_delete(&files, transaction, going, named, LISTED_BESIDE)?;
+                    commit_and_delete(&files, transaction, going, LISTED_BESIDE)?;
                 let kept = applied.kept.drain(..);
                 stayed.extend(kept.map(|why| format!("{why}; {LISTED_BESIDE}")));
                 let placed = applied.placed.take();
@@ -8950,28 +8938,23 @@ impl Engine {
             return Placing::Failed(steps);
         };
         let media_path_id = choice.media_path_id;
+        let (of, config) = (library.clone(), self.inner.library_config.clone());
+        let checked = (self.inner.store)
+            .call(move |c| Guard::new(c, of, &config))
+            .await;
         // A failed check refuses: placing where it may not is what it guards against.
-        let guard = {
-            let (library, config) = (library.clone(), self.inner.library_config.clone());
-            self.inner
-                .store
-                .call(move |c| Guard::new(c, library, &config))
-                .await
-                .map_err(|error| format!("checking media path {media_path_id}: {error}"))
-        };
-        if let Ok(guard) = &guard
-            && guard.absent(&media_path_id).is_some()
-        {
-            return self.not_placed_yet(&library, &media_path).await;
-        }
-        let guard = {
-            guard.and_then(|guard| match guard.refused(&media_path_id) {
+        let guard = match checked {
+            Ok(guard) if guard.absent(&media_path_id).is_some() => {
+                return self.not_placed_yet(&library, &media_path).await;
+            }
+            Ok(guard) => match guard.refused(&media_path_id) {
                 Some(why) => Err(why.to_owned()),
-                None => Ok(guard),
-            })
+                None => Ok(Arc::new(guard)),
+            },
+            Err(error) => Err(format!("checking media path {media_path_id}: {error}")),
         };
         let guard = match guard {
-            Ok(guard) => Arc::new(guard),
+            Ok(guard) => guard,
             Err(why) => {
                 steps.push(NewStepResult::new(
                     Stage::Place,
@@ -9207,23 +9190,17 @@ impl Engine {
                 media_path_id: media_path_id.clone(),
                 path: placed_path.clone(),
             };
-            let found = self
-                .overwrite(job_id, &guard, &at, title, &parts, &judged)
-                .await;
-            let to = match found {
-                Overwrite::Free => To::New(at),
-                Overwrite::Retire(old) => To::Over(old),
-                Overwrite::Refused(error) => {
-                    steps.push(NewStepResult::failed(Stage::Place, JobStep::Guard, error));
-                    continue;
-                }
-            };
             let made = into.as_ref().filter(|dir| path.starts_with(dir));
             let source = match made {
                 Some(dir) => Source::Made(SourcePath::in_folder(dir, &path)),
                 None => Source::Download(SourcePath::in_download(save_path, &path)),
             };
-            let placed = match self.place_at(job_id, source, to).await {
+            let may_place = self.may_place(job_id, &library, at, title, &parts, &judged);
+            let placed = match may_place.await {
+                Ok(to) => self.place_at(job_id, source, to).await,
+                Err(unplaced) => Err(unplaced),
+            };
+            let placed = match placed {
                 Ok(placed) => placed,
                 Err(Unplaced::NotLoaded) => {
                     not_loaded = true;
@@ -9480,10 +9457,7 @@ impl Engine {
                 }
                 let going: Vec<MediaFileId> = live.iter().map(|f| f.id.clone()).collect();
                 let ClearedFiles {
-                    cleared,
-                    deleted,
-                    mut kept,
-                    ..
+                    cleared, mut kept, ..
                 } = if delete {
                     match clear_files(&transaction, &library_config, &files, &going)? {
                         Ok(cleared) => cleared,
@@ -9522,8 +9496,8 @@ impl Engine {
                     }
                 }
                 let title = want::title(&transaction, &title_id)?;
-                let (went, stayed) =
-                    delete_not_wanted(&disk, transaction, cleared, deleted, LISTED_REMOVED)?;
+                let going = cleared.into_iter().map(|file| (file.cleared, file.path));
+                let (went, stayed) = delete_not_wanted(&disk, transaction, going, LISTED_REMOVED)?;
                 kept.extend(stayed);
                 let event = Event::TitleRemoved {
                     by,
@@ -9628,11 +9602,12 @@ impl Engine {
                     )?);
                 }
                 let title = want::title(&transaction, &title_id)?;
-                let why = || Why::Kept(kept_at.clone());
-                let going = done.cleared.into_iter().map(|file| (file, why())).collect();
+                let going = done.cleared.into_iter().map(|file| {
+                    let at = file.at().clone();
+                    (file, Why::Kept(kept_at.clone()), at)
+                });
                 let mut went = Vec::new();
-                for receipt in guard::receipts(&transaction, going)? {
-                    let at = receipt.at().clone();
+                for (receipt, at) in guard::receipts_before_commit(&transaction, going.collect())? {
                     match files.delete(receipt) {
                         Ok(true) => went.push(at),
                         Ok(false) => {}
@@ -9801,34 +9776,43 @@ impl Engine {
         }
     }
 
-    /// The Guard's word on what is at `at`. Where the Job may place, it names the path: a scan
-    /// leaves the file to it, and a run after a crash places over what this one left.
-    async fn overwrite(
+    /// The Guard's word on placing at `at`, by one made now: a delete or a scan since the last file
+    /// can have ended the look [`Files`] goes by. Where the Job may place, it names the path: a
+    /// scan leaves the file to it, and a run after a crash places over what this one left.
+    async fn may_place(
         &self,
         job_id: &JobId,
-        guard: &Guard,
-        at: &FileAt,
+        library: &Library,
+        at: FileAt,
         title: &Title,
         parts: &[&Part],
         judged: &JudgedFiles,
-    ) -> Overwrite {
-        let (job_id, guard, to) = (job_id.clone(), guard.clone(), at.clone());
+    ) -> Result<To, Unplaced> {
+        let (job_id, library) = (job_id.clone(), library.clone());
         let (title_id, judged) = (title.id.clone(), judged.clone());
         let parts: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
+        let (path, config) = (at.path.clone(), self.inner.library_config.clone());
         let checked = (self.inner.store)
             .call(move |c| {
-                let found =
-                    guard::overwrite(c, &guard, &to, &title_id, &parts, &judged, job_id.as_str())?;
-                if !matches!(found, Overwrite::Refused(_)) {
-                    in_flight::record(c, job_id.as_str(), &to)?;
+                let (guard, job) = (Guard::new(c, library, &config)?, job_id.as_str());
+                let to = guard::may_place(c, &guard, &at, &title_id, &parts, &judged, job)?;
+                if to.is_ok() {
+                    in_flight::record(c, job, &at)?;
                 }
-                Ok(found)
+                Ok(to)
             })
             .await;
-        checked.unwrap_or_else(|error| {
-            let why = format!("checking {}: {error}", at.path);
-            Overwrite::Refused(OperationError::new(ErrorKind::Internal, why))
-        })
+        let error = match checked {
+            Ok(Ok(to)) => return Ok(to),
+            Ok(Err(error)) if error.file_fault == Some(FileFault::NotLoaded) => {
+                return Err(Unplaced::NotLoaded);
+            }
+            Ok(Err(error)) => error,
+            Err(error) => {
+                OperationError::new(ErrorKind::Internal, format!("checking {path}: {error}"))
+            }
+        };
+        Err(NewStepResult::failed(Stage::Place, JobStep::Guard, error).into())
     }
 
     /// Places `source` at `to`.
@@ -9857,8 +9841,11 @@ impl Engine {
         }
         // A file came to the destination after the Guard's check, or the old one changed: the
         // Guard's to explain, and a person's to settle.
-        if place_step(&error) == JobStep::Guard {
-            if error.file_fault == Some(FileFault::Changed) {
+        let fault = error.file_fault;
+        if error.kind == ErrorKind::Conflict
+            && matches!(fault, None | Some(FileFault::Taken | FileFault::Changed))
+        {
+            if fault == Some(FileFault::Changed) {
                 error.message +=
                     "; the new file was not placed, and no file in the library was changed for it";
             }
@@ -9916,16 +9903,21 @@ fn paths_of(files: &[MediaFile]) -> Vec<LibraryPath> {
 /// What [`clear_files`] lets go.
 #[derive(Default)]
 pub(crate) struct ClearedFiles {
-    pub(crate) cleared: Vec<Cleared>,
-    /// The recorded size of each of `cleared`, in its order.
-    pub(crate) bytes: Vec<u64>,
-    /// Those of `cleared`, under the Media path as configured, not resolved: a Sink's path
-    /// mappings name the configured path.
-    pub(crate) deleted: Vec<PathBuf>,
+    pub(crate) cleared: Vec<ClearedFile>,
     /// Those the Guard refused, each with why.
     pub(crate) kept: Vec<String>,
     /// The files whose rows go: all but `kept`, so also those not on disk.
     pub(crate) gone: Vec<MediaFile>,
+}
+
+/// One file the Guard let go.
+pub(crate) struct ClearedFile {
+    pub(crate) cleared: Cleared,
+    /// Under the Media path as configured, not resolved: a Sink's path mappings name the
+    /// configured path.
+    pub(crate) path: PathBuf,
+    /// Its recorded size.
+    pub(crate) bytes: u64,
 }
 
 /// Asks the Guard for each of `files`, one row per file; `going` are all the rows that go. The
@@ -9950,13 +9942,15 @@ pub(crate) fn clear_files(
     for file in files {
         match guard::clear(transaction, &guard, file, going)? {
             Clearance::Delete(cleared) => {
-                all.deleted.extend(
-                    library
-                        .media_path(&file.media_path_id)
-                        .map(|m| m.path.join(file.path.as_str())),
+                let path = (library.media_path(&file.media_path_id)).map_or_else(
+                    || cleared.path().to_owned(),
+                    |media_path| media_path.path.join(file.path.as_str()),
                 );
-                all.cleared.push(cleared);
-                all.bytes.push(file.bytes);
+                all.cleared.push(ClearedFile {
+                    cleared,
+                    path,
+                    bytes: file.bytes,
+                });
             }
             Clearance::Gone => {}
             Clearance::Shared(error) | Clearance::Refused(error) => {
@@ -12480,30 +12474,26 @@ const LISTED_REMOVED: &str =
 pub(crate) const TAKEN_BACK: &str =
     "the next scan that finds it takes it back into the library; then it can be deleted again";
 
-/// Commits, then deletes each file the records let go, in order: what `named` calls those that
-/// went, and why each other stays, with what becomes of it. The caller says so, and nothing
-/// deletes it later. In one store call, so no scan commits between the two: library.md, "A scan
-/// decides what is gone under the store's lock". The caller's Event of the delete comes after, so
-/// it names no file that stayed.
+/// Commits, then deletes each file the records let go: what the caller calls those that went, and
+/// why each other stays, with what becomes of it. The caller says so, and nothing deletes it later.
+/// In one store call, so no scan commits between the two: library.md, "A scan decides what is gone
+/// under the store's lock". The caller's Event of the delete comes after, so it names no file that
+/// stayed.
 pub(crate) fn commit_and_delete<T>(
     files: &Files,
     transaction: rusqlite::Transaction<'_>,
-    going: Vec<(Cleared, Why)>,
-    named: Vec<T>,
+    going: Vec<(Cleared, Why, T)>,
     next: &str,
 ) -> Result<(Vec<T>, Vec<String>), StoreError> {
     let (mut went, mut stayed) = (Vec::new(), Vec::new());
-    for (receipt, named) in guard::commit(transaction, going)?.into_iter().zip(named) {
+    for (receipt, named) in guard::commit(transaction, going)? {
         match files.delete(receipt) {
             Ok(true) => went.push(named),
             // Something else deleted it.
             Ok(false) => {}
             Err(error) => {
                 tracing::error!(%error, "a media file was not deleted");
-                stayed.push(match error.file_fault {
-                    Some(FileFault::StillNeeded) => error.message,
-                    _ => format!("{}; {next}", error.message),
-                });
+                stayed.push(format!("{}; {next}", error.message));
             }
         }
     }
@@ -12514,12 +12504,11 @@ pub(crate) fn commit_and_delete<T>(
 pub(crate) fn delete_not_wanted<T>(
     files: &Files,
     transaction: rusqlite::Transaction<'_>,
-    cleared: Vec<Cleared>,
-    named: Vec<T>,
+    cleared: impl Iterator<Item = (Cleared, T)>,
     next: &str,
 ) -> Result<(Vec<T>, Vec<String>), StoreError> {
-    let going = (cleared.into_iter()).map(|file| (file, Why::NotWanted));
-    commit_and_delete(files, transaction, going.collect(), named, next)
+    let going = cleared.map(|(file, named)| (file, Why::NotWanted, named));
+    commit_and_delete(files, transaction, going.collect(), next)
 }
 
 async fn remove_unpack_folder(media_path: PathBuf, dir: PathBuf) {

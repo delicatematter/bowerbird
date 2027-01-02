@@ -13,7 +13,6 @@ use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, LoggedEvent, NotSearched, Nudge, Operation,
     OperationError, Part, PartState, Scope, SeasonChange, Tag, TagOrigin, Title, TokenScope, date,
 };
-use bowerbird_library::guard::Cleared;
 use bowerbird_library::media_file;
 use bowerbird_library::media_path_choice::suggested;
 use bowerbird_metadata::Matched;
@@ -25,7 +24,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::engine::{
-    ClearedFiles, Engine, JudgedTitle, Owes, TAKEN_BACK, asks_held, delete_not_wanted, downloading_under, holds_nothing_asked, judge_titles, let_go, parts_to_clear, search_asked_now, search_held, search_now, stops_now,
+    ClearedFile, ClearedFiles, Engine, JudgedTitle, Owes, TAKEN_BACK, asks_held, delete_not_wanted,
+    downloading_under, holds_nothing_asked, judge_titles, let_go, parts_to_clear, search_asked_now,
+    search_held, search_now, stops_now,
 };
 use crate::job::{self, Job};
 use crate::moving::{MoveMethod, MoveRefused, TitleMoveOutput};
@@ -329,8 +330,8 @@ struct Written {
     matched: bool,
     /// Something it kept is wanted again.
     kept_anew: bool,
-    /// What to delete once the save is committed, each file with its path.
-    to_delete: Option<(Title, Vec<Cleared>, Vec<PathBuf>)>,
+    /// What to delete once the save is committed.
+    to_delete: Option<(Title, Vec<ClearedFile>)>,
     deleted: Vec<SeasonDeletion>,
     kept: Vec<String>,
     refused: Vec<SaveRefusal>,
@@ -547,12 +548,12 @@ impl Engine {
                         written.refused.iter().map(SaveRefusal::words).collect();
                     return Err(StoreError::Conflict(words.join("; ")));
                 }
-                let Some((title, cleared, named)) = written.to_delete.take() else {
+                let Some((title, cleared)) = written.to_delete.take() else {
                     transaction.commit()?;
                     return Ok((title_id, written));
                 };
-                let (went, stayed) =
-                    delete_not_wanted(&files, transaction, cleared, named, TAKEN_BACK)?;
+                let going = cleared.into_iter().map(|file| (file.cleared, file.path));
+                let (went, stayed) = delete_not_wanted(&files, transaction, going, TAKEN_BACK)?;
                 written.kept.extend(stayed);
                 match went.len() {
                     0 => {}
@@ -1114,10 +1115,8 @@ fn delete_seasons(
     let of_seasons = |part: &Part| part.season.is_some_and(|season| seasons.contains(&season));
     let ClearedFiles {
         cleared,
-        deleted,
         kept,
         gone,
-        ..
     } = match parts_to_clear(transaction, library_config, title_id, of_seasons)? {
         Ok(going) => let_go(transaction, title_id, going)?,
         Err(absent) => {
@@ -1152,7 +1151,7 @@ fn delete_seasons(
         return Ok(());
     }
     let title = want::title(transaction, title_id)?;
-    written.to_delete = Some((title, cleared, deleted));
+    written.to_delete = Some((title, cleared));
     Ok(())
 }
 
