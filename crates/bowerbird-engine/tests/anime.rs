@@ -18,6 +18,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{ExternalIds, Kind, PartState, Scope, Tag, TagOrigin, Want, WantState};
 use bowerbird_wants::want::{self, NewWant};
 use common::{Answering, Rig, World, hd, unsized_release};
+use futures::FutureExt;
 use serde_json::json;
 
 /// Two seasons of three episodes, so S02E02 is Absolute number 5.
@@ -218,6 +219,43 @@ async fn one_episode_is_asked_for_as_sxxeyy_when_its_absolute_number_finds_none_
         }
         assert_eq!(asked(site.asked()), expected, "{case}");
         assert_eq!(taken(&rig), Vec::from_iter(sent), "{case}");
+    }
+}
+
+/// A season its name does not find is asked for once more by its other name, with no id: a site
+/// that finds by id answered already. One the first answer holds is asked for once.
+#[tokio::test(start_paused = true)]
+async fn an_anime_season_not_found_is_asked_for_once_more_by_its_other_name() {
+    const BATCH: &str = "[Group] Kurai Toro (04-06) (1080p) [Batch]";
+    const NAMES: [&str; 2] = ["Hollow Lantern", "Kurai Toro"];
+    for (found_by, asked) in [(NAMES[1], &NAMES[..]), (NAMES[0], &NAMES[..1])] {
+        // It says what it asks for: a later query of the same words is left out.
+        let words = Arc::new(FakeFeed {
+            by_id: Some(Vec::new()),
+            ..FakeFeed::default()
+        });
+        let site = Answering::over(words, move |query| {
+            let found = (query.name == found_by).then(|| unsized_release(BATCH));
+            futures::future::ready(Ok(Vec::from_iter(found))).boxed()
+        });
+        let mut metadata = metadata();
+        metadata.ids.tvdb_id = Some(900_010);
+        metadata.aliases = vec!["Hollow Lantern (2023)".into(), NAMES[1].into()];
+        let rig = rig(metadata, site.clone());
+        season_two_wanted(&rig, true).await;
+        search(&rig).await;
+        let queries = site.asked();
+        let names: Vec<&str> = queries.iter().map(|query| query.name.as_str()).collect();
+        assert_eq!(names, asked, "found by {found_by}");
+        assert_eq!(
+            queries[0].ids.tvdb_id,
+            Some(900_010),
+            "the first has the id"
+        );
+        for again in &queries[1..] {
+            assert_eq!(again.ids, ExternalIds::default(), "the second has none");
+        }
+        assert_eq!(taken(&rig), [BATCH], "found by {found_by}");
     }
 }
 

@@ -1009,7 +1009,8 @@ impl PackParts {
     /// Judged per episode, for every episode it would serve, not the Job's alone: a pack
     /// is taken when some season has more than one episode it would fill or better, and it
     /// brings every such episode, of any season; the rest keep their files. One `in_client`
-    /// is also taken for any missing episode. `why` is the refusal, or what it fills.
+    /// is also taken for a single one: that costs no download. `why` is the refusal, or what
+    /// it fills.
     /// Its Comparisons name only its Job's Parts: taken, those it takes; refused, the
     /// Job's own. A Part outside the Job is never the why.
     fn judge(
@@ -1085,9 +1086,7 @@ impl PackParts {
             );
             return rejected(why, RuledOut::Parts);
         }
-        // Missing episodes are placed from a pack in the client with no new download.
-        let fills_at_once = in_client && !self.missing.is_empty();
-        if !fills_at_once && !any_season_takes_two(wanted, &taking) {
+        if !in_client && !any_season_takes_two(wanted, &taking) {
             let parts = labels(wanted, &taking);
             let why = match (count < 2, better.is_empty()) {
                 (true, true) => format!(
@@ -2430,10 +2429,10 @@ mod tests {
         }
     }
 
-    /// A pack in the client is placed from for any missing episode (4.5), never only to better
-    /// one, and never for one whose damaged file is its own (5.8).
+    /// A pack in the client is placed from for any episode it fills or betters (4.5), never for
+    /// one whose damaged file is its own (5.8).
     #[test]
-    fn a_pack_in_the_client_is_taken_for_any_missing_episode() {
+    fn a_pack_in_the_client_is_taken_for_any_episode_it_fills_or_betters() {
         const PACK: &str = "Show.S04.1080p.WEB-DL-B";
         let from = |name: &str| [placed_from(release(name))];
         let file = |name: &str| Held {
@@ -2468,12 +2467,15 @@ mod tests {
         let whole = HashMap::new();
         let last_missing = HashMap::from([one("1080p")]);
         let one_to_better = HashMap::from([one("1080p"), two("720p")]);
+        let none_to_better = HashMap::from([one("1080p"), two("1080p")]);
         let held = from(PACK);
         let (one_missing, not_better) = (Some(RuledOut::OneMissing), Some(RuledOut::NotUpgrade));
-        let cases: [(&str, _, _, &[PlacedFrom], _); 6] = [
+        let cases: [(&str, _, _, &[PlacedFrom], _); 8] = [
             ("in the client", &last_missing, &whole, &held, None),
             ("not in the client", &last_missing, &whole, &[], one_missing),
-            ("none missing", &one_to_better, &whole, &held, one_missing),
+            ("one to better", &one_to_better, &whole, &held, None),
+            ("not in it", &one_to_better, &whole, &[], one_missing),
+            ("none to better", &none_to_better, &whole, &held, not_better),
             (
                 "its own file damaged",
                 &last_missing,

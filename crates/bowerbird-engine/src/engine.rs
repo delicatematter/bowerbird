@@ -670,6 +670,8 @@ struct JudgedFrom {
 /// What [`Engine::judge_choice`] judges, the choice first: with another of these it starts over.
 #[derive(PartialEq)]
 struct ChoiceFrom {
+    /// The Downloads of the Title's running Jobs: a pack among them costs none.
+    in_client: Vec<ClientDownloadId>,
     releases: Vec<ReleaseId>,
     parts: Vec<Part>,
     from: JudgedFrom,
@@ -1472,8 +1474,13 @@ impl Engine {
             tracing::error!(%error, "reading the downloads underway");
             Vec::new()
         });
+        // Jobs of one Title may share a Download: it counts once, and not for its own.
+        let own = |one: &job::Underway| except == Some(&one.job_id);
+        let mut counted: HashSet<ClientDownloadId> = (underway.iter().filter(|one| own(one)))
+            .map(|one| one.client_download_id.clone())
+            .collect();
         for one in underway {
-            if except == Some(&one.job_id) {
+            if !counted.insert(one.client_download_id) {
                 continue;
             }
             if let Some(route) = self.route(&one.title).await {
@@ -2043,14 +2050,14 @@ impl Engine {
         let at = (client.kind(), client.address());
         // One left in another client can have the same id here, for a Download this round takes
         // out and adds anew.
-        let fetching: Fetching = running
-            .iter()
-            .filter(|row| row.job.stage == Stage::Fetch && row.is_in(at.0, &at.1))
-            .filter_map(|row| {
-                let id = row.job.client_download_id.clone()?;
-                Some((id, row.job.part_ids.clone()))
-            })
-            .collect();
+        let mut fetching = Fetching::new();
+        let watched = |row: &&JobRow| row.job.stage == Stage::Fetch && row.is_in(at.0, &at.1);
+        for row in running.iter().filter(watched) {
+            if let Some(id) = &row.job.client_download_id {
+                let parts = fetching.entry(id.clone()).or_default();
+                parts.extend(row.job.part_ids.iter().cloned());
+            }
+        }
         let ids: Vec<ClientDownloadId> = fetching.keys().cloned().collect();
         self.inner.fetching.send_if_modified(|was| {
             let changed = *was != fetching;
@@ -3306,17 +3313,15 @@ impl Engine {
         title_id: &TitleId,
         why: NotSearched,
     ) -> Result<(), StoreError> {
-        self.owe(title_id, why, false, None).await
+        self.owe(title_id, why, Owes::Whole(None)).await
     }
 
-    /// [`Engine::owe_title`], or with `unlocked` only what [`search_unlocked`] gives, which keeps
-    /// a person's picks. With `ask`, only its season, as [`Engine::search_within`].
+    /// [`Engine::owe_title`] for what `owes` names.
     pub(crate) async fn owe(
         &self,
         title_id: &TitleId,
         why: NotSearched,
-        unlocked: bool,
-        ask: Option<SeasonAsk>,
+        owes: Owes,
     ) -> Result<(), StoreError> {
         if why == NotSearched::NotLoaded {
             let id = title_id.clone();
@@ -3347,16 +3352,22 @@ impl Engine {
         let logged = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let (only, logged) = want_season(&transaction, &id, ask.as_ref())?;
-                let title = want::title(&transaction, &id)?;
-                let groups = if unlocked {
-                    search_unlocked(&transaction, &profiles, &title)?
-                } else {
-                    job::forget_picks(&transaction, &id, only.as_ref())?;
-                    let choices = search_choices(&transaction, &profiles, &title)?;
-                    let owed = owed_choices(within(choices, only.as_ref()), &indexers, &title);
-                    task::ask(&transaction, &kinds, &id, &owed, Some(wait))?;
-                    within(search_now(&transaction, &profiles, &title)?, only.as_ref())
+                let (groups, logged) = match owes {
+                    Owes::Held(seasons) => {
+                        let title = want::title(&transaction, &id)?;
+                        let held = search_held(&transaction, &profiles, &title, seasons.as_ref())?;
+                        (held, Vec::new())
+                    }
+                    Owes::Whole(ask) => {
+                        let (only, logged) = want_season(&transaction, &id, ask.as_ref())?;
+                        let title = want::title(&transaction, &id)?;
+                        job::forget_picks(&transaction, &id, only.as_ref())?;
+                        let choices = search_choices(&transaction, &profiles, &title)?;
+                        let owed = owed_choices(within(choices, only.as_ref()), &indexers, &title);
+                        task::ask(&transaction, &kinds, &id, &owed, Some(wait))?;
+                        let groups = search_now(&transaction, &profiles, &title)?;
+                        (within(groups, only.as_ref()), logged)
+                    }
                 };
                 let owed = groups.into_iter().map(OwedSearch::whole).collect();
                 task::owe(&transaction, &kinds, &id, owed, wait)?;
@@ -3673,7 +3684,7 @@ impl Engine {
                     locked: Some(false),
                 };
                 let title = want::set_title_in(&transaction, &id, &change)?;
-                Ok(search_unlocked(&transaction, &profiles, &title)?.len())
+                Ok(search_held(&transaction, &profiles, &title, None)?.len())
             })
             .await?;
         Ok(u32::try_from(searches).unwrap_or(u32::MAX))
@@ -3724,7 +3735,7 @@ impl Engine {
     /// once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet judged, is
     /// judged again under it and chooses at once, and what [`search_now`] gives is searched like
     /// any search, through the Indexers' rate limits, not left to the Feeds.
-    /// Turning locked off searches the same way for what [`search_unlocked`] gives.
+    /// Turning locked off searches the same way for what [`search_held`] gives.
     /// `title.profile_updated`, `title.locked` and `title.unlocked` say what it did; a call that
     /// changes nothing logs nothing. A Title given its first Want logs `title.requested` before. A running Download the new Profile rules out is
     /// replaced once another is found ([`Engine::ruled_out`]). Answers also the Want it gave
@@ -3842,7 +3853,12 @@ impl Engine {
             let set = self.try_set_title(title_id.clone(), change.clone(), searching, by.clone());
             if let Some((title, changed, unlocked)) = set.await? {
                 if let Some(why) = changed.not_searched {
-                    self.owe(&title.id, why, unlocked, None).await?;
+                    let owes = if unlocked {
+                        Owes::Held(None)
+                    } else {
+                        Owes::Whole(None)
+                    };
+                    self.owe(&title.id, why, owes).await?;
                 }
                 return Ok((title, changed, None));
             }
@@ -3853,7 +3869,7 @@ impl Engine {
     /// [`Engine::set_title`], or `None` with nothing written when a Job it judged again
     /// (choosing, or a Feed's Job not yet judged) changed before its write: a Feed collected
     /// or offered more for it, or its Profile moved. Answers too whether it only unlocked
-    /// the Title, whose search is then [`search_unlocked`]'s.
+    /// the Title, whose search is then [`search_held`]'s.
     async fn try_set_title(
         &self,
         title_id: TitleId,
@@ -3999,7 +4015,7 @@ impl Engine {
                 }
                 if search {
                     let started = if unlocked {
-                        let groups = search_unlocked(&transaction, &profiles, &title)?;
+                        let groups = search_held(&transaction, &profiles, &title, None)?;
                         job::start_in(&transaction, &title.id, &groups, &[], None)?
                     } else {
                         start_search_now(&transaction, &profiles, &title, None)?
@@ -5073,6 +5089,25 @@ impl Engine {
         })
     }
 
+    /// The Download of `release` another running Job of the Title has in this client.
+    async fn beside(
+        &self,
+        release: &Release,
+        title: &Title,
+        client: &dyn DownloadClient,
+    ) -> Option<ClientDownloadId> {
+        let running = self.inner.store.call(|c| job::running(c)).await;
+        let running = running.unwrap_or_else(|error| {
+            tracing::error!(title_id = %title.id, %error, "reading the running downloads");
+            Vec::new()
+        });
+        let (kind, address) = (client.kind(), client.address());
+        (running.into_iter())
+            .filter(|row| row.job.title_id == title.id && row.is_in(kind, &address))
+            .filter(|row| (row.release.as_ref()).is_some_and(|known| known.id == release.id))
+            .find_map(|row| row.job.client_download_id)
+    }
+
     /// The Download of `release` the client still has finished, and no other Title's Job has. A
     /// client that cannot be reached does not say no: the Job waits for it at Fetch.
     async fn finished(&self, release: &Release, title: &Title) -> Option<ClientDownloadId> {
@@ -5116,7 +5151,7 @@ impl Engine {
             (Some(_), None) => self.episode_orders(title).await,
         };
         let orders = Orders::new(&episode_orders, parts);
-        let queries = queries_after(&query, held, title.numbering(), &orders);
+        let queries = queries_after(&query, held, title, &orders);
         let season = season_after(&query, title.numbering());
         let mut found = Vec::new();
         let configured = offered.is_empty().then(|| (plugins.indexers)());
@@ -5855,7 +5890,14 @@ impl Engine {
         from: JudgedFrom,
         in_line: bool,
     ) -> Option<Result<ChoiceJudged, String>> {
+        let title_id = title.id.clone();
+        let there = (self.inner.store).call(move |c| job::running_in_client(c, &title_id));
+        let in_client = match there.await {
+            Ok(there) => there.into_iter().map(|(id, _)| id).collect(),
+            Err(error) => return Some(Err(error.to_string())),
+        };
         let basis = ChoiceFrom {
+            in_client,
             releases: std::iter::once(choice)
                 .chain(others)
                 .map(|release| release.id.clone())
@@ -6023,12 +6065,22 @@ impl Engine {
             }
         }
         // Placed from as it is: no link is asked of the Tracker, which may be off.
-        if let Some(id) = self.finished(release, title).await {
+        // Read by another Episode order, its files say first whether it is this Job's.
+        let beside = if under_another_order(title, release, held) {
+            None
+        } else {
+            self.beside(release, title, client.as_ref()).await
+        };
+        let there = match beside {
+            Some(id) => Some((id, "downloading already")),
+            None => (self.finished(release, title).await).map(|id| (id, "downloaded before")),
+        };
+        if let Some((id, reason)) = there {
             let mut step = NewStepResult::new(
                 Stage::Fetch,
                 JobStep::DownloadClient,
                 StepOutcome::Ok,
-                "downloaded before",
+                reason,
             );
             step.release_name = Some(release.name.clone());
             return Some(Transition {
@@ -6569,7 +6621,13 @@ impl Engine {
         let running_now = live_progress::running(status.state);
         self.inner.fetching.send_if_modified(|fetching| {
             if running_now {
-                fetching.insert(id.clone(), job.part_ids.clone()) != Some(job.part_ids.clone())
+                // Another Job may share the Download.
+                let parts = fetching.entry(id.clone()).or_default();
+                let known = parts.len();
+                let new = (job.part_ids.iter()).filter(|part| !parts.contains(part));
+                let new: Vec<PartId> = new.cloned().collect();
+                parts.extend(new);
+                parts.len() != known
             } else {
                 fetching.remove(id).is_some()
             }
@@ -6849,6 +6907,24 @@ impl Engine {
             }
             Err(error) => Err(error.to_string()),
         };
+        // Before the Download is let go: another Job may have chosen for an episode of the better
+        // one since. Judged again next round, without it.
+        if let Ok(ChoiceJudged {
+            better: Some((best, ..)),
+            ..
+        }) = &judged
+        {
+            let (job, claims) = (job.clone(), best.held.clone());
+            let moved = (self.inner.store).call(move |c| job::claim_moved(c, &job, Some(&claims)));
+            match moved.await {
+                Ok(false) => {}
+                Ok(true) => return None,
+                Err(error) => {
+                    tracing::warn!(job_id = %running.job.id, %error, "reading who holds a pack's episodes");
+                    return None;
+                }
+            }
+        }
         // One Decide could not judge is judged again once the Download is placed.
         let (job_id, seen) = (job.id.clone(), new.clone());
         let written = (self.inner.store).call(move |c| job::judged_offers(c, &job_id, &seen));
@@ -10969,16 +11045,17 @@ fn read_as(
 
 /// The queries a search sends a Tracker after `query`, in turn, each only while nothing found
 /// holds the Parts (BEHAVIORS.md 3.4, 3.32, 4.14, 4.24): a film with an id by its name and
-/// year alone, an anime episode as `SxxEyy`, then each other Episode order's numbers for
-/// `held` where they differ from every earlier query, order by order. A season group is
-/// searched by each season the order spreads it over. A query with no season (a film, a
-/// daily show, an anime batch) has no other order's query.
+/// year alone, an anime episode as `SxxEyy`, an anime by its other name, then each other
+/// Episode order's numbers for `held` where they differ from every earlier query, order by
+/// order. A season group is searched by each season the order spreads it over. A query with
+/// no season (a film, a daily show, an anime batch) has no other order's query.
 fn queries_after(
     query: &SearchQuery,
     held: &[Part],
-    numbering: Numbering,
+    title: &Title,
     orders: &Orders<'_>,
 ) -> Vec<(String, SearchQuery)> {
+    let numbering = title.numbering();
     let mut queries = Vec::new();
     // A Tracker whose rows lack the id finds the film only by name.
     if query.kind == Kind::Film && !query.ids.is_empty() {
@@ -10994,6 +11071,17 @@ fn queries_after(
             ..query.clone()
         };
         queries.push(("SxxEyy".to_owned(), asked));
+    }
+    // Sites list an anime by its English name or by its own.
+    if numbering == Numbering::Absolute
+        && let Some(name) = title.other_name()
+    {
+        let asked = SearchQuery {
+            name: bowerbird_core::title::release_spelling(name),
+            ids: ExternalIds::default(),
+            ..query.clone()
+        };
+        queries.push(("name".to_owned(), asked));
     }
     let Some(aired) = query.season else {
         return queries;
@@ -11420,6 +11508,7 @@ pub(crate) fn decide_inputs_at(
         same_named: want::same_named(connection, &title)?,
         file_lists: same_file::file_lists(connection, &title.id)?,
         in_client: (job::in_client(connection, &title.id)?.into_iter())
+            .chain(job::running_in_client(connection, &title.id)?)
             .map(PlacedFrom::in_client)
             .collect(),
         orders,
@@ -12113,6 +12202,14 @@ pub(crate) fn holds_nothing_asked(title: &Title) -> StoreError {
     StoreError::Conflict(format!("{} holds {missing}", title.name))
 }
 
+/// What [`Engine::owe`] queues a search for.
+pub(crate) enum Owes {
+    /// The whole Title, or only the season of the ask, as [`Engine::search_within`].
+    Whole(Option<SeasonAsk>),
+    /// What [`search_held`] gives for these seasons, which keeps a person's picks.
+    Held(Option<BTreeSet<u32>>),
+}
+
 /// One season asked for alone, and who asks.
 pub(crate) struct SeasonAsk {
     pub(crate) season: u32,
@@ -12222,14 +12319,20 @@ fn owed_choices(
         .collect()
 }
 
-/// What unlocking the Title searches: [`search_now`]'s held files alone, as Locked never kept what
-/// is missing from being searched for (BEHAVIORS.md 2.10). The store's thread only.
-pub(crate) fn search_unlocked(
+/// [`search_now`]'s held files alone, with `seasons` only theirs. Unlocking the Title searches
+/// them, as Locked never kept what is missing from being searched for (BEHAVIORS.md 2.10), and
+/// so does turning a film or season on (2.8). The store's thread only.
+pub(crate) fn search_held(
     connection: &rusqlite::Connection,
     profiles: &Profiles,
     title: &Title,
+    seasons: Option<&BTreeSet<u32>>,
 ) -> Result<Vec<Vec<PartId>>, StoreError> {
-    let held = searched_held(connection, profiles, title)?;
+    let mut held = want::available_of(connection, &title.id)?;
+    if let Some(seasons) = seasons {
+        held.retain(|wanted| (wanted.part.season).is_some_and(|season| seasons.contains(&season)));
+    }
+    let held = replaceable_ids(connection, profiles, held)?;
     searched_with(connection, title, false, &held, job::Held::Free)
 }
 
@@ -12239,6 +12342,14 @@ fn searched_held(
     title: &Title,
 ) -> Result<HashSet<PartId>, StoreError> {
     let held = want::available_of(connection, &title.id)?;
+    replaceable_ids(connection, profiles, held)
+}
+
+fn replaceable_ids(
+    connection: &rusqlite::Connection,
+    profiles: &Profiles,
+    held: Vec<WantedPart>,
+) -> Result<HashSet<PartId>, StoreError> {
     Ok((replaceable(connection, profiles, held)?.into_iter())
         .map(|wanted| wanted.part.id)
         .collect())

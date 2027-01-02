@@ -180,7 +180,7 @@ impl Title {
 
     /// The name a site's name search finds: without its trailing year or country.
     pub fn bare_name(&self) -> &str {
-        split_qualifier(&self.name).map_or(self.name.as_str(), |(bare, _)| bare)
+        bare(&self.name)
     }
 
     /// Every name a Release of this Title may give, as [`comparable`] writes them: its
@@ -207,6 +207,20 @@ impl Title {
             .chain(aliases)
             .chain(translations)
             .collect()
+    }
+
+    /// The other name its Releases go by, most of all an anime's: its first in the original
+    /// language, else its first Alias the source tags with no language.
+    pub fn other_name(&self) -> Option<&str> {
+        let own = comparable(self.bare_name());
+        let other = |name: &String| comparable(bare(name)) != own;
+        let original = (self.language_names.iter())
+            .filter(|named| named.language.is_some() && named.language == self.original_language)
+            .map(|named| &named.name)
+            .find(|name| other(name));
+        let untagged =
+            || (self.names_counted(|_| false).into_iter().skip(1)).find(|name| other(name));
+        original.or_else(untagged).map(|name| bare(name))
     }
 
     /// Whether a Release naming `year` can be this Title: its year or the one its name
@@ -238,6 +252,10 @@ pub fn release_names<'a>(names: impl IntoIterator<Item = &'a String>) -> Vec<Str
         }
     }
     found
+}
+
+fn bare(name: &str) -> &str {
+    split_qualifier(name).map_or(name, |(bare, _)| bare)
 }
 
 /// A name without the trailing " (2021)" or " (US)" a source adds to tell same-named
@@ -278,9 +296,43 @@ pub fn comparable_without_year(name: &str, year: Option<u16>) -> String {
 #[cfg(test)]
 mod tests {
     use super::{
-        Kind, Numbering, comparable, comparable_without_year, name_and_year, split_qualifier,
+        Kind, LanguageName, Numbering, Title, comparable, comparable_without_year, name_and_year,
+        split_qualifier,
     };
+    use crate::Language;
     use crate::tag::Tag;
+
+    #[test]
+    fn the_other_name_is_the_original_languages_first_then_an_untagged_alias() {
+        let named = |name: &str, code: &str| LanguageName {
+            name: name.into(),
+            language: Language::from_code(code),
+        };
+        let title = Title {
+            aliases: ["Copper Street 2021", "Lantern", "Kurai Toro", "KT"]
+                .map(Into::into)
+                .into(),
+            language_names: vec![
+                named("Lantern", "en"),
+                named("Copper Street", "ja"),
+                named("Kurai Toro (2021)", "ja"),
+            ],
+            original_language: Language::from_code("ja"),
+            ..Title::new(Kind::Show, "Copper Street (2021)", None)
+        };
+        assert_eq!(title.other_name(), Some("Kurai Toro"));
+        let title = Title {
+            original_language: Language::from_code("ko"),
+            aliases: ["Copper Street", "Lantern", "KT"].map(Into::into).into(),
+            ..title
+        };
+        assert_eq!(title.other_name(), Some("KT"), "no name in Korean");
+        let title = Title {
+            aliases: vec!["Copper Street".into(), "Lantern".into()],
+            ..title
+        };
+        assert_eq!(title.other_name(), None, "its own, and an English one");
+    }
 
     #[test]
     fn numbering_follows_the_tags_not_the_kind() {

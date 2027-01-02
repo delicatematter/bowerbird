@@ -327,6 +327,12 @@ mod tests {
         crate::try_app_on(dir, files_with(dir, file), SourceConstants::default())
     }
 
+    /// The updates of one config file: a start runs today's patches of the others too.
+    async fn updates_of(app: &App, file: &str) -> Vec<Value> {
+        let of_file = |event: &Value| event["update"]["file"] == file;
+        updates(app).await.into_iter().filter(of_file).collect()
+    }
+
     /// A start of a Bowerbird that ships `levels` in [`PROFILE`] after `patches`.
     fn start_shipping(
         dir: &Path,
@@ -967,12 +973,13 @@ mod tests {
         let found = faults_on_the_samples(|dir| files_with(dir, settings(&REFUSED)));
         assert!(found[0].contains("server.mode: missing"), "{found:?}");
 
-        // A shipped file edited with no patch.
-        let found = faults_on_the_samples(|dir| {
+        // A shipped file edited with no patch: a fault in the sample of each release.
+        let mut found = faults_on_the_samples(|dir| {
             let mut shipped = bowerbird_profiles::SHIPPED.to_vec();
             shipped[0].1 = "levels: [{resolution: 2160p}]";
             files_with(dir, KindFile::of::<Profile>(&[], &shipped))
         });
+        found.dedup();
         let id = bowerbird_profiles::SHIPPED[0].0;
         let want = format!("new-install: profile {id} is not as shipped");
         assert_eq!(found, [want]);
@@ -988,7 +995,7 @@ mod tests {
         let dir = install_of(&sample("new-install"));
         let app = start_shipping(dir.path(), &PATCHES, LEVELS[2]).expect("started");
         assert_eq!(max(dir.path()), MAX[2]);
-        let events = updates(&app).await;
+        let events = updates_of(&app, "profiles.yaml").await;
         assert_eq!(events.len(), 1, "{events:?}");
         let update = json!({"file": "profiles.yaml", "from": 1, "to": 3, "held_back": [],
             "notes": ["Larger 2160p films pass", "Larger ones still"]});
@@ -1001,7 +1008,8 @@ mod tests {
         assert_eq!(warnings(&app).await, Vec::<Value>::new());
         drop(app);
         let app = start_shipping(dir.path(), &PATCHES, LEVELS[2]).expect("started");
-        assert_eq!(updates(&app).await.len(), 1, "one event for one update");
+        let events = updates_of(&app, "profiles.yaml").await;
+        assert_eq!(events.len(), 1, "one event for one update");
     }
 
     #[tokio::test]
@@ -1017,7 +1025,7 @@ mod tests {
             assert_eq!(open[0]["answers"], json!(["yours", "ours"]));
             assert_eq!(open[0]["item"]["field"], "levels");
             let id = open[0]["id"].clone();
-            let held = &updates(&app).await[0]["update"]["held_back"];
+            let held = &updates_of(&app, "profiles.yaml").await[0]["update"]["held_back"];
             let field = json!({"kind": "profile", "id": PROFILE, "name": PROFILE,
                 "field": "levels", "warning_id": id});
             assert_eq!(*held, json!([field]));
@@ -1144,7 +1152,8 @@ mod tests {
         let was = tracker();
         for _ in 0..2 {
             let file = KindFile::of::<Tracker>(&UNREADABLE, &[]);
-            let open = warnings(&start_with(dir.path(), file).expect("started")).await;
+            let mut open = warnings(&start_with(dir.path(), file).expect("started")).await;
+            open.retain(|warning| warning["kind"] == "item_off");
             assert_eq!(open.len(), 1, "{open:?}");
             let message = open[0]["message"].as_str().expect("a message");
             let want = "lantern is off: film_points: cannot read 20";
@@ -1164,11 +1173,7 @@ mod tests {
         });
         let start =
             |dir: &Path| start_with(dir, KindFile::of::<Tracker>(&RENAMED, &[])).expect("started");
-        let told = async |app: &App| {
-            let events = updates(app).await.into_iter();
-            let of_trackers = |event: &Value| event["update"]["file"] == "trackers.yaml";
-            events.filter(of_trackers).count()
-        };
+        let told = async |app: &App| updates_of(app, "trackers.yaml").await.len();
         let dir = install_of(&sample("own-script"));
         let config = dir.path().join("config");
         let old = read_item(&config, "trackers", "lantern").expect("there");
@@ -1191,18 +1196,20 @@ mod tests {
         // The temporary file's name is taken by a folder, so creating it fails.
         let taken = dir.path().join("config/.profiles.yaml.tmp");
         std::fs::create_dir(&taken).expect("made");
-        let before = texts(dir.path());
+        let profiles = || texts(dir.path()).remove("profiles.yaml");
+        let before = profiles();
         let error = start_shipping(dir.path(), &PATCHES, LEVELS[2])
             .err()
             .expect("refused");
         std::fs::remove_dir(&taken).expect("removed");
         let error = error.to_string();
         assert!(error.starts_with("config/profiles.yaml: "), "{error}");
-        assert_eq!(texts(dir.path()), before);
+        assert_eq!(profiles(), before);
 
         let app = start_shipping(dir.path(), &PATCHES, LEVELS[2]).expect("started");
         assert_eq!(max(dir.path()), MAX[2]);
-        assert_eq!(updates(&app).await.len(), 2, "both starts told of it");
+        let told = updates_of(&app, "profiles.yaml").await.len();
+        assert_eq!(told, 2, "both starts told of it");
     }
 
     #[tokio::test]

@@ -486,8 +486,14 @@ async fn a_torznab_site_is_searched_by_what_it_says_it_finds_by() {
         },
         ..mecanajje()
     };
+    // As an anime's season is asked for.
+    let anime = SearchQuery {
+        season: None,
+        number: None,
+        ..show.clone()
+    };
     let mut terms = Vec::new();
-    for query in [film, show] {
+    for query in [film, show, anime] {
         // Built anew, as each save does.
         let indexer = (run.indexers).adapter_indexer(&IndexerId::new("keyed"), &tracker);
         let indexer = indexer.unwrap();
@@ -496,6 +502,7 @@ async fn a_torznab_site_is_searched_by_what_it_says_it_finds_by() {
     }
     assert_eq!(terms[0], "imdbid=tt0000003");
     assert!(terms[1].starts_with("tvdbid=900010 "), "{terms:?}");
+    assert_eq!(terms[2], "tvdbid=900010");
     let asked = run.asked.lock().unwrap().clone();
     let by: Vec<[Option<&str>; 3]> = (asked.iter())
         .map(|(_, query, _)| {
@@ -507,6 +514,7 @@ async fn a_torznab_site_is_searched_by_what_it_says_it_finds_by() {
         [
             [Some("caps"), None, None],
             [Some("movie"), Some("tt0000003"), None],
+            [Some("tvsearch"), None, Some("900010")],
             [Some("tvsearch"), None, Some("900010")],
         ]
     );
