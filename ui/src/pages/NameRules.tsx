@@ -5,6 +5,7 @@ import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Changed } from "../changed";
 import { ColumnTable, Th, type Columns } from "../columns";
 import { ErrorBox, KindMark, KindTag, toOperationError } from "../common";
+import type { AnyText } from "../free-text";
 import { kindWord, REQUIRED } from "../words";
 import { same } from "../draft";
 import { FieldError, errorLookup, useDraft } from "../fields";
@@ -169,13 +170,13 @@ const ruleName = ({ kind }: NameRule, at: number) => `${kind} name ${at + 1}`;
 
 const ofConditions = (field: string) => /\.conditions\b/.test(field);
 
-function Named({ changed, was, format, example, refused }: { changed: boolean; was?: string; format: string; example?: string; refused: string[] }) {
+function Named({ changed, was, format, example, refused }: { changed: boolean; was?: string; format: string; example?: string; refused: AnyText[] }) {
   return (
     <td data-label="Name">
       <Changed lines on={changed} was={was && <code>{was}</code>}>
         <code>{format}</code>
       </Changed>
-      {refused.length > 0 ? refused.map((message) => <FieldError key={message}>{message}</FieldError>) : example !== undefined && <span className="cell-note">{example}</span>}
+      {refused.length > 0 ? refused.map((message, index) => <FieldError key={index}>{message}</FieldError>) : example !== undefined && <span className="cell-note">{example}</span>}
     </td>
   );
 }
@@ -234,7 +235,7 @@ function NameDialog({ label, start, formats, shipped, values, onDone, onClose }:
           <input type="text" className="text-long" aria-label="Name" aria-describedby={described} spellCheck={false} autoFocus={!formats} aria-invalid={reasons.length > 0 || undefined} value={rule.format} onBlur={leave} onChange={(event) => edit({ format: event.target.value })} />
           {shipped !== undefined && <ResetIconButton disabled={rule.format === shipped} onClick={() => edit({ format: shipped })} />}
           <Help text={nameTip(`naming.${fileName(rule.kind)}`)} about="Name" id={described} />
-          {reasons.length > 0 ? reasons.map((message) => <FieldError key={message}>{message}</FieldError>) : example !== undefined && <span className="field-example">{example}</span>}
+          {reasons.length > 0 ? reasons.map((message, index) => <FieldError key={index}>{message}</FieldError>) : example !== undefined && <span className="field-example">{example}</span>}
         </div>
         {error && <ErrorBox error={error} />}
       </Part>

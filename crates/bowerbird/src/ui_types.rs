@@ -10,21 +10,24 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use bowerbird_core::{Registry, TRACKER_STEP, ToolClass};
+use bowerbird_core::{FreeText, Registry, TRACKER_STEP, ToolClass};
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value};
 
+use crate::answers::with_breaks;
+
 const HEADER: &str =
     "// Generated from the operations' JSON Schemas by `cargo test -p bowerbird ui_types`.
 // Do not edit: change the Rust type and rerun the test.
+import type { FreeText } from \"./free-text.ts\";
 ";
 
 type Renames = BTreeMap<String, String>;
 
 /// What the pages read outside an operation's answer: the sign-in routes, the Live stream's
 /// Nudges, an error body and the metadata, TheTVDB and pages settings.
-fn served() -> Vec<Value> {
+pub(crate) fn served() -> Vec<(String, Value)> {
     vec![
         served_schema::<bowerbird_auth::SessionState>(),
         served_schema::<bowerbird_auth::SignedIn>(),
@@ -43,17 +46,26 @@ fn served() -> Vec<Value> {
     ]
 }
 
-/// As the registry makes an output schema, keeping the title: it names the type.
-fn served_schema<T: JsonSchema>() -> Value {
+/// A type's name, and its schema as the registry makes an output's.
+pub(crate) fn served_schema<T: JsonSchema>() -> (String, Value) {
     let mut schema = SchemaSettings::draft2020_12()
         .for_serialize()
         .into_generator()
         .into_root_schema_for::<T>()
         .to_value();
-    if let Value::Object(object) = &mut schema {
+    let title = schema.as_object_mut().and_then(|object| {
         bowerbird_core::operation::compact_schema(object);
+        object.remove("title")
+    });
+    match title {
+        Some(Value::String(name)) => (name, schema),
+        other => panic!("a served type's schema has no title: {other:?}"),
     }
-    schema
+}
+
+/// The type of what the operation `name` answers.
+pub(crate) fn output_name(name: &str) -> String {
+    format!("{}Output", pascal(name))
 }
 
 /// Every operation's input and output and each served type, plus each `$defs` entry once.
@@ -62,27 +74,21 @@ fn served_schema<T: JsonSchema>() -> Value {
 fn render(registry: &Registry) -> String {
     let mut defs: BTreeMap<String, (Value, Renames)> = BTreeMap::new();
     let mut roots: Vec<(String, Value, Renames)> = Vec::new();
-    for (suffix, input) in [("Output", false), ("Input", true)] {
-        for spec in registry.iter() {
-            let schema = if input {
-                &spec.input_schema
-            } else {
-                &spec.output_schema
-            };
-            let schema = Value::Object((**schema).clone());
-            let renames = collect(&schema, input, &mut defs);
-            roots.push((format!("{}{suffix}", pascal(spec.name)), schema, renames));
-        }
-    }
-    for mut schema in served() {
+    for spec in registry.iter() {
+        let name = output_name(spec.name);
+        let schema = Value::Object((*spec.output_schema).clone());
+        let schema = with_breaks(&name, schema);
         let renames = collect(&schema, false, &mut defs);
-        let name = match schema
-            .as_object_mut()
-            .and_then(|object| object.remove("title"))
-        {
-            Some(Value::String(name)) => name,
-            other => panic!("a served type's schema has no title: {other:?}"),
-        };
+        roots.push((name, schema, renames));
+    }
+    for spec in registry.iter() {
+        let schema = Value::Object((*spec.input_schema).clone());
+        let renames = collect(&schema, true, &mut defs);
+        roots.push((format!("{}Input", pascal(spec.name)), schema, renames));
+    }
+    for (name, schema) in served() {
+        let schema = with_breaks(&name, schema);
+        let renames = collect(&schema, false, &mut defs);
         if let Some((known, _)) = defs.get(&name) {
             let mut bare = schema.clone();
             if let Some(object) = bare.as_object_mut() {
@@ -231,7 +237,10 @@ fn ts(schema: &Value, renames: &Renames, depth: usize) -> String {
 
 fn primitive(kind: &str, object: &Map<String, Value>, renames: &Renames, depth: usize) -> String {
     match kind {
-        "string" => "string".to_owned(),
+        "string" => match object.get("format").and_then(Value::as_str) {
+            Some(FreeText::FORMAT) => "FreeText".to_owned(),
+            _ => "string".to_owned(),
+        },
         "integer" | "number" => "number".to_owned(),
         "boolean" => "boolean".to_owned(),
         "null" => "null".to_owned(),

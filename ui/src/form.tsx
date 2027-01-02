@@ -1,5 +1,6 @@
 // The one dialog and the one form page: a list's Add and Edit open one of them, never a form on the list.
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import type { FreeText } from "./free-text";
 import { useKeyColumn } from "./key-column";
 import { ConfirmDialog } from "./confirm";
 import { ErrorBox, Loading } from "./common";
@@ -22,7 +23,7 @@ type FormProps = {
   /** Beside Save and Cancel: what refused the whole save. */
   actions?: ReactNode;
   /** What refused the whole save, beside Save itself. */
-  why?: string;
+  why?: FreeText;
   /** Asked before a save. */
   before?: Before;
   /** Whether it saved. */

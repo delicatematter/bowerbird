@@ -113,3 +113,10 @@ What a person or a release can change is in a YAML file, and what Bowerbird work
 
 - **Means:** A schedule's length is in `settings.yaml`, and its last run is in the store. A release changes a shipped profile or adapter by a patch to its file. A person can read, copy and put back their config without a tool.
 - **Not:** A value kept in both. A default written into a file. A table for something a person edits.
+
+## E17. Answers hold constants, pages write the words
+
+An answer holds constants and values, and the page makes the line from them.
+
+- **Means:** A reason is an enum, with its numbers and names in fields of their own. An error is the one written text, and a page shows it whole. A text in an answer is a `FreeText`, which TypeScript refuses to match, cut or compare, and a time is a `Timestamp`. `answers.rs` names every other string. Today's sentences are in `text-breaks.json`, which only gets shorter.
+- **Not:** A written reason, result or state in an answer. A page that matches, cuts or compares text. A new name in `text-breaks.json`.

@@ -645,6 +645,7 @@ pub enum Event {
         kind: String,
         /// Not `id`, which is the event's own beside it in a [`crate::LoggedEvent`].
         sink_id: ConfigItemId,
+        #[schemars(with = "crate::FreeText")]
         reason: String,
     },
     /// Retention deleted events and finished jobs older than `pruning.keep_activity` and
@@ -663,6 +664,7 @@ pub enum Event {
         /// What started it, when neither its time nor a caller did.
         cause: Option<RunCause>,
         /// RFC 3339, UTC.
+        #[schemars(with = "crate::Timestamp")]
         started_at: String,
         failed: bool,
         /// What the run did, or why it failed, in a few words.
@@ -677,6 +679,7 @@ pub enum Event {
         enabled: bool,
         when: Span,
         /// RFC 3339, UTC; absent while off.
+        #[schemars(with = "Option<crate::Timestamp>")]
         next_run_at: Option<String>,
         /// Each of `enabled` and `when` that changed.
         values: Vec<crate::config::ChangedValue>,

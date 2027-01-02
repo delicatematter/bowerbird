@@ -1,6 +1,7 @@
 // The Organizer's rules: marks, the plan Apply sends and the footer's sums. Marks live in the Library
 // page until Apply, which hands the whole plan to `task_add`.
 import { keepChange, sameAt } from "./file-keep.ts";
+import type { FreeText } from "./free-text.ts";
 import type { FileAt, Finding, ListedTitle, MediaFileId, MediaPathId, ProfileId, AddedChange, TaskAdded, TitleId } from "./types";
 import { countOf } from "./words.ts";
 
@@ -177,7 +178,7 @@ function goneKeepsDropped(row: ListedTitle, keeps: Record<MediaFileId, FileAt>):
 }
 
 /** The marks left once `task_add` answered `items` for `changes`, each change's Title in `titles`: only the refused ones stay. */
-export function queued(marks: Marks, changes: AddedChange[], titles: TitleId[], items: { refused: string | null }[]): Marks {
+export function queued(marks: Marks, changes: AddedChange[], titles: TitleId[], items: { refused: FreeText | null }[]): Marks {
   let next = marks;
   changes.forEach((change, i) => {
     const id = titles[i];

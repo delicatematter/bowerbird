@@ -95,6 +95,7 @@ pub struct WebhookBody {
     /// The same if the request is ever sent twice.
     pub id: WebhookId,
     /// When the step was reached.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub at: String,
     pub trigger: Trigger,
     /// Its name.

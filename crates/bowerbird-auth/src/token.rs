@@ -22,9 +22,11 @@ pub struct Token {
     /// The user it signs in as, who allowed it.
     pub user: Email,
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub added_at: String,
     /// RFC 3339, UTC. MCP login runs again after it. None for one that lasts until it is
     /// removed.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub expires_at: Option<String>,
     /// What it may do.
     pub scopes: BTreeSet<TokenScope>,

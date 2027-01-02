@@ -47,6 +47,7 @@ import { ErrorBox, ItemTrouble, KindMark, Loading, readBack, toOperationError, u
 import { download } from "../download";
 import { FieldError, stopAt, useLeaveGuard } from "../fields";
 import { FormHold, useFormHold, useRefusal } from "../form-hold";
+import { type AnyText, readToday, runError } from "../free-text";
 import { Help } from "../help";
 import { ResetIconButton } from "../icons";
 import { LibraryTitleSearch } from "../library-title-search";
@@ -60,7 +61,7 @@ import { refusedFieldsOrThrow, saveSettings } from "../settings-save";
 import { SourceEditor } from "../source-editor";
 import { TableRow } from "../table-row";
 import type { AutomationCheckInput, AutomationCheckOutput, Item, OperationError, SampleOutcome, SaveFieldError, ScriptError, SettingsSaveInput, Trigger } from "../types";
-import { REQUIRED, runError, runErrors, seasonLabel } from "../words";
+import { REQUIRED, runErrors, seasonLabel } from "../words";
 import { automationsOf, broughtAutomation, isNothing, itemsOf, LastRunAt, Outcome, useAutomationItems, useLastRuns } from "./Automations";
 import { RemovePageItem } from "./SettingsBlocks";
 import { Row } from "./automation-row";
@@ -379,7 +380,7 @@ function AutomationForm({ id, file, saved, blank, start, taken }: { id: string; 
   );
 }
 
-function NameRow({ name, changed, errors, onChange }: { name: string; changed: boolean; errors: Pick<SaveFieldError, "message">[]; onChange: (name: string) => void }) {
+function NameRow({ name, changed, errors, onChange }: { name: string; changed: boolean; errors: { message: AnyText }[]; onChange: (name: string) => void }) {
   const [refused, leave] = useRefusal(name.trim() === "" ? REQUIRED : undefined, name);
   return (
     <Row word="Name" required changed={changed} errors={refused ? [{ message: refused }] : errors}>
@@ -389,7 +390,7 @@ function NameRow({ name, changed, errors, onChange }: { name: string; changed: b
 }
 
 /** `last`: the rest of the form is filled in, so a missing action is said at once. */
-function ThenRow({ actions, last, changed, errors, children }: { actions: Actions; last: boolean; changed: boolean; errors: Pick<SaveFieldError, "message">[]; children: ReactNode }) {
+function ThenRow({ actions, last, changed, errors, children }: { actions: Actions; last: boolean; changed: boolean; errors: { message: AnyText }[]; children: ReactNode }) {
   const missing = doesNothing(actions) ? REQUIRED : undefined;
   const [said, leave] = useRefusal(missing, actions);
   const refused = last ? missing : said;
@@ -402,7 +403,7 @@ function ThenRow({ actions, last, changed, errors, children }: { actions: Action
   );
 }
 
-function DescriptionRow({ description, changed, errors, onChange }: { description: string; changed: boolean; errors: Pick<SaveFieldError, "message">[]; onChange: (description: string) => void }) {
+function DescriptionRow({ description, changed, errors, onChange }: { description: string; changed: boolean; errors: { message: AnyText }[]; onChange: (description: string) => void }) {
   return (
     <Row word="Description" changed={changed} errors={errors}>
       <input type="text" className="text-long" aria-label="Description" value={description} onChange={(event) => onChange(event.target.value)} />
@@ -442,7 +443,7 @@ function TestEvents({ events, tested }: { events: SampleOutcome[]; tested?: { ur
             </td>
             <td className="tone-info" data-label="Details">
               <span className="rule-lines">
-                {one.detail && <DetailParts detail={one.detail} />}
+                {one.detail && <DetailParts detail={readToday(one.detail)} />}
                 {one.plays_unknown && <PlayerNote unlisted />}
               </span>
             </td>

@@ -36,10 +36,13 @@ pub struct CleanupState {
     /// Null for the film or the whole show.
     pub season: Option<u32>,
     /// RFC 3339, UTC.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub marked_at: Option<String>,
     /// Null until a person or the timer approves it.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub approved_at: Option<String>,
     /// When the timer approves it; null once approved and while the timer is off.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub approves_at: Option<String>,
     /// No automation marks it any more.
     pub keep: bool,
@@ -57,12 +60,16 @@ pub struct Pending {
     /// its own.
     pub whole_show: Option<WholeShow>,
     /// RFC 3339, UTC: when its newest file came.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub added_at: String,
     /// Null for what is kept.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub marked_at: Option<String>,
     /// Null until a person or the timer approves it.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub approved_at: Option<String>,
     /// When the timer approves it; null once approved and while the timer is off.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub approves_at: Option<String>,
     /// A kept season, which its show's mark leaves out.
     pub keep: bool,

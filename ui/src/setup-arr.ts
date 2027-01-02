@@ -2,6 +2,7 @@
 import type { Given, Source } from "./compare-connection";
 import { AUTOMATION, nextPriority, type Automation, type AutomationOf } from "./automations.ts";
 import { newItemId } from "./conditions.ts";
+import { type FreeText, freeText, readToday } from "./free-text.ts";
 import { doneOf } from "./scan-progress.ts";
 import { RULE_KINDS, kindSwitched, takes, withEveryKind } from "./placement-rules.ts";
 import type { DownloadFolderListOutput, FolderAnswer, ImportCheckOutput, ImportRunInput, Kind, LibraryCompared, MediaPathStatus, RuleLeftOut, ScanProgress, SettingsSaveInput, UnseenFolder } from "./types";
@@ -244,10 +245,10 @@ export function unseenAnswers(unseen: UnseenFolder[], typed: UnseenTyped): Folde
 }
 
 /** The folder a refused answer names, by `unseenKey`, and why. */
-export function answerRefused(message: string | undefined, sent: FolderAnswer[]): { key: string; why: string } | undefined {
-  const [, at, why] = /^folders\.(\d+)\.path: (.+)$/.exec(message ?? "") ?? [];
+export function answerRefused(message: FreeText | undefined, sent: FolderAnswer[]): { key: string; why: FreeText } | undefined {
+  const [, at, why] = /^folders\.(\d+)\.path: (.+)$/.exec(readToday(message) ?? "") ?? [];
   const answer = at === undefined ? undefined : sent[Number(at)];
-  return answer && why !== undefined ? { key: unseenKey(answer), why } : undefined;
+  return answer && why !== undefined ? { key: unseenKey(answer), why: freeText(why) } : undefined;
 }
 
 /** The confirmed root folders with those just placed, each at the Media path that holds it: a later import names them again. */

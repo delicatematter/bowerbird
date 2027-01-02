@@ -7,6 +7,7 @@ import { ColumnTable, Th, type Columns } from "./columns";
 import { announceChange, Empty, ErrorBox, KindMark, Loading, Spinner, toOperationError, useChoices, useLoad } from "./common";
 import { FieldError } from "./fields";
 import { Copies } from "./file-copies";
+import { type FreeText, shownError } from "./free-text";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
 import { forgetMatches, useMatches, withHeld } from "./import-matches";
@@ -20,7 +21,7 @@ import { offersNewEpisodes } from "./scope";
 import { SettingLine } from "./setting-line";
 import { TableRow } from "./table-row";
 import type { LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, MetadataLookupOutput, Unmatchable } from "./types";
-import { countOf, HELD_ALREADY, resolutionWord, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL, shownError } from "./words";
+import { countOf, HELD_ALREADY, resolutionWord, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL } from "./words";
 
 const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "32%", "310px"], narrow: ["44px", null, "52px", "82px", "66px", "26%", "240px"] };
 const DRAWN = 50;
@@ -74,7 +75,7 @@ export function ImportScreen({ setup, also, onListed }: { setup?: { onTaking: (n
   const [asks, setAsks] = useState<ReadonlyMap<string, Ask>>(new Map());
   const [ticks, setTicks] = useState<ReadonlyMap<string, boolean>>(new Map());
   // Why each row's import failed; undefined once a person chose again, so the row keeps its place.
-  const [refused, setRefused] = useState<ReadonlyMap<string, string | undefined>>(new Map());
+  const [refused, setRefused] = useState<ReadonlyMap<string, FreeText | undefined>>(new Map());
   const [dismissing, setDismissing] = useState<ReadonlySet<string>>(new Set());
   const [open, setOpen] = useState<string>();
   const [changing, setChanging] = useState<MediaPathUnmatched>();
@@ -113,7 +114,7 @@ export function ImportScreen({ setup, also, onListed }: { setup?: { onTaking: (n
 
   const start = async () => {
     const leaving = rows.filter((row) => !ticked(row));
-    const failed = new Map<string, string>();
+    const failed = new Map<string, FreeText>();
     running.current = true;
     setup?.onTaking(true);
     const each = async (row: MediaPathUnmatched, work: () => Promise<unknown>) => {
@@ -308,7 +309,7 @@ function Matching({ done, total }: { done: number; total: number }) {
 
 const resolutionWords = (resolutions: Resolution[] = []) => (resolutions.length > 1 ? "Mixed" : (resolutions[0] ?? ""));
 
-function OnDisk({ row, name, refused }: { row: MediaPathUnmatched; name: string; refused?: string }) {
+function OnDisk({ row, name, refused }: { row: MediaPathUnmatched; name: string; refused?: FreeText }) {
   return (
     <span>
       <code>{name}</code>
@@ -348,7 +349,7 @@ function Row(props: {
   busy: boolean;
   taking: boolean;
   dismissing: boolean;
-  refused?: string;
+  refused?: FreeText;
   open: boolean;
   profile: string;
   profiles: string[];
@@ -513,7 +514,7 @@ function Seasons({ row, match, ask, busy, onAsk }: { row: MediaPathUnmatched; ma
 }
 
 /** What cannot be imported as it lies, with why. */
-function LeftRow({ row, busy, dismissing, refused, open, onOpen, onDismiss }: { row: MediaPathUnmatched; busy: boolean; dismissing: boolean; refused?: string; open: boolean; onOpen: () => void; onDismiss: () => void }) {
+function LeftRow({ row, busy, dismissing, refused, open, onOpen, onDismiss }: { row: MediaPathUnmatched; busy: boolean; dismissing: boolean; refused?: FreeText; open: boolean; onOpen: () => void; onDismiss: () => void }) {
   const { path, title_id, files = [] } = row;
   const copies = files.length > 1;
   const reason = UNMATCHABLE_SHORT[row.reason];

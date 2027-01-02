@@ -5,6 +5,7 @@ import { call, type OperationError } from "./api";
 import { ButtonSecondary } from "./button";
 import { BinButton } from "./bin";
 import { ErrorBox, announceChange, readBack, toOperationError, useCopy, useLoad, withCode } from "./common";
+import { type FreeText, joinedText, type AnyText } from "./free-text";
 import { ProfileSelect } from "./profile-select";
 import { SecretBox } from "./secret-box";
 import { secretNamed, secretTyped, type SecretTyping } from "./secret-typed";
@@ -65,7 +66,7 @@ type Draft = {
   /** Edits a page saves by an operation of its own, such as its User's Username, by name. */
   own: Record<string, OwnEdit>;
   /** What an own edit's save refused, by name. */
-  ownErrors: Record<string, string>;
+  ownErrors: Record<string, FreeText>;
   errors: SaveFieldError[];
   setSetting: (key: string, value: unknown, original: unknown) => void;
   setItem: (kind: string, id: string, item: unknown, original: unknown) => void;
@@ -166,7 +167,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
   const [typedSecrets, setSecrets] = useState<Record<string, GivenSecret>>({});
   const { settings, secrets } = only?.(typedSettings, typedSecrets) ?? { settings: typedSettings, secrets: typedSecrets };
   const [own, setOwnEdits] = useState<Record<string, OwnEdit>>({});
-  const [ownErrors, setOwnErrors] = useState<Record<string, string>>({});
+  const [ownErrors, setOwnErrors] = useState<Record<string, FreeText>>({});
   const [errors, setErrors] = useState<SaveFieldError[]>([]);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<OperationError>();
@@ -241,7 +242,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
   // Sorted, so Password goes before Username and the Username save rides the new Session.
   const saveOwn = async (): Promise<boolean> => {
     const sent = own;
-    const refused: Record<string, string> = {};
+    const refused: Record<string, FreeText> = {};
     let unanswered: OperationError | undefined;
     for (const name of Object.keys(sent).sort()) {
       await sent[name].save().catch((thrown: unknown) => {
@@ -288,7 +289,7 @@ export function DraftProvider({ children, onSaved, inHead, edits, suggested, onl
     if (settingsChanges === 0) return true;
     const refuse = (refused: SaveFieldError[]) => {
       setErrors(refused);
-      unplaced.current = { kind: "invalid_input", message: refused.map(refusalLine).join("; ") };
+      unplaced.current = { kind: "invalid_input", message: joinedText(refused.map(refusalLine), "; ") };
       setWritten([]);
       return false;
     };
@@ -468,9 +469,9 @@ export type Access = {
   write: (key: string, value: unknown) => void;
   /** Stored, even if equal to its default: a reset still has something to remove. */
   stored?: (key: string) => boolean;
-  errorOf: (key: string) => string | undefined;
+  errorOf: (key: string) => AnyText | undefined;
   /** Every refusal strictly under `key`, for an input that cannot draw each beside its own place. */
-  errorsUnder: (key: string) => Pick<SaveFieldError, "field" | "message">[];
+  errorsUnder: (key: string) => Refusal[];
   /** Whether to draw a Field: a page draws only the keys it holds. */
   shows?: (field: Field) => boolean;
   /** A new item: a required key never filled in is refused too, where an edit is judged by what it changed. */
@@ -502,7 +503,7 @@ export type InputProps = {
 };
 
 /** A save's errors, looked up by the key each names in an Access's keys. */
-export function errorLookup(errors: Pick<SaveFieldError, "field" | "message">[]): ErrorLookup {
+export function errorLookup(errors: Refusal[]): ErrorLookup {
   return {
     errorOf: (key) => errors.find((error) => error.field === key)?.message,
     errorsUnder: (key) => errors.filter((error) => error.field.startsWith(`${key}.`)),
@@ -608,7 +609,7 @@ export const LockedWhy = ({ id, children }: { id?: string; children: ReactNode }
  */
 export function StateMarks(props: { tip?: string; text?: ReactNode; name: string; id?: string; states: StateWord[] }) {
   const { tip, name, id, states } = props;
-  const lines = [props.text ?? tipText(tip), ...states.map((state) => `${state.word}: ${state.why}`)].filter((line) => line);
+  const lines = [props.text ?? tipText(tip), ...states.map((state) => joinedText([state.word, state.why], ": "))].filter((line) => line);
   return (
     <Help
       text={lines.map((line, at) => (

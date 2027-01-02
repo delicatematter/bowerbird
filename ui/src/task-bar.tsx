@@ -5,6 +5,7 @@ import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { ColumnTable, type Columns, WHEN_WIDTH } from "./columns";
 import { Empty, ErrorBox, Joined, Loading, toOperationError, useLoad, When, Why } from "./common";
+import { type FreeText, readToday, shownError } from "./free-text";
 import { FilterBar, MoreOnScroll, useListMenu, usePagedList } from "./paged-list";
 import { configApplied, type LiveMessage, useNow } from "./live";
 import { Progress } from "./progress";
@@ -15,7 +16,7 @@ import { STATES } from "./states";
 import { byDay, startsAt } from "./task-days";
 import { stripOf } from "./task-strip";
 import type { Task, TaskListOutput, TasksWaiting } from "./types";
-import { ATTEMPT_OUTCOME_LABEL, CANCELING_LABEL, KEEP_LABEL, SEARCHING, TASK_WORDS, cancelAllWords, cancelTaskWords, changeWords, clockLabel, countOf, shownError, taskRefusalWords, untitledWords } from "./words";
+import { ATTEMPT_OUTCOME_LABEL, CANCELING_LABEL, KEEP_LABEL, SEARCHING, TASK_WORDS, cancelAllWords, cancelTaskWords, changeWords, clockLabel, countOf, taskRefusalWords, untitledWords } from "./words";
 
 /** A saved Automation ends the webhooks it no longer sends. */
 const tasksChanged = (change: LiveMessage) => configApplied(change) || (change.kind === "nudge" && change.nudge.name === "task");
@@ -216,7 +217,7 @@ function WaitingDays({ tasks, under }: { tasks: Task[]; under: boolean }) {
 const HOUR = 3_600_000;
 
 function WaitingRow({ task, now }: { task: Task; now: number }) {
-  const [refused, setRefused] = useState<string>();
+  const [refused, setRefused] = useState<FreeText>();
   const ask = async (name: "task_run" | "task_cancel") => {
     try {
       await call(name, { task_id: task.id });
@@ -322,7 +323,7 @@ function TaskRow({ task, dim }: { task: Task; dim?: boolean }) {
       <TaskChange task={task} tone={tone} />
       <td data-label="State" className={task.state === "failed" ? "tone-primary" : tone}>
         {stateOf(task)}
-        <Why>{task.reason && taskRefusalWords(task.reason)}</Why>
+        <Why>{task.reason && taskRefusalWords(readToday(task.reason))}</Why>
       </td>
       <td data-label="When" className={`${dim ? "tone-info" : "tone-primary"} nowrap num`}>
         <When at={task.ended_at ?? task.last_alive_at ?? task.queued_at} />

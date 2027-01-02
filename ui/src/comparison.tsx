@@ -2,6 +2,7 @@
 // A video refused after download, held against the file it would replace, in the same table.
 import type { ReactNode } from "react";
 import { bySeason, shownFacts } from "./comparison-season.ts";
+import { type FreeText, readToday } from "./free-text";
 import { TableRow } from "./table-row";
 import type { Comparison, Fact, Facts, FileComparison, FileFact } from "./types";
 import {
@@ -58,14 +59,14 @@ export function Comparisons({ compared }: { compared: Comparison[] }) {
 }
 
 /** A refusal's `line`; opened, the held file against the downloaded video, the deciding row marked. Nothing held: the video alone. */
-export function FileCompared({ compared, line }: { compared: FileComparison; line: string }) {
+export function FileCompared({ compared, line }: { compared: FileComparison; line: FreeText }) {
   const { held } = compared;
   const sides = held ? [held, compared.new] : [compared.new];
   const lines = (fact: (typeof FILE_FACTS)[number], side: (typeof sides)[number]) => fileFactLines(fact, side).join("\n");
   // Beside a held file, only what differs and what decided; the video alone shows every fact.
   const facts = FILE_FACTS.filter((fact) => !held || fact === compared.decided || lines(fact, held) !== lines(fact, compared.new));
   return (
-    <Compared line={capitalized(reasonWords(line))}>
+    <Compared line={capitalized(reasonWords(readToday(line)))}>
       <FactTable
         columns={held ? [COMPARISON_COLUMN_LABEL.held, COMPARISON_COLUMN_LABEL.new] : [COMPARISON_COLUMN_LABEL.new]}
         rows={facts.map((fact) => ({

@@ -61,6 +61,7 @@ pub struct SystemInfoOutput {
     pub scopes: BTreeSet<TokenScope>,
     /// RFC 3339, UTC: when this process started. `version`, `commit` and `mode` stay the
     /// same over a restart; this does not.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub started_at: String,
     /// What keeps Bowerbird from its work until a person fixes it; empty when nothing does.
     /// While onboarding is unfinished, only those with a warning behind them.

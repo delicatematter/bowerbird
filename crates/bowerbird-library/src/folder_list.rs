@@ -48,6 +48,7 @@ pub struct FolderListOutput {
     pub path: PathBuf,
     /// Why the folder there cannot be listed, such as no permission; `items` is then empty.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub error: Option<String>,
     /// With `files`: how many of all the names are folders'. They come first.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -7,6 +7,7 @@ import { call } from "../api";
 import { Bin } from "../bin";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { Checkbox } from "../checkbox";
+import { type AnyText, type FreeText, freeText, readToday } from "../free-text";
 import { Progress } from "../progress";
 import { scanEnd } from "../scan";
 import { ErrorBox, KindMark, Loading, announceChange, failedRead, toOperationError, useAction, useChoices, useLoad, useMediaPaths, whyWords } from "../common";
@@ -229,7 +230,7 @@ type RowWord = { word: string; why: string | null };
  * one Task by its state, `Unlock queued`; none once all are done.
  */
 function taskSaid(counts: TitleTasks, running: Task[]): RowWord | undefined {
-  if (counts.failed > 0) return { word: TASK_WORDS.failed, why: counts.reason ? taskRefusalWords(counts.reason) : null };
+  if (counts.failed > 0) return { word: TASK_WORDS.failed, why: counts.reason ? taskRefusalWords(readToday(counts.reason)) : null };
   if (counts.done >= counts.tasks) return undefined;
   const what = counts.next ? changeWords(counts.next) : undefined;
   const done = `${counts.done} / ${counts.tasks}`;
@@ -565,7 +566,7 @@ function Board(props: {
             const why = new Map<TitleId, string>();
             answer.items.forEach((item, i) => {
               const id = titles[i];
-              if (item.refused && id) why.set(id, [why.get(id), taskRefusalWords(item.refused)].filter(Boolean).join("; "));
+              if (item.refused && id) why.set(id, [why.get(id), taskRefusalWords(readToday(item.refused))].filter(Boolean).join("; "));
             });
             setMarks(left);
             setRefused(new Map([...why].map(([id, text]) => [id, { why: text, mark: JSON.stringify(left[id] ?? {}) }])));
@@ -944,9 +945,9 @@ function SearchList({ rows, onClose }: { rows: ListedTitle[]; onClose: () => voi
   };
   const refused = (i: number) => planned?.[i]?.refused;
   const searched = asked.filter((_, i) => planned && !refused(i));
-  const left = asked.flatMap((row, i): [ListedTitle, string][] => {
+  const left = asked.flatMap((row, i): [ListedTitle, AnyText][] => {
     const why = refused(i);
-    return why ? [[row, taskRefusalWords(why)]] : [];
+    return why ? [[row, freeText(taskRefusalWords(readToday(why)))]] : [];
   });
   return (
     <Modal label="Search" className="organizer-dialog" busy={busy || (!planned && !error)} onClose={onClose}>
@@ -1024,7 +1025,7 @@ function usePlanned(plan: Plan): { planned?: Planned; failed?: OperationError } 
 }
 
 /** A group of what Apply or Search will do, a line per change; without one, no group. */
-function groupOf(head: string, figures: (string | undefined)[], lines: [ListedTitle, string, (string | null)?][]): ActionGroup[] {
+function groupOf(head: string, figures: (string | undefined)[], lines: [ListedTitle, AnyText, (FreeText | null)?][]): ActionGroup[] {
   if (lines.length === 0) return [];
   return [
     {
@@ -1041,7 +1042,7 @@ function groupOf(head: string, figures: (string | undefined)[], lines: [ListedTi
           </>
         ),
         detail: detail || undefined,
-        refused: refused ? taskRefusalWords(refused) : undefined,
+        refused: refused ? taskRefusalWords(readToday(refused)) : undefined,
       })),
     },
   ];

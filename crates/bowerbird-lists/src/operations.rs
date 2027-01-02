@@ -34,6 +34,7 @@ pub struct ListAnswer {
     /// The films and shows on it, when it answered.
     pub titles: Option<usize>,
     /// Why it was not read.
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub error: Option<String>,
 }
 

@@ -4,6 +4,7 @@
 
 mod access;
 pub mod address_filter;
+mod answer_text;
 pub mod comparison;
 pub mod condition;
 pub mod config;
@@ -65,6 +66,7 @@ pub use access::{
     Access, FilledLink, MAGNET_PLAIN, SecretMarker, mark_unlisted, percent_decode,
     percent_encode_marked,
 };
+pub use answer_text::{FreeText, Timestamp};
 pub use bowerbird_metadata_api::metadata_types::{UnknownVariant, build, certificate, date};
 pub use bowerbird_metadata_api::text_enum;
 pub use comparison::{

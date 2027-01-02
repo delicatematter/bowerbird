@@ -1,4 +1,5 @@
 import { automationPage } from "../automations";
+import { capitalText, type FreeText, freeText, readToday } from "../free-text";
 import { Segment, Segmented } from "../segmented";
 import { type ReactNode, useEffect, useState } from "react";
 import { type OperationError, call } from "../api";
@@ -340,7 +341,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   }
   if (warning.kind === "client_unavailable") return <Link to="/settings/downloads">{clientName}</Link>;
   if (warning.kind === "history_unreadable") return <Link to={COMPARE_PATH}>{historySource(warning)}</Link>;
-  if (isAutomations(warning.kind)) return <Link to={automationPage(warning.reason ?? "")}>{automationOf(warning)}</Link>;
+  if (isAutomations(warning.kind)) return <Link to={automationPage(readToday(warning.reason) ?? "")}>{automationOf(warning)}</Link>;
   if (warning.item) return <Link to={itemPage(warning.item, warning.kind === "item_off")}>{itemWords(warning.item)}</Link>;
   if (warning.kind === "newer_file") return <code>{warning.reason}</code>;
   if (warning.kind === "no_media_path") return <Link to="/settings/storage">{unplacedWords(warning)}</Link>;
@@ -351,7 +352,7 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   }
   if (warning.kind === "provider_allows_no_one") return <Link to={`/settings/account?key=${ALLOWED_EMAILS}`}>{PROVIDER_SIGN_IN}</Link>;
   if (isCertificates(warning.kind)) return <Link to={settingPage("server.custom_certificate.enabled")}>{CUSTOM_CERTIFICATE}</Link>;
-  if (warning.kind === "setting_needed") return <Link to={settingPage(warning.reason ?? "")}>{neededWords(warning)}</Link>;
+  if (warning.kind === "setting_needed") return <Link to={settingPage(readToday(warning.reason) ?? "")}>{neededWords(warning)}</Link>;
   if (warning.kind === "files_copied") return <Link to="/settings/storage">{warning.paths.join(", ")}</Link>;
   if (warning.kind === "not_imported") return <Link to={IMPORT_TAB}>{notImportedWords(warning)}</Link>;
   return <Link to={libraryTab(warning.media_path_id ?? "")}>{warning.media_path_id}</Link>;
@@ -390,13 +391,13 @@ const notImportedWords = (warning: Warning) => countOf(warning.paths.length, "fi
 
 /** A `history_unreadable`'s source, named in its `reason`: "Sonarr". */
 function historySource(warning: Warning): string {
-  const source = warning.reason;
+  const source = readToday(warning.reason);
   return source === "sonarr" || source === "radarr" ? COMPARE_SOURCE_WORDS[source] : "";
 }
 
 /** A `no_media_path`'s cause, "films" or "shows", as a subject: "Films". */
 function unplacedWords(warning: Warning): string {
-  return capitalized(warning.reason ?? "");
+  return capitalized(readToday(warning.reason) ?? "");
 }
 
 /** A Media path's path as Config gives it now. */
@@ -419,10 +420,10 @@ function MediaPathPath({ mediaPathId }: { mediaPathId: string }) {
 }
 
 /** A refusal in the Library head's words while the Media path keeps it; the Warning's own reason otherwise. */
-function RefusalReason({ mediaPathId, reason }: { mediaPathId: string; reason: string }) {
+function RefusalReason({ mediaPathId, reason }: { mediaPathId: string; reason: FreeText }) {
   const media_paths = useMediaPaths();
   const refused = media_paths.status === "ready" ? media_paths.value.media_paths.find((media_path) => media_path.media_path_id === mediaPathId)?.refused : undefined;
-  return <>{refused ? refusalWords(refused) : capitalized(reason)}</>;
+  return <>{refused ? refusalWords(refused) : capitalText(reason)}</>;
 }
 
 /** `alone`: no Found stands beside it, so it says what was found where its word does not. */
@@ -518,12 +519,12 @@ export function WarningItem({ warning }: { warning: WarningDetail }) {
 const hasReason = (warning: Warning) => (warning.kind === "newer_file" ? !!warning.written_by : !!warning.reason) && !["no_media_path", "setting_needed"].includes(warning.kind) && warning.client !== "off" && warningReason(warning) !== warningWord(warning);
 
 function ReasonValue({ warning }: { warning: Warning }) {
-  const reason = warning.reason ?? "";
+  const reason = warning.reason ?? freeText("");
   if (warning.kind === "scan_refused" && warning.media_path_id) return <RefusalReason mediaPathId={warning.media_path_id} reason={reason} />;
   // A file's name and a field's key stay as they are.
   if (warning.kind === "newer_file") return <>{warning.written_by}</>;
   if (warning.kind === "item_off") return <>{warningReason(warning)}</>;
-  return <>{warning.kind === "relay_too_old" ? withCode(capitalized(reason)) : capitalized(sizesFound(warningReason(warning)))}</>;
+  return <>{warning.kind === "relay_too_old" ? withCode(capitalText(reason)) : capitalized(sizesFound(warningReason(warning)))}</>;
 }
 
 function pathsHead(warning: Warning): string {
@@ -536,7 +537,7 @@ function nextStep(warning: Warning): { label: string; to: string } | undefined {
   if (warning.kind === "not_imported") return { label: "Import", to: IMPORT_TAB };
   if (warning.kind === "password_sign_in") return { label: "Turn off", to: `/settings/account?key=${PASSWORD_ENABLED}` };
   if (warning.kind === "provider_allows_no_one") return { label: "Set allowed emails or domains", to: `/settings/account?key=${ALLOWED_EMAILS}` };
-  if (warning.kind === "setting_needed") return { label: "Set", to: settingPage(warning.reason ?? "") };
+  if (warning.kind === "setting_needed") return { label: "Set", to: settingPage(readToday(warning.reason) ?? "") };
   return undefined;
 }
 
@@ -743,7 +744,7 @@ function aboutWords(warning: Warning, names: Names, clientName: string): string 
   if (warning.kind === "client_unavailable") return clientName;
   if (warning.kind === "history_unreadable") return historySource(warning);
   if (isAutomations(warning.kind)) return automationOf(warning);
-  if (warning.kind === "newer_file") return warning.reason ?? "";
+  if (warning.kind === "newer_file") return readToday(warning.reason) ?? "";
   if (warning.item) return itemWords(warning.item);
   if (isCertificates(warning.kind)) return CUSTOM_CERTIFICATE;
   if (warning.kind === "setting_needed") return neededWords(warning);

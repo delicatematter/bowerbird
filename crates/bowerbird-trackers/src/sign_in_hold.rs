@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 /// CAPTCHA), so none is tried until a person acts.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SignInHold {
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub since: String,
     /// The error each feed poll and search fails with meanwhile.
     pub message: String,

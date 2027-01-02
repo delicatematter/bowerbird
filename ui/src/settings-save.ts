@@ -1,13 +1,14 @@
 // The one sender of settings_save.
 // node --test runs this file, and node needs the extension on a runtime import.
 import { ApiError, call } from "./api.ts";
+import { joinedText } from "./free-text.ts";
 import type { ClientTest, SaveFieldError, SettingsSaveInput, SettingsSaveOutput } from "./types";
 
 /** A save that wrote nothing: what it refused, value by value. */
 class SaveRefused extends ApiError {
   readonly errors: SaveFieldError[];
   constructor(errors: SaveFieldError[]) {
-    super({ kind: "invalid_input", message: errors.map((error) => error.message).join("; ") });
+    super({ kind: "invalid_input", message: joinedText(errors.map((error) => error.message), "; ") });
     this.errors = errors;
   }
 }

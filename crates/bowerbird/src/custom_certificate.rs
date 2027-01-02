@@ -41,6 +41,7 @@ pub struct CertificateState {
     pub state: CertificateWord,
     /// RFC 3339, UTC: when the certificate served now expires.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub expires_at: Option<String>,
     /// Why the files cannot be used; only while `failed`.
     #[serde(skip_serializing_if = "Option::is_none")]

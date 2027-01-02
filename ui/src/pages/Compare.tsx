@@ -1,4 +1,5 @@
 // Shadow's Compare: a line per film or episode, the score of what Sonarr or Radarr took beside Bowerbird's, and why.
+import { readToday } from "../free-text";
 import { Segment, Segmented } from "../segmented";
 import { Fragment, useState, type ReactNode } from "react";
 import { call } from "../api";
@@ -303,7 +304,7 @@ function Theirs({ line, imported, facts, why }: { line: TheirLine; imported?: st
       <Joined
         parts={present([
           unlessSaid(namedWords(line)),
-          line.quality && theirQuality(line.quality),
+          line.quality && theirQuality(readToday(line.quality)),
           hdrLabel(line.hdr),
           line.indexer,
           line.seen === false && unlessSaid(COMPARE_WHY.neverSaw(COMPARE_SOURCE_WORDS[line.source])),

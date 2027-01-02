@@ -74,14 +74,18 @@ pub struct Job {
     /// as this job did folds into it, so a part nothing finds keeps one job, not one a day.
     pub searches: u32,
     /// RFC 3339, UTC. A folded job's first search, and its last.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub started_at: String,
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub updated_at: String,
     /// RFC 3339, UTC: when it chooses among the releases it collects, set once something
     /// better than what is held appeared. A running job in `search` or `decide` with this set
     /// is choosing.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub choose_at: Option<String>,
     /// RFC 3339, UTC: when its shadow choice was recorded, not fetched. A running job at
     /// Fetch with this set waits.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub shadowed_at: Option<String>,
     /// A person picked its release (Choose): nothing replaces it, and a refusal ends the job.
     pub picked: bool,
@@ -585,6 +589,7 @@ pub struct StepResult {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub detail: Option<StepDetail>,
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub happened_at: String,
 }
 
@@ -698,6 +703,7 @@ pub enum StepDetail {
     /// and chooses at `choose_at`.
     Choosing {
         /// RFC 3339, UTC.
+        #[schemars(with = "bowerbird_core::Timestamp")]
         choose_at: String,
         /// Distinct releases that meet a level and are better, collected so far.
         releases: usize,
@@ -720,11 +726,17 @@ pub enum StepDetail {
         by: Option<String>,
     },
     /// On a `placer` or `processor` step the disk failed: the system's own words, behind the reason.
-    NotPlaced { error: String },
+    NotPlaced {
+        #[schemars(with = "bowerbird_core::FreeText")]
+        error: String,
+    },
     /// On a [`JobStep::CrossSeed`]: the other tracker.
     CrossSeeded { tracker_id: TrackerId },
     /// On a [`JobStep::RateLimit`]: when the first of its trackers takes a search again, RFC 3339, UTC.
-    RateLimited { until: String },
+    RateLimited {
+        #[schemars(with = "bowerbird_core::Timestamp")]
+        until: String,
+    },
 }
 
 impl StepDetail {

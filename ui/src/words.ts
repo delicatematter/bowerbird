@@ -1,4 +1,5 @@
 // What a person reads: film, show, season, episode, never Title or Part.
+import { type AnyText, capitalText, type FreeText, freeText, isText, joinedText, readToday, runError } from "./free-text.ts";
 import type {
   CleanupReason,
   CleanupState,
@@ -199,11 +200,11 @@ export const listFolder = (path: string) => `Folder ${path} not imported`;
 
 /** Why one of Radarr's or Sonarr's lists is not brought in. */
 export const listLeftOut = ({ left_out, their_kind }: Pick<SourceList, "left_out" | "their_kind">): string =>
-  left_out === "address" ? "Not imported: no address a list can read" : `Not imported: ${their_kind}`;
+  left_out === "address" ? "Not imported: no address a list can read" : `Not imported: ${readToday(their_kind)}`;
 
 /** What to do about a list left out; undefined where there is nothing. */
 export const listAdvice = ({ left_out, their_kind }: Pick<SourceList, "left_out" | "their_kind">): string | undefined =>
-  left_out === "kind" && /imdb/i.test(their_kind) ? "Add it on mdblist.com, then as a Custom address" : undefined;
+  left_out === "kind" && /imdb/i.test(readToday(their_kind)) ? "Add it on mdblist.com, then as a Custom address" : undefined;
 
 /** Why one of Radarr's or Sonarr's indexers is not brought in. */
 export const INDEXER_LEFT_OUT: Record<IndexerLeftOut, string> = {
@@ -309,10 +310,10 @@ export const CERTIFICATE_FAILED = "Files refused";
 
 /** A run's outcome as Last run reads it: one that waited says until when, in local time. */
 export const runWords = (run: Pick<ScheduleRun, "outcome" | "waits_until">, now: number): string =>
-  run.waits_until ? waitingUntilLabel(run.waits_until, now) : capitalized(run.outcome ?? "");
+  run.waits_until ? waitingUntilLabel(run.waits_until, now) : capitalized(readToday(run.outcome) ?? "");
 
 /** A Feed's error under its Tracker's name, which the server's lead would say twice. */
-export const feedError = (error: string | null) => shownError(error?.replace("The site: ", "") ?? null);
+export const feedError = (error: FreeText | null) => shownLine(readToday(error)?.replace("The site: ", "") ?? null);
 
 /** A Feed no poll has read. */
 export const NOT_YET = "Not yet";
@@ -513,8 +514,8 @@ type Running = Pick<TitleReadOutput, "media_files"> & { downloads: DownloadProgr
 const fetched = (downloads: DownloadProgress[]): Set<string> => new Set(downloads.flatMap((download) => download.part_ids));
 
 /** Why a running Job does not start its download yet: its Media path has no room. */
-export const noRoom = (job: { state: JobState; no_room?: string | null }): string | undefined =>
-  job.state === "running" && job.no_room ? capitalized(shownError(job.no_room)) : undefined;
+export const noRoom = (job: { state: JobState; no_room?: FreeText | null }): string | undefined =>
+  job.state === "running" && job.no_room ? capitalized(shownLine(readToday(job.no_room))) : undefined;
 
 /** What stands under a Title page's state: how far its Download is, what it waits for, or when a film comes out. */
 export function stateNote(got: Running & Pick<TitleReadOutput, "title" | "jobs">, parts: DatedPart[], now: number): string | undefined {
@@ -888,9 +889,9 @@ export function reasonWords(line: string): string {
 }
 
 /** Why Choose recommends nothing: the Release held against the file as every page says it, then the score one needs. No episodes: the dialog names what it is for. */
-export function noneRecommendedWords(why: Comparison | string | null): string {
+export function noneRecommendedWords(why: Comparison | FreeText | null): AnyText {
   if (why === null) return NONE_RECOMMENDED;
-  if (typeof why === "string") return `${NONE_RECOMMENDED}: ${why}`;
+  if (isText(why)) return joinedText([NONE_RECOMMENDED, why], ": ");
   const { reason, held, min_increase: min } = why;
   const needed = reason === "score_short" && held.score && min != null && `${held.score.total + min} needed`;
   return `${NONE_RECOMMENDED}: ${[comparisonWords({ ...why, parts: null }), needed].filter(Boolean).join(", ")}`;
@@ -1590,18 +1591,18 @@ const CLEANUP_REASONS: Record<CleanupReason, string> = {
 };
 
 /** Why Cleanup ran, and why some files stayed. */
-export const cleanedUpWhy = (event: { reason: CleanupReason; files: string[]; kept: string[] }): string => dotJoined([CLEANUP_REASONS[event.reason], cleanupLeft(event)]);
+export const cleanedUpWhy = (event: { reason: CleanupReason; files: string[]; kept: FreeText[] }): string => dotJoined([CLEANUP_REASONS[event.reason], cleanupLeft(event)]);
 
 /** [`filesNotDeleted`] of a cleanup: its mark and its approval are gone. */
-export const cleanupLeft = (event: { files: string[]; kept: string[] }): string => {
+export const cleanupLeft = (event: { files: string[]; kept: FreeText[] }): string => {
   const left = filesNotDeleted(event);
   return left && `${left}; no longer marked for cleanup`;
 };
 
 /** That a delete failed, for all of its files or for some, and why; empty when none failed. */
-export const filesNotDeleted = ({ files, kept }: { files: string[]; kept: string[] }): string => {
+export const filesNotDeleted = ({ files, kept }: { files: string[]; kept: FreeText[] }): string => {
   // The first clause is the cause; the rest says what becomes of the file.
-  const causes = new Set(kept.map((reason) => keptFile(reason).why.split("; ")[0]));
+  const causes = new Set(kept.map((reason) => keptFile(readToday(reason)).why.split("; ")[0]));
   return causes.size > 0 ? `${files.length > 0 ? "some " : ""}files not deleted: ${[...causes].join("; ")}` : "";
 };
 
@@ -2030,7 +2031,7 @@ export function findingWords(finding: Finding): string {
   if (finding.kind === "duplicate") return DUPLICATE_FILE;
   if (finding.found_minutes != null && finding.listed_minutes != null)
     return dotJoined([FINDING_WORDS[finding.kind], minutesFound(finding.found_minutes, finding.listed_minutes)]);
-  const reason = finding.other ?? finding.reason ?? "";
+  const reason = readToday(finding.other ?? finding.reason) ?? "";
   const word = finding.cause ? WARNING_CAUSE_WORDS[finding.cause] : FINDING_WORDS[finding.kind];
   return dotJoined([word, ...(reason && reason !== word.toLowerCase() ? [sizesFound(reason)] : [])]);
 }
@@ -2092,7 +2093,7 @@ const NEEDED_WORDS: Record<string, string> = {
   "compare.radarr.api_key": "Radarr API key",
 };
 
-export const neededWords = (warning: Pick<Warning, "reason">) => NEEDED_WORDS[warning.reason ?? ""] ?? warning.reason ?? "";
+export const neededWords = (warning: Pick<Warning, "reason">) => NEEDED_WORDS[readToday(warning.reason) ?? ""] ?? readToday(warning.reason) ?? "";
 
 /** What follows a closed Warning's subject: " matched", or ": No Media path closed" where its word alone would not say which Warning it was. */
 export function warningClosedWords(warning: Pick<Warning, "kind" | "client" | "cause">, saved?: WebhookSave | null): string {
@@ -2115,22 +2116,21 @@ const WEBHOOK_SAVE_WORDS: Record<WebhookSave["change"], string> = { saved: "save
 export const isAutomations = (kind: WarningKind) => kind === "automation_failed" || kind === "webhook_failed";
 
 /** The Automation a Warning is about, by its name. */
-export const automationOf = (warning: Pick<Warning, "item" | "reason">) => warning.item?.name ?? warning.reason ?? "";
-
-/** An Automation's error, its place as its page writes it: "4:67 no field nme". */
-export const runError = (error: string) => shownError(error.replace(/^line (\d+)(?:, column (\d+))?: /, (_, line, column) => (column ? `${line}:${column} ` : `${line} `)));
+export const automationOf = (warning: Pick<Warning, "item" | "reason">) => warning.item?.name ?? readToday(warning.reason) ?? "";
 
 /** Why its last run failed, and its last webhook. */
-export const runErrors = (run: LastRun | null | undefined): string[] => [run?.error, run?.webhook_error].flatMap((error) => (error ? [runError(error)] : []));
+export const runErrors = (run: LastRun | null | undefined): FreeText[] => [run?.error, run?.webhook_error].flatMap((error) => (error ? [runError(error)] : []));
 
 const withoutLead = (text: string, lead: string) => (text.startsWith(lead) ? text.slice(lead.length) : text);
 
 /** A Warning's reason, without the "webhook" its pill says; a failing Tracker's goes on with the Adapter's own words, such as how to sign in again. */
 export function warningReason(warning: Pick<Warning, "kind" | "tracker_id" | "item" | "reason" | "message">): string {
   const lead = `${warning.tracker_id}: `;
-  const whole = warning.kind === "tracker_failing" && warning.message.startsWith(`${lead}${warning.reason}: `);
-  if (isAutomations(warning.kind)) return runError(withoutLead(warning.message, `${automationOf(warning)}: `)).replace(/^webhook: /i, "");
-  return shownError(whole ? warning.message.slice(lead.length) : (warning.reason ?? ""));
+  const message = readToday(warning.message);
+  const reason = readToday(warning.reason);
+  const whole = warning.kind === "tracker_failing" && message.startsWith(`${lead}${reason}: `);
+  if (isAutomations(warning.kind)) return readToday(runError(freeText(withoutLead(message, `${automationOf(warning)}: `)))).replace(/^webhook: /i, "");
+  return shownLine(whole ? message.slice(lead.length) : (reason ?? ""));
 }
 
 /** Who an Event Bowerbird caused itself is by (vocabulary.md, Caller). */
@@ -2328,9 +2328,9 @@ const FILE_CODED = new RegExp(`(^|: )(?:${FILE_FAULTS.join("|")}) · `, "g");
  * A stored error as a person reads it, its code left to the API and MCP: "connection dropped by tracker.example",
  * "no room for 3 GB".
  */
-export function shownError(text: string): string;
-export function shownError(text: string | null | undefined): string | undefined;
-export function shownError(text: string | null | undefined): string | undefined {
+export function shownLine(text: string): string;
+export function shownLine(text: string | null | undefined): string | undefined;
+export function shownLine(text: string | null | undefined): string | undefined {
   if (text == null) return undefined;
   if (text === "no download client configured") return NO_CLIENT;
   // A refused key or password. What is not one says it whole, without the state before it.
@@ -2346,21 +2346,21 @@ export function shownError(text: string | null | undefined): string | undefined 
 /** One file not deleted, and why. A refusal that names no path first is all why. */
 const keptFile = (reason: string): { file?: string; why: string } => {
   const [, file, rest] = /^(.+?): ([a-z_]+ · .+)$/s.exec(reason) ?? [];
-  return { file, why: shownError(rest ?? reason) };
+  return { file, why: shownLine(rest ?? reason) };
 };
 
 /** The files a removal or a save did not delete, those with one reason together. A refusal that names no path first stands alone. */
-export function filesLeft(kept: string[]): { why: string; files: string[] }[] {
+export function filesLeft(kept: FreeText[]): { why: string; files: string[] }[] {
   const byWhy = new Map<string, string[]>();
   for (const reason of kept) {
-    const { file, why } = keptFile(reason);
+    const { file, why } = keptFile(readToday(reason));
     byWhy.set(capitalized(why), [...(byWhy.get(capitalized(why)) ?? []), ...(file ? [file] : [])]);
   }
   return [...byWhy].map(([why, files]) => ({ why, files }));
 }
 
 /** "Not deleted: a.mkv, b.mkv. Why": one line for each reason, with the files' names alone, as a page says their folder. */
-export const filesLeftLines = (lead: string, kept: string[]): string[] =>
+export const filesLeftLines = (lead: string, kept: FreeText[]): string[] =>
   filesLeft(kept).map(({ why, files }) => {
     const names = files.map((path) => path.slice(path.lastIndexOf("/") + 1)).join(", ");
     return `${lead}${names && `: ${names}`}. ${why}`;
@@ -2370,7 +2370,7 @@ const HELD = "Refused";
 
 /** What the site did to a sign-in it refused: the message's last part. A refused password says it whole. */
 export function holdWords(hold: Pick<SignInHold, "message">): string {
-  const said = shownError(hold.message).split(": ").at(-1)?.trim();
+  const said = shownLine(readToday(hold.message)).split(": ").at(-1)?.trim();
   if (said === UNAUTHORIZED) return said;
   return said ? `${HELD}: ${said}` : HELD;
 }
@@ -2507,13 +2507,14 @@ export const MOVE_REFUSED_LABEL: Record<MoveRefused, string> = {
 const MOVE_REFUSED_WHY: Partial<Record<MoveRefused, string>> = { shadow: SHADOW_FILES };
 
 /** Why a save or a move is refused: its constant's word, then the values behind it, or what the constant means where there are none. */
-export function saveRefusalWords({ cause, reason }: { cause: string; reason: string }): { word?: string; says?: string } {
+export function saveRefusalWords({ cause, reason: said }: { cause: string; reason: FreeText }): { word?: string; says?: string } {
   const known = cause as MoveRefused;
-  return { word: MOVE_REFUSED_LABEL[known], says: reason && reason !== cause ? shownError(reason) : MOVE_REFUSED_WHY[known] };
+  const reason = readToday(said);
+  return { word: MOVE_REFUSED_LABEL[known], says: reason && reason !== cause ? shownLine(reason) : MOVE_REFUSED_WHY[known] };
 }
 
 /** The same on one line; a reason that names the word already is not led by it. */
-export function saveRefusalLine(one: { cause: string; reason: string }): string {
+export function saveRefusalLine(one: { cause: string; reason: FreeText }): string {
   const { word, says } = saveRefusalWords(one);
   return word && says?.includes(word) ? says : [word, says].filter(Boolean).join(": ");
 }
@@ -2522,10 +2523,10 @@ export function saveRefusalLine(one: { cause: string; reason: string }): string 
 export function taskRefusalWords(refused: string): string {
   const words = refused.split("; ").map((part) => {
     const [cause] = part.split(": ", 1);
-    return cause in MOVE_REFUSED_LABEL ? saveRefusalLine({ cause, reason: part.slice(cause.length + 2) }) : part;
+    return cause in MOVE_REFUSED_LABEL ? saveRefusalLine({ cause, reason: freeText(part.slice(cause.length + 2)) }) : part;
   });
   const said = words.join("; ");
-  return said === refused ? shownError(refused) : said;
+  return said === refused ? shownLine(refused) : said;
 }
 
 /** A Want's state as its Title reads it: a show with files that waits only for later episodes reads In Library (BEHAVIORS.md 1.6). */
@@ -2603,9 +2604,9 @@ export const downloadWord = (d: DownloadWordOf): string => STATES[downloadState(
 
 /** What the client says of a Download: a Stuck one's why, such as its Tracker's error, in
  * place of the client's bare word. `client` is its name. Null when it says nothing. */
-export function clientSays(d: DownloadWordOf & Pick<DownloadProgress, "message">, client: string): string | null {
+export function clientSays(d: DownloadWordOf & Pick<DownloadProgress, "message">, client: string): FreeText | null {
   const said = d.stuck?.reason ?? d.message;
-  return said ? `${client}: ${said}` : null;
+  return said ? joinedText([client, said], ": ") : null;
 }
 
 /** What leads to the client's settings while there is none: on Downloads, its Warning and the banner. */
@@ -2632,8 +2633,9 @@ const ERROR_KIND_LABEL: Partial<Record<ErrorKind, string>> = {
 };
 
 /** An operation's refusal as a page says it: its kind for an outage or a fault, else its message, capitalized. */
-export function errorWords(error: OperationError): string {
-  return ERROR_KIND_LABEL[error.kind] ?? capitalized(error.message);
+export function errorWords(error: OperationError): FreeText {
+  const kind = ERROR_KIND_LABEL[error.kind];
+  return kind ? freeText(kind) : capitalText(error.message);
 }
 
 export const percent = (fraction: number) => `${Math.floor(Math.min(1, Math.max(0, fraction)) * 100)}%`;
@@ -2720,7 +2722,7 @@ export function downloadsLabel(served: DownloadProgress[], withPercent = true): 
   return withPercent ? `${word} ${percent(downloadsFraction(downloads))}` : word;
 }
 
-export const isStep = (step: Pick<StepResult, "step">, name: JobStep) => step.step === name;
+export const isStep = (step: Pick<StepResult, "step">, name: JobStep) => readToday(step.step) === name;
 
 /** A Job's Step in words, never its name; one without words of its own reads as its Stage. */
 export function stepWords(step: string, stage: Stage): string {
@@ -2805,15 +2807,15 @@ function leadWords(quality: Quality): string | undefined {
 /** A miss's served `lead` (`Missed::write_words`), Trackers by name where none answered. */
 export function missedLead(missed: Missed, tracker: (id: string) => string): string {
   const noneAnswered = missed.releases === 0 && missed.asked === 0 && missed.unsearched.length > 0;
-  return noneAnswered ? `Not searched: ${missed.unsearched.map(tracker).join(", ")}` : missed.lead;
+  return noneAnswered ? `Not searched: ${missed.unsearched.map(tracker).join(", ")}` : readToday(missed.lead);
 }
 
 /** "closest: WEB-DL 2160p, no Level for 2160p": the Release a miss came nearest to taking. */
-export const closestWords = (best: BestMissed) => `closest: ${[qualityLead(best.quality), best.lacked].filter(Boolean).join(", ")}`;
+export const closestWords = (best: BestMissed) => `closest: ${[qualityLead(best.quality), readToday(best.lacked)].filter(Boolean).join(", ")}`;
 
 /** Why a failed Job ended: a miss's lead, else its last step's reason. Its Steps show the rest of a miss. */
 export function endedReason(step: StepResult, tracker: (id: string) => string): string {
-  if (step.detail?.name !== "missed") return shownError(step.reason);
+  if (step.detail?.name !== "missed") return shownLine(readToday(step.reason));
   // Nothing found is the Job's own word: the lead would say it twice.
   return step.detail.missed.outcome === "nothing_found" ? "" : missedLead(step.detail.missed, tracker);
 }

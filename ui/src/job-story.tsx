@@ -5,6 +5,7 @@ import { Empty, ReleaseName, sameRelease, Waiting, When, Why } from "./common";
 import { ChoosingTable } from "./choosing";
 import { foundCount } from "./found-count";
 import { Comparisons, FileCompared } from "./comparison";
+import { readToday, shownError } from "./free-text";
 import { MissedWords } from "./missed-words";
 import { ReleaseTable } from "./release-table";
 import { TableRow } from "./table-row";
@@ -26,7 +27,6 @@ import {
   spacedSizes,
   isStep,
   stepWords,
-  shownError,
 } from "./words";
 
 type Judged = Extract<StepDetail, { name: "judged" }>;
@@ -185,7 +185,7 @@ const sizeWords = (judged: Judged) =>
 
 /** Marked when the metadata gave no running time and one was assumed. */
 const perHourWords = (judged: Judged) =>
-  judged.per_hour == null ? "–" : `${spacedSizes(judged.per_hour)}${judged.running_assumed ? " (assumed)" : ""}`;
+  judged.per_hour == null ? "–" : `${spacedSizes(readToday(judged.per_hour))}${judged.running_assumed ? " (assumed)" : ""}`;
 
 function Seen(props: { steps: StepResult[]; offered: Offered[]; picked?: Offered; held: string[]; counted?: number }) {
   const { steps, offered, picked, held, counted } = props;
@@ -247,7 +247,7 @@ function Steps({ steps }: { steps: StepResult[] }) {
         <table className="story-steps stack">
           <tbody>
             {steps.map((step, index) => {
-              const words = stepWords(step.step, step.stage);
+              const words = stepWords(readToday(step.step), step.stage);
               if (saidAgain(step, steps.slice(index + 1))) return null;
               return (
                 <TableRow rowStyle="plain" key={index}>
@@ -284,7 +284,7 @@ function Outcome({ step }: { step: StepResult }) {
       </>
     );
   }
-  if (isStep(step, "media path choice")) return <>{mediaPathWords(step.reason)}</>;
+  if (isStep(step, "media path choice")) return <>{mediaPathWords(readToday(step.reason))}</>;
   if (isStep(step, "refuse")) {
     const compared = step.detail?.name === "file_compared" ? step.detail.compared : undefined;
     return (

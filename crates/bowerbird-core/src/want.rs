@@ -27,6 +27,7 @@ pub struct Want {
     /// One word for where it stands, the same in every answer and on every page.
     pub state: WantState,
     /// RFC 3339, UTC.
+    #[schemars(with = "crate::Timestamp")]
     pub added_at: String,
 }
 
@@ -38,6 +39,7 @@ pub struct WantDetail {
     pub want: Want,
     /// When a job last searched for any of its parts; RFC 3339, UTC.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<crate::Timestamp>")]
     pub searched_at: Option<String>,
     /// For its missing parts whose last search took nothing, what that search saw, newest
     /// first.
@@ -61,12 +63,14 @@ pub struct WantDetail {
     /// RFC 3339, UTC: when the worker's match of a pending want is due. Absent once matched
     /// and while it needs a match.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<crate::Timestamp>")]
     pub match_at: Option<String>,
     /// Its last search, or while it is not matched its last match try.
     pub last_attempt: Option<Attempt>,
     /// RFC 3339, UTC: when the worker's next search for one of its parts starts, as the
     /// pacing stands now. Absent while one runs and when nothing would search it.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<crate::Timestamp>")]
     pub search_at: Option<String>,
     /// `YYYY-MM-DD`, UTC: the day its first part in scope is out, or was. Absent when none
     /// is dated.
@@ -85,6 +89,7 @@ pub struct WantDetail {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Attempt {
     /// RFC 3339, UTC.
+    #[schemars(with = "crate::Timestamp")]
     pub at: String,
     pub outcome: AttemptOutcome,
 }
@@ -239,6 +244,7 @@ pub struct SearchWait {
 pub struct Choosing {
     pub job_id: JobId,
     /// RFC 3339, UTC.
+    #[schemars(with = "crate::Timestamp")]
     pub choose_at: String,
     /// Releases kept so far, each better than what is held; one name offered by several
     /// trackers counts once.
@@ -259,6 +265,7 @@ pub struct CollectedRelease {
     /// Every tracker that offered it.
     pub trackers: Vec<TrackerId>,
     /// RFC 3339, UTC: its publish time, else when it was first seen.
+    #[schemars(with = "crate::Timestamp")]
     pub published_at: String,
     /// The level it meets, 1 best.
     pub level: u32,

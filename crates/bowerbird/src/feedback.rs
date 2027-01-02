@@ -345,6 +345,7 @@ pub struct FeedbackListInput {
 pub struct FeedbackSent {
     pub id: FeedbackId,
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub sent_at: String,
     /// No answer said whether the relay stored it. The same report sent again settles it.
     pub unconfirmed: bool,

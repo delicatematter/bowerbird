@@ -18,6 +18,7 @@ use crate::by_ids::ByIds;
 pub struct WatchData {
     /// RFC 3339, UTC: the latest play by any user; null when it was marked played with no
     /// play.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub at: Option<String>,
     /// Its held parts played: 1 for a watched film; for a show, of its `parts_available`.
     pub parts: u32,

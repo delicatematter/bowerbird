@@ -1,5 +1,6 @@
 // The server's sign-in routes, outside the operations: they work before anyone signs in.
 import { ApiError, ask, authorization, forgetSession, keepSession, refused, sessionEnded, sessionValue, signedInBy } from "./api";
+import { type FreeText, freeText } from "./free-text.ts";
 import { oidcReturn } from "./oidc-return";
 import { redirect } from "./router";
 import type { Agent, Consented, OidcStarted, SessionState, SignedIn, SignedOut, TokenScope } from "./types";
@@ -14,12 +15,12 @@ const OIDC_STATE = "bowerbird.oidc.state";
 const OIDC_RETURN = "bowerbird.oidc.return";
 
 /** `oidcFailed`: why the OIDC sign-in this tab just came back from failed. The next check no longer has it. */
-export type Checked = SessionState & { oidcFailed?: string };
+export type Checked = SessionState & { oidcFailed?: FreeText };
 
 export async function session(): Promise<Checked> {
-  let oidcFailed: string | undefined;
+  let oidcFailed: FreeText | undefined;
   await finishOidc().catch((e: unknown) => {
-    oidcFailed = e instanceof ApiError ? e.error.message : String(e);
+    oidcFailed = e instanceof ApiError ? e.error.message : freeText(String(e));
   });
   const sent = sessionValue();
   const response = await ask("/auth/session", { headers: authorization() });
@@ -72,7 +73,7 @@ export async function signOut(): Promise<void> {
 /** Off to the provider, which sends the browser back to the sign-in page with `code` and `state`. */
 export async function startOidc(): Promise<void> {
   const started = await ask(OIDC);
-  if (!started.ok) throw new ApiError({ kind: "unavailable", message: started.statusText });
+  if (!started.ok) throw new ApiError({ kind: "unavailable", message: freeText(started.statusText) });
   const { url, pending } = (await started.json()) as OidcStarted;
   sessionStorage.setItem(OIDC_PENDING, pending);
   sessionStorage.setItem(OIDC_STATE, new URL(url).searchParams.get("state") ?? "");
@@ -92,7 +93,7 @@ async function finishOidc(): Promise<void> {
   // The code is single use: a reload must not send it again.
   const local = back.startsWith("/") && !back.startsWith("//") && !back.startsWith("/sign-in");
   redirect(local ? back : "/");
-  if ("refused" in sentBack) throw new ApiError({ kind: "unauthenticated", message: sentBack.refused });
+  if ("refused" in sentBack) throw new ApiError({ kind: "unauthenticated", message: freeText(sentBack.refused) });
   await signedIn(OIDC_CALLBACK, { ...sentBack, pending });
 }
 

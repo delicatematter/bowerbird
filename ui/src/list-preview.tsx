@@ -4,6 +4,7 @@ import { ActionList } from "./action-list";
 import { call, type OperationError } from "./api";
 import { ButtonPrimary } from "./button";
 import { ErrorBox, toOperationError } from "./common";
+import { joinedText } from "./free-text";
 import { leastWait } from "./least-wait";
 import { countRows } from "./lists";
 import { Modal } from "./modal";
@@ -29,7 +30,7 @@ export function useListPreview() {
       const show = (known: Pick<Asked, "counts" | "error">) => !answered && setAsked({ ...known, name: input.list_id, submit, answer });
       show({});
       leastWait(call<ListPreviewOutput>("list_preview", input)).then(
-        ({ counts, errors }) => show(counts ? { counts } : { error: { kind: "invalid_input", message: (errors ?? []).map(({ message }) => message).join("; ") } }),
+        ({ counts, errors }) => show(counts ? { counts } : { error: { kind: "invalid_input", message: joinedText((errors ?? []).map(({ message }) => message), "; ") } }),
         (thrown: unknown) => show({ error: toOperationError(thrown) }),
       );
     });

@@ -116,18 +116,23 @@ pub struct Feed {
     /// tracker.
     pub has_feed: bool,
     /// RFC 3339, UTC.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub polled_at: Option<String>,
     /// Why the last poll failed; null once a later call worked.
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub error: Option<String>,
     /// RFC 3339, UTC: when the pause or pace that held back the last poll ends; null when none
     /// did. The feed waits for it, which is no failure.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub waits_until: Option<String>,
     /// Why the tracker is failing, for any cause.
     pub failing: Option<String>,
     /// RFC 3339, UTC: since when its feed polls and searches have gone unanswered; null
     /// once one answers.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub unanswered_since: Option<String>,
     /// RFC 3339, UTC: when a feed poll, search or link last worked; null while none has.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub worked_at: Option<String>,
     /// New releases the last poll read, and how many of those started a job; null when it
     /// read nothing: it failed or waits.
@@ -140,6 +145,7 @@ pub struct Feed {
     /// to the newest one of the poll before, and moved on.
     pub gap_open: bool,
     /// RFC 3339, UTC.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub gap_opened_at: Option<String>,
 }
 

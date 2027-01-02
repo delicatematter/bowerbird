@@ -1,5 +1,6 @@
 // Generated from the operations' JSON Schemas by `cargo test -p bowerbird ui_types`.
 // Do not edit: change the Rust type and rerun the test.
+import type { FreeText } from "./free-text.ts";
 
 /** What a script answered that Bowerbird does, and what it leaves out. */
 export type Action = {
@@ -303,23 +304,23 @@ export type AdapterProblem = {
    * `source:41:17`, `source`, `header.hosts.0`, `fixture feed`, `request 0` or
    * `response 0`.
    */
-  at: string;
+  at: FreeText;
   /** Its listings the contract check dropped, by reason. */
   dropped?: Record<string, number>;
   /** What a fixture or response should yield. */
-  expected?: string | null;
+  expected?: FreeText | null;
   /** The first of them: its field, and why. */
   first_dropped?: ListingDrop | null;
   /** The fixture whose run found it. */
   fixture?: FixtureName | null;
   /** What it yielded. */
-  got?: string | null;
+  got?: FreeText | null;
   /** The likely fix. */
-  hint?: string | null;
+  hint?: FreeText | null;
   kind: AdapterProblemKind;
   /** The source line `at` names, as written. */
   line?: string | null;
-  message: string;
+  message: FreeText;
 };
 
 /**
@@ -537,11 +538,11 @@ export type BestMissed = {
    * When it met no level, why, read after its quality, with the numbers for the title in
    * hand: `32.9GB/h, max 28GB/h`.
    */
-  lacked: string | null;
+  lacked: FreeText | null;
   /** Size per part. */
   quality: Quality;
   /** In words, as its `rule chain` step says it. */
-  reason: string;
+  reason: FreeText;
   release_name: string;
   /** The rule, when `ruled_out` is `rules`. */
   rule: string | null;
@@ -557,11 +558,11 @@ export type BestSeen = {
    * When it met no level, why, read after its quality, with the numbers for the title in
    * hand: `32.9GB/h, max 28GB/h`.
    */
-  lacked: string | null;
+  lacked: FreeText | null;
   /** Size per part. */
   quality: Quality;
   /** In words, as its `rule chain` step says it. */
-  reason: string;
+  reason: FreeText;
   release_name: string;
   /** The rule, when `ruled_out` is `rules`. */
   rule: string | null;
@@ -571,7 +572,7 @@ export type BestSeen = {
   /** The trackers that offered it. Empty once retention pruned its job's judgments. */
   trackers: TrackerId[];
   /** Why it was not taken, in a word or two. */
-  why: string;
+  why: FreeText;
 };
 
 export type BowerbirdCell = {
@@ -580,7 +581,7 @@ export type BowerbirdCell = {
   /** Its shadow choices, oldest first. */
   lines: BowerbirdLine[];
   /** Why that choice has no score, as for theirs. One kept by its name alone has no size. */
-  not_scored: string | null;
+  not_scored: FreeText | null;
   /**
    * Why it did not choose their latest release; absent when it did, when they grabbed
    * nothing, and when it judged theirs beside its choice and ranked it lower.
@@ -614,9 +615,9 @@ export type BowerbirdLine = {
    */
   kind: ChoiceKind | null;
   /** `Level 1, 2160p`; absent when no step of the job judged it. */
-  level: string | null;
+  level: FreeText | null;
   /** What its name reads to: `WEB-DL 2160p`. */
-  quality: string;
+  quality: FreeText;
   release: string;
   tracker_id: TrackerId | null;
   /**
@@ -655,7 +656,7 @@ export type BowerbirdNothing = {
    * Absent when a job accepted it, today's rules take it, or the title's profile is
    * gone.
    */
-  reason: string | null;
+  reason: FreeText | null;
 } | {
   cause: "choosing";
   /** Absent for Compare's own search. */
@@ -720,7 +721,7 @@ export type CallerName = {
 /** A download that stops and leaves the client with its data. */
 export type CanceledDownload = {
   /** To tell the person first: its tracker likely counts this a hit and run. */
-  hit_and_run?: string | null;
+  hit_and_run?: FreeText | null;
   job_id: JobId;
   release_name: string | null;
   seasons: number[];
@@ -729,13 +730,13 @@ export type CanceledDownload = {
 /** The state Settings > Advanced shows under the switch. */
 export type CertificateState = {
   /** What is served meanwhile; only while `failed`. */
-  effect?: string | null;
+  effect?: FreeText | null;
   /** The certificate in the files has ended, and `reason` says that. */
   ended: boolean;
   /** RFC 3339, UTC: when the certificate served now expires. */
   expires_at?: string | null;
   /** Why the files cannot be used; only while `failed`. */
-  reason?: string | null;
+  reason?: FreeText | null;
   state: CertificateWord;
 };
 
@@ -853,7 +854,7 @@ export type ClientState = "off" | "ready" | "down" | "refused" | "error";
 /** What the download client answered a save that only tests it. */
 export type ClientTest = {
   /** Why, when it is not `ready`. */
-  error: string | null;
+  error: FreeText | null;
   state: ClientState;
 };
 
@@ -923,7 +924,7 @@ export type CompareRow = {
   name: string | null;
   outcome: CompareOutcome;
   /** The episodes it covers, `S02E01–E03, S02E05`; absent for a film. */
-  parts: string | null;
+  parts: FreeText | null;
   /** What Sonarr or Radarr did and why. */
   theirs: TheirCell;
   /** Bowerbird's title; absent when it has none with these ids. */
@@ -944,21 +945,21 @@ export type CompareVerdict = {
   /** Against the file held at their grab; absent when none was held. */
   compared?: Comparison | null;
   /** `Level 1, 1080p, on target`. */
-  level: string;
+  level: FreeText;
   verdict: "takes";
 } | {
   by: TurnedDownBy;
   /** Against the file held at their grab; absent when none was held. */
   compared?: Comparison | null;
   /** The level it meets; absent when it meets none. */
-  level: string | null;
-  reason: string;
+  level: FreeText | null;
+  reason: FreeText;
   verdict: "turned_down";
 } | {
-  reason: string;
+  reason: FreeText;
   verdict: "other_title";
 } | {
-  named: string;
+  named: FreeText;
   verdict: "other_part";
 } | {
   verdict: "size_unknown";
@@ -987,7 +988,7 @@ export type Comparison = {
    */
   min_increase?: number | null;
   /** The parts with this verdict and these held facts, `S03E07–E09`; absent for a film. */
-  parts: string | null;
+  parts: FreeText | null;
   /** Set through `new` or `with_reason` only, which keep `better` and `decided` in step. */
   reason: ComparisonReason;
   release: Facts;
@@ -1057,7 +1058,7 @@ export type ConfigUpdate = {
   /** The fields it left as the person has them, each with its `update_conflict`. */
   held_back: HeldBack[];
   /** One line for each version in between. */
-  notes: string[];
+  notes: FreeText[];
   /** And after. */
   to: number;
 };
@@ -1208,7 +1209,7 @@ export type DownloadProgress = {
   client_download_id: ClientDownloadId;
   /** Connected peers that lack some piece. */
   leechers: number | null;
-  message: string | null;
+  message: FreeText | null;
   /** Every part the download is for. */
   part_ids: PartId[];
   /** 0.0 to 1.0. */
@@ -1221,7 +1222,7 @@ export type DownloadProgress = {
    */
   reported_at: string;
   /** The client's own word for the download's state, e.g. qBittorrent's `stalledDL`. */
-  reported_state: string | null;
+  reported_state: FreeText | null;
   /** `None` also when the client cannot tell, e.g. no peers. */
   seconds_left: number | null;
   /** Connected peers that have every piece. */
@@ -1267,7 +1268,7 @@ export type DownloadSummary = {
   /** Connected peers that lack some piece. */
   leechers: number | null;
   /** A short word where the client says more than `state`, e.g. `stalled`; pages show it as is. */
-  message: string | null;
+  message: FreeText | null;
   /** Complete, and its running job places it: nothing cancels it now. */
   moving: boolean;
   /** The client's name for it, mostly the release's. */
@@ -1287,7 +1288,7 @@ export type DownloadSummary = {
   /** While it seeds for its job: its tracker's rule, which removes it. */
   remove_seeded: SeedingRule | null;
   /** The client's own word for the download's state, e.g. qBittorrent's `stalledDL`. */
-  reported_state: string | null;
+  reported_state: FreeText | null;
   /** `None` also when the client cannot tell, e.g. no peers. */
   seconds_left: number | null;
   /** Connected peers that have every piece. */
@@ -1354,7 +1355,7 @@ export type ExplainedRelease = {
    * A rate, `17.5GB/h`, to the places its level's ends have; absent when the size is
    * unknown.
    */
-  per_hour: string | null;
+  per_hour: FreeText | null;
   /** Size per part included. */
   quality: Quality;
   /** 1-based. */
@@ -1378,7 +1379,7 @@ export type ExplainedRelease = {
    */
   verdict: Verdict;
   /** Why it won, or why it lost. */
-  why: string;
+  why: FreeText;
 };
 
 /** Trackers search by these. */
@@ -1456,9 +1457,9 @@ export type Feed = {
    */
   dropped: Record<string, number>;
   /** Why the last poll failed; null once a later call worked. */
-  error: string | null;
+  error: FreeText | null;
   /** Why the tracker is failing, for any cause. */
-  failing: string | null;
+  failing: FreeText | null;
   /**
    * Whether the last poll that read the feed may have missed releases: it could not page back
    * to the newest one of the poll before, and moved on.
@@ -1540,7 +1541,7 @@ export type Field = {
    */
   example: string | null;
   /** What it takes, in the words a refused value gets: "a whole number, at least 0". */
-  expects: string;
+  expects: FreeText;
   /** For `group`. */
   fields: Field[];
   /** For `list` and `map`. */
@@ -1561,7 +1562,7 @@ export type Field = {
   /** An item without it is refused. */
   required: boolean;
   /** Why a save that changes it restarts `serve`; absent when a save applies it at once. */
-  restarts: string | null;
+  restarts: FreeText | null;
   shape: Shape;
 };
 
@@ -1645,10 +1646,10 @@ export type Finding = {
   media_file_id: MediaFileId;
   media_path_id: MediaPathId;
   /** `duplicate`: the other title's name and year. */
-  other: string | null;
+  other: FreeText | null;
   path: LibraryPath;
   /** `unreadable` and `no_audio`: what was found, as `no audio track`. */
-  reason: string | null;
+  reason: FreeText | null;
 };
 
 /** What is wrong with a held file. */
@@ -1700,7 +1701,7 @@ export type FolderLooked = {
   files_found: number;
   path: string;
   /** Why it is not taken as the same folder; null when it can be. */
-  refused: string | null;
+  refused: FreeText | null;
 };
 
 /** A metadata source's title, and whether Bowerbird has or had it. */
@@ -1742,12 +1743,12 @@ export type FoundRelease = {
   /** Null for what is missing. */
   held: RankedRelease | null;
   /** `S03E07–E09`; null for a film. */
-  parts: string | null;
+  parts: FreeText | null;
   /** Why it betters the held file; null for what is missing. */
   reason: ComparisonReason | null;
   release: RankedRelease;
   /** With its year. */
-  title: string;
+  title: FreeText;
   title_id: TitleId;
 };
 
@@ -1926,7 +1927,7 @@ export type Job = {
   download: DownloadProgress | null;
   id: JobId;
   /** Why it waits at `fetch`: its media path has no room for the release. */
-  no_room?: string | null;
+  no_room?: FreeText | null;
   /** The parts it searches for until `decide`, then the parts its release holds. */
   part_ids: PartId[];
   /** A person picked its release (Choose): nothing replaces it, and a refusal ends the job. */
@@ -1974,7 +1975,7 @@ export type JobOutcome = "nothing_found" | "none_fit" | "canceled" | "failed";
 export type JobRefusal = {
   /** No refusal of this job names the release now, so `decide` may take it again. */
   forgotten: boolean;
-  reason: string;
+  reason: FreeText;
   release_name: string;
 };
 
@@ -1997,7 +1998,7 @@ export type JobSummary = {
   /** Its newest step result but those of cross-seeds: what an ended job ended on, and why. */
   last_step: StepResult | null;
   /** Why it waits at `fetch`: its media path has no room for the release. */
-  no_room?: string | null;
+  no_room?: FreeText | null;
   /** What a failed job came to; null for any other. */
   outcome: JobOutcome | null;
   /** The parts it searches for until `decide`, then the parts its release holds. */
@@ -2131,9 +2132,9 @@ export type LanguageName = {
 /** When an automation last ran, and what its open warnings say. */
 export type LastRun = {
   at: string;
-  error?: string | null;
+  error?: FreeText | null;
   /** Why its last webhook was not sent. It is tried again. */
-  webhook_error?: string | null;
+  webhook_error?: FreeText | null;
 };
 
 /** A media path's last scan, whether or not it changed anything. */
@@ -2211,7 +2212,7 @@ export type LevelCheck = {
   remux_only: boolean;
   resolution: LevelResolution;
   /** In words, with the numbers for the running time given. */
-  why: string;
+  why: FreeText;
 };
 
 /**
@@ -2279,12 +2280,12 @@ export type LibrarySearchState = "none" | "offered" | "searching" | "searched";
 export type LikelyReplacement = {
   held: ReplacementFile | null;
   /** `S03E07–E09`; null for a film. */
-  parts: string | null;
+  parts: FreeText | null;
   release: ReplacementFile;
   /** RFC 3339, UTC: the search the release is from. */
   searched_at: string;
   /** With its year. */
-  title: string;
+  title: FreeText;
   title_id: string;
 };
 
@@ -2336,7 +2337,7 @@ export type List = {
 
 export type ListAnswer = {
   /** Why it was not read. */
-  error: string | null;
+  error: FreeText | null;
   /** The films and shows on it, when it answered. */
   titles: number | null;
 };
@@ -2416,7 +2417,7 @@ export type ListedRelease = {
    * A rate, `17.5GB/h`: `size` over the running time of the parts it holds, as the profile
    * judges it. Null without a size or a known running time.
    */
-  per_hour: string | null;
+  per_hour: FreeText | null;
   /**
    * A pick may overrule the profile and the rules on seeders, dubs and subtitles, but not a
    * disc image not placed, other episodes, a release refused before for a fault or a shared
@@ -2428,7 +2429,7 @@ export type ListedRelease = {
    * `ruled_out` in full, as the search's judged step says it: `meets no level of hd: …`.
    * Null when `ruled_out` is null, and for Running and Not wanted.
    */
-  reason: string | null;
+  reason: FreeText | null;
   /** The rule that rules it out, like `min_seeders`; null when no rule does. */
   rule: string | null;
   /**
@@ -2436,7 +2437,7 @@ export type ListedRelease = {
    * `Blocked`: its download was canceled, or another picked over it, and a pick may still take it. `Unsure`: its
    * numbers read as several episodes, and a pick settles it for this one.
    */
-  ruled_out: string | null;
+  ruled_out: FreeText | null;
   /**
    * Its points, ruled out or not. Against a held file, those that count against it: the
    * score `compared` gives, which leaves out `full_season`, and the tracker's when the
@@ -2713,7 +2714,7 @@ export type LoggedEvent = {
   /** The caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   /** The profiles and what the change did, e.g. `profile hd → 4k · searching 1 for better`. */
-  change: string;
+  change: FreeText;
   name: "title.profile_updated";
   title: Title;
 } | {
@@ -2725,28 +2726,28 @@ export type LoggedEvent = {
    * `tagged <new> · untagged <gone> · not added <too long>: at most 40 characters`, each
    * only when some are.
    */
-  change: string;
+  change: FreeText;
   name: "title.tags_updated";
   title: Title;
 } | {
   /** The caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   /** `renamed from <old> · new poster`, only what changed. Tags have `title.tags_updated`. */
-  change: string;
+  change: FreeText;
   name: "title.metadata_refreshed";
   title: Title;
 } | {
   /** The caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   /** In words, e.g. `matched`, `needs a match`, `merged Dune (2021)`. */
-  change: string;
+  change: FreeText;
   name: "title.match_updated";
   title: Title;
 } | {
   /** The caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   /** `media path <old> → <new>`. */
-  change: string;
+  change: FreeText;
   name: "title.media_path_updated";
   title: Title;
 } | {
@@ -2758,14 +2759,14 @@ export type LoggedEvent = {
   /** The caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   /** What it did besides, e.g. `searching 4 for better`. */
-  change: string | null;
+  change: FreeText | null;
   name: "title.unlocked";
   title: Title;
 } | {
   /** The caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   /** Which: `asked again`, `back in the library` or `reopened`. */
-  change: string;
+  change: FreeText;
   name: "title.reopened";
   title: Title;
 } | {
@@ -2787,7 +2788,7 @@ export type LoggedEvent = {
   /** Its files were deleted from disk, as `storage.delete_files_of_removed_titles` permits. */
   files_deleted: boolean;
   /** Files the guard refused to delete, each with why; they stay on disk. */
-  kept: string[];
+  kept: FreeText[];
   name: "title.removed";
   title: Title;
 } | {
@@ -2811,7 +2812,7 @@ export type LoggedEvent = {
   /** The files deleted, absolute. */
   files: string[];
   /** Files the guard refused to delete, each with why; they stay on disk. */
-  kept: string[];
+  kept: FreeText[];
   name: "season.deleted";
   seasons: number[];
   title: Title;
@@ -2857,7 +2858,7 @@ export type LoggedEvent = {
   /** The files deleted, absolute. */
   files: string[];
   /** Files that stay on disk, each with why. */
-  kept: string[];
+  kept: FreeText[];
   name: "title.cleaned_up";
   reason: CleanupReason;
   title: Title;
@@ -2866,7 +2867,7 @@ export type LoggedEvent = {
   /** The files deleted, absolute. */
   files: string[];
   /** Files that stay on disk, each with why. */
-  kept: string[];
+  kept: FreeText[];
   name: "season.cleaned_up";
   reason: CleanupReason;
   season: number;
@@ -3020,7 +3021,7 @@ export type LoggedEvent = {
 } | {
   job_id: JobId;
   /** `Level 1, 2160p`, from `decide`'s step; none when no step of the job judged it. */
-  level_name: string | null;
+  level_name: FreeText | null;
   name: "title.shadow_matched";
   parts: Part[];
   /** Read from the name; `size` is bytes per part. */
@@ -3068,7 +3069,7 @@ export type LoggedEvent = {
   job_id: JobId;
   name: "title.refused";
   parts: Part[];
-  reason: string;
+  reason: FreeText;
   release_id: ReleaseId;
   release_name: string;
   title: Title;
@@ -3079,7 +3080,7 @@ export type LoggedEvent = {
   job_id: JobId;
   name: "title.download_replaced";
   parts: Part[];
-  reason: string;
+  reason: FreeText;
   release_id: ReleaseId;
   release_name: string;
   replacement: string;
@@ -3115,7 +3116,7 @@ export type LoggedEvent = {
   /** The caller, as `Caller` displays; none when Bowerbird did it. */
   by: string | null;
   /** What an import moved, e.g. `2 files moved here from Dune (1984)`. */
-  change: string | null;
+  change: FreeText | null;
   /** The one file a person matched; none for an import's. */
   file: MatchedFile | null;
   name: "title.file_matched";
@@ -3141,7 +3142,7 @@ export type LoggedEvent = {
   /** The sink's config kind, e.g. `jellyfin_sink`. */
   kind: string;
   name: "sink.failed";
-  reason: string;
+  reason: FreeText;
   /** Not `id`, which is the event's own beside it in a [`crate::LoggedEvent`]. */
   sink_id: ConfigItemId;
 } | {
@@ -3156,7 +3157,7 @@ export type LoggedEvent = {
   failed: boolean;
   name: "schedule.ran";
   /** What the run did, or why it failed, in a few words. */
-  outcome: string;
+  outcome: FreeText;
   run_id: ScheduleRunId;
   /** The schedule's name, e.g. `library_scan`. */
   schedule: ScheduleName;
@@ -3211,7 +3212,7 @@ export type MatchAttempt = {
    * call failed, and the worker tries again soon.
    */
   not_found: boolean;
-  reason: string;
+  reason: FreeText;
   title_id: TitleId;
   /** The pending want; absent for a title a scan adopted, which has none. */
   want_id: WantId | null;
@@ -3287,7 +3288,7 @@ export type MediaPathOffer = {
 /** A media path's last probe. */
 export type MediaPathProbe = {
   /** Why the probe could not write in the media path. */
-  error?: string | null;
+  error?: FreeText | null;
   found?: StorageProbe | null;
   /**
    * A person answered `keep` to its `read_only` warning; a probe that can write there
@@ -3343,7 +3344,7 @@ export type MediaPathStatus = {
    */
   refused?: ScanRefusal | null;
   /** What a save without it would refuse; empty when it can be removed. Not the scan's `refused`. */
-  remove_refused: string[];
+  remove_refused: FreeText[];
   /** A scan of it runs now; `last_scan` is the one before. */
   scanning: boolean;
   /** Whether new shows go here, as config gives it. */
@@ -3413,7 +3414,7 @@ export type Missed = {
   causes: MissCause[];
   job_id: JobId;
   /** Why none was taken, in a few words: `3 found, outside the profile, 1 with no seeders`. */
-  lead: string;
+  lead: FreeText;
   /** What the search came to: `failed` when no tracker answered. */
   outcome: JobOutcome | null;
   /** The parts the job looked for. */
@@ -3456,7 +3457,7 @@ export type MoveMethod = "rename" | "copy";
 export type MoveRefusal = {
   cause: MoveRefused;
   /** The values behind it, e.g. the files in the way; empty when the cause says all. */
-  reason: string;
+  reason: FreeText;
 };
 
 /** Why Move to refuses. */
@@ -3503,14 +3504,14 @@ export type OnboardingStep = "import" | "client" | "paths" | "scan" | "trackers"
 
 /** The one error every surface renders. `hint` is the suggested fix, for agents. */
 export type OperationError = {
-  hint?: string | null;
+  hint?: FreeText | null;
   kind: ErrorKind;
   /**
    * The scopes the caller's token lacks, when that refused the call. It tells the
    * refusal from a `forbidden` another service gave.
    */
   lacks?: TokenScope[];
-  message: string;
+  message: FreeText;
 };
 
 /** Where one episode sits in an episode order. */
@@ -3804,7 +3805,7 @@ export type RankedRelease = {
   /** The rule that rules it out, like `min_seeders`; null when no rule does. */
   rule: string | null;
   /** Why it is ruled out, in a word or two. */
-  ruled_out: string | null;
+  ruled_out: FreeText | null;
   /** Every row's, ruled out or not. One that meets no level has no `on_target` or HDR rows. */
   score: Score;
   /** Null when its tracker gave none. */
@@ -3911,7 +3912,7 @@ export type Refusal = {
    */
   link?: FailedLink | null;
   part_id: PartId;
-  reason: string;
+  reason: FreeText;
   /** RFC 3339, UTC. */
   refused_at: string;
   release_id: ReleaseId;
@@ -4074,7 +4075,7 @@ export type RootFolderFound = {
 
 /** One rule's verdict on one release, with a reason a person can read later. */
 export type RuleDecision = {
-  reason: string;
+  reason: FreeText;
   rule: string;
   verdict: Verdict;
 };
@@ -4125,7 +4126,7 @@ export type Running = {
 export type SampleOutcome = {
   /** Empty when it would change, send and leave out nothing. */
   actions: Action[];
-  detail: string;
+  detail: FreeText;
   error?: ScriptError | null;
   kind: Kind;
   name: string;
@@ -4145,7 +4146,7 @@ export type SaveFieldError = {
   id: ConfigItemId | null;
   /** Set for a config item. */
   kind: string | null;
-  message: string;
+  message: FreeText;
   /** An adapter refused for its check: `adapter_check`'s problems. */
   problems?: unknown[];
 };
@@ -4182,7 +4183,7 @@ export type SaveRefusal = {
   cause: SaveRefused;
   part: SavePart;
   /** The values behind it, or `cause` again when it says all. */
-  reason: string;
+  reason: FreeText;
 };
 
 /** Move to's constants where one fits, else the error's kind. */
@@ -4209,8 +4210,8 @@ export type ScanRefusal = {
   /** RFC 3339, UTC. */
   at: string;
   /** What to do about it. */
-  hint: string;
-  reason: string;
+  hint: FreeText;
+  reason: FreeText;
 } & ({
   cause: "none_found";
   /** Media files recorded there. */
@@ -4227,7 +4228,7 @@ export type ScanRefusal = {
 
 /** A schedule as the operations answer it. */
 export type Schedule = {
-  description: string;
+  description: FreeText;
   enabled: boolean;
   /** Always on at its own `when`: `schedule_set` cannot change it. */
   fixed: boolean;
@@ -4264,7 +4265,7 @@ export type ScheduleRun = {
   /** Why it had nothing to do; `outcome` holds its words. */
   idle?: Idle | null;
   /** What it did, or why it failed, in a few words; absent while it runs. */
-  outcome: string | null;
+  outcome: FreeText | null;
   schedule_id: ScheduleId;
   /** RFC 3339, UTC. */
   started_at: string;
@@ -4324,11 +4325,11 @@ export type ScriptError = {
   /** 1-based. */
   column?: number | null;
   /** The likely fix, for an agent. */
-  hint?: string | null;
+  hint?: FreeText | null;
   kind: ScriptErrorKind;
   /** 1-based. */
   line?: number | null;
-  message: string;
+  message: FreeText;
 };
 
 export type ScriptErrorKind = "syntax" | "runtime" | "limit" | "missing_function" | "input" | "output";
@@ -4538,7 +4539,7 @@ export type SignIn = "form";
  */
 export type SignInHold = {
   /** The error each feed poll and search fails with meanwhile. */
-  message: string;
+  message: FreeText;
   since: string;
 };
 
@@ -4551,7 +4552,7 @@ export type SinkStatus = {
   /** RFC 3339, UTC. */
   failed_at: string | null;
   /** Why it cannot send; none while it can. It tries again with growing waits. */
-  failing: string | null;
+  failing: FreeText | null;
   id: ConfigItemId;
   /** The sink's config kind, e.g. `jellyfin_sink`. */
   kind: string;
@@ -4712,7 +4713,7 @@ export type SourceList = {
   /** The root folder it adds titles to there. Not brought in. */
   root_folder: string | null;
   /** Its kind as the source names it. */
-  their_kind: string;
+  their_kind: FreeText;
 };
 
 /** One of a source's name settings, and what becomes of it here. */
@@ -4779,7 +4780,7 @@ export type StepDetail = {
   /** The level it meets, 1 being best; absent when it meets none. */
   level: number | null;
   /** `Level 1, 2160p`. */
-  level_name: string | null;
+  level_name: FreeText | null;
   name: "judged";
   on_target: boolean;
   /**
@@ -4791,7 +4792,7 @@ export type StepDetail = {
    * A rate, `17.5GB/h`, to the places its level's ends have; absent when the size is
    * unknown.
    */
-  per_hour: string | null;
+  per_hour: FreeText | null;
   /** 2 and up for a PROPER or REPACK. */
   revision: number;
   /** Absent when accepted. */
@@ -4800,7 +4801,7 @@ export type StepDetail = {
    * Why it was ruled out, in words: `with no seeders and in other languages`; absent when
    * accepted.
    */
-  ruled_out_words: string | null;
+  ruled_out_words: FreeText | null;
   /** The rules that ruled it out, each with why. */
   rules: RuleDecision[];
   /**
@@ -4817,7 +4818,7 @@ export type StepDetail = {
    * Why it meets no level, in the few words of the release list: `Too big for its
    * level`; absent when it meets one.
    */
-  unmet?: string | null;
+  unmet?: FreeText | null;
 } | {
   /** Distinct names among the accepted, the chosen included. */
   acceptable: number;
@@ -4830,7 +4831,7 @@ export type StepDetail = {
   largest: boolean;
   /** 1 is best. */
   level: number;
-  level_name: string;
+  level_name: FreeText;
   /** Levels in the profile. */
   levels: number;
   name: "chosen";
@@ -4843,7 +4844,7 @@ export type StepDetail = {
   best: string;
   /** RFC 3339, UTC. */
   choose_at: string;
-  level_name: string;
+  level_name: FreeText;
   name: "choosing";
   /** Distinct releases that meet a level and are better, collected so far. */
   releases: number;
@@ -4861,7 +4862,7 @@ export type StepDetail = {
   job_id: JobId;
   name: "taken_over";
 } | {
-  error: string;
+  error: FreeText;
   name: "not_placed";
 } | {
   name: "cross_seeded";
@@ -4882,12 +4883,12 @@ export type StepResult = {
   happened_at: string;
   outcome: StepOutcome;
   /** For a person: never prefixed with an error kind, which is `error_kind`. */
-  reason: string;
+  reason: FreeText;
   /** The release the step was about, when it was about one. */
   release_name?: string | null;
   stage: Stage;
   /** Which plugin ran, e.g. `tracker alpha`, `rule chain`, `placer`. */
-  step: string;
+  step: FreeText;
 };
 
 /** What a probe of a directory found. */
@@ -4896,7 +4897,7 @@ export type StorageProbe = {
    * Who owns it and whom Bowerbird runs as, when that is why it is `read_only`: not a
    * read-only mount.
    */
-  denied?: string | null;
+  denied?: FreeText | null;
   /** Mounted read-only, or not writable by this process: nothing can be placed here. */
   read_only: boolean;
 };
@@ -4909,7 +4910,7 @@ export type StorageProbe = {
 export type Stuck = {
   kind: StuckKind;
   /** Why, in the download client's words, such as its tracker's error. */
-  reason: string | null;
+  reason: FreeText | null;
   /** RFC 3339, UTC. */
   since: string;
 };
@@ -4968,7 +4969,7 @@ export type Task = {
   not_before: string | null;
   queued_at: string;
   /** Why it failed, or what a done one kept. */
-  reason: string | null;
+  reason: FreeText | null;
   /** `task_run` asked: it starts before the rest. */
   run_now: boolean;
   /** Running, and waiting until no search of its title runs. */
@@ -4983,9 +4984,9 @@ export type TaskAdded = {
   /** A removal's or a keep's: whether it deletes files. Queuing it takes this back. */
   deletes_files: boolean | null;
   /** To tell the person first: a tracker likely counts a download this stops a hit and run. */
-  hit_and_run?: string[];
+  hit_and_run?: FreeText[];
   /** Why it was refused, as its single-title operation says it. */
-  refused: string | null;
+  refused: FreeText | null;
   /** A profile change's searches, as its plan counts them now. */
   searches: number | null;
   /** A keep's: it stops a running download that would replace the kept file. */
@@ -5097,7 +5098,7 @@ export type TestedResponse = {
    */
   listings?: ListingReport[];
   /** What the adapter said as it threw the failure. */
-  message?: string | null;
+  message?: FreeText | null;
   yields: Yield;
 };
 
@@ -5107,7 +5108,7 @@ export type TheirCell = {
   /** Their records, oldest first. */
   lines: TheirLine[];
   /** Why that grab has no score, as `ruled_out` says it; absent with one, and with no profile. */
-  not_scored: string | null;
+  not_scored: FreeText | null;
   /** Why they chose nothing; only when Bowerbird chose and they grabbed nothing. */
   nothing: TheirNothing | null;
 };
@@ -5129,11 +5130,11 @@ export type TheirLine = {
    * What its name numbers, `S03E01`, a pack `S03`, `episode 149` or an air date; absent
    * for a film and a name that numbers nothing.
    */
-  named: string | null;
+  named: FreeText | null;
   /** Its name's season and episode cover none of the row's episodes. */
   named_differs: boolean;
   /** Their quality's name, e.g. `WEBDL-1080p`. */
-  quality: string | null;
+  quality: FreeText | null;
   release: string;
   /** The custom format score their history gives a grab or an import. */
   score: number | null;
@@ -5311,7 +5312,7 @@ export type TitleFile = {
    */
   unchecked: Unchecked | null;
   /** Why it is below every level of the profile, when it is. */
-  unmet: string | null;
+  unmet: FreeText | null;
   /**
    * Its want's profile still looks for better than it: an open want's for any upgrade,
    * a done one's only for a higher level, from a feed.
@@ -5353,10 +5354,10 @@ export type TitleMetadata = {
 };
 
 export type TitleNotSearched = {
-  reason: string;
+  reason: FreeText;
   /** When trackers did not answer: what each was asked, and why it failed. */
   terms: SearchTerms[];
-  title: string;
+  title: FreeText;
   title_id: TitleId;
 };
 
@@ -5486,7 +5487,7 @@ export type TitleTasks = {
    */
   next: TaskChange | null;
   /** The last failed one's reason. */
-  reason: string | null;
+  reason: FreeText | null;
   tasks: number;
   title_id: TitleId;
 };
@@ -5799,7 +5800,7 @@ export type ValidationError = {
    * /media/films", "at least one media path". Never "must": a page shows it beside the
    * form's own refusals.
    */
-  message: string;
+  message: FreeText;
 };
 
 /** A value each tracker using the adapter fills in. */
@@ -6033,7 +6034,7 @@ export type Warning = {
    * The whole warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
    */
-  message: string;
+  message: FreeText;
   /** The metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
   /** The parts it is about; empty for the whole title. */
@@ -6052,7 +6053,7 @@ export type Warning = {
    * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file;
    * an `update_conflict`'s release and its note; what an `item_off` fails.
    */
-  reason: string | null;
+  reason: FreeText | null;
   /** The release a `file_incomplete` refused; absent for a file a scan found. */
   release_id?: ReleaseId | null;
   release_name?: string | null;
@@ -6104,7 +6105,7 @@ export type WarningDetail = {
    * The whole warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
    */
-  message: string;
+  message: FreeText;
   /** The metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
   /** And as this Bowerbird ships it. */
@@ -6125,7 +6126,7 @@ export type WarningDetail = {
    * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file;
    * an `update_conflict`'s release and its note; what an `item_off` fails.
    */
-  reason: string | null;
+  reason: FreeText | null;
   /** The release a `file_incomplete` refused; absent for a file a scan found. */
   release_id?: ReleaseId | null;
   release_name?: string | null;
@@ -6343,7 +6344,7 @@ export type AdapterFixtureKeepOutput = {
    * `kept` or `replaced`; null when that name already held the same fixture, which then
    * keeps its `kept_at`.
    */
-  change: string | null;
+  change: FreeText | null;
   expect?: FixtureExpect | null;
   function: RequestFunction;
   /** RFC 3339, UTC. Absent for one that came with the adapter. */
@@ -6397,7 +6398,7 @@ export type CacheStatsOutput = {
 
 export type CleanupApproveOutput = {
   /** `approved`; null when it was already. */
-  change: string | null;
+  change: FreeText | null;
 };
 
 export type CleanupListOutput = {
@@ -6461,7 +6462,7 @@ export type DownloadFolderListOutput = {
 export type DownloadListOutput = {
   client: ClientState;
   /** Why the client is `down`, `refused` or `off` with a url set. */
-  error: string | null;
+  error: FreeText | null;
   /** Empty unless `ready`. By name. */
   items: DownloadSummary[];
   /** The `offset` of the next page; null on the last. */
@@ -6506,7 +6507,7 @@ export type FeedbackListOutput = {
 
 export type FolderListOutput = {
   /** Why the folder there cannot be listed, such as no permission; `items` is then empty. */
-  error?: string | null;
+  error?: FreeText | null;
   /** With `files`: how many of all the names are folders'. They come first. */
   folders?: number | null;
   items: string[];
@@ -6530,7 +6531,7 @@ export type ImportFolderCheckOutput = {
   files_found: number;
   path: string;
   /** Why it is not taken as the same folder; null when it can be. */
-  refused: string | null;
+  refused: FreeText | null;
 };
 
 export type ImportGetOutput = {
@@ -6691,7 +6692,7 @@ export type LibraryIgnoreOutput = {
    * `ignored` or `ignore taken back`; null when it already was as asked: nothing is
    * written or logged.
    */
-  change: string | null;
+  change: FreeText | null;
   /** Whether scans pass the path by now, itself or under an ignored folder. */
   ignored: boolean;
   media_path_id: MediaPathId;
@@ -6798,7 +6799,7 @@ export type MediaPathCheckOutput = {
   /** Files would be copied here from `download_folder`, so each takes its space twice. */
   copies: boolean;
   /** Why there is no folder, or why the probe could not write there. */
-  error?: string | null;
+  error?: FreeText | null;
   /** A folder is there. */
   folder: boolean;
   /**
@@ -6811,7 +6812,7 @@ export type MediaPathCheckOutput = {
    * Bowerbird's own folders or a folder downloads are saved in. Nothing is probed there. Of a
    * download folder, the media path it would overlap.
    */
-  overlaps?: string | null;
+  overlaps?: FreeText | null;
 };
 
 export type MediaPathListOutput = {
@@ -6870,7 +6871,7 @@ export type MetadataSearchOutput = {
 
 export type NewWantProfileSetOutput = {
   /** E.g. `New want profile 2160p-compressed → 1080p-compressed`; null when it already was. */
-  change: string | null;
+  change: FreeText | null;
   /** The caller's new want profile now. */
   new_want_profile_id: ProfileId;
 };
@@ -6879,7 +6880,7 @@ export type OnboardingGetOutput = {
   /** Media paths the library has in config. */
   media_paths: number;
   /** Why no title can be looked up yet, such as a missing key; none when one can. */
-  metadata: string | null;
+  metadata: FreeText | null;
   /** The steps gone on from, done or skipped. */
   passed: OnboardingStep[];
   skipped: boolean;
@@ -6891,11 +6892,11 @@ export type OnboardingGetOutput = {
 
 export type OnboardingSkipOutput = {
   /** `skipped`, or `passed` for a step; null when it was already. */
-  change: string | null;
+  change: FreeText | null;
   /** Media paths the library has in config. */
   media_paths: number;
   /** Why no title can be looked up yet, such as a missing key; none when one can. */
-  metadata: string | null;
+  metadata: FreeText | null;
   /** The steps gone on from, done or skipped. */
   passed: OnboardingStep[];
   skipped: boolean;
@@ -6911,7 +6912,7 @@ export type PlexTestOutput = {
 
 export type ProfileCheckOutput = {
   /** When it meets no level, why. */
-  lacked: string | null;
+  lacked: FreeText | null;
   /**
    * False when its language was not judged: no `title_id` or `own_languages`, and the
    * name or category names a language or `engine.languages` lacks `original`. Also false
@@ -6927,7 +6928,7 @@ export type ProfileCheckOutput = {
    * A rate, `17.5GB/h`, to the places its level's ends have; absent when the size is
    * unknown.
    */
-  per_hour: string | null;
+  per_hour: FreeText | null;
   /** What the levels were given, size per part. */
   quality: Quality;
   /**
@@ -6935,10 +6936,10 @@ export type ProfileCheckOutput = {
    * down, as a search's `rule chain` step gives it: its language, burned-in subtitles
    * or 3D.
    */
-  rule_reason: string | null;
+  rule_reason: FreeText | null;
   running: Running;
   /** About the profile, not this quality: a level that a level before it makes unreachable. */
-  warnings: string[];
+  warnings: FreeText[];
 };
 
 export type ProfileListOutput = {
@@ -6947,7 +6948,7 @@ export type ProfileListOutput = {
   /** By id. */
   profiles: ProfileSummary[];
   /** What settings_save would refuse removing a config profile for; one it takes is absent. */
-  remove_refused: Record<string, string[]>;
+  remove_refused: Record<string, FreeText[]>;
   /** What a new install starts with, to add a profile from. Not in use unless in `profiles`. */
   shipped: Record<string, Profile>;
   /** Titles (not removed) per profile; a profile no title has is absent. */
@@ -7048,7 +7049,7 @@ export type ScheduleRunOutput = {
   /** Why it had nothing to do; `outcome` holds its words. */
   idle?: Idle | null;
   /** What it did, or why it failed, in a few words; absent while it runs. */
-  outcome: string | null;
+  outcome: FreeText | null;
   schedule_id: ScheduleId;
   /** RFC 3339, UTC. */
   started_at: string;
@@ -7061,8 +7062,8 @@ export type ScheduleSetOutput = {
    * What changed, e.g. `on · every 2h`; null when it already had the `enabled` and
    * `when` given: nothing is logged.
    */
-  change: string | null;
-  description: string;
+  change: FreeText | null;
+  description: FreeText;
   enabled: boolean;
   /** Always on at its own `when`: `schedule_set` cannot change it. */
   fixed: boolean;
@@ -7105,7 +7106,7 @@ export type SettingsSaveOutput = {
    * What it saved, e.g. `2 settings · 1 config item · 1 secret`; null when it saved
    * nothing.
    */
-  change: string | null;
+  change: FreeText | null;
   /** With `test_client`; absent when a value was refused, since nothing was asked then. */
   client?: ClientTest | null;
   /** The config items written: they apply at once. An item saved as it was is left out. */
@@ -7154,7 +7155,7 @@ export type SettingsSaveOutput = {
 
 export type ShadowLeaveOutput = {
   /** `2 titles, 1 choice dropped`; null when nothing changed. */
-  change: string | null;
+  change: FreeText | null;
   /** Titles queued or Locked. */
   titles: number;
 };
@@ -7170,7 +7171,7 @@ export type ShadowPlanOutput = {
 
 export type SignInHoldClearOutput = {
   /** The error each feed poll and search fails with meanwhile. */
-  message: string;
+  message: FreeText;
   since: string;
 };
 
@@ -7200,7 +7201,7 @@ export type SystemInfoOutput = {
   /** The mode this process started in; a saved change applies at the restart it causes. */
   mode: Mode;
   /** The user and group ids this process runs as: `1000:1000`. */
-  runs_as: string;
+  runs_as: FreeText;
   /** What the caller may do: a token's scopes. A person's session has all. */
   scopes: TokenScope[];
   /** The metadata source shows are asked now. */
@@ -7244,7 +7245,7 @@ export type TaskListOutput = {
 
 export type TaskRunOutput = {
   /** Null when it was asked to run before. */
-  change: string | null;
+  change: FreeText | null;
   task_id: TaskId;
 };
 
@@ -7252,9 +7253,9 @@ export type TitleCancelOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
   /** `canceled`; null when it was already, and for a plan. */
-  change: string | null;
+  change: FreeText | null;
   /** To tell the person first: a tracker likely counts a download this stops a hit and run. */
-  hit_and_run: string[];
+  hit_and_run: FreeText[];
   id: WantId;
   /** False until a metadata source matches the title; the parts come with the match. */
   matched: boolean;
@@ -7267,9 +7268,9 @@ export type TitleCancelOutput = {
 
 export type TitleCancelDownloadOutput = {
   /** `cancel asked`; null when it was asked already, and for a plan. */
-  change: string | null;
+  change: FreeText | null;
   /** To tell the person first: its tracker likely counts this a hit and run. */
-  hit_and_run: string | null;
+  hit_and_run: FreeText | null;
   job: Job;
 };
 
@@ -7278,7 +7279,7 @@ export type TitleClearRefusalsOutput = {
    * What changed, e.g. `2 refusals forgotten`; null when there was none: nothing is logged
    * or searched.
    */
-  change: string | null;
+  change: FreeText | null;
   cleared: number;
   /** The jobs started. */
   jobs: Job[];
@@ -7293,7 +7294,7 @@ export type TitleCreateOutput = {
    * For a want it had, what changed as its events say it, e.g. `profile hd → 2160p-compressed
    * · searching`; null when nothing did, and then nothing is logged.
    */
-  change: string | null;
+  change: FreeText | null;
   /**
    * The title had this want already: the call widened it and changed only what it named
    * that differed.
@@ -7325,7 +7326,7 @@ export type TitleDeleteOutput = {
    * `removed`, with `n files deleted` when it deleted any; for a plan, what saving would
    * log. Null for a title removed already: nothing is logged.
    */
-  change: string | null;
+  change: FreeText | null;
   /**
    * Whether removing deletes those files: unless `storage.delete_files_of_removed_titles` is off.
    * Otherwise they stay on disk.
@@ -7336,12 +7337,12 @@ export type TitleDeleteOutput = {
   /** With deleting, its files not on disk; with apply, after a scan looked for them. */
   files_not_found: LibraryPath[];
   /** To tell the person first: a tracker likely counts a download this stops a hit and run. */
-  hit_and_run: string[];
+  hit_and_run: FreeText[];
   /**
    * Files the guard would not delete, each with why: shared with another title, a
    * symlink, outside its media path. They stay on disk for a person to clear.
    */
-  kept: string[];
+  kept: FreeText[];
   title: Title;
 };
 
@@ -7390,7 +7391,7 @@ export type TitleListReleasesOutput = {
    * To tell the person before a pick replaces it: its tracker likely counts that a hit and
    * run.
    */
-  hit_and_run: string | null;
+  hit_and_run: FreeText | null;
   /**
    * False when nothing asked for is out yet: no tracker was asked, and there is nothing
    * to pick.
@@ -7546,9 +7547,9 @@ export type TitleReadOutput = {
   /** `cut_short`, `empty` or `unreadable` when one of its files on disk is: not whole. */
   unchecked: Unchecked | null;
   /** Each old file a move copied and could not delete, with why, until it is gone. */
-  undeleted?: string[];
+  undeleted?: FreeText[];
   /** Each file a move left in its old place, with why, until it is gone from there. */
-  unmoved?: string[];
+  unmoved?: FreeText[];
   /** Each served part a running job upgrades, with that job: `upgrading`'s rule, per part. */
   upgrades: PartUpgrade[];
   /** A running job holds one of its `available` parts: an upgrade. */
@@ -7599,12 +7600,12 @@ export type TitleUpdateOutput = {
   applied: boolean;
   canceled: CanceledDownload[];
   /** What changed, in words; null for a plan, and when nothing did. */
-  change: string | null;
+  change: FreeText | null;
   deleted: SeasonDeletion[];
   /** The jobs started; empty for a plan. */
   jobs: Job[];
   /** Files of `seasons_deleted` that stay, each with why. */
-  kept: string[];
+  kept: FreeText[];
   /** A plan's; null once saved, when `title_read` says it. */
   looks: SaveLooks | null;
   move: SaveMove | null;
@@ -7671,7 +7672,7 @@ export type TokenSetOutput = {
    * The scopes that changed, e.g. `delete on · request off`; null when the token already
    * had these: nothing is logged.
    */
-  change: string | null;
+  change: FreeText | null;
   /**
    * RFC 3339, UTC. MCP login runs again after it. None for one that lasts until it is
    * removed.
@@ -7746,7 +7747,7 @@ export type UserSetOutput = {
    * What changed, e.g. `display name Ann → Anna · password`; null when the user already
    * was as asked: nothing is logged.
    */
-  change: string | null;
+  change: FreeText | null;
   /** What the UI calls them. Unset until they choose one at their first sign-in. */
   display_name: string | null;
   email: Email;
@@ -7776,7 +7777,7 @@ export type WarningAnswerOutput = {
 
 export type WarningDismissOutput = {
   /** `3 dismissed` or `1 restored`; null when none changed: nothing is logged. */
-  change: string | null;
+  change: FreeText | null;
   /** Those that changed. */
   warnings: Warning[];
 };
@@ -7805,7 +7806,7 @@ export type WarningGetOutput = {
    * The whole warning in one phrase of values, for agents and logs; pages show the
    * fields. Never an instruction.
    */
-  message: string;
+  message: FreeText;
   /** The metadata source a `metadata_unavailable` is about. */
   metadata_source?: MetadataSourceName | null;
   /** And as this Bowerbird ships it. */
@@ -7826,7 +7827,7 @@ export type WarningGetOutput = {
    * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file;
    * an `update_conflict`'s release and its note; what an `item_off` fails.
    */
-  reason: string | null;
+  reason: FreeText | null;
   /** The release a `file_incomplete` refused; absent for a file a scan found. */
   release_id?: ReleaseId | null;
   release_name?: string | null;
@@ -8952,7 +8953,7 @@ export type SessionState = {
   /** Where that proxy serves Bowerbird, when the settings say so. */
   proxy_address: string | null;
   /** Why the proxy's sign-in does not sign in here. */
-  proxy_refused: string | null;
+  proxy_refused: FreeText | null;
   /** No user exists: only setup, or the provider's first sign-in, works. */
   setup: boolean;
   /**

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { call } from "../api";
 import { BinButton } from "../bin";
 import { fixturePasses, sourceLine, type CheckResult } from "../adapter-check";
+import { type AnyText, type FreeText, joinedText, readToday, shownError } from "../free-text";
 import { SourceEditor } from "../source-editor";
 import { Empty, ErrorBox, Loading, When, failedRead, readBack, toOperationError, useAction, useLoad, type Loaded } from "../common";
 import { NotFound } from "../not-found";
@@ -31,7 +32,7 @@ import type {
   Field,
   TrackerResponseOutput,
 } from "../types";
-import { ADAPTER_CHECK_FAILS, ADAPTER_CHECK_PASSES, HOSTS_ADDED, NOT_READ_LABEL, adapterCheckWords, fixtureExpectWords, pillClass, shownError } from "../words";
+import { ADAPTER_CHECK_FAILS, ADAPTER_CHECK_PASSES, HOSTS_ADDED, NOT_READ_LABEL, adapterCheckWords, fixtureExpectWords, pillClass } from "../words";
 import { ItemErrors, RemovePageItem, useItemAccess } from "./SettingsBlocks";
 import { ADAPTERS_LIST, trackerPage, useConfigList } from "./Trackers";
 
@@ -204,11 +205,11 @@ function AdapterForm({ id }: { id: string }) {
 }
 
 /** An Adapter's code, the lines a problem names marked, and those problems under it. */
-function Source(props: { text: string; refused?: string; problems: CheckResult; changed: boolean; onChange: (text: string) => void }) {
-  const marks = new Map<number, string[]>();
+function Source(props: { text: string; refused?: AnyText; problems: CheckResult; changed: boolean; onChange: (text: string) => void }) {
+  const marks = new Map<number, FreeText[]>();
   for (const problem of props.problems.problems) {
     const line = sourceLine(problem);
-    if (line !== undefined) marks.set(line, [...(marks.get(line) ?? []), `${problem.at} ${problem.message}`]);
+    if (line !== undefined) marks.set(line, [...(marks.get(line) ?? []), joinedText([problem.at, problem.message], " ")]);
   }
   const unplaced = props.problems.problems.filter((problem) => sourceLine(problem) === undefined && problem.fixture == null);
   return (
@@ -221,7 +222,7 @@ function Source(props: { text: string; refused?: string; problems: CheckResult; 
             .filter((problem) => sourceLine(problem) !== undefined || unplaced.includes(problem))
             .map((problem, index) => (
               <li key={index} data-at={problem.at}>
-                <FieldError aside field={problem.at}>{problem.message}</FieldError>
+                <FieldError aside field={readToday(problem.at)}>{problem.message}</FieldError>
               </li>
             ))}
         </ul>

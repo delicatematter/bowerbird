@@ -1,5 +1,6 @@
 // Choose: what a list is asked for, and when Add may go. Type-only imports, so
 // `node --test` runs its test without a bundler.
+import type { FreeText } from "./free-text.ts";
 import type { Comparison, Kind, ListedRelease, PartState, Scope } from "./types";
 
 /** The choice in the add dialog: Bowerbird's best, or a Release the person picks. */
@@ -79,7 +80,7 @@ export const notBetter = ({ ruled_out, reason, compared }: Judged): Comparison |
  * Why no Release of a list, best first, is recommended: that of the one that came closest, which is one that would
  * fit but for the held file, else the first. Null when none is ruled out; undefined when one is recommended.
  */
-export function noneRecommended(releases: Judged[]): Comparison | string | null | undefined {
+export function noneRecommended(releases: Judged[]): Comparison | FreeText | null | undefined {
   if (releases.length === 0 || releases.some((one) => one.best)) return undefined;
   const closest = releases.find(notBetter) ?? releases.find((one) => one.ruled_out != null);
   return closest ? notBetter(closest) ?? closest.ruled_out : null;

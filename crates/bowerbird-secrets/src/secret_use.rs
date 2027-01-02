@@ -60,7 +60,7 @@ impl fmt::Display for SecretUse {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LastUse {
     #[serde(with = "date::stored")]
-    #[schemars(with = "String")]
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub at: i64,
     #[serde(flatten)]
     pub by: SecretUse,

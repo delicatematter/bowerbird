@@ -1,5 +1,6 @@
 import { Fragment, useContext, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ApiError, call, type OperationError } from "./api";
+import { capitalText, codeParts, type FreeText, freeText, joinedText, readToday, type AnyText, shownError } from "./free-text";
 import { type LiveMessage, configApplied, emit, liveDownload, onChange, useNow } from "./live";
 import { Progress } from "./progress";
 import { InDialog, Link } from "./router";
@@ -20,8 +21,6 @@ import type {
 } from "./types";
 import {
   LOADING_FAILED,
-  capitalized,
-  dotJoined,
   kindWord,
   wantLine,
   wantStateTip,
@@ -38,7 +37,6 @@ import {
   timeLabel,
   itemTroubleWord,
   pillClass,
-  shownError,
   withoutYear,
 } from "./words";
 import { Help } from "./help";
@@ -53,7 +51,7 @@ export type Loaded<T> =
 
 export function toOperationError(error: unknown): OperationError {
   if (error instanceof ApiError) return error.error;
-  return { kind: "unavailable", message: error instanceof Error ? error.message : String(error) };
+  return { kind: "unavailable", message: freeText(error instanceof Error ? error.message : String(error)) };
 }
 
 const CACHE_SIZE = 100;
@@ -538,7 +536,7 @@ function FailedReadBox({ error }: { error: FailedRead }) {
   };
   return (
     <div className="error-box" role="alert">
-      <p>{withCode(dotJoined([LOADING_FAILED, capitalized(shownError(error.message))]))}</p>
+      <p>{withCode(joinedText([LOADING_FAILED, capitalText(shownError(error.message))], " · "))}</p>
       <Retry read={{ retry, retrying: same.some((one) => one.error.retrying) }} />
     </div>
   );
@@ -553,19 +551,19 @@ export function ErrorBox(props: { error: OperationError | FailedRead } | { child
   if ("error" in props && "retry" in props.error) return <FailedReadBox error={props.error} />;
   return (
     <div className="error-box" role="alert">
-      {"error" in props ? <p>{withCode(capitalized(shownError(props.error.message)))}</p> : props.children}
+      {"error" in props ? <p>{withCode(capitalText(shownError(props.error.message)))}</p> : props.children}
     </div>
   );
 }
 
 /** A refusal that leads with its input's key, as `[key, words]`: `running: a length of time…`. */
 export function fieldOf(error: OperationError | undefined): [string, string] | undefined {
-  const match = error && /^([a-z_.]+): (.*)$/s.exec(error.message);
+  const match = error && /^([a-z_.]+): (.*)$/s.exec(readToday(error.message));
   return match?.[1] && match[2] ? [match[1], match[2]] : undefined;
 }
 
 /** An error or a reason as a person reads it, wherever it shows. */
-export const whyWords = (why: ReactNode): ReactNode => (typeof why === "string" ? withCode(capitalized(shownError(why))) : why);
+export const whyWords = (why: ReactNode): ReactNode => (typeof why === "string" ? withCode(capitalText(shownError(freeText(why)))) : why);
 
 /** Why, whole, on a line of its own under the state it belongs to, never behind a `?` (rule 30). Nothing to say, no line. */
 export function Why({ children, tone = "error" }: { children: ReactNode; tone?: "error" | "attention" | "info" }) {
@@ -573,16 +571,16 @@ export function Why({ children, tone = "error" }: { children: ReactNode; tone?: 
 }
 
 /** Server text's `code` spans (a doc comment's, a refusal's) in code font, never as backticks. */
-export function withCode(text: string): ReactNode {
-  return text.split("`").map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
+export function withCode(text: AnyText): ReactNode {
+  return codeParts(text).map((part, index) => (index % 2 === 1 ? <code key={index}>{part}</code> : part));
 }
 
 /** A Remove's refusals, as the server words them, in one line. */
-export function refusalWords(reasons: string[]): ReactNode {
+export function refusalWords(reasons: FreeText[]): ReactNode {
   return reasons.map((why, index) => (
     <Fragment key={index}>
       {index > 0 && " · "}
-      {withCode(capitalized(why))}
+      {withCode(capitalText(why))}
     </Fragment>
   ));
 }

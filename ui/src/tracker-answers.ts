@@ -1,4 +1,5 @@
 // What a search came to at each Tracker, from its single searches.
+import { readToday } from "./free-text.ts";
 import { TRACKER_STEP, type SearchFailure, type SearchTerms, type StepResult } from "./types.ts";
 
 export type TrackerAnswer = {
@@ -41,7 +42,7 @@ export function trackerLine(asking: string[], terms: SearchTerms[], unsearched: 
 /** The searches among a Job's steps; not a Feed's Releases, nor those another Job found. */
 export const searchesOf = (steps: StepResult[]): SearchTerms[] =>
   steps.flatMap(({ step, outcome, detail }) =>
-    detail?.name === "searched" && step.startsWith(TRACKER_STEP)
+    detail?.name === "searched" && readToday(step).startsWith(TRACKER_STEP)
       ? [{ tracker_id: detail.tracker_ids[0], terms: detail.terms ?? null, releases: detail.releases, failed: outcome === "ok" ? null : (detail.failed ?? "failed") }]
       : [],
   );

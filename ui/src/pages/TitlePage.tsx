@@ -3,6 +3,7 @@ import { call } from "../api";
 import { ButtonSecondary } from "../button";
 import { anyLoading, Empty, ErrorBox, Loading, PathName, StatePill, readBack, useAction, useChoices, useLoad, useMediaPaths, whyWords, type Loaded } from "../common";
 import { hasMark } from "../cleanup-state";
+import { type FreeText, freeText, shownError } from "../free-text";
 import { NotFound } from "../not-found";
 import { DraftProvider } from "../fields";
 import { FormHold } from "../form-hold";
@@ -39,7 +40,7 @@ import type {
   WarningListOutput,
 } from "../types";
 import { AttemptPick, picksChanged } from "../unmatched";
-import { filesLeft, filesLeftLines, kindWord, NO_MATCH_LABEL, REMOVED_LABEL, UNMATCHABLE_SHORT, isShow, nameAndYear, shownError, spanMinutes, uncheckedLabel } from "../words";
+import { filesLeft, filesLeftLines, kindWord, NO_MATCH_LABEL, REMOVED_LABEL, UNMATCHABLE_SHORT, isShow, nameAndYear, spanMinutes, uncheckedLabel } from "../words";
 import { History, useHistory } from "./TitleHistory";
 import { wantableAgain } from "./Warnings";
 
@@ -64,7 +65,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     // Its Want's words follow the settings too: a Tracker added is searched.
     (change, got) => touchesTitle(change, got) || (change.kind === "event" && change.event.name === "config.updated"),
   );
-  const [left, setLeft] = useState<string[]>();
+  const [left, setLeft] = useState<FreeText[]>();
   const tab = tabOf(loaded);
   useEffect(() => {
     if (tab) onTab({ titleId, tab });
@@ -79,7 +80,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
 }
 
 /** Drawn once what its lines stand on is in too, so none moves as it comes. */
-function Opened({ got, onLeft }: { got: TitleReadOutput; onLeft: (reasons: string[]) => void }) {
+function Opened({ got, onLeft }: { got: TitleReadOutput; onLeft: (reasons: FreeText[]) => void }) {
   const waits = anyLoading(useChoices(), useMediaPaths(), useAttempt(got.title), useSearchPlan(got.title), useHistory(got.title), useExtraVideos(got));
   // Once drawn it stays, whatever is read again.
   const drawn = useRef(false);
@@ -88,7 +89,7 @@ function Opened({ got, onLeft }: { got: TitleReadOutput; onLeft: (reasons: strin
 }
 
 /** Asked for again, it comes back with the files it left (BEHAVIORS.md 1.7). Under it, each file the removal just now did not delete, with why. */
-function Removed({ got, left = [] }: { got: TitleReadOutput; left?: string[] }) {
+function Removed({ got, left = [] }: { got: TitleReadOutput; left?: FreeText[] }) {
   const { title } = got;
   const [asking, setAsking] = useState(false);
   const adding = useAction();
@@ -136,7 +137,7 @@ function Removed({ got, left = [] }: { got: TitleReadOutput; left?: string[] }) 
 }
 
 /** The page over its draft: nothing is sent until Save, but for Search, Cancel…, Want it again and Remove…. */
-function Drafted({ got, onLeft }: { got: TitleReadOutput; onLeft: (reasons: string[]) => void }) {
+function Drafted({ got, onLeft }: { got: TitleReadOutput; onLeft: (reasons: FreeText[]) => void }) {
   const { title, seasons, media_files: files, want } = got;
   const show = isShow(title.kind);
   const [typed, setTyped] = useState<TitleEdits>({});
@@ -188,7 +189,7 @@ function Drafted({ got, onLeft }: { got: TitleReadOutput; onLeft: (reasons: stri
     // A file the server would not delete stays, and says why on its season.
     const deleted = changesOf(edits).filter((key) => key.startsWith("season.") && edits.seasons?.[Number(key.slice("season.".length))]?.delete);
     const left = filesLeftLines("Not deleted", saved.kept);
-    if (left.length > 0) setRefused(Object.fromEntries(deleted.slice(0, 1).map((key) => [key, left.join(". ")])));
+    if (left.length > 0) setRefused(Object.fromEntries(deleted.slice(0, 1).map((key) => [key, freeText(left.join(". "))])));
     setTyped((now) => unsent(now, typed));
     if (saved.title.id !== title.id) redirect(`/titles/${saved.title.id}`);
     return true;

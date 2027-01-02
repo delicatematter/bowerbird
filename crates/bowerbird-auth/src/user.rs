@@ -118,6 +118,7 @@ pub struct User {
     /// Whether the user can sign in with a password.
     pub password: bool,
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub added_at: String,
 }
 

@@ -56,5 +56,6 @@ pub struct SiteResponse {
     pub state: Option<serde_json::Value>,
     /// RFC 3339, UTC: what `ago` counts back from. `null` in one kept before Bowerbird noted it.
     #[serde(default)]
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub received_at: Option<String>,
 }

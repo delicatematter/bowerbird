@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode, useEffect, useState } from "react";
 import { MAX_PAGE, call } from "../api";
+import { freeText, readToday, shownError } from "../free-text";
 import { PageHead } from "../page-head";
 import { Segment, Segmented } from "../segmented";
 import { When, DownloadBar, Empty, ErrorBox, type FailedRead, Joined, Loading, NoMatches, toOperationError, useLoad, ReleaseName, StatePill, Waiting } from "../common";
@@ -80,7 +81,6 @@ import {
   whenLabel,
   reasonWords,
   SHADOWED_LABEL,
-  shownError,
   sizeLabel,
   priorityWords,
   NOT_YET,
@@ -525,7 +525,7 @@ const FOLDS: Partial<Record<EventName, string>> = {
 };
 
 function titleChange(event: LoggedEvent): { id: string; change: string }[] {
-  return event.name === "title.match_updated" ? [{ id: event.title.id, change: event.change }] : [];
+  return event.name === "title.match_updated" ? [{ id: event.title.id, change: readToday(event.change) }] : [];
 }
 
 function runKey(event: LoggedEvent): string | undefined {
@@ -726,7 +726,7 @@ function Refusals({ job }: { job: JobSummary }) {
               <td data-label="Refused">
                 <ReleaseName name={refusal.release_name} />
               </td>
-              <td data-label="Why">{capitalized(reasonWords(refusal.reason))}</td>
+              <td data-label="Why">{capitalized(reasonWords(readToday(refusal.reason)))}</td>
             </TableRow>
           ))}
         </tbody>
@@ -800,7 +800,7 @@ function describe(event: LoggedEvent, caller: Who) {
       return (
         <>
           {lead(event.by, "Wanted", who)} <TitleName title={event.title} /> again
-          {event.change === "back in the library" && `: ${event.change}`}
+          {readToday(event.change) === "back in the library" && <>: {event.change}</>}
         </>
       );
     case "title.locked":
@@ -809,7 +809,7 @@ function describe(event: LoggedEvent, caller: Who) {
       return (
         <>
           {lead(event.by, "Unlocked", who)} <TitleName title={event.title} />
-          {event.change && `: ${event.change}`}
+          {event.change && <>: {event.change}</>}
         </>
       );
     case "title.profile_updated":
@@ -817,7 +817,7 @@ function describe(event: LoggedEvent, caller: Who) {
     case "title.metadata_refreshed":
     case "title.match_updated":
     case "title.media_path_updated":
-      if (event.change === "matched") return <>{lead(event.by, "Matched", who)} <TitleName title={event.title} /></>;
+      if (readToday(event.change) === "matched") return <>{lead(event.by, "Matched", who)} <TitleName title={event.title} /></>;
       return (
         <>
           {lead(event.by, "Updated", who)} <TitleName title={event.title} />: {event.change}
@@ -903,7 +903,7 @@ function describe(event: LoggedEvent, caller: Who) {
         <>
           {lead(null, SHADOWED_LABEL, who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
           {partsOf(event.parts)}
-          {event.level_name && <> · {priorityWords(event.level_name)}</>}
+          {event.level_name && <> · {priorityWords(readToday(event.level_name))}</>}
         </>
       );
     case "title.download_started":
@@ -930,7 +930,7 @@ function describe(event: LoggedEvent, caller: Who) {
       return (
         <>
           {lead(event.by, event.cause === "canceled" ? "Canceled" : "Refused", who)} <ReleaseName name={event.release_name} className="inline" /> for <TitleName title={event.title} />
-          {partsOf(event.parts)}: {reasonWords(event.reason)}
+          {partsOf(event.parts)}: {reasonWords(readToday(event.reason))}
         </>
       );
     case "title.download_replaced":
@@ -938,7 +938,7 @@ function describe(event: LoggedEvent, caller: Who) {
         <>
           {lead(null, "Replaced", who)} <ReleaseName name={event.release_name} className="inline" /> with <ReleaseName name={event.replacement} className="inline" /> for{" "}
           <TitleName title={event.title} />
-          {partsOf(event.parts)}: {reasonWords(event.reason)}
+          {partsOf(event.parts)}: {reasonWords(readToday(event.reason))}
         </>
       );
     case "title.refusal_cleared":
@@ -1049,7 +1049,7 @@ function describe(event: LoggedEvent, caller: Who) {
         <>
           {who(event.by)} ran <code>{event.schedule}</code>
           {event.cause && <> · {RUN_CAUSE_LABEL[event.cause]}</>}: {event.failed ? "failed, " : ""}
-          {event.failed ? shownError(failedRunWords(event.outcome)) : event.outcome}
+          {event.failed ? shownError(freeText(failedRunWords(readToday(event.outcome)))) : event.outcome}
         </>
       );
     case "schedule.changed":
@@ -1344,7 +1344,7 @@ function Feeds() {
                     {capitalized(FEED_GAP_LABEL)}
                   </span>
                 )}
-                {feed.error && shownError(feed.error) !== troubleOf(feed) && <span className="cell-note">{shownError(feed.error)}</span>}
+                {feed.error && readToday(shownError(feed.error)) !== troubleOf(feed) && <span className="cell-note">{shownError(feed.error)}</span>}
                 {feed.failing && feed.failing !== feed.error && <span className="cell-note">{shownError(feed.failing)}</span>}
               </div>
             </td>

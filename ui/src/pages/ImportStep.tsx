@@ -489,8 +489,8 @@ export function ImportStep(props: {
       {loose && <ErrorBox error={loose} />}
       {elsewhere.length > 0 && (
         <ErrorBox>
-          {elsewhere.map((e) => (
-            <p key={e.field + e.message}>
+          {elsewhere.map((e, index) => (
+            <p key={index}>
               <code>{e.field}</code> {withCode(e.message)}
             </p>
           ))}

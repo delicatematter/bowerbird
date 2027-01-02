@@ -24,6 +24,7 @@ pub struct Release {
     /// Seeders plus leechers.
     pub peers: Option<u32>,
     /// RFC 3339, UTC.
+    #[schemars(with = "Option<crate::Timestamp>")]
     pub published_at: Option<String>,
     /// What the tracker says the release is; often empty.
     pub ids: ExternalIds,

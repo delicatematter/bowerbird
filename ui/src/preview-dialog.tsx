@@ -4,6 +4,7 @@ import { ButtonPrimary } from "./button";
 import { ActionList } from "./action-list";
 import type { OperationError } from "./api";
 import { ErrorBox, ReleaseName, toOperationError, When } from "./common";
+import { joinedText } from "./free-text";
 import { Help, tipText } from "./help";
 import { leastWait } from "./least-wait";
 import { Modal } from "./modal";
@@ -13,7 +14,7 @@ import { refusedFields, saveSettings } from "./settings-save";
 import { StartSearches } from "./start-searches";
 import { TableRow } from "./table-row";
 import type { SettingsSaveInput } from "./types";
-import { dotJoined, NEW_FILES, PREVIEW_WORDS, sizeLabel, YOUR_FILES } from "./words";
+import { NEW_FILES, PREVIEW_WORDS, sizeLabel, YOUR_FILES } from "./words";
 
 /** The one Preview open: its plan, once known, and the person's answer. */
 type Asked = { plan?: Plan; error?: OperationError; answer: (go: Going | undefined) => void };
@@ -124,10 +125,10 @@ function Replacements({ replacements }: { replacements: LikelyReplacement[] }) {
           </TableRow>
         </thead>
         <tbody>
-          {replacements.map((one) => (
-            <TableRow rowStyle="plain" key={`${one.title_id} ${one.parts} ${one.release.name}`}>
+          {replacements.map((one, index) => (
+            <TableRow rowStyle="plain" key={index}>
               <td>
-                <span className="preview-title">{dotJoined([one.title, one.parts])}</span>
+                <span className="preview-title">{joinedText([one.title, one.parts ?? ""], " · ")}</span>
                 <span className="type-small tone-info">
                   {PREVIEW_WORDS.searched} <When at={one.searched_at} />
                 </span>

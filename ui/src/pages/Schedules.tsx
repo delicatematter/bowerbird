@@ -1,5 +1,6 @@
 import { useEffect, useState, type KeyboardEvent } from "react";
 import { call } from "../api";
+import { freeText, shownError } from "../free-text";
 import { PageHead } from "../page-head";
 import { ColumnTable, type Columns, WHEN_WIDTH } from "../columns";
 import { anyLoading, ErrorBox, Joined, Loading, useAction, useLoad, useMediaPaths, Waiting, When } from "../common";
@@ -20,7 +21,6 @@ import {
   countOf,
   pillClass,
   runWords,
-  shownError,
 } from "../words";
 import { Link } from "../router";
 import { SettingValues, useSettings } from "./SettingsBlocks";
@@ -181,7 +181,7 @@ function LastRun({ last, outcome }: { last: ScheduleRun | undefined; outcome?: s
   if (!last) return null;
   const said = outcome === undefined ? runWords(last, now) : capitalized(outcome);
   const failed = last.failed ? [<span className={pillClass("trouble")}>{RUN_FAILED_LABEL}</span>] : [];
-  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...(said ? [last.failed ? shownError(failedRunWords(said)) : said] : [])]} />;
+  return <Joined parts={[<When at={last.started_at} />, ...(last.cause ? [RUN_CAUSE_LABEL[last.cause]] : []), ...failed, ...(said ? [last.failed ? shownError(freeText(failedRunWords(said))) : said] : [])]} />;
 }
 
 /** A `stuck_downloads` that reached no download client says why, in the client's own word. */

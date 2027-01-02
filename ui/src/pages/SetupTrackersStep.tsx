@@ -11,6 +11,7 @@ import { ConnectButton } from "../connect-button";
 import { DraftProvider, FieldError, RequiredMark, SecretNamesUnder, useDraft, useLeaveGuard, useSecretList } from "../fields";
 import { Refusals } from "../form";
 import { FormHold, useRefusal } from "../form-hold";
+import { type AnyText, freeText, type FreeText } from "../free-text";
 import { Help, HintScope } from "../help";
 import { saveInput } from "../draft";
 import { connectsItself, directRows, hasNoKey, isComplete, keyOf, keysOf, listedWith, offerRows, otherRows, offerSave, saveOfAll, sourcesWords, unsavedTrackers, urlOf, type DirectRow, type OfferRow, type OfferTyped, type Unsaved } from "../import-offers";
@@ -43,7 +44,7 @@ type Answers = Record<string, Asked | "asking">;
 const SYNC = "prowlarr_sync";
 
 /** Waits until the Prowlarr's sites are Trackers here; false once the step is left, or when it could not be read. Its save starts the run; `again` starts one more. `onFailed` is told why it could not be read. */
-async function prowlarrRead(again: boolean, stands: () => boolean, onFailed: (reason: string) => void): Promise<boolean> {
+async function prowlarrRead(again: boolean, stands: () => boolean, onFailed: (reason: FreeText) => void): Promise<boolean> {
   if (again) await call("schedule_run", { schedule_id: SYNC });
   const run = await readUntil(
     async () => (await call<ScheduleListOutput>("schedule_list")).schedules.find(({ name }) => name === SYNC)?.runs[0],
@@ -52,7 +53,7 @@ async function prowlarrRead(again: boolean, stands: () => boolean, onFailed: (re
     () => new Promise((done) => setTimeout(done, 500)),
   );
   if (run?.failed) {
-    onFailed(run.outcome ?? "");
+    onFailed(run.outcome ?? freeText(""));
     return false;
   }
   return run !== undefined;
@@ -440,7 +441,7 @@ function FoundLine({ row, found, answers, ask, forget }: { row: OfferRow; found:
 }
 
 function Said({ own, theirs }: { own?: string; theirs: SaveFieldError[] }) {
-  return [...(own ? [own] : []), ...theirs.map(({ message }) => message)].map((message) => <FieldError key={message}>{message}</FieldError>);
+  return [...(own ? [own as AnyText] : []), ...theirs.map(({ message }) => message)].map((message, index) => <FieldError key={index}>{message}</FieldError>);
 }
 
 /** One key's box. `named`: its label shows, as an Adapter may ask for more than one. */

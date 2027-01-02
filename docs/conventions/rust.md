@@ -50,6 +50,7 @@ The base is the [Google Rust Style Guide](https://google.github.io/styleguide/ru
 ## Types and APIs
 
 - Newtypes, not bare `String`/`u64`/`PathBuf`, for ids, tokens and paths: swapped arguments become compile errors.
+- A string field of an answer is an enum where its values are a fixed list. An error names `#[schemars(with = "bowerbird_core::FreeText")]`, and a time `bowerbird_core::Timestamp` ([E17](../engineering-principles.md#e17-answers-hold-constants-pages-write-the-words)).
 - Ids are strings: entity ids come from `bowerbird_core::id` (`generate`, `FromStr`, `.as_str()`), config ids are names (`new`, `.as_str()`). Pass them by reference.
 - Named fields over tuples beyond a newtype: `.0`/`.1` stop meaning anything fast.
 - `enum` instead of a `bool` parameter whose meaning isn't obvious at the call site.
