@@ -592,13 +592,15 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - A search that cannot run shows its error. When a tracker fails, each tracker's answer shows (3.23). The next ask then searches again.
 
   What an open film or show lists:
-  - It lists the ten best scores, highest first. The pick always has a row among them. The held file is the first line, over the others.
+  - It lists the ten best scores, highest first. The pick always has a row among them. Your file is not one of the ten, and the number of releases beside the name leaves it out.
+  - What you hold is always the first line, over the others, with the size, level and score it has in Choose (1.13). It shows before any search, and when no tracker lists its release.
+  - The release your file came from has no line of its own, unless it is the pick. A release with that name and another size is another file (2.21), so it can be the pick.
   - Each row shows the release's name, tracker, size, seeders, quality tags and score. A changed value shows the old score, then the new one.
-  - The held file reads Your file. The pick reads Recommended.
+  - The held file reads Your file, or Your files for a whole season. The pick reads Recommended.
   - A refused release has a score too. Its row is dimmed and shows the reason.
   - A click on a release shows each part of its score and the total.
-  - When the search found nothing, the list says Nothing.
-  - Tests: `a_tried_number_or_profile_ranks_as_it_does_once_saved`, `a_card_searches_a_title_never_searched_once_and_its_search_stands_12_hours`, `asks_answer_before_their_one_search_ends_and_it_outlives_them`, `a_failed_search_is_not_kept`, `only_a_jobs_search_stands_when_a_tracker_failed`, `a_search_stands_without_a_tracker_that_has_no_search`, `a_pick_moved_to_the_same_name_on_another_tracker_differs`, `every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own`; "a list shows ten by score, the held and the recommended among them where their scores put them" (`ui/scripts/release-pick.test.ts`)
+  - When there is no line to list, the list says Nothing.
+  - Tests: `a_tried_number_or_profile_ranks_as_it_does_once_saved`, `a_card_searches_a_title_never_searched_once_and_its_search_stands_12_hours`, `asks_answer_before_their_one_search_ends_and_it_outlives_them`, `a_failed_search_is_not_kept`, `only_a_jobs_search_stands_when_a_tracker_failed`, `a_search_stands_without_a_tracker_that_has_no_search`, `a_pick_moved_to_the_same_name_on_another_tracker_differs`, `every_row_is_scored_and_the_held_file_is_one_row_as_choose_gives_it`, `a_release_taken_over_a_file_of_its_name_is_a_row_beside_it`, `a_held_file_is_a_row_before_any_search`; "a list shows ten by score, the recommended and the picked among them where their scores put them" (`ui/scripts/release-pick.test.ts`)
 - **2.20** The tuner saves through its Preview dialog, which first shows what the save would lead to. The dialog reads Calculating… until the numbers are known, for at least 1 second, and Save waits for them. Preview and Search in Organize (8.40) wait the same way. Then the tuner's Preview shows:
   - how many running downloads the save rules out (2.13)
   - about how many films and shows the save's searches replace a file of. Each file is listed beside the release that would likely replace it, with both sizes, both scores and the date of that search.

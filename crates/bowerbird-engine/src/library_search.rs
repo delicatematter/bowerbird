@@ -741,8 +741,7 @@ impl Engine {
             for (group, pick) in picked {
                 let against =
                     (pick.compared.iter().find(|one| one.better)).or_else(|| pick.compared.first());
-                let mut held =
-                    held_row(c, &subject.title, &pick.held, (&profile, &by))?.map(|(row, _)| row);
+                let mut held = held_row(c, &subject.title, &pick.held, (&profile, &by))?;
                 // The score it was held against, as Decide read it.
                 if let (Some(row), Some(score)) = (
                     &mut held,
@@ -755,7 +754,7 @@ impl Engine {
                     parts: parts_label(&subject, &pick.held),
                     reason: against.map(|against| against.reason),
                     held,
-                    release: ranked_row(&pick, &profile, &subject, true, false),
+                    release: ranked_row(&pick, &profile, &subject, true),
                 });
             }
             Ok(found)

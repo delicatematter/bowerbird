@@ -23,7 +23,7 @@ use crate::decide::Judged;
 use crate::engine::Engine;
 use crate::job::{self, JobState, Stage};
 use crate::last_search::{self, LastSearch};
-use crate::pick::{RankedBy, Subject, judge, ruled_out_words, ruling_rule, stored};
+use crate::pick::{RankedBy, Subject, judge, ruled_out_words, ruling_rule, stored, tuner_parts};
 use crate::{EngineSettings, ScoringSettings};
 use bowerbird_config::SettingsSection;
 use bowerbird_library::media_file;
@@ -75,8 +75,11 @@ pub struct ReleaseRankOutput {
     /// The tuner's last search of the title failed, and none ran since.
     pub search_failed: Option<SearchFailed>,
     /// One row per release name, as `decide` ranks them under what is tried: the one it takes,
-    /// the rest it accepts, those only no better than the held file, then those ruled out.
+    /// the rest it accepts, those only no better than the held file, then those ruled out. What
+    /// is held is one row at its score's place, instead of the release it came from.
     pub releases: Vec<RankedRelease>,
+    /// What is ranked is for several episodes of a show, so the held row stands for their files.
+    pub season: bool,
     /// The release the saved settings take; null when they take none.
     pub saved_best: Option<String>,
     /// The pick under what is tried is another release than `saved_best`, one of the same
@@ -119,7 +122,7 @@ pub struct RankedRelease {
     pub score: Score,
     /// The one `decide` takes.
     pub best: bool,
-    /// A held file of the title came from it.
+    /// The title's held file, or its files as one.
     pub held: bool,
     /// Its size and facts are the held file's, and its file list is not read yet: never taken.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -149,7 +152,6 @@ pub(crate) fn ranked_row(
     profile: &CompiledProfile,
     subject: &Subject,
     best: bool,
-    held: bool,
 ) -> RankedRelease {
     // A row refused before its Profile read it still shows the Level its size meets.
     let fit = one
@@ -165,7 +167,7 @@ pub(crate) fn ranked_row(
         level: fit.map(|fit| fit.level + 1),
         score: one.score.clone(),
         best,
-        held: held || one.held_file(),
+        held: false,
         maybe_held: one.maybe_held(),
         ruled_out: ruled_out_words(one, subject),
         cause: one.ruled_out,
@@ -218,6 +220,7 @@ impl Engine {
             searching: job_searching || tuner_searching,
             search_failed,
             releases: Vec::new(),
+            season: false,
             saved_best: None,
             differs: false,
         };
@@ -228,16 +231,19 @@ impl Engine {
             profiles: input.profiles,
         };
         let tried = self.tried(&tried, &profile_id, &subject.title)?;
-        let Some(LastSearch {
-            at,
-            part_ids: asked,
-            releases,
-            ..
-        }) = last
-        else {
-            return Ok(answer);
+        let (asked, releases) = match last {
+            Some(LastSearch {
+                at,
+                part_ids,
+                releases,
+                ..
+            }) => {
+                answer.searched_at = Some(date::timestamp(at));
+                (part_ids, releases)
+            }
+            None => (tuner_parts(&subject)?, Vec::new()),
         };
-        answer.searched_at = Some(date::timestamp(at));
+        answer.season = subject.title.kind.is_show() && asked.len() > 1;
         // A running Download changes nothing Decide makes of a Release: its Parts are judged as
         // the searching Job's own, as release_explain judges them.
         subject.elsewhere.clear();
@@ -263,17 +269,17 @@ impl Engine {
             answer.differs = best.map(|index| &judged[index].release.id) != saved_pick.as_ref();
             for (index, one) in judged.iter().enumerate() {
                 let name = &one.release.name;
-                if (answer.releases.iter()).any(|row| row.name.eq_ignore_ascii_case(name)) {
+                let best = best == Some(index);
+                // The held file's own row stands for it. One of its name at another size is
+                // another file, and can be the one taken.
+                let held = one.held_file()
+                    || (held_from.iter()).any(|held| held.eq_ignore_ascii_case(name));
+                let listed =
+                    (answer.releases.iter()).any(|row| row.name.eq_ignore_ascii_case(name));
+                if listed || (held && !best) {
                     continue;
                 }
-                let held = (held_from.iter()).any(|held| held.eq_ignore_ascii_case(name));
-                (answer.releases).push(ranked_row(
-                    one,
-                    &profile,
-                    &subject,
-                    best == Some(index),
-                    held,
-                ));
+                (answer.releases).push(ranked_row(one, &profile, &subject, best));
             }
             // Stable: each side keeps Decide's order.
             (answer.releases)
@@ -281,11 +287,8 @@ impl Engine {
             (answer, subject, asked, (profile, by))
         });
         let (mut answer, subject, asked, (profile, by)) = judging.await?;
-        // A file a scan found has no Release name: it is still held, a row of its own, placed
-        // as Decide ranks, by score, among the rows not ruled out.
-        if !answer.releases.iter().any(|row| row.held)
-            && let Some((row, false)) = self.held(&subject.title, asked, (profile, by)).await?
-        {
+        // Placed as Decide ranks, by score, among the rows not ruled out.
+        if let Some(row) = self.held(&subject.title, asked, (profile, by)).await? {
             let key = |row: &RankedRelease| (row.level.is_none(), -row.score.total);
             let at = (answer.releases.iter())
                 .position(|other| {
@@ -306,7 +309,7 @@ impl Engine {
         title: &bowerbird_core::Title,
         asked: Vec<PartId>,
         judging: (CompiledProfile, RankedBy),
-    ) -> Result<Option<(RankedRelease, bool)>, StoreError> {
+    ) -> Result<Option<RankedRelease>, StoreError> {
         let title = title.clone();
         let read = move |c: &mut Connection| {
             let (profile, by) = &judging;
@@ -462,14 +465,13 @@ fn overlaid<T: Serialize + DeserializeOwned>(
 
 /// The held files of `asked` as one row scored under `profile`: a film's file, or a show's
 /// files read as their first. None when nothing is held. Named by their one Release, else by
-/// the file or its folder; whether a Release is known for any is the second answer. The
-/// store's thread only.
+/// the file or its folder. The store's thread only.
 pub(crate) fn held_row(
     c: &Connection,
     title: &bowerbird_core::Title,
     asked: &[PartId],
     (profile, by): (&CompiledProfile, &RankedBy),
-) -> Result<Option<(RankedRelease, bool)>, StoreError> {
+) -> Result<Option<RankedRelease>, StoreError> {
     let running = want::running_minutes(c, &title.id)?;
     let mut files = Vec::new();
     for part_id in asked {
@@ -503,7 +505,7 @@ pub(crate) fn held_row(
         Some(name) if one_release => name.to_owned(),
         _ => held_name(files.iter().map(|(file, _)| file.path.as_str())),
     };
-    let row = RankedRelease {
+    Ok(Some(RankedRelease {
         name,
         indexer_id: held.indexer_id.clone(),
         quality: held.quality,
@@ -518,9 +520,7 @@ pub(crate) fn held_row(
         ruled_out: None,
         cause: None,
         rule: None,
-    };
-    let named = files.iter().any(|(file, _)| file.release_name.is_some());
-    Ok(Some((row, named)))
+    }))
 }
 
 /// A held row's name: the one file's name, else the folder the files share.

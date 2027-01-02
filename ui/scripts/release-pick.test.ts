@@ -68,11 +68,11 @@ test("a release can be picked while other trackers are still asked", () => {
   assert.equal(asked(false), "loading", "one to pick may still come");
 });
 
-test("a list shows ten by score, the held and the recommended among them where their scores put them", () => {
-  const rows = [...Array(30)].map((_, at) => ({ score: at, held: at === 2, recommended: at === 20 }));
+test("a list shows ten by score, the recommended and the picked among them where their scores put them", () => {
+  const rows = [...Array(30)].map((_, at) => ({ score: at, recommended: at === 2 }));
   const shown = topRows(rows).map((row) => row.score);
-  assert.deepEqual(shown, [29, 28, 27, 26, 25, 24, 23, 22, 20, 2]);
-  const tied = ["a", "b"].map((name) => ({ name, score: 5, held: false, recommended: false }));
+  assert.deepEqual(shown, [29, 28, 27, 26, 25, 24, 23, 22, 21, 2]);
+  const tied = ["a", "b"].map((name) => ({ name, score: 5, recommended: false }));
   assert.deepEqual(topRows(tied).map((row) => row.name), ["a", "b"]);
   assert.equal(topRows(rows, true).length, 30);
   const picked = rows.map((row) => ({ ...row, picked: row.score === 4 }));
