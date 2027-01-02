@@ -48,6 +48,7 @@ import {
   type Plan,
 } from "../organizer";
 import { FileCopies } from "../file-copies";
+import { fileName } from "../file-keep";
 import { liveFindings } from "../library-filter";
 import { GridRow } from "../table-row";
 import type { AddedChange, FileAt, Finding, LibraryScanOutput, ListedTitle, MediaFileId, OperationError, Task, TaskAdded, TaskAddOutput, TaskListOutput, TitleId, TitleTasks } from "../types";
@@ -864,7 +865,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
         <ActionList
           groups={[
             ...groupOf(deletesSome ? "Deletions" : "Removals", [removalFiles], plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : "", planned?.removals[i]?.refused])),
-            ...groupOf("Keep", [], plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${(planned?.keeps[i]?.deletes_files ?? deleting) ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])),
+            ...groupOf("Keep", [], plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)}${planned?.keeps[i]?.stops_download ? " · ends its download" : ""} · ${(planned?.keeps[i]?.deletes_files ?? deleting) ? "deletes" : "dismisses"} the other`, planned?.keeps[i]?.refused])),
             ...groupOf("Replace", [], plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])),
             ...groupOf("Moves", [sizeLabel(moved)], plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])),
             ...groupOf("Profiles", [searchCount(planned?.profiles)], plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])),
@@ -873,7 +874,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
           ]}
         />
       )}
-      <HitAndRuns lines={[...(planned?.locks ?? []), ...(planned?.removals ?? [])].flatMap((one) => one.hit_and_run ?? [])} />
+      <HitAndRuns lines={[...(planned?.keeps ?? []), ...(planned?.locks ?? []), ...(planned?.removals ?? [])].flatMap((one) => one.hit_and_run ?? [])} />
       {searches > 0 && <StartSearches on={search} count={countOf(searches, "search", "searches")} disabled={busy} onChange={setSearch} />}
       {shown && <ErrorBox error={shown} />}
     </div>
@@ -1053,8 +1054,6 @@ function fileMarkWords(mark: Marks[string]): string[] {
   const words = [...new Set(Object.values(mark.files ?? {}))].map((to) => FILE_MARK_WORDS[to]);
   return Object.keys(mark.keeps ?? {}).length > 0 ? [...words, FILE_MARK_WORDS.keep] : words;
 }
-
-const fileName = (at: FileAt) => at.path.slice(at.path.lastIndexOf("/") + 1);
 
 /** A file's lines when open: a duplicate's head and one per file, else one. */
 const linesOf = (findings: Finding[]) => {

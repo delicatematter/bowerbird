@@ -50,6 +50,7 @@ mod imported;
 mod in_library_reason;
 mod judged_again;
 mod judged_pages;
+mod kept_picks;
 mod library_changes;
 mod library_doctor;
 mod library_search;

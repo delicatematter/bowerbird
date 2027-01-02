@@ -2617,7 +2617,7 @@ export type ListedWant = {
    */
   out_date?: string | null;
   /**
-   * Parts whose release a person picked: no better one replaces their file until the
+   * Parts whose release or file a person picked: no better one replaces their file until the
    * person asks again.
    */
   picked: PartId[];
@@ -5035,6 +5035,8 @@ export type TaskAdded = {
   refused: string | null;
   /** A profile change's searches, as its plan counts them now. */
   searches: number | null;
+  /** A keep's: it stops a running download that would replace the kept file. */
+  stops_download?: boolean;
   /** Its tasks, one per file for a move; empty when refused. */
   task_ids: TaskId[];
 };
@@ -5964,7 +5966,7 @@ export type WantDetail = {
    */
   out_date?: string | null;
   /**
-   * Parts whose release a person picked: no better one replaces their file until the
+   * Parts whose release or file a person picked: no better one replaces their file until the
    * person asks again.
    */
   picked: PartId[];

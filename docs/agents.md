@@ -83,6 +83,7 @@ These can remove a running download and its files from the download client:
 - `title_set_pick`, when another release takes its place
 - `warning_answer` with `cancel` or `remove`
 - a task that does one of these
+- a `file.keep` task, when the download would replace the kept file
 - the `stuck_downloads` schedule
 
 A tracker can count that as a hit and run. A plan says so in `hit_and_run`. Tell the person before you go on.

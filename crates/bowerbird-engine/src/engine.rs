@@ -155,6 +155,16 @@ pub struct TitleRemoval {
     pub change: Option<String>,
 }
 
+/// What [`Engine::keep_file`] did, or for a plan would do.
+pub struct Keeping {
+    /// The kept file's Title.
+    pub title_id: TitleId,
+    /// What to say before its running Downloads stop.
+    pub hit_and_run: Vec<String>,
+    /// A Download that would replace the kept file stops.
+    pub stops_download: bool,
+}
+
 /// What [`Engine::set_title`] did, so its caller need not read the event log.
 #[derive(Debug, Default)]
 pub struct Changed {
@@ -4185,7 +4195,7 @@ impl Engine {
         // First, so a removal reports its own reason rather than the cancel it also makes.
         let stop = if title.removed {
             Some(Stopping::Ended("its title was removed from the library"))
-        } else if let Some(reason) = stop_reason(job, &title, &held, unwanted) {
+        } else if let Some(reason) = stop_reason(job, &held, &unwanted) {
             Some(Stopping::Ended(reason))
         } else {
             match (&running.cancel, &running.release) {
@@ -9562,8 +9572,8 @@ impl Engine {
     /// `file.keep`, with [`bowerbird_library::doctor::keep`]'s rules. Dropped files are
     /// deleted while `storage.delete_files_of_removed_titles` is on, so it is refused in Shadow then, as
     /// a removal is. A plan checks and changes nothing. An apply refuses without its plan's
-    /// `deletes_files`, and when deleting has changed since. Returns the kept file's Title,
-    /// and why each dropped file that stays on disk does.
+    /// `deletes_files`, when deleting has changed since, and while a job moves a file in for
+    /// a kept part. The kept file becomes the person's pick ([`job::pick_file`]).
     pub async fn keep_file(
         &self,
         kept: FileAt,
@@ -9571,7 +9581,7 @@ impl Engine {
         commit: want::Commit,
         by: String,
         shown_deletes: Option<bool>,
-    ) -> Result<TitleId, OperationError> {
+    ) -> Result<Keeping, OperationError> {
         let plan = commit == want::Commit::Plan;
         let delete = self.inner.storage.get().delete_files_of_removed_titles;
         if !plan {
@@ -9588,7 +9598,8 @@ impl Engine {
         let read = bowerbird_library::doctor::read_kept(reader.as_ref(), &live_library, &kept);
         let read = read.await;
         let files = self.inner.files.clone();
-        let (title_id, logged) = (self.inner.store)
+        let (unplaceable_of, hit_and_runs) = (self.unplaceable_of(), self.hit_and_runs());
+        let (keeping, logged) = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let Some(library) = live_library.library() else {
@@ -9613,8 +9624,25 @@ impl Engine {
                 let Some(title_id) = done.title_id.clone() else {
                     return Ok(Err("neither file is in the library".to_owned()));
                 };
+                let moving = want::moving(&transaction, &unplaceable_of, &title_id)?;
+                let holds = |id: &PartId| done.part_ids.contains(id);
+                if moving.iter().any(|job| job.part_ids.iter().any(holds)) {
+                    return Ok(Err(want::MOVING.to_owned()));
+                }
+                job::pick_file(&transaction, &title_id, &done.part_ids)?;
+                let mut stops_download = false;
+                for row in job::running(&transaction)? {
+                    stops_download |= row.job.title_id == title_id
+                        && row.release.is_some()
+                        && stops_now(&transaction, &row.job)?;
+                }
+                let keeping = Keeping {
+                    stops_download,
+                    hit_and_run: hit_and_runs.of_title(&transaction, &title_id, stops_now)?,
+                    title_id,
+                };
                 if plan {
-                    return Ok(Ok((title_id, Vec::new())));
+                    return Ok(Ok((keeping, Vec::new())));
                 }
                 let mut logged = done.logged;
                 for removed in &done.removed {
@@ -9630,7 +9658,7 @@ impl Engine {
                         &event,
                     )?);
                 }
-                let title = want::title(&transaction, &title_id)?;
+                let title = want::title(&transaction, &keeping.title_id)?;
                 let going = done.cleared.into_iter().map(|file| {
                     let at = file.at().clone();
                     (file, Why::Kept(kept_at.clone()), at)
@@ -9664,14 +9692,14 @@ impl Engine {
                     &event,
                 )?);
                 transaction.commit()?;
-                Ok(Ok((title_id, logged)))
+                Ok(Ok((keeping, logged)))
             })
             .await?
             .map_err(|refused| OperationError::new(ErrorKind::Conflict, refused))?;
         for event in logged {
             self.inner.bus.publish(event);
         }
-        Ok(title_id)
+        Ok(keeping)
     }
 
     /// A tidy script may have moved the Title's files since the last scan. When a live
@@ -11948,13 +11976,15 @@ pub(crate) fn held_on_disk(
     Ok(held_file(file, &part.id, &others, kind, running))
 }
 
-/// What of the Title's Want ends its running Jobs whatever their Parts read.
-#[derive(Debug, Clone, Copy)]
+/// What of the Title and its Want ends its running Jobs.
+#[derive(Debug)]
 struct Unwanted {
     /// [`want::is_canceled`].
     canceled: bool,
     /// [`want::is_not_matched`].
     not_matched: bool,
+    /// [`want::kept_as_is_of_titles`].
+    kept: HashSet<PartId>,
 }
 
 impl Unwanted {
@@ -11962,6 +11992,7 @@ impl Unwanted {
         Ok(Self {
             canceled: want::is_canceled(connection, title_id)?,
             not_matched: want::is_not_matched(connection, title_id)?,
+            kept: want::kept_as_is_of_titles(connection, &[title_id])?,
         })
     }
 }
@@ -11970,27 +12001,21 @@ impl Unwanted {
 /// it holds is still wanted ([`want::wants_none`]). A `canceled` Want wants none: it leaves a
 /// Part with no file `skipped`, and a held one `available`, which an upgrade holds. A Want not
 /// matched searches nothing (1.2).
-fn stop_reason(
-    job: &Job,
-    title: &Title,
-    held: &[Part],
-    unwanted: Unwanted,
-) -> Option<&'static str> {
+fn stop_reason(job: &Job, held: &[Part], unwanted: &Unwanted) -> Option<&'static str> {
     if unwanted.not_matched {
         return Some("its want is not matched");
     }
-    let unwanted = unwanted.canceled || want::wants_none(title, job.picked, held.iter());
+    let unwanted = unwanted.canceled || want::wants_none(&unwanted.kept, job.picked, held.iter());
     unwanted.then_some("no part it holds is wanted any more")
 }
 
-/// [`stop_reason`] read again in the writing transaction: a person may set Locked
-/// while the Job searches.
+/// [`stop_reason`] read again in the writing transaction: a person may set Locked or keep a
+/// file while the Job searches.
 pub(crate) fn stops_now(connection: &rusqlite::Connection, job: &Job) -> Result<bool, StoreError> {
-    let title = want::title(connection, &job.title_id)?;
     let mut held = want::parts(connection, &job.title_id)?;
     held.retain(|part| job.part_ids.contains(&part.id));
     let unwanted = Unwanted::of(connection, &job.title_id)?;
-    Ok(stop_reason(job, &title, &held, unwanted).is_some())
+    Ok(stop_reason(job, &held, &unwanted).is_some())
 }
 
 /// What judging a choosing Job again did, for `title.profile_updated`, when it stopped choosing.

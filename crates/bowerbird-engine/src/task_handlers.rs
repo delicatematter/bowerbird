@@ -935,7 +935,7 @@ impl TaskHandler for FileKeep {
     ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
         Box::pin(async move {
             let keeping: FileKeepChange = read(change).map_err(invalid)?;
-            let title_id = engine
+            let planned = engine
                 .keep_file(
                     keeping.keep,
                     keeping.drop,
@@ -945,10 +945,12 @@ impl TaskHandler for FileKeep {
                 )
                 .await?;
             let change = TaskChange {
-                title_id: Some(title_id),
+                title_id: Some(planned.title_id),
                 ..change.clone()
             };
             let mut task = TaskRecord::new(change, by);
+            task.hit_and_run = planned.hit_and_run;
+            task.stops_download = planned.stops_download;
             task.deletes_files = Some(engine.inner.storage.get().delete_files_of_removed_titles);
             Ok(vec![task])
         })

@@ -384,23 +384,64 @@ pub(crate) fn give_to_pick(
     release: &Release,
 ) -> Result<(), StoreError> {
     let record = still_downloading(connection, downloading)?;
+    give(connection, &record, parts, Some(release))?;
+    want::clear_flag(connection, &record.title_id, TitleFlag::SearchAgain, parts)?;
+    Ok(())
+}
+
+/// Takes `parts` from a Job that goes on for its others, for a pick: of `release`, or of a file.
+fn give(
+    connection: &Connection,
+    record: &JobRecord,
+    parts: &[PartId],
+    release: Option<&Release>,
+) -> Result<(), StoreError> {
     for part_id in parts {
         let label = decide::label(&want::part(connection, part_id)?);
         let mut step = NewStepResult::new(
-            Stage::Fetch,
+            record.stage,
             JobStep::StepAside,
             StepOutcome::Ok,
-            format!("a pick takes {label}"),
+            taken_over_reason(true, &label),
         );
-        step.release_name = Some(release.name.clone());
+        step.release_name = release.map(|release| release.name.clone());
         record_step(connection, &record.id, &step)?;
         connection.execute(
             "DELETE FROM job_part WHERE job_id = ?1 AND part_id = ?2",
             (&record.id, part_id),
         )?;
     }
-    want::clear_flag(connection, &record.title_id, TitleFlag::SearchAgain, parts)?;
     Ok(())
+}
+
+/// Makes the file `parts` hold the person's pick (BEHAVIORS.md 4.9). It takes them from every
+/// running Job, a pick's too. One that holds nothing else keeps them as its history, and stops at
+/// its next step: nothing betters a picked file ([`want::wants_none`]).
+pub(crate) fn pick_file(
+    connection: &Connection,
+    title_id: &TitleId,
+    parts: &[PartId],
+) -> Result<(), StoreError> {
+    for row in running(connection)? {
+        if row.job.title_id != *title_id {
+            continue;
+        }
+        let (given, rest): (Vec<PartId>, Vec<PartId>) =
+            (row.job.part_ids.into_iter()).partition(|id| parts.contains(id));
+        let mut record = read(connection, &row.job.id)?;
+        if !rest.is_empty() {
+            give(connection, &record, &given, None)?;
+        } else if record.picked {
+            record.picked = false;
+            write(connection, &record)?;
+        }
+    }
+    for part_id in parts {
+        // The pick answers the ask.
+        want::set_asked(connection, part_id, false)?;
+    }
+    want::clear_flag(connection, title_id, TitleFlag::SearchAgain, parts)?;
+    want::set_picked(connection, parts, true)
 }
 
 /// The Job's record while it still runs `downloading`'s Download at Fetch.

@@ -4,20 +4,29 @@ import { useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { ErrorBox, PathName, toOperationError, useAction } from "./common";
-import { atOf, keepChange, sameAt } from "./file-keep";
+import { ConfirmDialog } from "./confirm";
+import { atOf, fileName, keepChange, sameAt } from "./file-keep";
 import { Help } from "./help";
+import { HitAndRuns } from "./hit-and-runs";
 import { TableRow } from "./table-row";
 import { STATES } from "./states";
 import { useEndedTask } from "./task-bar";
 import type { FileAt, FileCopy, TaskAddOutput } from "./types";
-import { HDR_SHORT, resolutionWord, shownError, sizeLabel } from "./words";
+import { DOING_LABEL, HDR_SHORT, resolutionWord, shownError, sizeLabel } from "./words";
 
-/** Queues keeping `at` of `files`, and answers its Task: plans it, then sends back what the plan said of the other file. */
-async function queueKeep(files: FileCopy[], at: FileAt) {
+/** Plans keeping `at` of `files`: the change, with what the plan said of the other file, and what stopping a download costs. */
+async function planKeep(files: FileCopy[], at: FileAt) {
   const change = keepChange(files, at);
   const [planned] = (await call<TaskAddOutput>("task_add", { changes: [change], plan: true })).items;
   if (planned?.refused) throw new Error(planned.refused);
-  const answer = await call<TaskAddOutput>("task_add", { changes: [{ ...change, deletes_files: planned?.deletes_files }] });
+  return { at, change: { ...change, deletes_files: planned?.deletes_files }, hitAndRuns: planned?.hit_and_run ?? [] };
+}
+
+type Planned = Awaited<ReturnType<typeof planKeep>>;
+
+/** Queues a planned change, and answers its Task. */
+async function queueKeep({ change }: Planned) {
+  const answer = await call<TaskAddOutput>("task_add", { changes: [change] });
   const refused = answer.items[0]?.refused;
   if (refused) throw new Error(refused);
   return answer.items[0]?.task_ids[0];
@@ -73,10 +82,11 @@ export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[
   );
 }
 
-/** Both files; Keep this queues the one kept as a Task. One that fails says why, and can be pressed again. */
+/** Both files; Keep this queues the one kept as a Task, and asks first when that counts as a hit and run. One that fails says why, and can be pressed again. */
 export function Copies({ files }: { files: FileCopy[] }) {
   const [kept, setKept] = useState<FileAt>();
   const [queued, setQueued] = useState<string>();
+  const [asked, setAsked] = useState<Planned>();
   const keep = useAction();
   const ended = useEndedTask(queued);
   const task = ended.status === "ready" ? ended.value : null;
@@ -85,7 +95,12 @@ export function Copies({ files }: { files: FileCopy[] }) {
   const choose = (at: FileAt) => {
     setKept(at);
     setQueued(undefined);
-    void keep.run(async () => setQueued(await queueKeep(files, at)));
+    void keep.run(async () => {
+      const planned = await planKeep(files, at);
+      if (planned.hitAndRuns.length === 0) return setQueued(await queueKeep(planned));
+      setKept(undefined);
+      setAsked(planned);
+    });
   };
   return (
     <>
@@ -96,6 +111,21 @@ export function Copies({ files }: { files: FileCopy[] }) {
         disabled={keep.pending || choosing}
       />
       {error && <ErrorBox error={error} />}
+      {asked && (
+        <ConfirmDialog
+          title={`Keep ${fileName(asked.at)}?`}
+          text={`Ends its download and ${asked.change.deletes_files ? "permanently deletes" : "dismisses"} ${asked.change.drop.map(fileName).join(", ")}`}
+          action="Keep this"
+          doing={DOING_LABEL.Apply}
+          onConfirm={async () => {
+            setQueued(await queueKeep(asked));
+            setKept(asked.at);
+          }}
+          onClose={() => setAsked(undefined)}
+        >
+          <HitAndRuns lines={asked.hitAndRuns} />
+        </ConfirmDialog>
+      )}
     </>
   );
 }

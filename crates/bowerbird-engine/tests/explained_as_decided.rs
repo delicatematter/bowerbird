@@ -83,12 +83,10 @@ async fn agree(
 /// A 1080p film of 8 GB, held as an adopted file or as one placed from a Tracker's Release.
 #[tokio::test]
 async fn a_held_films_facts_read_the_same_in_every_reader() {
-    for (case, minutes, gb, placed, picked, reason) in [
-        // Nothing betters a Release a person picked.
-        ("picked", 120, 20, false, true, "picked"),
+    for (case, minutes, gb, placed) in [
         // Not over an assumed 2 hours.
-        ("90 minutes long", 90, 18, false, false, "level_up"),
-        ("placed", 120, 20, true, false, "level_up"),
+        ("90 minutes long", 90, 18, false),
+        ("placed", 120, 20, true),
     ] {
         let offered = release_gb("Glass.Orchard.2019.2160p.WEB-DL-GRP", gb);
         let rig = finding(&offered);
@@ -128,14 +126,7 @@ async fn a_held_films_facts_read_the_same_in_every_reader() {
             .await
             .unwrap();
         rig.engine.search_title(title_id.clone()).await.unwrap();
-        if picked {
-            // After the ask, which forgets picks.
-            (rig.store
-                .call(move |c| want::set_picked(c, &[part_id], true)))
-            .await
-            .unwrap();
-        }
-        let served = agree(&rig, case, (&title_id, None), &offered, reason).await;
+        let served = agree(&rig, case, (&title_id, None), &offered, "level_up").await;
         match case {
             "90 minutes long" => {
                 assert_eq!(served["release"]["bytes_per_hour"], 12 * GB, "{case}");
@@ -152,10 +143,14 @@ async fn a_held_films_facts_read_the_same_in_every_reader() {
 }
 
 /// A double episode of E01, missing, and E02, held, which it may not replace: the Title is
-/// Locked, or E02's file also holds E03 and would leave it without one.
+/// Locked, E02's file is a person's pick, or it also holds E03 and would leave it without one.
 #[tokio::test]
 async fn a_held_episode_a_double_may_not_replace_reads_why_in_every_reader() {
-    for (reason, count, file) in [("locked", 2, "S01E02"), ("file_shared", 3, "S01E02-E03")] {
+    for (reason, count, file) in [
+        ("locked", 2, "S01E02"),
+        ("picked", 2, "S01E02"),
+        ("file_shared", 3, "S01E02-E03"),
+    ] {
         let offered = release_gb("Copper.Kettle.S01E01E02.2160p.WEB-DL-GRP", 20);
         let rig = finding(&offered);
         let episodes: Vec<(u32, u32)> = (1..=count).map(|number| (1, number)).collect();
@@ -176,12 +171,18 @@ async fn a_held_episode_a_double_may_not_replace_reads_why_in_every_reader() {
                 if reason == "locked" {
                     want::set_locked_in(c, &id, true)?;
                 }
+                want::set_picked(c, &[parts[1].id.clone()], reason == "picked")?;
                 Ok(())
             })
             .await
             .unwrap();
-        // Locked, E02's file wants nothing better: E01 alone is searched.
-        rig.engine.search_title(title_id.clone()).await.unwrap();
+        // Locked or picked, E02's file wants nothing better: E01 alone is searched.
+        if reason == "picked" {
+            // An ask forgets picks. What is missing is searched for without one.
+            rig.engine.pace_at(common::now()).await;
+        } else {
+            rig.engine.search_title(title_id.clone()).await.unwrap();
+        }
         agree(&rig, reason, (&title_id, Some(1)), &offered, reason).await;
     }
 }

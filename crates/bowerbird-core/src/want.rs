@@ -55,7 +55,7 @@ pub struct WantDetail {
     pub not_searched: Option<NotSearched>,
     /// Releases refused for its missing parts, each counted once.
     pub refusals: u32,
-    /// Parts whose release a person picked: no better one replaces their file until the
+    /// Parts whose release or file a person picked: no better one replaces their file until the
     /// person asks again.
     pub picked: Vec<PartId>,
     /// RFC 3339, UTC: when the worker's match of a pending want is due. Absent once matched

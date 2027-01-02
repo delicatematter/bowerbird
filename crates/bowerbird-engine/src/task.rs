@@ -209,6 +209,9 @@ pub(crate) struct TaskRecord {
     /// What its plan says before it stops a Download: only `task_add` answers it.
     #[serde(skip)]
     pub hit_and_run: Vec<String>,
+    /// A keep's plan's `stops_download`: only `task_add` answers it.
+    #[serde(skip)]
+    pub stops_download: bool,
     /// Its change starts no search: the person who queued it switched that off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub unsearched: bool,
@@ -355,6 +358,7 @@ impl TaskRecord {
             deletes_files: None,
             searches: None,
             hit_and_run: Vec::new(),
+            stops_download: false,
             unsearched: false,
             waits: None,
             not_before: None,
@@ -410,6 +414,9 @@ pub struct TaskAdded {
     /// To tell the person first: a tracker likely counts a download this stops a hit and run.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub hit_and_run: Vec<String>,
+    /// A keep's: it stops a running download that would replace the kept file.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub stops_download: bool,
 }
 
 /// A title's tasks in the newest run; canceled ones left out, and a failed one queued again.
@@ -2045,6 +2052,7 @@ impl Engine {
                         hit_and_run: (tasks.iter())
                             .flat_map(|task| task.hit_and_run.clone())
                             .collect(),
+                        stops_download: tasks.iter().any(|task| task.stops_download),
                         task_ids,
                     }
                 }
@@ -2054,6 +2062,7 @@ impl Engine {
                     searches: None,
                     deletes_files: None,
                     hit_and_run: Vec::new(),
+                    stops_download: false,
                 },
             })
             .collect())

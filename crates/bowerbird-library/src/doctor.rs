@@ -426,6 +426,8 @@ pub(crate) fn replace_asked_of_part(
 pub struct Kept {
     /// The kept file's Title.
     pub title_id: Option<TitleId>,
+    /// What the kept file holds.
+    pub part_ids: Vec<PartId>,
     /// Files to delete before the commit: one that stays undoes the whole change.
     pub cleared: Vec<Cleared>,
     /// The Titles a drop left with no file, removed.
@@ -582,6 +584,8 @@ pub fn keep(
         media_file::fill_read(connection, media_path_id, path, &read.found, read.modified)?;
         unmatched::unlist(connection, media_path_id, path)?;
     }
+    let holding = media_file::live_rows_at(connection, &kept.media_path_id, &kept.path)?;
+    done.part_ids = holding.into_iter().map(|row| row.part_id).collect();
     let mut losers: Vec<TitleId> = Vec::new();
     for row in &dropped_rows {
         let part = want::part(connection, &row.part_id)?;
