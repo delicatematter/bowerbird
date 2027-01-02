@@ -206,16 +206,12 @@ fn held(fourth: &str) -> (Vec<(u64, String)>, Value, Value) {
     (states, json!(3), json!(3))
 }
 
-/// The first search asked for episode 4, then its season when nothing was found.
-/// Later ones ask the season again only once it was not asked lately.
+/// Each search asked for episode 4, then its season, as nothing was found.
 fn only_episode_4(queries: &[SearchQuery]) {
     let asked: Vec<_> = (queries.iter()).map(|q| (q.season, q.number)).collect();
-    let (episode, season) = ((Some(2), Some(4)), (Some(2), None));
-    assert_eq!(asked.get(..2), Some(&[episode, season][..]), "{asked:?}");
-    let pairs_ok = asked
-        .windows(2)
-        .all(|pair| pair[1] == episode || pair == [episode, season]);
-    assert!(pairs_ok, "{asked:?}");
+    let each = [(Some(2), Some(4)), (Some(2), None)];
+    assert!(!asked.is_empty(), "no search");
+    assert!(asked.chunks(2).all(|pair| pair == each), "{asked:?}");
 }
 
 /// Asking one season of a held show takes that season alone: the held ones are not counted,

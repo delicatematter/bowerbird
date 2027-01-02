@@ -156,12 +156,6 @@ A search that a tracker's limits hold back [waits as a task](trackers.md#a-searc
 **Because:** some trackers drop the single episodes once a pack is out. The want then read Nothing found, though the pack was there.
 **Revisit if:** a tracker answers an episode search with unrelated releases while it holds the episode only in a pack.
 
-### A season asked lately is not asked again for one episode
-**Chose:** the `Sxx` call is skipped at a tracker that answered that season of the title in the last day, by its stored search steps (`job::season_asked`).
-**Over:** a record of its own of the seasons asked.
-**Because:** the steps already name each tracker that answered, so one that failed the season search still gets its call. A season asked by any job counts, and nothing new is stored. A job loses the parts its release left out (`job_part`), so the match goes by title and season.
-**Revisit if:** a season job whose release held one part, which reads as an episode search, repeats `Sxx` calls often enough to show in the hourly cap.
-
 ## What a feed brings
 
 ### Only a feed's find waits; a search chooses at once

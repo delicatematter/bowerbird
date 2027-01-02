@@ -11,21 +11,19 @@ use crate::common;
 
 use std::ops::Deref;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{
     PartMetadata, ReleaseDates, SearchQuery, TitleMetadata, TrackerProtocol,
 };
-use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, PartState};
+use bowerbird_core::{ExternalIds, Kind, PartState};
 use bowerbird_titles::want;
 use common::{Answering, GB, Rig, World, levels, now, unsized_release};
 use futures::FutureExt as _;
 use serde_json::{Value, json};
 
 const MINUTE: i64 = 60;
-const HOUR: i64 = 3600;
 const SHOW: u64 = 700_284;
 const PACK: &str = "Amber.Station.S01.2160p.AMZN.WEB-DL.DDP5.1.H.264-GRP";
 const E2: &str = "Amber.Station.S01E02.2160p.AMZN.WEB-DL.DDP5.1.H.264-GRP";
@@ -56,21 +54,14 @@ fn metadata() -> TitleMetadata {
 
 /// A site's word search: asked `SxxEyy` it finds those of `names` with that word, asked `Sxx`
 /// those with that word, so an episode's own Release is not a season's. Any other query finds
-/// all it holds. The season search number `failing_season`, counted from 1, fails and is not
-/// in the Feed's `queries`; 0 for none.
-fn word_search(names: &[&str], failing_season: u32) -> Arc<Answering> {
+/// all it holds.
+fn word_search(names: &[&str]) -> Arc<Answering> {
     let releases = names.iter().map(|name| unsized_release(name)).collect();
     let feed = FakeFeed::finding(releases);
     let holds = Arc::clone(&feed);
-    let seasons = AtomicU32::new(0);
     Answering::over(feed, move |query| {
         let (holds, query) = (Arc::clone(&holds), query.clone());
-        let season = query.season.is_some() && query.number.is_none();
-        let fails = season && seasons.fetch_add(1, Ordering::SeqCst) + 1 == failing_season;
         async move {
-            if fails {
-                return Err(OperationError::new(ErrorKind::Internal, "answered garbage"));
-            }
             let mut found = holds.search(&query).await?;
             if let Some(tag) = tag(&query) {
                 found.retain(|release| {
@@ -109,10 +100,7 @@ impl Deref for Harness {
 impl Harness {
     /// A Tracker that holds `names`.
     fn new(names: &[&str]) -> Self {
-        Self::on(word_search(names, 0))
-    }
-
-    fn on(tracker: Arc<Answering>) -> Self {
+        let tracker = word_search(names);
         let profiles = json!({ "uhd": levels(&["2160p", "1080p"]) });
         let rig = Rig::with(World::new(), profiles, |plugins| {
             plugins.metadata_source = Arc::new(FakeMetadataSource {
@@ -242,36 +230,19 @@ async fn an_episode_search_that_needs_no_season_asks_once() {
 }
 
 /// A Tracker that holds nothing is asked for the episode, then its season, and the Want reads
-/// Nothing found. Asked again within a day it is not asked for the season it just answered,
-/// unless that search failed; a day later it is.
+/// Nothing found. Each later search asks both again: a pack may have come since.
 #[tokio::test(start_paused = true)]
-async fn a_season_a_tracker_answered_is_not_asked_again_within_a_day() {
+async fn each_search_that_misses_the_episode_asks_its_season() {
     let (episode, season) = ((Some(1), Some(2)), (Some(1), None));
-    for (failing, again) in [(0, vec![episode]), (1, vec![episode, season])] {
-        let h = Harness::on(word_search(&[], failing));
-        let added = h.add(&[2], &[]).await;
-        let got = h.searched(&added).await;
-        // A search that failed is not among those answered.
-        let mut asked = if failing == 0 {
-            vec![episode, season]
-        } else {
-            vec![episode]
-        };
-        assert_eq!(h.asked(), asked, "{failing}: the first search");
-        if failing == 0 {
-            let missed = &got["want"]["missed"][0];
-            assert_eq!(missed["lead"], "Nothing found", "{missed:#}");
-        }
+    let h = Harness::new(&[]);
+    let added = h.add(&[2], &[]).await;
+    let got = h.searched(&added).await;
+    assert_eq!(h.asked(), [episode, season]);
+    let missed = &got["want"]["missed"][0];
+    assert_eq!(missed["lead"], "Nothing found", "{missed:#}");
 
-        let ask = json!({"title_id": added["title"]["id"]});
-        h.call("title_search", ask.clone()).await;
-        h.work().await;
-        asked.extend(again);
-        assert_eq!(h.asked(), asked, "{failing}: the same day");
-
-        h.call("title_search", ask).await;
-        h.run(now() + 26 * HOUR).await;
-        asked.extend([episode, season]);
-        assert_eq!(h.asked(), asked, "{failing}: a day later");
-    }
+    h.call("title_search", json!({"title_id": added["title"]["id"]}))
+        .await;
+    h.work().await;
+    assert_eq!(h.asked(), [episode, season, episode, season]);
 }

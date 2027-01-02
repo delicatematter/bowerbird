@@ -2723,9 +2723,11 @@ impl Engine {
             return Ok(());
         };
         let ran = if task.change.kind == TITLE_LOOKUP {
-            self.look_up_first(&task, now).await.map(drop)
+            self.look_up(&task, now).await.map(drop)
         } else {
-            self.refresh_again(&task, now).await
+            let (engine, running) = (self.clone(), task.clone());
+            (task::or_crash(async move { engine.refresh_again(&running, now).await }).await)
+                .unwrap_or_else(|crash| Err(Again::fault(&task, now, crash)))
         };
         self.settle_background(task, ran).await
     }
@@ -5182,8 +5184,7 @@ impl Engine {
     /// The Releases a Feed or the Job `found_by` offered, or each Tracker's search: `Err`
     /// names a Tracker that could not be searched. Records a Search step for each; answers
     /// also the Trackers that answered and those whose limits held a search back. With no
-    /// `orders` given, the Title's are read from the store. A Job's search asks no season a
-    /// Tracker answered lately; Choose asks it, to list what that season holds.
+    /// `orders` given, the Title's are read from the store.
     #[allow(
         clippy::too_many_arguments,
         reason = "the title's parts, what was offered, the steps, the clock and who asks"
@@ -5228,14 +5229,6 @@ impl Engine {
             found.extend(offered.iter().cloned().map(Ok));
             BTreeMap::new()
         };
-        let season_asked = match (&season, query.season) {
-            (Some(_), Some(number))
-                if matches!(asker, Asker::Job | Asker::FollowedJob | Asker::Owed(_)) =>
-            {
-                self.season_asked(title, number, now).await
-            }
-            _ => HashSet::new(),
-        };
         let mut answered = BTreeSet::new();
         let (mut held_back, mut unanswered) = (BTreeMap::new(), BTreeMap::new());
         let searched_at = self.now();
@@ -5252,7 +5245,7 @@ impl Engine {
         };
         // Every Tracker at once: a search waits only for the Trackers it asks.
         let asked = (trackers.iter()).map(|(id, tracker)| {
-            let asked = asking.ask(self, id, tracker.as_ref(), season_asked.contains(id));
+            let asked = asking.ask(self, id, tracker.as_ref());
             async move {
                 let answer = asked.await;
                 if let Asker::PickRelease(Some(list), _) = asker {
@@ -5337,19 +5330,6 @@ impl Engine {
             held: held_back,
             unanswered,
         }
-    }
-
-    /// The Trackers that answered a search for the Title's `season` within [`pacing::SEARCH_REST`]. A failed read asks again.
-    async fn season_asked(&self, title: &Title, season: u32, now: i64) -> HashSet<TrackerId> {
-        let since = now.saturating_sub(pacing::SEARCH_REST);
-        let id = title.id.clone();
-        let asked = (self.inner.store)
-            .call(move |c| job::season_asked(c, &id, season, since))
-            .await;
-        asked.unwrap_or_else(|error| {
-            tracing::error!(title_id = %title.id, %error, "reading the season searches");
-            HashSet::new()
-        })
     }
 
     /// The Title's other Episode orders. A failed read asks by the aired numbers alone.
@@ -10669,7 +10649,6 @@ impl Asking<'_> {
         engine: &Engine,
         id: &TrackerId,
         tracker: &dyn TrackerProtocol,
-        season_asked: bool,
     ) -> (Vec<NewStepResult>, Option<Vec<Release>>, Option<SearchWait>) {
         let mut steps = Vec::new();
         let first = engine
@@ -10690,18 +10669,8 @@ impl Asking<'_> {
         let terms = tracker.search_terms(self.query).await;
         // Each later query only while nothing found yet holds the Parts. A failed query
         // leaves the Tracker counted as searched: it answered. An episode it answered
-        // with no Release is asked as its season last, unless it answered that season
-        // lately: a season search just left this episode.
-        let mut season = self.season.filter(|_| first.is_empty());
-        if let Some((label, _)) = season.filter(|_| season_asked) {
-            steps.push(NewStepResult::new(
-                Stage::Search,
-                StepName::Tracker(id.clone(), Some(label.to_string())),
-                StepOutcome::Ok,
-                job::SEASON_ASKED,
-            ));
-            season = None;
-        }
+        // with no Release is asked as its season last.
+        let season = self.season.filter(|_| first.is_empty());
         let mut releases = first;
         for (label, asked) in self.queries.iter().chain(season) {
             let (title, held, parts) = (self.title, self.held, self.parts);
@@ -10738,7 +10707,7 @@ fn season_after(query: &SearchQuery, numbering: Numbering) -> Option<(String, Se
             number: None,
             ..query.clone()
         };
-        (job::SEASON_LABEL.to_owned(), asked)
+        ("Sxx".to_owned(), asked)
     })
 }
 

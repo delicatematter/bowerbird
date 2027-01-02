@@ -55,8 +55,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M520,296L520,340L305,340L305,296" class="l" marker-end="url(#a)"/>
 <text x="412" y="333" class="t" text-anchor="middle">not yet: wait</text>
 <rect x="740" y="137" width="120" height="46" rx="2" class="b"/>
-<text x="800" y="155.5" class="n" text-anchor="middle">running</text>
-<text x="800" y="171.5" class="t" text-anchor="middle">marked alive</text>
+<text x="800" y="164.5" class="n" text-anchor="middle">running</text>
 <path d="M660,160L740,160" class="l g" marker-end="url(#g)"/>
 <text x="700" y="153" class="t" text-anchor="middle">all yes</text>
 <path d="M780,137L780,76" class="l g" marker-end="url(#g)"/>

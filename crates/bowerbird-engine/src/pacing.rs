@@ -65,9 +65,6 @@ pub(crate) fn search_due(searched: Searched, asked: bool) -> bool {
     }
 }
 
-/// How long one Tracker's answer for a season stands: it is not asked again sooner.
-pub(crate) const SEARCH_REST: i64 = DAY;
-
 /// The Trackers a search asks. One whose Feed is off is not monitored: only what a person, an
 /// agent or a new Want asks for reaches it (BEHAVIORS.md 3.1).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

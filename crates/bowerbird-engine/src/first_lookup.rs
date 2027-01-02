@@ -32,6 +32,21 @@ pub(crate) struct Again {
     pub failures: Failures,
 }
 
+impl Again {
+    /// `task` failed for `why`, which says nothing of its Title.
+    pub(crate) fn fault(task: &TaskRecord, now: i64, why: String) -> Self {
+        let faults = task.failures.faults.saturating_add(1);
+        Self {
+            until: now.saturating_add(pacing::fault_wait(faults)),
+            why: Some(why),
+            failures: Failures {
+                faults,
+                ..task.failures
+            },
+        }
+    }
+}
+
 /// Gives each Title still to look up its Task, and ends the Tasks of the others. Whether it
 /// changed any.
 fn queue(
@@ -50,7 +65,8 @@ fn queue(
     }
     let tried = match_attempt::tried(&transaction)?;
     // One put off after a try holds no turn.
-    let turns = (waiting.iter()).filter(|task| !task.background && task.last_alive_at.is_none());
+    let put_off = |task: &TaskRecord| task.started_at.is_some() || task.reason.is_some();
+    let turns = (waiting.iter()).filter(|task| !task.background && !put_off(task));
     let mut turn = task::after_last(turns, now, SPACING);
     let mut waiting: HashMap<TitleId, TaskRecord> = (waiting.into_iter())
         .filter_map(|task| Some((task.change.title_id.clone()?, task)))
@@ -65,11 +81,10 @@ fn queue(
             if task.background == title.in_bulk {
                 // What put it off is over, such as a name a person changed. An error of the
                 // store is no attempt.
-                let put_off = (task.last_alive_at.as_ref()).and(task.not_before.as_deref());
                 let sooner = due.max(now);
-                if (title.asked || task.failures.faults == 0)
-                    && put_off
-                        .and_then(date::seconds)
+                if put_off(&task)
+                    && (title.asked || task.failures.faults == 0)
+                    && (task.not_before.as_deref().and_then(date::seconds))
                         .is_some_and(|at| at > sooner)
                 {
                     task.not_before = Some(date::timestamp(sooner));
@@ -195,24 +210,23 @@ impl Engine {
             .await
     }
 
-    /// Runs a `title.lookup` at `now`, Unix seconds. Ended, it answers why the Title waits for a
-    /// pick, if it does.
-    pub(crate) async fn look_up_first(
+    /// [`Engine::look_up_first`]; a crash is a fault.
+    pub(crate) async fn look_up(
         &self,
         task: &TaskRecord,
         now: i64,
     ) -> Result<Option<String>, Again> {
+        let (engine, running) = (self.clone(), task.clone());
+        (task::or_crash(async move { engine.look_up_first(&running, now).await }).await)
+            .unwrap_or_else(|crash| Err(Again::fault(task, now, crash)))
+    }
+
+    /// Runs a `title.lookup` at `now`, Unix seconds. Ended, it answers why the Title waits for a
+    /// pick, if it does.
+    async fn look_up_first(&self, task: &TaskRecord, now: i64) -> Result<Option<String>, Again> {
         let failed = |error: StoreError| {
             tracing::error!(%error, task = %task.id, "looking up a title");
-            let faults = task.failures.faults.saturating_add(1);
-            Again {
-                until: now.saturating_add(pacing::fault_wait(faults)),
-                why: Some(error.to_string()),
-                failures: Failures {
-                    faults,
-                    ..Failures::default()
-                },
-            }
+            Again::fault(task, now, error.to_string())
         };
         let Some(id) = &task.change.title_id else {
             return Ok(None);
@@ -298,14 +312,14 @@ impl Engine {
         due.retain(|task| {
             let at = task.not_before.as_deref().and_then(date::seconds);
             task.state == TaskState::Queued
-                && (task.last_alive_at.is_none() || at.is_none_or(|at| at <= now))
+                && (task.started_at.is_none() || at.is_none_or(|at| at <= now))
         });
         for mut task in due {
             let id = task.id.clone();
             task = (self.inner.store)
                 .call(move |c| task::start(c, &id, now))
                 .await?;
-            let ran = self.look_up_first(&task, now).await;
+            let ran = self.look_up(&task, now).await;
             self.settle_background(task, ran.map(drop)).await?;
         }
         Ok(())

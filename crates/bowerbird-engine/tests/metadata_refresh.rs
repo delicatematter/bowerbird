@@ -818,10 +818,10 @@ async fn a_season_a_background_task_finds_is_searched_by_an_ordinary_job() {
     assert_eq!(listed(&rig, json!({})).await, ended);
 }
 
-/// A Title that keeps failing holds its run open; the Tasks that ended go after 30 days all the
-/// same, and the counts follow.
+/// A Title that keeps failing holds its run open. Its Task goes once it waited 7 days for its
+/// turn, and those that ended 30 days after, the counts with them.
 #[tokio::test(start_paused = true)]
-async fn ended_background_tasks_go_after_30_days_though_one_still_waits() {
+async fn a_background_task_goes_after_7_days_and_those_that_ended_after_30() {
     let start = now();
     let (library, _) = Library::new(&films("Quay Film", 7970, 3), start, 200 * DAY).await;
     library.source.down.lock().unwrap().insert(7972);
@@ -831,10 +831,13 @@ async fn ended_background_tasks_go_after_30_days_though_one_still_waits() {
         let at = start + second;
         library.engine.work_background_at(at).await.unwrap();
     }
-    library.engine.prune_tasks(now() + 29 * DAY).await;
-    assert_eq!(listed(&library, json!({})).await.0, [1, 2, 0]);
-    library.engine.prune_tasks(now() + 31 * DAY).await;
-    // The run's first Task stays with it.
-    let (counts, total, _) = listed(&library, json!({})).await;
-    assert_eq!((counts, total), ([1, 1, 0], 2));
+    for (days, left) in [
+        (6, [1, 2, 0]),
+        (9, [0, 2, 0]),
+        (29, [0, 2, 0]),
+        (31, [0, 0, 0]),
+    ] {
+        library.engine.prune_tasks(now() + days * DAY).await;
+        assert_eq!(listed(&library, json!({})).await.0, left, "{days} days on");
+    }
 }

@@ -133,8 +133,9 @@ impl Webhooks {
         now: i64,
         sending: Vec<TaskId>,
     ) -> Result<Vec<(TaskId, impl Future<Output = Result<(), StoreError>> + 'a)>, StoreError> {
-        let send = move |webhook: DueWebhook| async move {
-            (self.post(&webhook).await).map_err(|error| format!("webhook: {error}"))
+        let send = |webhook: DueWebhook| {
+            let webhooks = self.clone();
+            async move { (webhooks.post(&webhook).await).map_err(|error| format!("webhook: {error}")) }
         };
         let retried_for = self.settings.get().max_retry_duration;
         engine

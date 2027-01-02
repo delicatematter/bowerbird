@@ -413,6 +413,45 @@ fn flaky() -> (Lookups, Arc<Flaky>) {
     (Lookups::over(source.clone()), source)
 }
 
+/// A source whose every search crashes.
+struct Crashing;
+
+impl MetadataSource for Crashing {
+    fn search<'a>(
+        &'a self,
+        query: &'a TitleQuery,
+    ) -> BoxFuture<'a, Result<Vec<TitleMetadata>, OperationError>> {
+        Box::pin(async move { panic!("no answer for {}", query.name) })
+    }
+
+    fn lookup<'a>(
+        &'a self,
+        _: Kind,
+        _: &'a ExternalIds,
+    ) -> BoxFuture<'a, Result<TitleMetadata, OperationError>> {
+        Box::pin(async { panic!("no answer") })
+    }
+
+    fn requests_sent(&self) -> u64 {
+        0
+    }
+}
+
+/// A look-up that crashes is tried again after 5 minutes and says why, in the background too.
+#[tokio::test]
+async fn a_look_up_that_crashes_is_tried_again_with_its_text() {
+    for from in [From::Scan, From::Person] {
+        let l = Lookups::over(Arc::new(Crashing));
+        l.film("Arrow Lake", from).await;
+        let at = now();
+        l.queue(at).await;
+        l.look_up(at).await;
+        let wait = ("Arrow Lake".to_owned(), from == From::Scan, 5 * 60);
+        assert_eq!(l.queued(at).await, [wait]);
+        assert_eq!(l.tasks().await[0]["reason"], "no answer for Arrow Lake");
+    }
+}
+
 /// While the source does not answer, a look-up waits 5 minutes, then 10. Its first answer about
 /// any film makes the others due, once each.
 #[tokio::test]

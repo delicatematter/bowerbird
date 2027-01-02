@@ -17,12 +17,14 @@ use bowerbird_core::{
     CallContext, Caller, ErrorKind, LibraryPath, Limit, Nudge, Offset, Operation, OperationError,
     Page, PartState, Span, TokenScope, ToolClass, date, text_enum,
 };
+use bowerbird_http::redact_names;
 use bowerbird_library::{Identity, Version, in_flight};
 use bowerbird_titles::want;
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
+use tokio::task::{JoinError, JoinSet};
 
 use crate::engine::{Engine, deletes_as_planned};
 use crate::feed;
@@ -56,8 +58,14 @@ impl Drop for Queuing {
 /// How long an ended run's Tasks are kept.
 const KEPT_SECONDS: i64 = 30 * 24 * 60 * 60;
 
-/// How often a working Task's alive mark is stored.
-const ALIVE_EVERY: Duration = Duration::from_secs(60);
+/// A Task still queued this long after it could start is deleted.
+const QUEUED_AT_MOST: i64 = 7 * 24 * 60 * 60;
+
+/// How often the old Tasks are deleted.
+const PRUNE_EVERY: Duration = Duration::from_secs(60 * 60);
+
+/// The longest the worker sleeps before it reads again what the queued searches wait for.
+const WAKE_EVERY: Duration = Duration::from_secs(60);
 
 /// How many Tasks run at once.
 const PLACES: usize = 4;
@@ -66,12 +74,6 @@ const PLACES: usize = 4;
 const SEARCHING_PLACES: usize = PLACES - 1;
 /// How many scans run at once. They take none of the [`PLACES`].
 const SCANS: usize = 8;
-
-/// A running Task whose alive mark is this old has failed, and its place is free.
-const SILENT_SECONDS: i64 = 30 * 60;
-
-/// Why a Task failed when its alive mark went [`SILENT_SECONDS`] old.
-pub(crate) const SILENT: &str = "not alive for 30 mins";
 
 /// Why a change made no Task: each file it would work on has one queued or running.
 pub(crate) const QUEUED_ALREADY: &str = "queued already";
@@ -188,9 +190,9 @@ pub(crate) struct TaskRecord {
     pub state: TaskState,
     pub by: String,
     pub queued_at: String,
-    /// Set when it starts, and once a minute while its handler works.
+    /// When it last started.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub last_alive_at: Option<String>,
+    pub started_at: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<String>,
     /// Why it failed, or what a done one kept.
@@ -355,7 +357,7 @@ impl TaskRecord {
             state: TaskState::Queued,
             by: by.to_owned(),
             queued_at: date::timestamp(date::now_seconds()),
-            last_alive_at: None,
+            started_at: None,
             ended_at: None,
             reason: None,
             file: None,
@@ -385,8 +387,8 @@ pub struct Task {
     pub file: Option<LibraryPath>,
     pub state: TaskState,
     pub queued_at: String,
-    /// When its handler last worked on it.
-    pub last_alive_at: Option<String>,
+    /// When it last started.
+    pub started_at: Option<String>,
     pub ended_at: Option<String>,
     /// Why it failed, or what a done one kept.
     pub reason: Option<String>,
@@ -991,7 +993,7 @@ pub(crate) fn take_apart(
     for task in &mut tasks {
         let from = task.state;
         task.state = TaskState::Running;
-        task.last_alive_at = Some(at.clone());
+        task.started_at = Some(at.clone());
         set_state(&transaction, &run, task, from)?;
     }
     transaction.commit()?;
@@ -1164,7 +1166,7 @@ pub(crate) fn start(
     let (run, mut task) = read(&transaction, id)?;
     let from = task.state;
     task.state = TaskState::Running;
-    task.last_alive_at = Some(date::timestamp(now));
+    task.started_at = Some(date::timestamp(now));
     set_state(&transaction, &run, &task, from)?;
     transaction.commit()?;
     Ok(task)
@@ -1588,9 +1590,8 @@ fn read_queued(
     Ok((run, task))
 }
 
-/// The next queued Task that may start, now running and marked alive at `now`; none while
-/// every place is taken, scans aside. A running Task whose alive mark is [`SILENT_SECONDS`] old
-/// fails first and frees its place.
+/// The next queued Task that may start, now running; none while every place is taken, scans
+/// aside.
 fn take_next(
     connection: &mut Connection,
     kinds: &Kinds,
@@ -1600,25 +1601,13 @@ fn take_next(
     let Some(run) = waiting_run(&transaction, kinds)? else {
         return Ok(None);
     };
-    let mut running = Vec::new();
-    for mut task in in_state(&transaction, kinds, &run, TaskState::Running, i64::MAX)? {
-        let alive_at = task.last_alive_at.as_deref().and_then(date::seconds);
-        if alive_at.is_some_and(|at| at.saturating_add(SILENT_SECONDS) <= now) {
-            task.state = TaskState::Failed;
-            task.reason = Some(SILENT.to_owned());
-            task.ended_at = Some(date::timestamp(now));
-            set_state(&transaction, &run, &task, TaskState::Running)?;
-        } else {
-            running.push(task);
-        }
-    }
+    let running = in_state(&transaction, kinds, &run, TaskState::Running, i64::MAX)?;
     let mut busy = Busy::of(kinds, &running);
     let Some(mut task) = next_queued(&transaction, kinds, &run, &mut busy, now)? else {
-        transaction.commit()?;
         return Ok(None);
     };
     task.state = TaskState::Running;
-    task.last_alive_at = Some(date::timestamp(now));
+    task.started_at = Some(date::timestamp(now));
     task.waits = None;
     set_state(&transaction, &run, &task, TaskState::Queued)?;
     transaction.commit()?;
@@ -1634,7 +1623,7 @@ pub(crate) fn end(
     let transaction = connection.transaction()?;
     let (run, mut task) = read(&transaction, id)?;
     let from = task.state;
-    // Failed meanwhile as silent: it stays failed.
+    // Its run put it off or canceled it.
     if from != TaskState::Running {
         return Ok(from);
     }
@@ -1900,16 +1889,6 @@ fn insert(connection: &Connection, run: &TaskId, task: &TaskRecord) -> Result<()
     counted(connection, run, task, None)
 }
 
-/// Stores the running Task's alive mark.
-fn mark_alive(connection: &Connection, id: &TaskId, now: i64) -> Result<(), StoreError> {
-    let (_, mut task) = read(connection, id)?;
-    if task.state == TaskState::Running {
-        task.last_alive_at = Some(date::timestamp(now));
-        write(connection, &task)?;
-    }
-    Ok(())
-}
-
 /// The move's file Task copies its file from now on.
 pub(crate) fn copy_instead(connection: &Connection, id: &TaskId) -> Result<(), StoreError> {
     let (_, mut task) = read(connection, id)?;
@@ -1919,14 +1898,15 @@ pub(crate) fn copy_instead(connection: &Connection, id: &TaskId) -> Result<(), S
     write(connection, &task)
 }
 
-/// Deletes the runs that ended more than [`KEPT_SECONDS`] before `now`, with their Tasks. A run in
-/// the background, or one with a webhook no receiver takes, may never end, so the Tasks of a run that
-/// waits go one by one.
+/// Deletes the runs that ended more than [`KEPT_SECONDS`] before `now`, with their Tasks, and the
+/// Tasks queued more than [`QUEUED_AT_MOST`] after they could start. A run in the background, or
+/// one with a webhook no receiver takes, may never end, so the ended Tasks of a run that waits go
+/// one by one. Whether a queued one went.
 pub(crate) fn prune(
     connection: &mut Connection,
     kinds: &Kinds,
     now: i64,
-) -> Result<(), StoreError> {
+) -> Result<bool, StoreError> {
     let before = now.saturating_sub(KEPT_SECONDS);
     let transaction = connection.transaction()?;
     let ended: Vec<TaskId> = transaction
@@ -1946,28 +1926,107 @@ pub(crate) fn prune(
             transaction.execute(table, [run])?;
         }
     }
+    let mut dropped = false;
     for background in [false, true] {
         let Some(run) = waiting_run_of(&transaction, kinds, background)? else {
             continue;
         };
-        // The first Task stays: its id is the run's.
+        let overdue = overdue(&transaction, kinds, &run, now)?;
+        dropped |= !overdue.is_empty();
+        let ids: Vec<TaskId> = overdue.iter().map(|task| task.id.clone()).collect();
+        for task in overdue {
+            webhook_task::canceled(&transaction, &task.change)?;
+            cancel(&transaction, &run, task, &date::timestamp(now))?;
+        }
         let gone = transaction.execute(
-            "DELETE FROM task WHERE run = ?1 AND id <> ?1 AND json_extract(body, '$.ended_at') < ?2",
-            params![run.as_str(), date::timestamp(before)],
+            "DELETE FROM task WHERE run = ?1 AND (json_extract(body, '$.ended_at') < ?2
+                 OR id IN (SELECT value FROM json_each(?3)))",
+            params![run, date::timestamp(before), serde_json::to_string(&ids)?],
         )?;
         if gone > 0 {
-            transaction.execute(
-                "UPDATE task_counts SET (done, failed, canceled) = (
-                     SELECT coalesce(sum(state = 'done'), 0), coalesce(sum(state = 'failed'), 0),
-                         coalesce(sum(state = 'canceled'), 0)
-                     FROM (SELECT json_extract(body, '$.state') AS state FROM task WHERE run = ?1))
-                 WHERE id = ?1",
-                [run.as_str()],
-            )?;
+            count_again(&transaction, &run)?;
         }
     }
     transaction.commit()?;
+    Ok(dropped)
+}
+
+/// The run's queued Tasks that could start [`QUEUED_AT_MOST`] before `now`: since they were
+/// queued, their `not_before` or the end of their Trackers' wait, whichever is last.
+fn overdue(
+    connection: &Connection,
+    kinds: &Kinds,
+    run: &TaskId,
+    now: i64,
+) -> Result<Vec<TaskRecord>, StoreError> {
+    // RFC 3339 in UTC sorts as text.
+    let mut statement = connection.prepare(&format!(
+        "SELECT id, body FROM task WHERE run = ?1 AND json_extract(body, '$.state') = 'queued'
+             AND max(json_extract(body, '$.queued_at'),
+                 coalesce(json_extract(body, '$.not_before'), ''),
+                 coalesce(json_extract(body, '$.waits.until'), '')) < ?2
+             AND {}",
+        handled(3)
+    ))?;
+    let since = date::timestamp(now.saturating_sub(QUEUED_AT_MOST));
+    decoded(statement.query_map(params![run, since, kinds.handled], pair)?)
+}
+
+/// Counts the run's ended Tasks again once some are deleted. A run is named by its first Task:
+/// with that one gone, by the oldest left.
+fn count_again(connection: &Connection, run: &TaskId) -> Result<(), StoreError> {
+    let first: Option<TaskId> =
+        connection.query_row("SELECT min(id) FROM task WHERE run = ?1", [run], |row| {
+            row.get(0)
+        })?;
+    let Some(first) = first else {
+        connection.execute("DELETE FROM task_title_counts WHERE run = ?1", [run])?;
+        connection.execute("DELETE FROM task_counts WHERE id = ?1", [run])?;
+        return Ok(());
+    };
+    if first != *run {
+        for table in [
+            "UPDATE task SET run = ?2 WHERE run = ?1",
+            "UPDATE task_title_counts SET run = ?2 WHERE run = ?1",
+            "UPDATE task_counts SET id = ?2 WHERE id = ?1",
+        ] {
+            connection.execute(table, [run, &first])?;
+        }
+    }
+    connection.execute(
+        "UPDATE task_counts SET (done, failed, canceled) = (
+             SELECT coalesce(sum(state = 'done'), 0), coalesce(sum(state = 'failed'), 0),
+                 coalesce(sum(state = 'canceled'), 0)
+             FROM (SELECT json_extract(body, '$.state') AS state FROM task WHERE run = ?1))
+         WHERE id = ?1",
+        [first],
+    )?;
     Ok(())
+}
+
+/// What `work` answers, or the text of its crash. Dropped, it stops `work`.
+pub(crate) async fn or_crash<T: Send + 'static>(
+    work: impl Future<Output = T> + Send + 'static,
+) -> Result<T, String> {
+    let mut alone = JoinSet::new();
+    alone.spawn(work);
+    match alone.join_next().await {
+        Some(Ok(done)) => Ok(done),
+        Some(Err(crash)) => Err(crash_text(crash)),
+        None => Err("never ran".into()),
+    }
+}
+
+/// Redacted, as the log's line of it is: a page shows it.
+fn crash_text(crash: JoinError) -> String {
+    let said = crash.to_string();
+    let Ok(payload) = crash.try_into_panic() else {
+        return said;
+    };
+    let text = (payload.downcast::<String>().map(|text| *text))
+        .or_else(|payload| payload.downcast::<&str>().map(|text| (*text).to_owned()))
+        .unwrap_or(said);
+    redact_names(&text)
 }
 
 impl Engine {
@@ -2211,11 +2270,11 @@ impl Engine {
     /// Runs queued Tasks, up to [`PLACES`] and [`SCANS`] at once, until none is left that may
     /// start and none this call started runs.
     pub async fn run_tasks(&self) {
-        let mut working = tokio::task::JoinSet::new();
+        let mut working = JoinSet::new();
         loop {
             if let Err(error) = self.wake_searches().await {
                 tracing::error!(%error, "reading the searches that wait");
-                self.wake_at(Some(self.now() + ALIVE_EVERY.as_secs().cast_signed()));
+                self.wake_at(Some(self.now() + WAKE_EVERY.as_secs().cast_signed()));
             }
             // Registered before the takes, so a Task queued meanwhile is not missed.
             let queued = self.inner.tasks.notified();
@@ -2256,7 +2315,6 @@ impl Engine {
                     }
                 }
                 () = queued => {}
-                // A silent Task's place frees on the clock.
                 () = tokio::time::sleep(self.wakes_in()) => {}
             }
         }
@@ -2264,10 +2322,14 @@ impl Engine {
 
     /// Runs `task` through its handler and stores how it ended.
     async fn run_task(&self, task: TaskRecord) {
-        let outcome = match self.handler(&task.change.kind) {
-            Some(handler) => self.alive_while(&task.id, handler.run(self, &task)).await,
-            None => Err(format!("no task kind {}", task.change.kind)),
-        };
+        let (engine, running) = (self.clone(), task.clone());
+        let ran = or_crash(async move {
+            match engine.handler(&running.change.kind) {
+                Some(handler) => handler.run(&engine, &running).await,
+                None => Err(format!("no task kind {}", running.change.kind)),
+            }
+        });
+        let outcome = ran.await.flatten();
         let id = task.id.clone();
         match self.inner.store.call(move |c| end(c, &id, outcome)).await {
             Ok(TaskState::Queued) => return self.searches_owed(),
@@ -2275,26 +2337,6 @@ impl Engine {
             Err(error) => tracing::error!(%error, task = %task.id, "ending a task"),
         }
         self.tasks_changed();
-    }
-
-    /// `work`, storing the Task's alive mark once a minute until it ends.
-    async fn alive_while<T>(&self, id: &TaskId, work: impl Future<Output = T>) -> T {
-        let start = tokio::time::Instant::now() + ALIVE_EVERY;
-        let mut alive = tokio::time::interval_at(start, ALIVE_EVERY);
-        tokio::pin!(work);
-        loop {
-            tokio::select! {
-                outcome = &mut work => return outcome,
-                _ = alive.tick() => {
-                    let (id, now) = (id.clone(), self.now());
-                    let marked = self.inner.store.call(move |c| mark_alive(c, &id, now)).await;
-                    if let Err(error) = marked {
-                        tracing::warn!(%error, "storing a task's alive mark");
-                    }
-                    self.inner.bus.nudge(Nudge::Task);
-                }
-            }
-        }
     }
 
     /// At start, after the start's sweep: each Task that was running is queued again; every
@@ -2326,11 +2368,14 @@ impl Engine {
         }
     }
 
-    /// Deletes the Tasks that ended more than 30 days before `now`.
+    /// Deletes the Tasks that ended more than 30 days before `now`, and those that could start
+    /// more than 7 days before.
     pub async fn prune_tasks(&self, now: i64) {
         let kinds = self.kinds();
-        if let Err(error) = self.inner.store.call(move |c| prune(c, &kinds, now)).await {
-            tracing::error!(%error, "deleting old tasks");
+        match self.inner.store.call(move |c| prune(c, &kinds, now)).await {
+            Ok(true) => self.tasks_changed(),
+            Ok(false) => {}
+            Err(error) => tracing::error!(%error, "deleting old tasks"),
         }
         if let Err(error) = (self.inner.store)
             .call(|c| last_search::forget_gone(c))
@@ -2343,16 +2388,25 @@ impl Engine {
     /// The Task worker, for the life of the process.
     pub(crate) async fn work_tasks(&self) {
         self.requeue_cut_short_tasks().await;
-        loop {
-            // Registered before the run, so a Task queued during it is not missed.
-            let queued = self.inner.tasks.notified();
-            self.run_tasks().await;
-            self.prune_tasks(date::now_seconds()).await;
-            tokio::select! {
-                () = queued => {}
-                () = tokio::time::sleep(self.wakes_in()), if self.wakes_at().is_some() => {}
+        // Beside the runs: a long queue keeps one going for days.
+        let prunes = async {
+            loop {
+                self.prune_tasks(self.now()).await;
+                tokio::time::sleep(PRUNE_EVERY).await;
             }
-        }
+        };
+        let runs = async {
+            loop {
+                // Registered before the run, so a Task queued during it is not missed.
+                let queued = self.inner.tasks.notified();
+                self.run_tasks().await;
+                tokio::select! {
+                    () = queued => {}
+                    () = tokio::time::sleep(self.wakes_in()), if self.wakes_at().is_some() => {}
+                }
+            }
+        };
+        tokio::join!(prunes, runs);
     }
 
     /// Reads what each queued search waits for, once the first wait ends, a Task's `not_before`
@@ -2381,7 +2435,7 @@ impl Engine {
             .map(|(task, wait)| (task.id.clone(), wait.map(TaskWait::from)))
             .collect();
         if let Some(first) = first {
-            let at = first.clamp(now + 1, now + ALIVE_EVERY.as_secs().cast_signed());
+            let at = first.clamp(now + 1, now + WAKE_EVERY.as_secs().cast_signed());
             self.wake_at(Some(self.wakes_at().map_or(at, |owed| owed.min(at))));
         }
         if moved.is_empty() {
@@ -2418,8 +2472,8 @@ impl Engine {
         let left = self
             .wakes_at()
             .map(|at| at.saturating_sub(self.now()).max(1));
-        left.map_or(ALIVE_EVERY, |left| {
-            Duration::from_secs(left.unsigned_abs()).min(ALIVE_EVERY)
+        left.map_or(WAKE_EVERY, |left| {
+            Duration::from_secs(left.unsigned_abs()).min(WAKE_EVERY)
         })
     }
 
@@ -2533,7 +2587,7 @@ fn served(connection: &Connection, kinds: &Kinds, task: TaskRecord) -> Result<Ta
         change: task.change,
         state: task.state,
         queued_at: task.queued_at,
-        last_alive_at: task.last_alive_at,
+        started_at: task.started_at,
         ended_at: task.ended_at,
         reason: task.reason,
         waits: task.waits,
@@ -3479,6 +3533,8 @@ mod tests {
         /// Its Tasks running now, and the most that ever ran at once.
         running: std::sync::atomic::AtomicUsize,
         most: std::sync::atomic::AtomicUsize,
+        /// Its next run crashes.
+        crashes: std::sync::atomic::AtomicBool,
     }
 
     const PROBE: &str = "probe.wait";
@@ -3498,6 +3554,7 @@ mod tests {
                 permits: tokio::sync::Semaphore::new(0),
                 running: Default::default(),
                 most: Default::default(),
+                crashes: Default::default(),
             }))
         }
     }
@@ -3547,6 +3604,12 @@ mod tests {
                 self.started.notify_one();
                 self.permits.acquire().await.unwrap().forget();
                 self.running.fetch_sub(1, Ordering::SeqCst);
+                let crashes = self.crashes.swap(false, Ordering::SeqCst);
+                assert!(
+                    !crashes,
+                    "no answer from https://a.test/?passkey={}",
+                    "s3cret"
+                );
                 Ok(None)
             })
         }
@@ -3818,74 +3881,91 @@ mod tests {
         assert_eq!(taken, (1, true));
     }
 
-    /// While a handler works, moving no byte, its Task's alive mark is stored once a
-    /// minute.
+    /// A handler that works for eight days is running all along, and the Title's next Task waits.
     #[tokio::test(start_paused = true)]
-    async fn the_alive_mark_is_stored_once_a_minute_while_a_handler_works() {
-        let probed = probed().await;
-        probed.add(1).await;
-        let engine = probed.engine().clone();
-        let start = tokio::time::Instant::now();
-        let at = engine.now();
-        let worker = tokio::spawn(async move { engine.run_tasks().await });
-        probed.probe.started.notified().await;
-        for minute in 0..4_i64 {
-            let past = Duration::from_secs(u64::try_from(minute * 60 + 1).unwrap());
-            tokio::time::sleep_until(start + past).await;
-            let running = probed.listed().await.running.pop().unwrap();
-            assert_eq!(
-                running.last_alive_at,
-                Some(date::timestamp(at + minute * 60)),
-                "minute {minute}"
-            );
-        }
-        probed.probe.permits.add_permits(1);
-        worker.await.unwrap();
-        assert_eq!(probed.states().await, [(TaskState::Done, None)]);
-    }
-
-    /// The worker starts no second Task of a Title while a handler of it works,
-    /// for five hours.
-    #[tokio::test(start_paused = true)]
-    async fn the_queue_starts_no_second_task_of_a_title_while_a_handler_works_however_long() {
+    async fn a_task_runs_however_long_its_handler_works() {
         let probed = probed().await;
         probed.add(2).await;
         let engine = probed.engine().clone();
-        let at = engine.now();
-        let worker = tokio::spawn(async move { engine.work_tasks().await });
+        let worker = tokio::spawn(async move { engine.run_tasks().await });
         probed.probe.started.notified().await;
-        for minute in 1..=5 * 60 {
-            tokio::time::advance(ALIVE_EVERY).await;
-            // The clock moves on only once this minute's mark is stored. Under load a
-            // mark's write could otherwise wait while 30 minutes pass, failing the Task as silent.
-            let mark = Some(date::timestamp(at + minute * 60));
-            for _ in 0..10_000 {
-                let running = probed.listed().await.running;
-                if running.first().and_then(|task| task.last_alive_at.clone()) == mark {
-                    break;
-                }
-                tokio::task::yield_now().await;
-            }
-            assert_eq!(
-                probed.states().await,
-                [(TaskState::Running, None), (TaskState::Queued, None)],
-                "minute {minute}"
-            );
-        }
+        tokio::time::advance(Duration::from_secs(8 * 24 * 60 * 60)).await;
+        assert_eq!(
+            probed.states().await,
+            [(TaskState::Running, None), (TaskState::Queued, None)]
+        );
+        probed.release();
+        worker.await.unwrap();
+        assert_eq!(probed.states().await, [(Done, None), (Done, None)]);
+    }
 
-        probed.probe.permits.add_permits(1);
-        probed.probe.started.notified().await;
-        probed.probe.permits.add_permits(1);
-        let mut states = probed.states().await;
-        for _ in 0..100 {
-            if states.iter().all(|(state, _)| *state == TaskState::Done) {
-                break;
-            }
-            tokio::time::advance(Duration::from_secs(1)).await;
-            states = probed.states().await;
-        }
-        worker.abort();
-        assert_eq!(states, [(TaskState::Done, None), (TaskState::Done, None)]);
+    /// A crash ends the Task as failed with its text, less any secret, and the Title's next Task
+    /// runs.
+    #[tokio::test]
+    async fn a_crash_fails_its_task_at_once_with_its_text() {
+        let probed = probed().await;
+        probed.add(2).await;
+        probed.probe.crashes.store(true, Ordering::SeqCst);
+        probed.release();
+        probed.engine().run_tasks().await;
+        assert_eq!(
+            probed.states().await,
+            [
+                (
+                    Failed,
+                    Some("no answer from https://a.test/?passkey=REDACTED".into())
+                ),
+                (Done, None)
+            ]
+        );
+    }
+
+    /// Queued for 7 days or due 7 days ago, a Task is deleted; one put off is counted from then,
+    /// and one that runs is kept.
+    #[tokio::test]
+    async fn a_task_queued_for_7_days_is_deleted_and_a_running_one_is_not() {
+        let probed = probed().await;
+        let added = probed.add(4).await;
+        let now = probed.engine().now();
+        let kinds = probed.engine().kinds();
+        let day = 24 * 60 * 60;
+        let ids: Vec<TaskId> = added
+            .iter()
+            .flat_map(|task| task.task_ids.clone())
+            .collect();
+        let (running, later) = (ids[1].clone(), ids[3].clone());
+        let (left, counted) = (probed.held.store)
+            .call(move |c| {
+                let (run, mut task) = read(c, &running)?;
+                task.state = TaskState::Running;
+                set_state(c, &run, &task, TaskState::Queued)?;
+                let (_, mut task) = read(c, &later)?;
+                task.not_before = Some(date::timestamp(now + 2 * day));
+                write(c, &task)?;
+                let mut left = Vec::new();
+                for days in [6, 8, 10] {
+                    prune(c, &kinds, now + days * day)?;
+                    let kept = c
+                        .prepare("SELECT id FROM task ORDER BY id")?
+                        .query_map([], |row| row.get(0))?
+                        .collect::<Result<Vec<TaskId>, _>>()?;
+                    left.push(kept);
+                }
+                let run = waiting_run(c, &kinds)?.unwrap();
+                Ok((left, (run.clone(), counts(c, &run)?)))
+            })
+            .await
+            .unwrap();
+        let running = ids[1].clone();
+        assert_eq!(
+            left,
+            [
+                ids.clone(),
+                vec![running.clone(), ids[3].clone()],
+                vec![running.clone()]
+            ]
+        );
+        assert_eq!(counted, (running, [0, 1, 0, 0, 0]));
     }
 
     /// Tasks whose kind has no handler, an old kind word's in a run of its own and two
@@ -3948,15 +4028,15 @@ mod tests {
         assert_eq!(canceled.kind, ErrorKind::NotFound, "{canceled:?}");
     }
 
-    /// A Task stored running before the alive mark existed reads, is queued again at
-    /// start and runs.
+    /// A Task an older build stored running reads, is queued again at start and runs.
     #[tokio::test]
-    async fn a_task_stored_before_the_alive_mark_reads_and_runs() {
+    async fn a_task_an_older_build_stored_reads_and_runs() {
         let probed = probed().await;
         let id = TaskId::generate();
         let body = json!({"id": id, "change": {"kind": "title.remove",
             "title_id": probed.held.title_id}, "state": "running", "by": "ada",
-            "queued_at": "2026-12-18T10:00:00Z", "deletes_files": true});
+            "queued_at": "2026-12-18T10:00:00Z", "last_alive_at": "2026-12-18T10:01:00Z",
+            "deletes_files": true});
         probed.store_row(&id, &id, body).await;
         (probed.held.store)
             .call({
@@ -4242,7 +4322,7 @@ mod tests {
     }
 
     /// While one Task waits and one runs, `waiting` and `ended` each page their own part, the last
-    /// ended first, and an ended one goes 30 days after its end. The run's first Task stays.
+    /// ended first, and an ended one goes 30 days after its end, the run's first too.
     #[tokio::test]
     async fn waiting_and_ended_tasks_page_apart_and_ended_ones_go_after_30_days() {
         const DAY: i64 = 24 * 60 * 60;
@@ -4293,8 +4373,7 @@ mod tests {
                 assert_eq!(read(c, false, false, 0)?, ([5, 4].map(Some).to_vec(), 6));
 
                 prune(c, &kinds, now)?;
-                assert_eq!(read(c, false, true, 0)?, ([1, 3].map(Some).to_vec(), 3));
-                assert_eq!(read(c, false, true, 2)?, (vec![Some(0)], 3));
+                assert_eq!(read(c, false, true, 0)?, ([1, 3].map(Some).to_vec(), 2));
                 assert_eq!(read(c, true, false, 0)?, (vec![Some(4)], 1), "waits on");
                 Ok(())
             })
@@ -4467,56 +4546,5 @@ mod tests {
             probed.states().await,
             [(Done, None), (Done, None), (Done, None)]
         );
-    }
-
-    /// Four running Tasks whose handler stopped storing its alive mark hold every
-    /// place until the marks are 30 minutes old; then they fail as silent, and the Task
-    /// queued behind them runs.
-    #[tokio::test(start_paused = true)]
-    async fn a_task_silent_for_30_minutes_fails_and_frees_its_place() {
-        let probed = probed().await;
-        let start = probed.engine().now();
-        let run = TaskId::generate();
-        let mut silent = Vec::new();
-        for name in ["Amber", "Birch", "Cedar", "Dune"] {
-            let id = if silent.is_empty() {
-                run.clone()
-            } else {
-                TaskId::generate()
-            };
-            let title_id = probed.title(name).await;
-            let body = json!({"id": id, "change": {"kind": PROBE, "title_id": title_id},
-                "state": "running", "by": "ada", "queued_at": date::timestamp(start),
-                "last_alive_at": date::timestamp(start)});
-            probed.store_row(&id, &run, body).await;
-            silent.push(id);
-        }
-        (probed.held.store)
-            .call({
-                let run = run.clone();
-                move |c| {
-                    c.execute(
-                        "INSERT INTO task_counts (id, queued, running, done, failed, canceled)
-                         VALUES (?1, 0, 4, 0, 0, 0)",
-                        [&run],
-                    )?;
-                    Ok(())
-                }
-            })
-            .await
-            .unwrap();
-        let elm = probed.title("Elm").await;
-        probed.add_each(&[(PROBE, &elm)]).await;
-        probed.release();
-
-        tokio::time::advance(Duration::from_secs(29 * 60)).await;
-        probed.engine().run_tasks().await;
-        assert_eq!(probed.listed().await.queued, 1, "every place is held");
-
-        tokio::time::advance(Duration::from_secs(60)).await;
-        probed.engine().run_tasks().await;
-        let mut expected = vec![(Failed, Some(SILENT.to_owned())); 4];
-        expected.push((Done, None));
-        assert_eq!(probed.states().await, expected);
     }
 }
