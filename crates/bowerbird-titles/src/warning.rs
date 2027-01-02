@@ -5,7 +5,7 @@
 //! open (more files of a Title gone), or a raiser that finds its own Warning still open
 //! and the condition back (`again`). Either clears a dismissal. A raiser that keeps the
 //! open one as it is (`still_wanted`, `scan_refused` with the same cause) does not.
-//! An open `indexer_failing` or `client_unavailable` whose cause changed, or a `no_media_path`
+//! An open `tracker_failing` or `client_unavailable` whose cause changed, or a `no_media_path`
 //! whose Titles changed, is reworded in place, clearing a dismissal; `scan_refused` instead closes the old Warning and raises
 //! a new one. An open Warning reworded with the same cause takes the new words in place and
 //! keeps its dismissal.
@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use bowerbird_core::config::HeldBack;
 use bowerbird_core::id::{
-    AutomationId, IndexerId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, WantId, WarningId,
+    AutomationId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, TrackerId, WantId, WarningId,
 };
 use bowerbird_core::part;
 use bowerbird_core::plugin::{ClientState, MetadataSourceName, ReleaseDates};
@@ -43,8 +43,8 @@ pub enum Subject {
     MediaPath(MediaPathId),
     /// A `metadata_unavailable`'s.
     MetadataSource(MetadataSourceName),
-    /// An `indexer_failing`'s or `tracker_unavailable`'s.
-    Indexer(IndexerId),
+    /// A `tracker_failing`'s or `tracker_unavailable`'s.
+    Tracker(TrackerId),
     /// A `client_unavailable`'s: there is one download client.
     DownloadClient,
     /// A `no_media_path`'s: what the Library's Media paths take; its `reason` is `films` or `shows`.
@@ -103,7 +103,7 @@ impl NewWarning {
 }
 
 /// A Warning as stored. [`Warning`] adds its Title, Parts and answers. One of `title_id`,
-/// `media_path_id`, `metadata_source` and `indexer_id` is set: its Subject; none for the
+/// `media_path_id`, `metadata_source` and `tracker_id` is set: its Subject; none for the
 /// download client.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct WarningRecord {
@@ -112,7 +112,7 @@ pub(crate) struct WarningRecord {
     pub title_id: Option<TitleId>,
     pub media_path_id: Option<MediaPathId>,
     pub metadata_source: Option<MetadataSourceName>,
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     pub client: Option<ClientState>,
     pub want_id: Option<WantId>,
     pub part_ids: Vec<PartId>,
@@ -206,7 +206,7 @@ fn insert_kept_apart(
         title_id: None,
         media_path_id: None,
         metadata_source: None,
-        indexer_id: None,
+        tracker_id: None,
         client: new.client,
         want_id: new.want_id.clone(),
         part_ids: new.part_ids.clone(),
@@ -229,7 +229,7 @@ fn insert_kept_apart(
         Subject::Title(id) => warning.title_id = Some(id.clone()),
         Subject::MediaPath(id) => warning.media_path_id = Some(id.clone()),
         Subject::MetadataSource(source) => warning.metadata_source = Some(*source),
-        Subject::Indexer(id) => warning.indexer_id = Some(id.clone()),
+        Subject::Tracker(id) => warning.tracker_id = Some(id.clone()),
         Subject::DownloadClient
         | Subject::Library
         | Subject::History
@@ -406,7 +406,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         title,
         media_path_id: warning.media_path_id,
         metadata_source: warning.metadata_source,
-        indexer_id: warning.indexer_id,
+        tracker_id: warning.tracker_id,
         item: warning.item,
         client: warning.client,
         want_id: warning.want_id,
@@ -695,7 +695,7 @@ pub fn parts_open_about_titles(
          AND title_id IN (SELECT value FROM json_each(?2))
          AND json_extract(body, '$.media_path_id') IS NULL
          AND json_extract(body, '$.metadata_source') IS NULL
-         AND json_extract(body, '$.indexer_id') IS NULL",
+         AND json_extract(body, '$.tracker_id') IS NULL",
     )?;
     let rows = statement.query_map((kind.as_str(), ids), |row| {
         Ok((row.get::<_, WarningId>(0)?, row.get::<_, String>(1)?))
@@ -716,11 +716,11 @@ fn open_ids(
     subject: &Subject,
     kind: WarningKind,
 ) -> Result<Vec<WarningId>, StoreError> {
-    let (title_id, media_path_id, metadata_source, indexer_id) = match subject {
+    let (title_id, media_path_id, metadata_source, tracker_id) = match subject {
         Subject::Title(id) => (Some(id.as_str()), None, None, None),
         Subject::MediaPath(id) => (None, Some(id.as_str()), None, None),
         Subject::MetadataSource(source) => (None, None, Some(source.as_str()), None),
-        Subject::Indexer(id) => (None, None, None, Some(id.as_str())),
+        Subject::Tracker(id) => (None, None, None, Some(id.as_str())),
         Subject::DownloadClient
         | Subject::Library
         | Subject::History
@@ -731,7 +731,7 @@ fn open_ids(
         "SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1 AND title_id IS ?2
          AND json_extract(body, '$.media_path_id') IS ?3
          AND json_extract(body, '$.metadata_source') IS ?4
-         AND json_extract(body, '$.indexer_id') IS ?5 ORDER BY id",
+         AND json_extract(body, '$.tracker_id') IS ?5 ORDER BY id",
     )?;
     let ids = statement
         .query_map(
@@ -740,7 +740,7 @@ fn open_ids(
                 title_id,
                 media_path_id,
                 metadata_source,
-                indexer_id,
+                tracker_id,
             ),
             |row| row.get::<_, WarningId>(0),
         )?
@@ -827,28 +827,28 @@ fn close_about_source(
     Ok(closed)
 }
 
-/// Raises the Indexer's `indexer_failing`, or rewords the open one to `error`, its
-/// latest failure: one per Indexer, raised when it started failing. Logs
+/// Raises the Tracker's `tracker_failing`, or rewords the open one to `error`, its
+/// latest failure: one per Tracker, raised when it started failing. Logs
 /// `warning.raised` in the caller's transaction; `None` when the open one already says
 /// so. A refusal's `error` already leads with `reason`, so it is not said twice, and
 /// [`UNAUTHORIZED`] is the whole reason.
-pub fn indexer_failing(
+pub fn tracker_failing(
     connection: &Connection,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
     reason: &str,
     error: &str,
 ) -> Result<Option<LoggedEvent>, StoreError> {
-    let subject = Subject::Indexer(indexer_id.clone());
+    let subject = Subject::Tracker(tracker_id.clone());
     let reason = if error == UNAUTHORIZED { error } else { reason };
     let message = if error == reason || error.starts_with(&format!("{reason}: ")) {
-        format!("{indexer_id}: {error}")
+        format!("{tracker_id}: {error}")
     } else {
-        format!("{indexer_id}: {reason}: {error}")
+        format!("{tracker_id}: {reason}: {error}")
     };
     raise_or_reword(
         connection,
         (subject, &[]),
-        WarningKind::IndexerFailing,
+        WarningKind::TrackerFailing,
         (reason, None),
         message,
     )
@@ -921,11 +921,11 @@ fn raise_or_reword_kept_apart(
 /// in the caller's transaction. `error` is the failure that raised it.
 pub fn tracker_unavailable(
     connection: &Connection,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
     since: i64,
     error: &str,
 ) -> Result<Option<LoggedEvent>, StoreError> {
-    let subject = Subject::Indexer(indexer_id.clone());
+    let subject = Subject::Tracker(tracker_id.clone());
     let kind = WarningKind::TrackerUnavailable;
     if !open_ids(connection, &subject, kind)?.is_empty() {
         return Ok(None);
@@ -936,7 +936,7 @@ pub fn tracker_unavailable(
         ..NewWarning::new(
             kind,
             subject,
-            format!("{indexer_id}: not answering since {since}: {error}"),
+            format!("{tracker_id}: not answering since {since}: {error}"),
         )
     };
     insert(connection, &new, Vec::new()).map(Some)
@@ -1670,28 +1670,28 @@ pub fn close_not_merged_between(
     Ok(logged)
 }
 
-/// The Indexers with an open `indexer_failing` (a closed Warning is deleted).
-pub fn failing_indexers(connection: &Connection) -> Result<Vec<IndexerId>, StoreError> {
-    indexers_warned(connection, WarningKind::IndexerFailing)
+/// The Trackers with an open `tracker_failing` (a closed Warning is deleted).
+pub fn failing_trackers(connection: &Connection) -> Result<Vec<TrackerId>, StoreError> {
+    trackers_warned(connection, WarningKind::TrackerFailing)
 }
 
 /// The Trackers with an open `tracker_unavailable`.
-pub fn unavailable_trackers(connection: &Connection) -> Result<Vec<IndexerId>, StoreError> {
-    indexers_warned(connection, WarningKind::TrackerUnavailable)
+pub fn unavailable_trackers(connection: &Connection) -> Result<Vec<TrackerId>, StoreError> {
+    trackers_warned(connection, WarningKind::TrackerUnavailable)
 }
 
-fn indexers_warned(
+fn trackers_warned(
     connection: &Connection,
     kind: WarningKind,
-) -> Result<Vec<IndexerId>, StoreError> {
+) -> Result<Vec<TrackerId>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT DISTINCT json_extract(body, '$.indexer_id') FROM warning
+        "SELECT DISTINCT json_extract(body, '$.tracker_id') FROM warning
          WHERE json_extract(body, '$.kind') = ?1
-           AND json_extract(body, '$.indexer_id') IS NOT NULL",
+           AND json_extract(body, '$.tracker_id') IS NOT NULL",
     )?;
     let ids = statement
         .query_map([kind.as_str()], |row| row.get::<_, String>(0))?
-        .map(|id| id.map(IndexerId::new))
+        .map(|id| id.map(TrackerId::new))
         .collect::<Result<Vec<_>, _>>()?;
     Ok(ids)
 }

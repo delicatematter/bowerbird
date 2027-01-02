@@ -53,7 +53,7 @@ export function seed(database, library, lacking = {}) {
     const name = placedFrom(title, season);
     const hash = createHash("sha1").update(name).digest("hex");
     const jobId = id("job", ended - 2_400_000);
-    const release = { id: id("release", ended), indexer_id: TITLES.indexOf(title) % 3 ? "tin-harbour" : "lamp-room", name, link: `magnet:?xt=urn:btih:${hash}`, bytes: bytesOf(title.file, title.minutes) * parts.length, seeders: 64, peers: 70, published_at: iso(ended - 9_000_000), ids: { tmdb_id: null, imdb_id: null, tvdb_id: null }, info_url: null, info_hash: hash };
+    const release = { id: id("release", ended), tracker_id: TITLES.indexOf(title) % 3 ? "tin-harbour" : "lamp-room", name, link: `magnet:?xt=urn:btih:${hash}`, bytes: bytesOf(title.file, title.minutes) * parts.length, seeders: 64, peers: 70, published_at: iso(ended - 9_000_000), ids: { tmdb_id: null, imdb_id: null, tvdb_id: null }, info_url: null, info_hash: hash };
     insert("job", jobId, titleId, { id: jobId, title_id: titleId, want_id: wantId, stage: "place", state: "succeeded", release, offered: [], picked: false, client_download_id: hash, client: "qbittorrent", grabbed_at: iso(ended - 2_300_000), seeding_since: null, placed: true, searches: 1, started_at: iso(ended - 2_400_000), updated_at: iso(ended), choose_at: null, replaced: [], replaced_files: [], alternatives: [] });
     for (const part of parts) insert("job_part", jobId, part.id);
   }
@@ -104,7 +104,7 @@ export function seed(database, library, lacking = {}) {
       const quality = { source: title.file.source, resolution: title.file.resolution, modifier: title.file.modifier ?? null, codec: title.file.codec, hdr: title.file.hdr ?? null, audio: title.file.audio, three_d: false, interlaced: false, size: null };
       insert("media_file", fileId, partId, title.media_path, path, {
         id: fileId, part_id: partId, media_path_id: title.media_path, path, bytes, quality, revision: { version: 1, repack: false }, unchecked: null, added_at: iso(added), piece: null,
-        running_seconds: title.minutes * 60 + ((index * 17) % 50), width, height, release_name: placedFrom(title, season), indexer_id: at % 3 ? "tin-harbour" : "lamp-room", grabbed_at: iso(added - 2_400_000),
+        running_seconds: title.minutes * 60 + ((index * 17) % 50), width, height, release_name: placedFrom(title, season), tracker_id: at % 3 ? "tin-harbour" : "lamp-room", grabbed_at: iso(added - 2_400_000),
         tracks: {
           video: { codec: title.file.codec, bit_depth: title.file.hdr ? 10 : 8, frame_rate: 23976 },
           audio: [{ codec: title.file.audio, channels: title.file.audio === "aac" ? 2 : title.file.audio === "truehd" ? 8 : 6, language: title.media_path === "anime" ? "ja" : "en", default: true }],

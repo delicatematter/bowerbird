@@ -15,7 +15,7 @@ use std::sync::Arc;
 use bowerbird_core::Tag;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, TitleId};
-use bowerbird_core::plugin::{IndexerProtocol, ShowStatus, TitleMetadata};
+use bowerbird_core::plugin::{ShowStatus, TitleMetadata, TrackerProtocol};
 use bowerbird_core::{ErrorKind, Mode, OperationError, PartState, WarningKind};
 use bowerbird_library::LiveLibrary;
 use bowerbird_titles::want;
@@ -116,8 +116,8 @@ impl Page {
         let rig = Rig::with(world, profiles, |plugins| {
             plugins.metadata_source = source;
             let trackers = trackers.iter();
-            let trackers = trackers.map(|id| (*id, tracker.clone() as Arc<dyn IndexerProtocol>));
-            plugins.indexers = common::indexers(trackers.collect());
+            let trackers = trackers.map(|id| (*id, tracker.clone() as Arc<dyn TrackerProtocol>));
+            plugins.trackers = common::trackers(trackers.collect());
             plugins.placer = Arc::new(bowerbird_library::placer::FilePlacer);
         });
         let title = rig.wanted_show(&marrow(), "hd").await;

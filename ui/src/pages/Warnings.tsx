@@ -330,11 +330,11 @@ export function WarningSubject({ warning }: { warning: Warning }) {
   if (warning.metadata_source) {
     return <Link to="/settings/metadata">{METADATA_SOURCE_LABEL[warning.metadata_source]}</Link>;
   }
-  if (warning.indexer_id) {
-    const saved = trackers.status === "ready" && !!trackers.value.kinds[0]?.items.some((item) => item.id === warning.indexer_id);
+  if (warning.tracker_id) {
+    const saved = trackers.status === "ready" && !!trackers.value.kinds[0]?.items.some((item) => item.id === warning.tracker_id);
     return (
-      <Link to={saved ? trackerPage(warning.indexer_id) : "/settings/trackers"}>
-        <TrackerName id={warning.indexer_id} />
+      <Link to={saved ? trackerPage(warning.tracker_id) : "/settings/trackers"}>
+        <TrackerName id={warning.tracker_id} />
       </Link>
     );
   }
@@ -752,6 +752,6 @@ function aboutWords(warning: Warning, names: Names, clientName: string): string 
   if (warning.kind === "not_imported") return notImportedWords(warning);
   if (warning.kind === "password_sign_in") return PASSWORD_SIGN_IN;
   if (warning.kind === "provider_allows_no_one") return PROVIDER_SIGN_IN;
-  if (warning.indexer_id) return names.tracker(warning.indexer_id);
+  if (warning.tracker_id) return names.tracker(warning.tracker_id);
   return warning.media_path_id ?? "";
 }

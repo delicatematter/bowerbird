@@ -2292,7 +2292,7 @@ mod tests {
         assert_eq!((found[0].kind, found[0].field.as_str()), ("library", "key"));
     }
 
-    /// A file on disk is held to the rule a save is, so no Indexer or Sink ever gets
+    /// A file on disk is held to the rule a save is, so no Tracker or Sink ever gets
     /// a Secret not its own.
     #[tokio::test]
     async fn an_item_naming_a_secret_not_its_own_is_left_out_at_load() {

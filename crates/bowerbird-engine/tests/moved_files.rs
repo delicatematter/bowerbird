@@ -105,7 +105,7 @@ impl Lib {
             })
             .collect();
         let rig = Rig::with(world, hd(), |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+            plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(found))]);
             plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
             plugins.placer = Arc::new(FilePlacer);
         });

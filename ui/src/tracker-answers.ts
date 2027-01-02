@@ -1,5 +1,5 @@
 // What a search came to at each Tracker, from its single searches.
-import { INDEXER_STEP, type SearchFailure, type SearchTerms, type StepResult } from "./types.ts";
+import { TRACKER_STEP, type SearchFailure, type SearchTerms, type StepResult } from "./types.ts";
 
 export type TrackerAnswer = {
   tracker: string;
@@ -15,9 +15,9 @@ export function trackerAnswers(terms: SearchTerms[], unsearched: string[] = []):
   const answers = new Map<string, TrackerAnswer>();
   for (const one of terms) {
     const failed = one.failed ?? null;
-    const known = answers.get(one.indexer_id);
+    const known = answers.get(one.tracker_id);
     if (!known) {
-      answers.set(one.indexer_id, { tracker: one.indexer_id, releases: one.releases, failed, searches: [one] });
+      answers.set(one.tracker_id, { tracker: one.tracker_id, releases: one.releases, failed, searches: [one] });
       continue;
     }
     known.releases += one.releases;
@@ -41,7 +41,7 @@ export function trackerLine(asking: string[], terms: SearchTerms[], unsearched: 
 /** The searches among a Job's steps; not a Feed's Releases, nor those another Job found. */
 export const searchesOf = (steps: StepResult[]): SearchTerms[] =>
   steps.flatMap(({ step, outcome, detail }) =>
-    detail?.name === "searched" && step.startsWith(INDEXER_STEP)
-      ? [{ indexer_id: detail.indexer_ids[0], terms: detail.terms ?? null, releases: detail.releases, failed: outcome === "ok" ? null : (detail.failed ?? "failed") }]
+    detail?.name === "searched" && step.startsWith(TRACKER_STEP)
+      ? [{ tracker_id: detail.tracker_ids[0], terms: detail.terms ?? null, releases: detail.releases, failed: outcome === "ok" ? null : (detail.failed ?? "failed") }]
       : [],
   );

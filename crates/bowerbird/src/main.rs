@@ -110,15 +110,15 @@ use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::schedules::Schedules;
 use bowerbird_engine::{
     CrossSeedTo, CrossSeeding, DownloadClientNow, Engine, FormerClient, HitAndRunThreshold,
-    Indexers, MustFinish, Plugins, SeedingRules,
+    MustFinish, Plugins, SeedingRules, Trackers,
 };
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::CrossSeedMatch;
-use bowerbird_indexers::script::ScriptHost;
 use bowerbird_profiles::{Profiles, TrackerOrder};
 use bowerbird_secrets::Secrets;
 use bowerbird_titles::Retention;
 use bowerbird_titles::want::TrackerOrderOf;
+use bowerbird_trackers::CrossSeedMatch;
+use bowerbird_trackers::script::ScriptHost;
 
 use crate::arguments::Arguments;
 pub(crate) use crate::folders::Folders;
@@ -133,7 +133,7 @@ const AREAS: &[Tables] = &[
     bowerbird_engine::schedules::TABLES,
     bowerbird::onboarding::TABLES,
     bowerbird::feedback::TABLES,
-    bowerbird_indexers::TABLES,
+    bowerbird_trackers::TABLES,
     bowerbird_compare::TABLES,
     bowerbird_lists::TABLES,
 ];
@@ -143,7 +143,7 @@ struct App {
     registry: Registry,
     auth: Auth,
     outlets: Outlets,
-    indexers: Arc<bowerbird_indexers::Indexers>,
+    trackers: Arc<bowerbird_trackers::Trackers>,
     engine: Engine,
     schedules: Schedules,
     store: Store,
@@ -176,8 +176,8 @@ fn app(
     let mode = server.get().mode;
     let mut registry = Registry::default();
     bowerbird_profiles::parser::register(&mut registry)?;
-    let mut script_host = ScriptHost::new(bowerbird_indexers::script::ScriptLimits::default());
-    bowerbird_indexers::register_host_functions(script_host.engine_mut());
+    let mut script_host = ScriptHost::new(bowerbird_trackers::script::ScriptLimits::default());
+    bowerbird_trackers::register_host_functions(script_host.engine_mut());
     let scripts = Arc::new(script_host);
     let database = folders.config.join(start::DATABASE);
     let own_folders = bowerbird_library::OwnFolders::config(&folders.config)
@@ -195,7 +195,7 @@ fn app(
         download_client::chosen(&mut settings, download_settings.clone(), &http, &secrets)?;
     let bus = EventBus::default();
     let store = Store::open(database, AREAS)?;
-    http.keep_rate_limits(Arc::new(bowerbird_indexers::StoredRateLimits::new(
+    http.keep_rate_limits(Arc::new(bowerbird_trackers::StoredRateLimits::new(
         store.clone(),
     )));
     let schedule_settings = settings.section::<bowerbird_engine::ScheduleSettings>();
@@ -292,45 +292,45 @@ fn app(
     })?;
     let compare = settings.section::<bowerbird_compare::CompareSettings>();
     let compare_saved = compare.clone();
-    let adapters = bowerbird_indexers::Adapters::new(config.kind_checked(
-        bowerbird_indexers::validate_adapter(&scripts),
-        bowerbird_indexers::check_saved_adapter,
+    let adapters = bowerbird_trackers::Adapters::new(config.kind_checked(
+        bowerbird_trackers::validate_adapter(&scripts),
+        bowerbird_trackers::check_saved_adapter,
     )?);
-    config.delete_with::<bowerbird_indexers::Adapter>(|connection, id, _| {
-        bowerbird_indexers::delete_fixtures(
+    config.delete_with::<bowerbird_trackers::Adapter>(|connection, id, _| {
+        bowerbird_trackers::delete_fixtures(
             connection,
             &bowerbird_core::id::AdapterId::new(id.as_str()),
         )
     });
-    config.save_with::<bowerbird_indexers::Adapter>(|connection, id, saved| {
-        bowerbird_indexers::restore_fixtures(
+    config.save_with::<bowerbird_trackers::Adapter>(|connection, id, saved| {
+        bowerbird_trackers::restore_fixtures(
             connection,
             &bowerbird_core::id::AdapterId::new(id.as_str()),
             saved,
         )
     });
-    let indexers = config.kind_checked::<bowerbird_indexers::Tracker>(
-        bowerbird_indexers::validate_indexer(adapters.clone()),
-        bowerbird_indexers::check_saved_tracker,
+    let trackers = config.kind_checked::<bowerbird_trackers::Tracker>(
+        bowerbird_trackers::validate_tracker(adapters.clone()),
+        bowerbird_trackers::check_saved_tracker,
     )?;
     // A site Prowlarr drops and lists again is not one a person added again (BEHAVIORS.md 3.2).
-    config.delete_with::<bowerbird_indexers::Tracker>(|connection, id, by| {
+    config.delete_with::<bowerbird_trackers::Tracker>(|connection, id, by| {
         if by == bowerbird_engine::OWN {
             return Ok(());
         }
-        bowerbird_engine::forget_feed(connection, &bowerbird_core::id::IndexerId::new(id.as_str()))
+        bowerbird_engine::forget_feed(connection, &bowerbird_core::id::TrackerId::new(id.as_str()))
     });
     let trackers_on_disk = config.clone();
-    let trackers_saved = indexers.clone();
-    let built = Arc::new(bowerbird_indexers::Indexers::new(
-        indexers,
+    let trackers_saved = trackers.clone();
+    let built = Arc::new(bowerbird_trackers::Trackers::new(
+        trackers,
         adapters,
         Arc::clone(&scripts),
         http.clone(),
         secrets.clone(),
         store.clone(),
         Arc::new(move || {
-            let ids = trackers_on_disk.ids_on_disk::<bowerbird_indexers::Tracker>();
+            let ids = trackers_on_disk.ids_on_disk::<bowerbird_trackers::Tracker>();
             (ids.inspect_err(|error| {
                 tracing::warn!(%error, "tracker items unreadable");
             }))
@@ -366,7 +366,7 @@ fn app(
     let tracker_order: TrackerOrderOf = Arc::new(move |title| TrackerOrder {
         points: points_of.points(title.kind),
     });
-    let indexers: Arc<Indexers> = Arc::new(move || built.indexers());
+    let trackers: Arc<Trackers> = Arc::new(move || built.trackers());
     let decide_of = bowerbird_engine::decide_of(
         store.clone(),
         engine_settings.clone(),
@@ -414,7 +414,7 @@ fn app(
         bus.clone(),
         plugins(
             Arc::clone(&metadata_source),
-            (Arc::clone(&indexers), Arc::clone(&tracker_order)),
+            (Arc::clone(&trackers), Arc::clone(&tracker_order)),
             profiles.clone(),
             (download_client, former_client),
             seeding_rules,
@@ -492,15 +492,15 @@ fn app(
     bowerbird_http::cache::register(&mut registry, &caches, cleared)?;
     let syncing = (jellyfin_sinks.clone(), plex_servers.clone());
     // After every kind is claimed: its saves look over them all.
-    let prowlarr = bowerbird_indexers::prowlarr::Prowlarr::new(
+    let prowlarr = bowerbird_trackers::prowlarr::Prowlarr::new(
         settings.section(),
         http.clone(),
         secrets.clone(),
         config.clone(),
         store.clone(),
     );
-    bowerbird_indexers::prowlarr::register(&mut registry, &prowlarr)?;
-    bowerbird_indexers::register(
+    bowerbird_trackers::prowlarr::register(&mut registry, &prowlarr)?;
+    bowerbird_trackers::register(
         &mut registry,
         &tested,
         &bus,
@@ -510,7 +510,7 @@ fn app(
     )?;
     let list_readers = bowerbird_lists::Readers::new(http.clone(), list_addresses);
     importer.bring_lists(&config, &secrets, &list_readers, &compare_saved);
-    importer.name_trackers(Arc::clone(&indexers));
+    importer.name_trackers(Arc::clone(&trackers));
     let lists = bowerbird_lists::Lists::new(
         list_items,
         list_readers,
@@ -558,7 +558,7 @@ fn app(
         ));
         runtime.spawn(routing.clone().follow(store.clone(), bus.clone()));
     }
-    let trackers_on = Arc::clone(&indexers);
+    let trackers_on = Arc::clone(&trackers);
     let schedules = Schedules::new(
         store.clone(),
         bus.clone(),
@@ -609,7 +609,7 @@ fn app(
         started_at,
         &store,
         &live_library,
-        &indexers,
+        &trackers,
         &config,
         routing,
         install,
@@ -667,7 +667,7 @@ fn app(
         registry,
         auth,
         outlets,
-        indexers: gauged,
+        trackers: gauged,
         engine,
         schedules,
         store,
@@ -860,7 +860,7 @@ struct SourceConstants {
 /// The one place plugins are chosen.
 fn plugins(
     metadata_source: Arc<dyn MetadataSource>,
-    (indexers, tracker_order): (Arc<Indexers>, TrackerOrderOf),
+    (trackers, tracker_order): (Arc<Trackers>, TrackerOrderOf),
     profiles: Profiles,
     (download_client, former_client): (Arc<DownloadClientNow>, Arc<FormerClient>),
     seeding_rules: Arc<SeedingRules>,
@@ -869,7 +869,7 @@ fn plugins(
 ) -> Plugins {
     Plugins {
         metadata_source,
-        indexers,
+        trackers,
         tracker_order,
         profiles,
         download_client,
@@ -939,7 +939,7 @@ async fn run() -> anyhow::Result<Exit> {
         registry,
         auth,
         outlets,
-        indexers,
+        trackers,
         engine,
         schedules,
         store,
@@ -987,7 +987,7 @@ async fn run() -> anyhow::Result<Exit> {
         auth,
         store,
         &outlets,
-        indexers,
+        trackers,
         &serve::Workers {
             engine,
             schedules,

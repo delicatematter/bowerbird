@@ -1,4 +1,4 @@
-//! A Release's link off its Indexer's hosts: only one that holds no key goes there, and only
+//! A Release's link off its Tracker's hosts: only one that holds no key goes there, and only
 //! to a public address.
 
 use bowerbird_core::address_filter::AddressFilter;
@@ -15,7 +15,7 @@ pub(crate) fn keyless(url: &Url, access: &Access) -> bool {
     !access.is_in_url(url.as_str()) && key_runs(&percent_decode(&place), &[]).is_empty()
 }
 
-/// Whether a listed link, its markers filled, may leave the Indexer's hosts. A name is looked
+/// Whether a listed link, its markers filled, may leave the Tracker's hosts. A name is looked
 /// up only at the fetch.
 pub fn link_may_leave(url: &Url, access: &Access) -> bool {
     matches!(url.scheme(), "http" | "https")
@@ -32,7 +32,7 @@ mod tests {
     use axum::extract::Request;
     use axum::http::{StatusCode, header};
     use axum::response::IntoResponse as _;
-    use bowerbird_core::id::IndexerId;
+    use bowerbird_core::id::TrackerId;
     use bowerbird_core::plugin::FetchedLink;
     use bowerbird_core::{DownloadLink, ErrorKind, OperationError};
     use reqwest::header::HeaderMap;
@@ -46,7 +46,7 @@ mod tests {
     /// that ends in `no` answers 403, and any other is a torrent file.
     struct Site {
         port: u16,
-        /// Each request's host name and path, and whether it carried the Indexer's header.
+        /// Each request's host name and path, and whether it carried the Tracker's header.
         asked: Arc<Mutex<Vec<(String, bool)>>>,
     }
 
@@ -90,7 +90,7 @@ mod tests {
             link: &str,
         ) -> Result<FetchedLink, OperationError> {
             self.asked.lock().unwrap().clear();
-            let key = RateLimitKey::Indexer(IndexerId::new("test"));
+            let key = RateLimitKey::Tracker(TrackerId::new("test"));
             client.set_rate_limit(&key, Some(RateLimit::per_minute(60_000, 1_000)));
             let access = Access::default().with("api_key", KEY);
             let link = DownloadLink::marked(link, &access);

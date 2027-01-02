@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 use axum::Router;
 use axum::http::{HeaderMap, StatusCode, Uri};
 use axum::routing::get;
-use bowerbird_core::plugin::{FetchedLink, IndexerProtocol};
+use bowerbird_core::plugin::{FetchedLink, TrackerProtocol};
 use bowerbird_core::{CallContext, Caller};
 use serde_json::{Value, json};
 
@@ -167,25 +167,25 @@ async fn a_cookie_a_person_pastes_reads_a_site_until_it_expires() {
     let query = json!({"kind": "show", "name": "Made Up Show", "ids": {}, "season": 1});
     for asked in [json!({"feed": true}), json!({"query": query})] {
         let mut input = asked;
-        input["indexer_id"] = json!("harbor");
-        let tested = call(&app, "indexer_test", input).await;
+        input["tracker_id"] = json!("harbor");
+        let tested = call(&app, "tracker_test", input).await;
         assert!(
             !tested["releases"].as_array().expect("releases").is_empty(),
             "{tested}"
         );
         assert_eq!(tested["dropped"], json!({}), "{tested}");
     }
-    let held = call(&app, "indexer_response", json!({"indexer_id": "harbor"})).await;
+    let held = call(&app, "tracker_response", json!({"tracker_id": "harbor"})).await;
     let held = held.to_string();
     assert!(held.contains("harbor=⟦access:cookie⟧"), "{held}");
     assert!(held.contains("data-session='⟦access:cookie⟧'"), "{held}");
     assert!(!held.contains(FIRST), "{held}");
 
     // The torrent file asks for the cookie too.
-    let id = bowerbird_core::id::IndexerId::new("harbor");
+    let id = bowerbird_core::id::TrackerId::new("harbor");
     let built = app
-        .indexers
-        .adapter_indexer(&id, &app.indexers.get(&id).expect("the tracker"))
+        .trackers
+        .adapter_tracker(&id, &app.trackers.get(&id).expect("the tracker"))
         .expect("it is built");
     let page = built.feed_page(None).await.expect("a page");
     let file = built.fetch_link(&page.releases[0]).await;
@@ -199,7 +199,7 @@ async fn a_cookie_a_person_pastes_reads_a_site_until_it_expires() {
         let trackers = call(&app, "tracker_list", json!({})).await;
         let warnings = call(&app, "warning_list", json!({})).await;
         let warnings = warnings["items"].as_array().expect("items").clone();
-        let failing = (warnings.into_iter()).find(|one| one["kind"] == "indexer_failing");
+        let failing = (warnings.into_iter()).find(|one| one["kind"] == "tracker_failing");
         (trackers["trackers"][0]["standing"].clone(), failing)
     };
     assert_eq!(poll().await, false);
@@ -265,33 +265,33 @@ async fn the_page_adds_a_working_tracker() {
         .expect("the key");
     let (url, _) = stand_in(body.to_owned(), key.to_owned()).await;
     let looks = [
-        input("indexer_test look", &adapter, &url),
+        input("tracker_test look", &adapter, &url),
         serde_json::from_str(
             &block_of(ADD_TRACKER, "look").replace("https://harbor.example/", &url),
         )
         .expect("the guide's look is JSON"),
     ];
     for look in looks {
-        call(&app, "indexer_test", look.clone()).await;
-        let mut part = input("indexer_response part", &adapter, &url);
-        part["indexer_id"] = look["indexer_id"].clone();
-        let seen = call(&app, "indexer_response", part).await;
+        call(&app, "tracker_test", look.clone()).await;
+        let mut part = input("tracker_response part", &adapter, &url);
+        part["tracker_id"] = look["tracker_id"].clone();
+        let seen = call(&app, "tracker_response", part).await;
         let seen = seen["responses"].as_array().expect("responses");
         assert_eq!(seen.len(), 1, "{seen:?}");
         assert_eq!(seen[0]["request"]["url"], url, "{seen:?}");
     }
     let live = call(
         &app,
-        "indexer_test",
-        input("indexer_test live", &adapter, &url),
+        "tracker_test",
+        input("tracker_test live", &adapter, &url),
     )
     .await;
     assert!(live.get("errors").is_none(), "{live}");
     assert_eq!(live["releases"].as_array().map(Vec::len), Some(2), "{live}");
     let kept = call(
         &app,
-        "indexer_response",
-        input("indexer_response", &adapter, &url),
+        "tracker_response",
+        input("tracker_response", &adapter, &url),
     )
     .await;
     let request = kept["responses"][0]["request"].to_string();
@@ -668,7 +668,7 @@ async fn an_adapters_source_comes_without_the_guide_and_the_contract() {
         let structured = call(&app, "adapter_contract", json!({"adapter": id})).await;
         let source = structured["adapter"]["item"].clone();
         // An agent copies it, edits it and saves it back.
-        serde_json::from_value::<bowerbird_indexers::Adapter>(source.clone())
+        serde_json::from_value::<bowerbird_trackers::Adapter>(source.clone())
             .unwrap_or_else(|error| panic!("{id}: its item is an adapter: {error}"));
         let answered: Vec<&String> = (structured.as_object().expect("an object"))
             .keys()
@@ -769,7 +769,7 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
         key.expect("the key").to_owned(),
     )
     .await;
-    let live = mcp("indexer_test", input("indexer_test live", &adapter, &url)).await;
+    let live = mcp("tracker_test", input("tracker_test live", &adapter, &url)).await;
     assert_eq!(live["releases"].as_array().map(Vec::len), Some(2), "{live}");
 
     // Saved, and listed as added by the agent.
@@ -825,6 +825,6 @@ async fn an_agent_adds_a_tracker_through_mcp_and_a_want_is_searched_on_it() {
             .find(|step| step["detail"]["name"] == "searched")
     })
     .await;
-    assert_eq!(step["detail"]["indexer_ids"], json!(["example"]), "{step}");
+    assert_eq!(step["detail"]["tracker_ids"], json!(["example"]), "{step}");
     assert_eq!(step["detail"]["releases"], 2, "{step}");
 }

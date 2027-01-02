@@ -103,7 +103,7 @@ async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() 
     }
     let feed = FakeFeed::new(true);
     let plugins = Plugins {
-        indexers: common::indexers(vec![("tracker", feed.clone())]),
+        trackers: common::trackers(vec![("tracker", feed.clone())]),
         profiles: common::profiles(json!({"hd": {"levels": [{"resolution": "1080p"}]}})),
         ..world.plugins()
     };

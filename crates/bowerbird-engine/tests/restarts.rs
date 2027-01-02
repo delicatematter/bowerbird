@@ -266,7 +266,7 @@ impl std::ops::Deref for Show {
     }
 }
 
-/// Gravel Harbor (2024), one aired episode; the Indexer has it at 1080p and 720p.
+/// Gravel Harbor (2024), one aired episode; the Tracker has it at 1080p and 720p.
 fn show() -> Show {
     let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
     let own_folders =
@@ -295,7 +295,7 @@ fn show() -> Show {
             ..TitleMetadata::new(Kind::Show, "Gravel Harbor", Some(2024))
         }],
     });
-    let indexer = FakeFeed::finding(vec![
+    let tracker = FakeFeed::finding(vec![
         release_from("fake", "Gravel.Harbor.S01E01.720p.WEB-DL-GROUP"),
         release_from("fake", CHOSEN),
     ]);
@@ -309,7 +309,7 @@ fn show() -> Show {
     let rig = Rig::with(world, profiles, |plugins| {
         *plugins = Plugins {
             metadata_source,
-            indexers: common::indexers(vec![("fake", indexer)]),
+            trackers: common::trackers(vec![("fake", tracker)]),
             download_client: common::always(Arc::new(client)),
             processor: Some(Arc::new(Unpacking(crash.clone()))),
             container_reader: Arc::new(Reading(crash.clone())),

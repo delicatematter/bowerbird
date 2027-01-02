@@ -5,17 +5,17 @@ use std::collections::{BTreeMap, BTreeSet};
 use bowerbird::events::Outlets;
 use bowerbird_config::SettingsSection as _;
 use bowerbird_config::config::{Joint, JointCheck, JointSave, KindReceiver};
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::TrackerId;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, ErrorKind};
 use bowerbird_engine::schedules::{Idle, Outcome, Run, Schedules, Work, work};
 use bowerbird_engine::{Engine, OWN, Polls};
-use bowerbird_indexers::prowlarr::{Prowlarr, ProwlarrSettings};
-use bowerbird_indexers::{CalledWith, Tracker};
 use bowerbird_library::LibraryScanInput;
 use bowerbird_lists::{Followed, List, Lists};
 use bowerbird_titles::Retention;
+use bowerbird_trackers::prowlarr::{Prowlarr, ProwlarrSettings};
+use bowerbird_trackers::{CalledWith, Tracker};
 
 pub fn works(
     engine: Engine,
@@ -246,14 +246,14 @@ pub async fn watch_sync_switched<K: ConfigKind>(
 /// calls came to, and its Feed counts as new.
 pub async fn trackers_followed(
     mut saved: KindReceiver<Tracker>,
-    called_with: impl Fn() -> BTreeMap<IndexerId, CalledWith>,
+    called_with: impl Fn() -> BTreeMap<TrackerId, CalledWith>,
     engine: Engine,
     schedules: Schedules,
 ) {
     let mut were = called_with();
     while saved.changed().await.is_ok() {
         let now = called_with();
-        let changed: BTreeSet<IndexerId> = (now.iter())
+        let changed: BTreeSet<TrackerId> = (now.iter())
             .filter(|(id, with)| were.get(id).is_some_and(|were| were != *with))
             .map(|(id, _)| id.clone())
             .collect();

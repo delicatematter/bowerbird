@@ -16,7 +16,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{
-    IndexerProtocol, PartMetadata, ReleaseDates, SearchQuery, TitleMetadata,
+    PartMetadata, ReleaseDates, SearchQuery, TitleMetadata, TrackerProtocol,
 };
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, PartState};
 use bowerbird_titles::want;
@@ -118,7 +118,7 @@ impl Harness {
             plugins.metadata_source = Arc::new(FakeMetadataSource {
                 titles: vec![metadata()],
             });
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         });
         Self { rig, tracker }
     }

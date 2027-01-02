@@ -131,13 +131,13 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `cache_clear` | Settings | `manage` | Empties one cache, or all. The next read asks the source, and the next `metadata_refresh` looks every title up again. | Not needed | `cache_stats` |
 | `cleanup_approve` | Settings | `delete` | Approves one film, show or season that an automation marked for cleanup. Its files are deleted when room is needed. | `title_update` with `keep` or `seasons_kept` | `cleanup_list` |
 | `feedback_add` | Settings | `request` | Sends a report about Bowerbird to its makers. Show your user the text and ask first. | No | None |
-| `indexer_test` | Settings | `manage` | Calls a tracker live. Saves no settings. Uses its rate limit, quota and sign-ins. | No | `adapter_check`, which calls no site |
 | `install_rotate` | Settings | `manage` | Gives this install a new id. The old id is lost. | No | None |
 | `library_ignore` | Settings | `manage` | Hides a file or folder from the import list. The disk is not touched. | `undo: true` | `library_unmatched` |
 | `new_want_profile_set` | Settings | `request` | Sets the profile your new wants start with. | Set the old one | `profile_list` |
 | `onboarding_skip` | Settings | `manage` | Ends setup, or passes one step. | No | `onboarding_get` |
 | `secret_remove` | Settings | `manage` | Deletes a secret. Refused while something uses it. | No. A person must give it again. | `secret_list` |
 | `task_cancel` | Settings | `request` | Cancels queued tasks. `all: true` cancels every one but the `background` ones. | Queue them again | `task_list` |
+| `tracker_test` | Settings | `manage` | Calls a tracker live. Saves no settings. Uses its rate limit, quota and sign-ins. | No | `adapter_check`, which calls no site |
 | `user_set` | Settings | `manage` | Changes a user. A token can change only the display name. | Set the old name | `user_list` |
 | `warning_dismiss` | Settings | `request` | Sets a warning aside. It stays open. An `update_conflict` is answered with `yours`. | `undo: true` | `warning_get` |
 | `webhook_key_rotate` | Settings | `manage` | Signs webhooks with a new key from now on. Every receiver must take the new public key. The old key is lost. | No | `webhook_key_get` |
@@ -183,7 +183,6 @@ These have nothing to undo, and need no check first:
 | `folder_list` | Read | `manage` | Folders and files on the server. |
 | `import_folder_check` | Read | `manage` | Compares a folder with one an import could not see. |
 | `import_get` | Read | `read` | The state of the import. |
-| `indexer_response` | Read | `read` | A tracker's last responses. Secrets show as markers. |
 | `job_get` | Read | `read` | One job, step by step, with why each release it judged was ruled out. |
 | `job_list` | Read | `read` | Jobs, last changed first. |
 | `library_search_get` | Read | `read` | The library search on offer, and what it found. |
@@ -210,6 +209,7 @@ These have nothing to undo, and need no check first:
 | `title_read` | Read | `read` | One title: want, files, jobs, downloads, warnings. |
 | `token_list` | Read | `read` | Tokens, never their secret. |
 | `tracker_list` | Read | `read` | Trackers with quota, rate limit and sign-in state. |
+| `tracker_response` | Read | `read` | A tracker's last responses. Secrets show as markers. |
 | `user_list` | Read | `read` | Users. |
 | `warning_get` | Read | `read` | One open warning. |
 | `warning_list` | Read | `read` | Open warnings and the answers each takes. |
@@ -336,7 +336,7 @@ To leave a missing file missing, do not answer. Nothing is downloaded for it unt
 
 1. `tracker_list` and `adapter_list`. With no adapter for the site, call `adapter_contract`.
 2. `adapter_check` for an adapter you wrote. It calls no site.
-3. `indexer_test` once, with the tracker unsaved. A wrong password can lock the account, so do not repeat a failed sign-in.
+3. `tracker_test` once, with the tracker unsaved. A wrong password can lock the account, so do not repeat a failed sign-in.
 4. `settings_save` with `plan: true`, then without.
 
 A new tracker with its feed on starts one search of everything missing. A stored secret stays when you save the tracker without sending it, as long as the tracker still names it. A secret that nothing names after the save is deleted. A change of the tracker's address needs its secrets again.

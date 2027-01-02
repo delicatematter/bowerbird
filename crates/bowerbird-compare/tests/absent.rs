@@ -14,8 +14,8 @@ use axum::http::{StatusCode, header};
 use axum::response::IntoResponse as _;
 use bowerbird_compare::import::{ImportInput, ImportState, Importer};
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, LibraryId, MediaPathId};
-use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::id::{LibraryId, MediaPathId, TrackerId};
+use bowerbird_core::plugin::TrackerProtocol;
 use bowerbird_core::store::Store;
 use bowerbird_core::{EventBus, ExternalIds, Kind, Library, Scope, Selection, WarningKind};
 use bowerbird_http::HttpClient;
@@ -363,8 +363,8 @@ async fn a_bare_named_file_takes_what_the_source_knows_of_it() {
     for tracker_here in [false, true] {
         if tracker_here {
             let trackers = BTreeMap::from([("example", ()), ("other", ())].map(|(id, ())| {
-                let feed: Arc<dyn IndexerProtocol> = FakeFeed::finding(Vec::new());
-                (IndexerId::new(id), feed)
+                let feed: Arc<dyn TrackerProtocol> = FakeFeed::finding(Vec::new());
+                (TrackerId::new(id), feed)
             }));
             world
                 .importer
@@ -382,7 +382,7 @@ async fn a_bare_named_file_takes_what_the_source_knows_of_it() {
             let of = &held["recognized"];
             let read = of["release_name"].as_str().map(|name| {
                 let at = held["grabbed_at"].as_str().unwrap();
-                (name, of["indexer_id"].as_str(), at)
+                (name, of["tracker_id"].as_str(), at)
             });
             let expected = grabbed
                 .map(|(name, ours, at)| (name, (ours && tracker_here).then_some("example"), at));

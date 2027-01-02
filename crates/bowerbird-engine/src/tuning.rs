@@ -5,7 +5,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use bowerbird_core::id::{IndexerId, ProfileId, TitleId};
+use bowerbird_core::id::{ProfileId, TitleId, TrackerId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{OperationError, Profile, Scoring, Title};
 use bowerbird_library::media_file;
@@ -32,7 +32,7 @@ pub struct Tuning {
     /// The `scoring` section.
     pub scoring: Map<String, Value>,
     /// Each edited Tracker's points for films and for shows.
-    pub trackers: BTreeMap<IndexerId, (i64, i64)>,
+    pub trackers: BTreeMap<TrackerId, (i64, i64)>,
     /// Each edited Profile that judges anew.
     pub profiles: BTreeMap<ProfileId, Profile>,
     /// A language, a point, an upgrade threshold or a Tracker's points changed: Titles under
@@ -276,7 +276,7 @@ fn opens_a_file(connection: &Connection, reach: &Reach) -> Result<bool, StoreErr
         let spoken = held.spoken(&reach.before.1.read.languages);
         let score = |(profile, by): &Judging| {
             let provenance = Provenance {
-                held_tracker: by.order.points(held.indexer_id.as_ref()),
+                held_tracker: by.order.points(held.tracker_id.as_ref()),
                 ..Provenance::default()
             };
             let facts = profile.facts((&held.quality, held.measured, spoken), &provenance);

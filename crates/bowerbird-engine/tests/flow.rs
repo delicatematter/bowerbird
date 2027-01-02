@@ -12,16 +12,16 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource, FakeProcessor};
-use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{PartId, ProfileId, TitleId, TrackerId, WantId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, IndexerProtocol, MetadataSource, PartMetadata, ReleaseDates,
-    ShowStatus, TitleMetadata,
+    ClientDownloadId, DownloadFile, MetadataSource, PartMetadata, ReleaseDates, ShowStatus,
+    TitleMetadata, TrackerProtocol,
 };
 use bowerbird_core::{
     ErrorKind, Event, ExternalIds, Kind, OperationError, PartState, Release, Scope, TagOrigin,
     Want, WantState, WarningKind,
 };
-use bowerbird_engine::{EngineSettings, Indexers, Job, JobState, Stage, StepOutcome, StepResult};
+use bowerbird_engine::{EngineSettings, Job, JobState, Stage, StepOutcome, StepResult, Trackers};
 use bowerbird_titles::want::{self, NewWant};
 use common::{DAY, GB, Rig, Uncached, WEEK, World, levels};
 use rusqlite::OptionalExtension;
@@ -39,15 +39,15 @@ fn profiles() -> Value {
     })
 }
 
-fn indexers(releases: Vec<Release>) -> Arc<Indexers> {
+fn trackers(releases: Vec<Release>) -> Arc<Trackers> {
     of_feed(&FakeFeed::finding(releases))
 }
 
-fn of_feed(feed: &Arc<FakeFeed>) -> Arc<Indexers> {
-    common::indexers(vec![("fake", feed.clone())])
+fn of_feed(feed: &Arc<FakeFeed>) -> Arc<Trackers> {
+    common::trackers(vec![("fake", feed.clone())])
 }
 
-fn no_indexers() -> Arc<Indexers> {
+fn no_trackers() -> Arc<Trackers> {
     Arc::new(BTreeMap::new)
 }
 
@@ -145,13 +145,13 @@ const FILM: &str = "Dune.2021.1080p.WEB-DL-GROUP";
 impl Harness {
     /// Finds a cam of Dune and [`FILM`].
     fn film() -> Self {
-        Self::over(indexers(vec![release("Dune.2021.CAM-X"), release(FILM)]))
+        Self::over(trackers(vec![release("Dune.2021.CAM-X"), release(FILM)]))
     }
 
-    fn over(indexers: Arc<Indexers>) -> Self {
+    fn over(trackers: Arc<Trackers>) -> Self {
         Self(Rig::with(World::new(), profiles(), |plugins| {
             plugins.metadata_source = two_dunes();
-            plugins.indexers = indexers;
+            plugins.trackers = trackers;
         }))
     }
 
@@ -160,7 +160,7 @@ impl Harness {
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("films"))]);
         Self(Rig::with(world, profiles(), |plugins| {
             plugins.metadata_source = metadata;
-            plugins.indexers = of_feed(feed);
+            plugins.trackers = of_feed(feed);
         }))
     }
 
@@ -170,8 +170,8 @@ impl Harness {
         self.restart();
     }
 
-    fn finds(&mut self, indexers: Arc<Indexers>) {
-        self.plugins.indexers = indexers;
+    fn finds(&mut self, trackers: Arc<Trackers>) {
+        self.plugins.trackers = trackers;
         self.restart();
     }
 
@@ -421,7 +421,7 @@ async fn a_film_goes_from_wanted_to_placed_across_a_restart() {
     assert_eq!(job["release_name"], FILM, "renamed: {job}");
 
     // Nothing left to search: the Job needs no Tracker to go on.
-    h.finds(no_indexers());
+    h.finds(no_trackers());
     h.placer.report(6 * GB);
     h.client.complete(&id, movie());
     let before = common::now();
@@ -437,7 +437,7 @@ async fn a_film_goes_from_wanted_to_placed_across_a_restart() {
         .store
         .call(|c| {
             Ok(c.query_row(
-                "SELECT path, json_extract(body, '$.bytes'), json_extract(body, '$.indexer_id')
+                "SELECT path, json_extract(body, '$.bytes'), json_extract(body, '$.tracker_id')
                  FROM media_file",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
@@ -503,13 +503,13 @@ async fn a_film_goes_from_wanted_to_placed_across_a_restart() {
     assert_eq!(listed["items"], json!([]), "no client");
 }
 
-/// A link the Indexer turns down (401, 403) is its fault: the Job waits, the Indexer is
+/// A link the Tracker turns down (401, 403) is its fault: the Job waits, the Tracker is
 /// marked failing once, and nothing is refused. Other refusals stay refusals. Nothing
-/// calls a removed Indexer again to clear its failing, so the next tick closes its Warning, and
+/// calls a removed Tracker again to clear its failing, so the next tick closes its Warning, and
 /// one added back under its name starts clean.
 #[tokio::test]
-async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
-    let fake = || IndexerId::new("fake");
+async fn a_turned_down_link_marks_the_tracker_failing_until_it_is_removed() {
+    let fake = || TrackerId::new("fake");
     for (kind, refuses, failing) in [
         (ErrorKind::Forbidden, false, true),
         (ErrorKind::InvalidInput, true, false),
@@ -530,13 +530,13 @@ async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
         let mut said = 0;
         while let Ok(logged) = events.try_recv() {
             if let Event::WarningRaised { warning } = logged.event
-                && warning.kind == WarningKind::IndexerFailing
+                && warning.kind == WarningKind::TrackerFailing
             {
-                assert_eq!(warning.indexer_id, Some(fake()), "{kind}");
+                assert_eq!(warning.tracker_id, Some(fake()), "{kind}");
                 said += 1;
             }
         }
-        assert_eq!(said, u32::from(failing), "{kind}: indexer_failing warnings");
+        assert_eq!(said, u32::from(failing), "{kind}: tracker_failing warnings");
         let feeds = h.engine.feeds().await.unwrap();
         assert_eq!(
             feeds[0].failing.as_deref(),
@@ -552,14 +552,14 @@ async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
         assert_eq!(state, PartState::Searching, "{kind}");
         assert_eq!(h.failing().await, [fake()], "before the removal");
 
-        let back = h.plugins.indexers.clone();
-        h.finds(no_indexers());
+        let back = h.plugins.trackers.clone();
+        h.finds(no_trackers());
         h.engine.tick().await.unwrap();
         assert!(h.failing().await.is_empty(), "removed");
         let logged = events.try_recv().unwrap();
         assert!(
             matches!(&logged.event, Event::WarningClosed { warning, .. }
-                if warning.indexer_id == Some(fake())),
+                if warning.tracker_id == Some(fake())),
             "removed: {:?}",
             logged.event
         );
@@ -570,8 +570,8 @@ async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
 }
 
 impl Harness {
-    async fn failing(&self) -> Vec<IndexerId> {
-        let failing = (self.store).call(|c| bowerbird_titles::warning::failing_indexers(c));
+    async fn failing(&self) -> Vec<TrackerId> {
+        let failing = (self.store).call(|c| bowerbird_titles::warning::failing_trackers(c));
         failing.await.unwrap()
     }
 }
@@ -834,7 +834,7 @@ async fn upgrades_climb_the_levels_to_the_target_and_retire_the_old_file() {
                 job["release_name"],
                 job["release_quality"]["resolution"],
                 job["release_size"],
-                job["indexer_id"],
+                job["tracker_id"],
                 job["placed"],
                 replaced["quality"]["resolution"],
                 replaced["bytes"],
@@ -1506,7 +1506,7 @@ async fn read_and_place(
     bytes: &[u8],
     allow_unchecked_files: bool,
 ) -> (Vec<StepResult>, Option<String>, Vec<Option<String>>) {
-    let mut h = Harness::over(indexers(vec![release(FILM)]));
+    let mut h = Harness::over(trackers(vec![release(FILM)]));
     h.world.storage.allow_unchecked_files = allow_unchecked_files;
     h.plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     h.restart();
@@ -1622,27 +1622,27 @@ async fn an_unread_file_is_placed_only_when_the_setting_allows() {
 }
 
 /// Three Trackers that find nothing, the last `down` of them down.
-fn three_trackers_down(down: usize) -> Arc<Indexers> {
+fn three_trackers_down(down: usize) -> Arc<Trackers> {
     let all: Vec<_> = (["tracker-a", "tracker-b", "tracker-c"]
         .into_iter()
         .enumerate())
     .map(|(n, id)| {
         let feed = FakeFeed::finding(Vec::new());
         *feed.down.lock().unwrap() = n >= 3 - down;
-        (id, feed as Arc<dyn IndexerProtocol>)
+        (id, feed as Arc<dyn TrackerProtocol>)
     })
     .collect();
-    common::indexers(all)
+    common::trackers(all)
 }
 
-/// A search that asked no Indexer says so, not that nothing was on offer, in `title_read`
+/// A search that asked no Tracker says so, not that nothing was on offer, in `title_read`
 /// and as the reason `job_list` gives for the failed Job. A Tracker that failed is
 /// not counted as asked.
 #[tokio::test]
-async fn a_miss_says_how_many_indexers_were_asked() {
-    for (indexers, asked, words) in [
-        (no_indexers(), 0, "No tracker"),
-        (indexers(Vec::new()), 1, "Nothing found"),
+async fn a_miss_says_how_many_trackers_were_asked() {
+    for (trackers, asked, words) in [
+        (no_trackers(), 0, "No tracker"),
+        (trackers(Vec::new()), 1, "Nothing found"),
         (three_trackers_down(1), 2, "Nothing found"),
         (
             three_trackers_down(3),
@@ -1650,7 +1650,7 @@ async fn a_miss_says_how_many_indexers_were_asked() {
             "Not searched: tracker-a, tracker-b, tracker-c",
         ),
     ] {
-        let h = Harness::over(indexers);
+        let h = Harness::over(trackers);
         let want_id = h.matched_want().await;
         let jobs = h.engine.search(want_id.clone()).await.unwrap();
         h.engine.tick().await.unwrap();
@@ -1679,7 +1679,7 @@ async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
     let found = ["Dune.2021.720p.WEB-DL-B", "Dune.2021.1080p.WEB-DL-B"];
     let uhd = json!({ "uhd": levels(&["2160p"]) });
     let h = Harness(Rig::with(World::new(), uhd, |plugins| {
-        plugins.indexers = indexers(found.map(release).to_vec());
+        plugins.trackers = trackers(found.map(release).to_vec());
     }));
     let (want, _) = h
         .matched_film("Dune", 2021, "uhd", PartState::Missing, None)
@@ -1702,17 +1702,17 @@ async fn a_miss_says_how_many_releases_why_and_what_the_best_lacked() {
     assert_eq!(missed["lead"], "2 found, outside the profile", "{missed}");
 }
 
-/// With no Indexer, `title_search` starts no Job and says why, and `title_create`,
+/// With no Tracker, `title_search` starts no Job and says why, and `title_create`,
 /// `title_list_wanted` and `title_read` say it before any search; with one, none of them does once
 /// the Want is matched. Before, `title_create` says `not_matched`.
 #[tokio::test]
 async fn with_no_tracker_operations_say_why_nothing_is_searched() {
-    for (indexers, why) in [
-        (no_indexers(), json!("no_tracker")),
-        (indexers(Vec::new()), Value::Null),
+    for (trackers, why) in [
+        (no_trackers(), json!("no_tracker")),
+        (trackers(Vec::new()), Value::Null),
     ] {
-        let h = Harness::over(indexers.clone());
-        // Not `Rig::registry`, which answers that there is always an Indexer.
+        let h = Harness::over(trackers.clone());
+        // Not `Rig::registry`, which answers that there is always a Tracker.
         let mut registry = bowerbird_core::Registry::default();
         let config = bowerbird_config::testing::no_config(&h.store);
         bowerbird_engine::register(&mut registry, &h.engine, &h.store, &config).unwrap();
@@ -1760,7 +1760,7 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
         assert_eq!(
             jobs["total"],
             u32::from(why.is_null()),
-            "a job only with an indexer: {jobs}"
+            "a job only with a tracker: {jobs}"
         );
     }
 }

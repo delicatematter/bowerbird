@@ -367,17 +367,17 @@ generated_id! {
 }
 
 impl ReleaseId {
-    /// The same Indexer and file name always give the same id, wherever the Release is seen.
-    pub fn of(indexer: &IndexerId, name: &str) -> Self {
-        Self::with_site_id(indexer, name, None)
+    /// The same Tracker and file name always give the same id, wherever the Release is seen.
+    pub fn of(tracker: &TrackerId, name: &str) -> Self {
+        Self::with_site_id(tracker, name, None)
     }
 
     /// Release id rule C: the site's own torrent id joins the hash when there is one, so a
     /// same-name re-upload and a renamed torrent are new Releases. Without one (or an empty
     /// one) the id is exactly [`ReleaseId::of`]'s.
-    pub fn with_site_id(indexer: &IndexerId, name: &str, site_id: Option<&str>) -> Self {
+    pub fn with_site_id(tracker: &TrackerId, name: &str, site_id: Option<&str>) -> Self {
         let mut hash = Sha256::new()
-            .chain_update(indexer.as_str())
+            .chain_update(tracker.as_str())
             .chain_update([0])
             .chain_update(name);
         if let Some(site_id) = site_id.filter(|site_id| !site_id.is_empty()) {
@@ -396,7 +396,7 @@ impl ReleaseId {
 
 config_id! {
     /// A tracker's config item name.
-    IndexerId,
+    TrackerId,
     /// Its config item's name.
     AdapterId,
     /// Its config item's name.
@@ -545,10 +545,10 @@ mod tests {
 
     #[test]
     fn release_id_is_deterministic() {
-        let indexer = IndexerId::new("tracker");
+        let tracker = TrackerId::new("tracker");
         let name = "Arrival.2016.1080p.BluRay.x264-GRP";
-        let id = ReleaseId::of(&indexer, name);
-        assert_eq!(id, ReleaseId::of(&indexer, name), "same input, same id");
+        let id = ReleaseId::of(&tracker, name);
+        assert_eq!(id, ReleaseId::of(&tracker, name), "same input, same id");
         assert_eq!(
             id.as_str().parse::<ReleaseId>(),
             Ok(id.clone()),
@@ -556,18 +556,18 @@ mod tests {
         );
         assert_ne!(
             id,
-            ReleaseId::of(&IndexerId::new("other"), name),
-            "indexer counts"
+            ReleaseId::of(&TrackerId::new("other"), name),
+            "tracker counts"
         );
         assert_ne!(
             id,
-            ReleaseId::of(&indexer, "Arrival.2016.720p"),
+            ReleaseId::of(&tracker, "Arrival.2016.720p"),
             "name counts"
         );
         // The separator keeps the boundary: ("ab", "c") is not ("a", "bc").
         assert_ne!(
-            ReleaseId::of(&IndexerId::new("ab"), "c"),
-            ReleaseId::of(&IndexerId::new("a"), "bc"),
+            ReleaseId::of(&TrackerId::new("ab"), "c"),
+            ReleaseId::of(&TrackerId::new("a"), "bc"),
             "boundary"
         );
         // Pinned, so a change to the hash is a visible decision.
@@ -578,38 +578,38 @@ mod tests {
 
     #[test]
     fn release_id_rule_c() {
-        let indexer = IndexerId::new("tracker");
+        let tracker = TrackerId::new("tracker");
         let name = "Arrival.2016.1080p.BluRay.x264-GRP";
-        let today = ReleaseId::of(&indexer, name);
+        let today = ReleaseId::of(&tracker, name);
         assert_eq!(
-            ReleaseId::with_site_id(&indexer, name, None),
+            ReleaseId::with_site_id(&tracker, name, None),
             today,
             "no site id"
         );
         assert_eq!(
-            ReleaseId::with_site_id(&indexer, name, Some("")),
+            ReleaseId::with_site_id(&tracker, name, Some("")),
             today,
             "empty"
         );
-        let first = ReleaseId::with_site_id(&indexer, name, Some("1001"));
+        let first = ReleaseId::with_site_id(&tracker, name, Some("1001"));
         assert_ne!(first, today, "a site id joins");
         assert_ne!(
             first,
-            ReleaseId::with_site_id(&indexer, name, Some("1002")),
+            ReleaseId::with_site_id(&tracker, name, Some("1002")),
             "a re-upload under the same name"
         );
         assert_ne!(
             first,
             ReleaseId::with_site_id(
-                &indexer,
+                &tracker,
                 "Arrival.2016.1080p.BluRay.x264-OTHER",
                 Some("1001")
             ),
             "a renamed torrent, or a reused id"
         );
         assert_ne!(
-            ReleaseId::with_site_id(&indexer, "ab", Some("c")),
-            ReleaseId::with_site_id(&indexer, "a", Some("bc")),
+            ReleaseId::with_site_id(&tracker, "ab", Some("c")),
+            ReleaseId::with_site_id(&tracker, "a", Some("bc")),
             "boundary"
         );
         assert_eq!(first.as_str(), PINNED_WITH_SITE_ID, "stable");

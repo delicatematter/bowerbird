@@ -18,13 +18,13 @@ use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMetadataSource, FakePlacer,
 };
 use bowerbird_core::id::{
-    IndexerId, JobId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId,
+    JobId, LibraryId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, TrackerId,
     UserId, WantId,
 };
 use bowerbird_core::plugin::{
-    DestinationPath, DownloadClient, IndexerProtocol, MetadataSource, PartMetadata, Placed,
-    PlacementMethod, Placer, ReleaseDates, ShowStatus, SourcePath, StorageProbe, TitleFacts,
-    TitleMetadata, TitleQuery,
+    DestinationPath, DownloadClient, MetadataSource, PartMetadata, Placed, PlacementMethod, Placer,
+    ReleaseDates, ShowStatus, SourcePath, StorageProbe, TitleFacts, TitleMetadata, TitleQuery,
+    TrackerProtocol,
 };
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
@@ -32,8 +32,9 @@ use bowerbird_core::{
     PartState, Profile, Registry, Release, Scope, Span, Want, Warning, WarningKind,
 };
 use bowerbird_engine::{
-    CleanupSettings, DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job,
+    CleanupSettings, DownloadClientNow, DownloadSettings, Engine, EngineSettings, Job,
     MatchingSettings, Plugins, ScheduleSettings, ScoringSettings, StepResult, StorageSettings,
+    Trackers,
 };
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::placer::FilePlacer;
@@ -168,7 +169,7 @@ impl World {
         }
     }
 
-    /// No Indexer, no Profile, a metadata source that knows nothing, and the World's
+    /// No Tracker, no Profile, a metadata source that knows nothing, and the World's
     /// download client and Placer.
     pub fn plugins(&self) -> Plugins {
         let (client, now) = (self.client.clone(), Arc::clone(&self.switched_to));
@@ -179,7 +180,7 @@ impl World {
         let client = self.client.clone();
         Plugins {
             metadata_source: Arc::new(FakeMetadataSource::default()),
-            indexers: Arc::new(BTreeMap::new),
+            trackers: Arc::new(BTreeMap::new),
             tracker_order: points(&[]),
             profiles: profiles(serde_json::json!({})),
             download_client: Arc::new(download_client),
@@ -368,7 +369,7 @@ impl World {
                     self.live_library.clone(),
                     self.mode,
                 ),
-                has_indexer: Arc::new(|_| true),
+                has_tracker: Arc::new(|_| true),
                 is_searched: Arc::new(|_| true),
                 judged_of,
             },
@@ -659,11 +660,11 @@ pub fn profiles(by_id: serde_json::Value) -> Profiles {
     Profiles::new(watch::channel(Arc::new(profiles)).1).with_scoring(Arc::new(examples_scoring))
 }
 
-/// The Indexers, by id.
-pub fn indexers(all: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Arc<Indexers> {
-    let all: BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> = all
+/// The Trackers, by id.
+pub fn trackers(all: Vec<(&str, Arc<dyn TrackerProtocol>)>) -> Arc<Trackers> {
+    let all: BTreeMap<TrackerId, Arc<dyn TrackerProtocol>> = all
         .into_iter()
-        .map(|(id, indexer)| (IndexerId::new(id), indexer))
+        .map(|(id, tracker)| (TrackerId::new(id), tracker))
         .collect();
     Arc::new(move || all.clone())
 }
@@ -671,7 +672,7 @@ pub fn indexers(all: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Arc<Indexers> {
 /// The points of the Trackers in `all`, those with none left out.
 pub fn points(all: &[(&str, i64)]) -> TrackerOrderOf {
     let points = (all.iter())
-        .map(|(id, points)| (IndexerId::new(*id), *points))
+        .map(|(id, points)| (TrackerId::new(*id), *points))
         .collect();
     let order = TrackerOrder { points };
     Arc::new(move |_| order.clone())
@@ -738,11 +739,11 @@ pub fn job_and_steps(output: &serde_json::Value) -> (Job, Vec<StepResult>) {
 
 /// A byte with five seeders, which only a Level with no size range takes; its link reads
 /// `secret`, so a test can check no answer leaks it.
-pub fn release_from(indexer: &str, name: &str) -> Release {
-    let indexer = IndexerId::new(indexer);
+pub fn release_from(tracker: &str, name: &str) -> Release {
+    let tracker = TrackerId::new(tracker);
     Release {
-        id: ReleaseId::of(&indexer, name),
-        indexer_id: indexer,
+        id: ReleaseId::of(&tracker, name),
+        tracker_id: tracker,
         name: name.into(),
         link: DownloadLink::marked(
             "magnet:?xt=urn:btih:secret",

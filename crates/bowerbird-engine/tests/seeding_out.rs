@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use bowerbird_config::Live;
 use bowerbird_core::fake::{FakeFeed, FakeProcessor};
-use bowerbird_core::id::{IndexerId, WantId};
+use bowerbird_core::id::{TrackerId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ContainerReader, DownloadFigures, DownloadFile, DownloadState, Processor,
 };
@@ -94,7 +94,7 @@ fn rig(mut world: World, setup: Setup) -> Rig {
     let profile = json!({ "up": levels(&[setup.resolution]) });
     let mut rig = Rig::with(world, profile, |plugins| {
         let found = [vec![setup.release], setup.others].concat();
-        plugins.indexers = common::indexers(vec![("fake", FakeFeed::finding(found))]);
+        plugins.trackers = common::trackers(vec![("fake", FakeFeed::finding(found))]);
         if let Some(reader) = setup.reader {
             plugins.container_reader = reader;
         }
@@ -434,12 +434,12 @@ async fn an_incomplete_download_let_go_is_removed_at_once_under_every_rule() {
     }
 }
 
-/// `name` from `indexer`; every twin is the same torrent, one info hash.
-fn twin(indexer: &str, name: &str, bytes: u64) -> Release {
+/// `name` from `tracker`; every twin is the same torrent, one info hash.
+fn twin(tracker: &str, name: &str, bytes: u64) -> Release {
     Release {
         bytes: Some(bytes),
         info_hash: Some(format!("{:040x}", 7).parse().unwrap()),
-        ..common::release_from(indexer, name)
+        ..common::release_from(tracker, name)
     }
 }
 
@@ -463,11 +463,11 @@ async fn refused_then_twin(
     };
     let profile = json!({ "up": levels(&["1080p"]) });
     let rig = Rig::with(World::new(), profile, |plugins| {
-        plugins.indexers = common::indexers(vec![
+        plugins.trackers = common::trackers(vec![
             ("fake", FakeFeed::finding(vec![first])),
             ("other", FakeFeed::finding(vec![second])),
         ]);
-        plugins.seeding_rules = Arc::new(move |indexer: &IndexerId| match indexer.as_str() {
+        plugins.seeding_rules = Arc::new(move |tracker: &TrackerId| match tracker.as_str() {
             "fake" => hours(72),
             _ => other.clone(),
         });
@@ -482,7 +482,7 @@ async fn refused_then_twin(
     rig.engine.tick_at(start).await.unwrap();
     let added = rig.client.added();
     assert_eq!(added.len(), 1, "added");
-    assert_eq!(added[0].indexer_id, IndexerId::new("fake"), "{added:?}");
+    assert_eq!(added[0].tracker_id, TrackerId::new("fake"), "{added:?}");
     rig.client
         .complete(&id(), vec![not_on_disk("/downloads/Heron/heron.mkv", 1)]);
     let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
@@ -505,7 +505,7 @@ async fn refused_then_twin(
     rig.engine.tick_at(start).await.unwrap();
     let added = rig.client.added();
     assert_eq!(added.len(), 3, "the twin, refused while down, then added");
-    assert_eq!(added[2].indexer_id, IndexerId::new("other"), "{added:?}");
+    assert_eq!(added[2].tracker_id, TrackerId::new("other"), "{added:?}");
     (rig, want.id, start)
 }
 

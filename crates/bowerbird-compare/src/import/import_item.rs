@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Component, Path, PathBuf};
 
 use bowerbird_core::confined;
-use bowerbird_core::id::{IndexerId, MediaPathId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{MediaPathId, ProfileId, TitleId, TrackerId, WantId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::store::event_log;
 use bowerbird_core::title::name_and_year;
@@ -196,7 +196,7 @@ pub struct FoundFile {
     /// Nothing for a file of another size: the source has not seen it.
     pub told: Told,
     /// The Tracker of its [`Told::grabbed`]; none when it is none of ours.
-    pub tracker: Option<IndexerId>,
+    pub tracker: Option<TrackerId>,
 }
 
 /// Where each of an item's files is.

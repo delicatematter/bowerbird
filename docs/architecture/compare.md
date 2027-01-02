@@ -194,7 +194,7 @@ The first cause that holds is given. A kept search that would take nothing then 
 **Because:**
 - A job's stored step says why the release lost when it was judged.
 - A feed reject keeps no verdict except those two ([wants.md](wants.md)), so only `release_explain` can answer. Those two are facts of the poll. By now the tracker may be used for the title, or the source may list the episode.
-- `release_explain` reads the stored title by its id, as a search does, but cannot see the indexer. A reject it would take has no reason, since a winner's words must not read as a loss.
+- `release_explain` reads the stored title by its id, as a search does, but cannot see the tracker. A reject it would take has no reason, since a winner's words must not read as a loss.
 - The `release_seen` ids hash our tracker id and the site's torrent id, and their history gives neither.
 - Their indexer's name is theirs, not our tracker id. A site link names the tracker already.
 

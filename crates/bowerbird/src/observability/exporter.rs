@@ -30,7 +30,7 @@ pub enum ObservabilityError {
 }
 
 /// Where a read of the gauges sets them: a recorder made fresh for each read, so a series
-/// nothing sets any more (an Indexer, Media path or Sink gone from Config) leaves `/metrics`.
+/// nothing sets any more (a Tracker, Media path or Sink gone from Config) leaves `/metrics`.
 /// The `metrics` facade has no way to remove a series from the global recorder.
 pub type ScrapeRecorder = Arc<dyn metrics::Recorder + Send + Sync>;
 
@@ -372,14 +372,14 @@ mod tests {
 
     #[tokio::test]
     async fn a_series_nothing_sets_any_more_leaves_the_next_scrape() {
-        let indexers = Arc::new(Mutex::new(vec!["kept", "removed"]));
-        let configured = Arc::clone(&indexers);
+        let trackers = Arc::new(Mutex::new(vec!["kept", "removed"]));
+        let configured = Arc::clone(&trackers);
         let set_gauges: SetGauges = Arc::new(move |recorder: ScrapeRecorder| {
-            let indexers = configured.lock().unwrap().clone();
+            let trackers = configured.lock().unwrap().clone();
             Box::pin(async move {
                 metrics::with_local_recorder(&*recorder, || {
-                    for indexer in indexers {
-                        metrics::gauge!("bowerbird_indexer_failing", "indexer" => indexer).set(1.0);
+                    for tracker in trackers {
+                        metrics::gauge!("bowerbird_tracker_failing", "tracker" => tracker).set(1.0);
                     }
                 });
             })
@@ -394,13 +394,13 @@ mod tests {
 
         let before = scrape(&router).await;
         assert!(
-            before.contains(r#"bowerbird_indexer_failing{indexer="removed"} 1"#),
+            before.contains(r#"bowerbird_tracker_failing{tracker="removed"} 1"#),
             "{before}"
         );
-        indexers.lock().unwrap().retain(|id| *id != "removed");
+        trackers.lock().unwrap().retain(|id| *id != "removed");
         let after = scrape(&router).await;
         assert!(
-            after.contains(r#"bowerbird_indexer_failing{indexer="kept"} 1"#),
+            after.contains(r#"bowerbird_tracker_failing{tracker="kept"} 1"#),
             "{after}"
         );
         assert!(!after.contains("removed"), "{after}");

@@ -7,7 +7,7 @@ use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use bowerbird_core::id::{IndexerId, TitleId};
+use bowerbird_core::id::{TitleId, TrackerId};
 use tokio::sync::oneshot;
 use tokio::time::Instant;
 
@@ -16,7 +16,7 @@ use tokio::time::Instant;
 const TURN_AT_MOST: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
-pub(crate) struct TrackerLines(Mutex<HashMap<IndexerId, Line>>);
+pub(crate) struct TrackerLines(Mutex<HashMap<TrackerId, Line>>);
 
 /// Present while a search holds the Tracker's turn.
 struct Line {
@@ -30,7 +30,7 @@ struct Line {
 /// A search's turn at its Tracker; dropping it passes the turn on.
 pub(crate) struct Turn<'a> {
     lines: &'a TrackerLines,
-    id: IndexerId,
+    id: TrackerId,
 }
 
 impl Drop for Turn<'_> {
@@ -42,7 +42,7 @@ impl Drop for Turn<'_> {
 /// Dropped between being handed the turn and taking it, it passes the turn on.
 struct Waiting<'a> {
     lines: &'a TrackerLines,
-    id: &'a IndexerId,
+    id: &'a TrackerId,
     granted: Option<oneshot::Receiver<()>>,
 }
 
@@ -59,7 +59,7 @@ impl Drop for Waiting<'_> {
 
 impl TrackerLines {
     /// Waits until `title`'s search may ask the Tracker `id`.
-    pub(crate) async fn turn(&self, id: &IndexerId, title: &TitleId) -> Turn<'_> {
+    pub(crate) async fn turn(&self, id: &TrackerId, title: &TitleId) -> Turn<'_> {
         let granted = {
             let mut lines = self.lines();
             match lines.get_mut(id) {
@@ -110,7 +110,7 @@ impl TrackerLines {
 
     /// Hands the Tracker's turn to the first search still waiting of the next Title round;
     /// with none waiting the line goes.
-    fn pass(&self, id: &IndexerId) {
+    fn pass(&self, id: &TrackerId) {
         let mut lines = self.lines();
         let Some(line) = lines.get_mut(id) else {
             return;
@@ -133,7 +133,7 @@ impl TrackerLines {
         lines.remove(id);
     }
 
-    fn lines(&self) -> MutexGuard<'_, HashMap<IndexerId, Line>> {
+    fn lines(&self) -> MutexGuard<'_, HashMap<TrackerId, Line>> {
         self.0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -151,7 +151,7 @@ mod tests {
     #[tokio::test]
     async fn the_turn_goes_round_the_titles_and_a_dropped_search_passes_it_on() {
         let lines = Arc::new(TrackerLines::default());
-        let tracker = IndexerId::new("paced");
+        let tracker = TrackerId::new("paced");
         let (a, b) = (TitleId::generate(), TitleId::generate());
         let first = lines.turn(&tracker, &a).await;
         let order = Arc::new(Mutex::new(Vec::new()));

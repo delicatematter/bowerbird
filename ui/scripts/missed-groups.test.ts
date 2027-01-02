@@ -14,7 +14,7 @@ const miss = (job_id: string, lead: string, releases: number, failed: SearchFail
   part_ids: [job_id],
   profile_id: "hd",
   releases,
-  terms: [{ indexer_id: "nova", releases, terms: `show ${job_id}`, failed }],
+  terms: [{ tracker_id: "nova", releases, terms: `show ${job_id}`, failed }],
   unsearched: failed ? ["nova"] : [],
   unsure: [],
 });

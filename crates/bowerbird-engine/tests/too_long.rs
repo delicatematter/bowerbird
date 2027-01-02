@@ -85,7 +85,7 @@ impl Library {
         let reader = Arc::new(Counted::default());
         let found = release_gb("Nora.Quill.Paper.Harbor.2018.1080p.WEB-DL-GROUP", 4);
         let rig = Rig::with(World::new(), hd(), |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(vec![found]))]);
+            plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(vec![found]))]);
             plugins.container_reader = reader.clone();
             plugins.placer = Arc::new(FilePlacer);
         });

@@ -36,7 +36,7 @@ fn hunt(found: Vec<Release>) -> Hunt {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     world.storage.allow_unchecked_files = false;
     Hunt(Rig::with(world, hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("fake", FakeFeed::finding(found))]);
+        plugins.trackers = common::trackers(vec![("fake", FakeFeed::finding(found))]);
         plugins.processor = Some(Arc::new(bowerbird_library::Unpack));
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         plugins.placer = Arc::new(FilePlacer);

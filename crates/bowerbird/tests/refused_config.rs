@@ -15,8 +15,8 @@ use bowerbird_config::testing::{remove_item, write_item};
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{Caller, EventBus};
-use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
 use bowerbird_secrets::Secrets;
+use bowerbird_trackers::script::{ScriptHost, ScriptLimits};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -49,8 +49,8 @@ fn config(dir: &Path, store: &Store) -> Config {
     let kinds = vec![
         KindFile::of::<bowerbird_core::Profile>(&[], &[]),
         KindFile::of::<bowerbird_core::Library>(&[], &[]),
-        KindFile::of::<bowerbird_indexers::Adapter>(&[], bowerbird_indexers::SHIPPED),
-        KindFile::of::<bowerbird_indexers::Tracker>(&[], &[]),
+        KindFile::of::<bowerbird_trackers::Adapter>(&[], bowerbird_trackers::SHIPPED),
+        KindFile::of::<bowerbird_trackers::Tracker>(&[], &[]),
         KindFile::of::<bowerbird::events::JellyfinSink>(&[], &[]),
     ];
     let files = ConfigFiles::new(config_dir.clone(), kinds);
@@ -66,13 +66,13 @@ fn config(dir: &Path, store: &Store) -> Config {
         )
         .unwrap();
     let adapters = Arc::new(ScriptHost::new(ScriptLimits::default()));
-    let adapters = bowerbird_indexers::Adapters::new(
+    let adapters = bowerbird_trackers::Adapters::new(
         config
-            .kind_validated(bowerbird_indexers::validate_adapter(&adapters))
+            .kind_validated(bowerbird_trackers::validate_adapter(&adapters))
             .unwrap(),
     );
     config
-        .kind_validated::<bowerbird_indexers::Tracker>(bowerbird_indexers::validate_indexer(
+        .kind_validated::<bowerbird_trackers::Tracker>(bowerbird_trackers::validate_tracker(
             adapters,
         ))
         .unwrap();
@@ -84,7 +84,7 @@ fn config(dir: &Path, store: &Store) -> Config {
 fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
     let config = dir.join("config").display().to_string();
     let library = |media_paths: &str| format!("media_paths: {media_paths}\n");
-    let indexer = |more: &str| format!("url: https://a.example/\nadapter: example-form\n{more}\n");
+    let tracker = |more: &str| format!("url: https://a.example/\nadapter: example-form\n{more}\n");
     let adapter = |more: &str| format!("source: 'fn search(input) {{ [] }}'\n{more}\n");
     let sink =
         |more: &str| format!("url: https://a.example/\napi_key: jellyfin_sink.s.key\n{more}\n");
@@ -145,14 +145,14 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
         (
             "tracker",
             "i",
-            indexer(&format!("pages_per_search: {TYPED}")),
+            tracker(&format!("pages_per_search: {TYPED}")),
         ),
         (
             "tracker",
             "i",
-            indexer(&format!("check_new_releases: {TYPED}")),
+            tracker(&format!("check_new_releases: {TYPED}")),
         ),
-        ("tracker", "i", indexer(&format!("rate_limit: {TYPED}"))),
+        ("tracker", "i", tracker(&format!("rate_limit: {TYPED}"))),
         (
             "tracker",
             "i",

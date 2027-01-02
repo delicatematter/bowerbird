@@ -90,12 +90,12 @@ pub fn nothing_judged() -> crate::want::JudgedOf {
     Arc::new(|_, _, _| Ok(std::collections::HashMap::new()))
 }
 
-/// What a test with no engine serves a Want with: every Title placeable, an Indexer, no
+/// What a test with no engine serves a Want with: every Title placeable, a Tracker, no
 /// file judged.
 pub fn served() -> crate::want::Served {
     crate::want::Served {
         unplaceable_of: crate::want::all_placeable(),
-        has_indexer: Arc::new(|_| true),
+        has_tracker: Arc::new(|_| true),
         is_searched: Arc::new(|_| true),
         judged_of: nothing_judged(),
     }
@@ -121,7 +121,7 @@ pub const AREAS: &[Tables] = &[
     area!("schedules", "bowerbird-engine/src/schedules"),
     area!("onboarding", "bowerbird/src/onboarding"),
     area!("feedback", "bowerbird/src/feedback"),
-    area!("indexers", "bowerbird-indexers"),
+    area!("trackers", "bowerbird-trackers"),
     area!("compare", "bowerbird-compare"),
     area!("lists", "bowerbird-lists"),
 ];

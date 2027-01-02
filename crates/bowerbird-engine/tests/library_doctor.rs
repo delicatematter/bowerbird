@@ -71,7 +71,7 @@ impl Library {
         let mut world = World::new();
         world.storage.delete_files_of_removed_titles = delete_files;
         Self(Rig::with(world, hd(), |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker)]);
             plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
             plugins.placer = Arc::new(FilePlacer);
         }))

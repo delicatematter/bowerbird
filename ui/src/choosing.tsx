@@ -35,7 +35,7 @@ export function ChoosingTable({ choosing, profileId }: { choosing: Choosing; pro
             </td>
             <td data-label="Published"><When at={seen.published_at} /></td>
             <td data-label="Tracker">
-              <TrackerNames ids={seen.indexers} />
+              <TrackerNames ids={seen.trackers} />
             </td>
           </TableRow>
         ))}

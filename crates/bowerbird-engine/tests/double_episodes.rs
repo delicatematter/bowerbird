@@ -32,7 +32,7 @@ const SEASON: &str = "shows/Moss Lane (2021)/Season 02";
 
 struct Show {
     rig: Rig,
-    indexer: Arc<FakeFeed>,
+    tracker: Arc<FakeFeed>,
     now: i64,
     finished: usize,
     /// A downloaded video nobody may open: placed by a hard link, it cannot be confirmed.
@@ -74,13 +74,13 @@ impl Show {
             parts: numbers.iter().map(|&number| episode(number)).collect(),
             ..TitleMetadata::new(Kind::Show, "Moss Lane", Some(2021))
         };
-        let indexer = FakeFeed::new(true);
+        let tracker = FakeFeed::new(true);
         let hd = json!({ "hd": levels(&["2160p", "1080p", "720p"]) });
         let rig = Rig::with(world, hd, |plugins| {
             plugins.metadata_source = Arc::new(FakeMetadataSource {
                 titles: vec![metadata],
             });
-            plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
             plugins.placer = Arc::new(FilePlacer);
         });
         let input = NewWant {
@@ -101,7 +101,7 @@ impl Show {
         rig.tick().await;
         Self {
             rig,
-            indexer,
+            tracker,
             now,
             finished: 0,
             unconfirmed: None,
@@ -113,7 +113,7 @@ impl Show {
     async fn grab(&mut self, short: &str, videos: &[&str]) {
         let named = |short: &str| format!("Moss.Lane.{short}.WEB-DL-GROUP");
         let name = named(short);
-        self.indexer.publish([release_from("tracker", &name)]);
+        self.tracker.publish([release_from("tracker", &name)]);
         self.now += 16 * 60;
         self.engine.follow(self.now).await;
         self.tick().await;

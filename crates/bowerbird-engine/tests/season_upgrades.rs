@@ -65,7 +65,7 @@ impl Harness {
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let profiles = json!({ "uhd": levels(&["2160p", "1080p"]), "hd": levels(&["1080p"]) });
         let rig = Rig::with(world, profiles, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         });
         let episodes: Vec<(u32, u32)> = (1..=EPISODES).map(|number| (1, number)).collect();
         let shown = rig

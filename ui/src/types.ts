@@ -131,7 +131,7 @@ export type AdapterContractAdapter = {
   /** The first 20 of `check`'s problems. */
   problems: AdapterProblem[];
   /** The trackers naming it, on or off. */
-  used_by: IndexerId[];
+  used_by: TrackerId[];
 };
 
 export type AdapterContractFailure = {
@@ -554,8 +554,6 @@ export type BestMissed = {
 export type BestSeen = {
   /** A file the title holds came from this release, by what the import stored. */
   held?: boolean;
-  /** The trackers that offered it. Empty once retention pruned its job's judgments. */
-  indexers: IndexerId[];
   job_id: JobId;
   /**
    * When it met no level, why, read after its quality, with the numbers for the title in
@@ -572,6 +570,8 @@ export type BestSeen = {
   ruled_out: RuledOut;
   /** Null for a film. */
   season: number | null;
+  /** The trackers that offered it. Empty once retention pruned its job's judgments. */
+  trackers: TrackerId[];
   /** Why it was not taken, in a word or two. */
   why: string;
 };
@@ -608,7 +608,6 @@ export type BowerbirdLine = {
   facts: Facts | null;
   /** The HDR its name reads to; absent when it reads none. */
   hdr: Hdr | null;
-  indexer_id: IndexerId | null;
   /** Absent for a search's. */
   job_id: JobId | null;
   /**
@@ -621,6 +620,7 @@ export type BowerbirdLine = {
   /** What its name reads to: `WEB-DL 2160p`. */
   quality: string;
   release: string;
+  tracker_id: TrackerId | null;
   /**
    * What set it above the next best; absent when a feed's release took an earlier choice's
    * place.
@@ -785,7 +785,7 @@ export type Choosing = {
   on_target: boolean;
   /**
    * Releases kept so far, each better than what is held; one name offered by several
-   * indexers counts once.
+   * trackers counts once.
    */
   releases: number;
 };
@@ -862,10 +862,8 @@ export type ClientTest = {
 /** A video codec, as a release's name or a file's headers state it. */
 export type Codec = "divx" | "mpeg1" | "mpeg2" | "vc1" | "h264" | "h265" | "h266" | "av1" | "vp9" | "xvid" | "mpeg4_part2";
 
-/** One release a choosing job has kept: one row per name, however many indexers offer it. */
+/** One release a choosing job has kept: one row per name, however many trackers offer it. */
 export type CollectedRelease = {
-  /** Every indexer that offered it. */
-  indexers: IndexerId[];
   /** Distinct, from the releases of this name. */
   info_hashes: InfoHash[];
   /** The level it meets, 1 best. */
@@ -878,6 +876,8 @@ export type CollectedRelease = {
   quality: Quality | null;
   /** Its size against the running time of the parts it holds. */
   rate: Rate | null;
+  /** Every tracker that offered it. */
+  trackers: TrackerId[];
 };
 
 /** [`RuleMatch`], all unless said. */
@@ -1189,8 +1189,8 @@ export type DownloadFile = {
 
 /**
  * Where a release is fetched from: a magnet or a torrent URL, as stored and shown.
- * Each of its indexer's secret values stands as a secret marker; only [`Access::fill`]
- * puts them back, in the indexer's fetch.
+ * Each of its tracker's secret values stands as a secret marker; only [`Access::fill`]
+ * puts them back, in the tracker's fetch.
  */
 export type DownloadLink = string;
 
@@ -1264,8 +1264,6 @@ export type DownloadSummary = {
    * `client_download_id` as `cross_seed`.
    */
   cross_seed: boolean;
-  /** The tracker it came from, whose rule `remove_seeded` is. */
-  indexer_id: IndexerId | null;
   /** The running or seeding job that added it; none when no job holds it any more. */
   job_id: JobId | null;
   /** Connected peers that lack some piece. */
@@ -1312,6 +1310,8 @@ export type DownloadSummary = {
   title: Title | null;
   /** The whole torrent, files the client leaves out included. */
   total_bytes: number | null;
+  /** The tracker it came from, whose rule `remove_seeded` is. */
+  tracker_id: TrackerId | null;
   upload_bytes_per_second: number | null;
 };
 
@@ -1383,7 +1383,7 @@ export type ExplainedRelease = {
   why: string;
 };
 
-/** Indexers search by these. */
+/** Trackers search by these. */
 export type ExternalIds = {
   /** With the `tt` prefix. */
   imdb_id: string | null;
@@ -1392,7 +1392,7 @@ export type ExternalIds = {
   tvdb_id: number | null;
 };
 
-/** Indexers search by these. */
+/** Trackers search by these. */
 export type ExternalIdsInput = {
   /** With the `tt` prefix. */
   imdb_id?: string | null;
@@ -1429,28 +1429,28 @@ export type Facts = {
   /** Its own level's, shown beside its size; absent with no level or no target there. */
   target: Target | null;
   /** Absent when not known: an adopted file's, and `release_explain`'s. */
-  tracker: IndexerId | null;
+  tracker: TrackerId | null;
   /** Its name says upscaled; shown in the source row. */
   upscaled?: boolean;
 };
 
 /** The tracker a refusal is for alone. */
 export type FailedLink = {
-  indexer_id: IndexerId;
   /**
    * The link failed again after the tracker had handed over another: refused until
    * forgotten.
    */
   lasting?: boolean;
+  tracker_id: TrackerId;
 };
 
 /** A tracker whose every search failed, and why. */
 export type FailedTracker = {
   failed: SearchFailure;
-  indexer_id: IndexerId;
+  tracker_id: TrackerId;
 };
 
-/** An indexer's feed in `feed_list`. */
+/** A tracker's feed in `feed_list`. */
 export type Feed = {
   /**
    * Listings the last poll's contract check dropped, by reason; an adapter that drops
@@ -1459,7 +1459,7 @@ export type Feed = {
   dropped: Record<string, number>;
   /** Why the last poll failed; null once a later call worked. */
   error: string | null;
-  /** Why the indexer is failing, for any cause. */
+  /** Why the tracker is failing, for any cause. */
   failing: string | null;
   /**
    * Whether the last poll that read the feed may have missed releases: it could not page back
@@ -1470,10 +1470,9 @@ export type Feed = {
   gap_opened_at: string | null;
   /**
    * Whether the `new_releases` schedule follows it: without one, only an ask or a first search asks the
-   * indexer.
+   * tracker.
    */
   has_feed: boolean;
-  indexer_id: IndexerId;
   matched: number | null;
   /** RFC 3339, UTC. */
   polled_at: string | null;
@@ -1487,6 +1486,7 @@ export type Feed = {
    * read nothing: it failed or waits.
    */
   seen: number | null;
+  tracker_id: TrackerId;
   /**
    * RFC 3339, UTC: since when its feed polls and searches have gone unanswered; null
    * once one answers.
@@ -1680,7 +1680,7 @@ export type FixtureName = string;
 export type FixtureSource = {
   recent: {
     index: number;
-    indexer_id: IndexerId;
+    tracker_id: TrackerId;
   };
 } | {
   response: RecordedResponse;
@@ -1897,9 +1897,6 @@ export type InProwlarr = {
   url?: string | null;
 };
 
-/** A tracker's config item name. */
-export type IndexerId = string;
-
 /** Why an indexer is not offered. */
 export type IndexerLeftOut = "usenet" | "kind" | "address" | "off";
 
@@ -2007,8 +2004,6 @@ export type JobSummary = {
   /** The download's latest progress while the job is running and the client has it. */
   download: DownloadProgress | null;
   id: JobId;
-  /** The chosen release's tracker. */
-  indexer_id: IndexerId | null;
   /** Its newest step result but those of cross-seeds: what an ended job ended on, and why. */
   last_step: StepResult | null;
   /** Why it waits at `fetch`: its media path has no room for the release. */
@@ -2056,6 +2051,8 @@ export type JobSummary = {
   taken_over: JobTakenOver | null;
   title: Title;
   title_id: TitleId;
+  /** The chosen release's tracker. */
+  tracker_id: TrackerId | null;
   updated_at: string;
   /**
    * The want it was started for; none for an upgrade of a title with no want. The want
@@ -2392,7 +2389,7 @@ export type ListedAdapter = {
   sign_in: SignIn[];
   url: string | null;
   /** The trackers naming it, on or off. */
-  used_by: IndexerId[];
+  used_by: TrackerId[];
   /** What a tracker using it is searched for while its `search_for` is empty. */
   used_for: Kind[];
   /**
@@ -2422,11 +2419,6 @@ export type ListedRelease = {
    * file.
    */
   held: boolean;
-  /**
-   * The tracker of the copy a pick fetches; another tracker's copy of the same name is
-   * the same release.
-   */
-  indexer_id: IndexerId;
   name: string;
   /** Its name gives a season and no single episodes: a season pack, or its extras. */
   pack: boolean;
@@ -2464,6 +2456,11 @@ export type ListedRelease = {
   seeders: number | null;
   /** Its whole size. */
   size: Size | null;
+  /**
+   * The tracker of the copy a pick fetches; another tracker's copy of the same name is
+   * the same release.
+   */
+  tracker_id: TrackerId;
 };
 
 /** A title as `title_list` lists it. */
@@ -2555,7 +2552,7 @@ export type ListedTracker = {
    * the tracker with these, its keys and no `prowlarr`.
    */
   direct?: DirectSite | null;
-  id: IndexerId;
+  id: TrackerId;
   /** What a page calls it: its own `name`, else its adapter's, else its id. */
   name: string;
   /** Only with a `rate_limit.daily`. */
@@ -2669,7 +2666,7 @@ export type Listing = {
    */
   language: Language | null;
   leechers: number | null;
-  /** A magnet or an http(s) URL. May hold secret markers, on the indexer's hosts alone. */
+  /** A magnet or an http(s) URL. May hold secret markers, on the tracker's hosts alone. */
   link: string | null;
   name: string | null;
   /** RFC 3339. Required on a feed page: the cursor stops on it. */
@@ -3036,7 +3033,6 @@ export type LoggedEvent = {
   /** Why `decide` chose it, from the job's `chosen` step. None: a person's pick. */
   why?: ChosenWhy | null;
 } | {
-  indexer_id: IndexerId;
   job_id: JobId;
   /** `Level 1, 2160p`, from `decide`'s step; none when no step of the job judged it. */
   level_name: string | null;
@@ -3051,6 +3047,7 @@ export type LoggedEvent = {
   /** The release's bytes, when the tracker said. */
   size: number | null;
   title: Title;
+  tracker_id: TrackerId;
   /** The want the job is for; none for an upgrade of a title with no want. */
   want_id: WantId | null;
 } | {
@@ -3153,8 +3150,8 @@ export type LoggedEvent = {
 } | {
   /** The caller, as `Caller` displays. */
   by: string;
-  indexer_id: IndexerId;
   name: "tracker.auth_hold_cleared";
+  tracker_id: TrackerId;
 } | {
   /** The sink's config kind, e.g. `jellyfin_sink`. */
   kind: string;
@@ -3420,8 +3417,8 @@ export type MissCause = {
  */
 export type Missed = {
   /**
-   * Indexers that answered this search, or whose releases were judged (by feed or
-   * collected earlier). 0 with none unsearched is no indexer asked; `releases` 0 with
+   * Trackers that answered this search, or whose releases were judged (by feed or
+   * collected earlier). 0 with none unsearched is no tracker asked; `releases` 0 with
    * some answering is Nothing found.
    */
   asked: number;
@@ -3437,15 +3434,15 @@ export type Missed = {
   /** The parts the job looked for. */
   part_ids: PartId[];
   profile_id: ProfileId;
-  /** Distinct releases judged: one two indexers offered counts once. */
+  /** Distinct releases judged: one two trackers offered counts once. */
   releases: number;
   /**
    * What each search asked and how many releases it brought, so an empty site reads
    * apart from a query it does not understand.
    */
   terms: SearchTerms[];
-  /** Indexers that could not be searched, so `releases` may be short. */
-  unsearched: IndexerId[];
+  /** Trackers that could not be searched, so `releases` may be short. */
+  unsearched: TrackerId[];
   /** The parts every release that held them held only as unsure: their page says Unsure. */
   unsure: PartId[];
 };
@@ -3826,8 +3823,6 @@ export type RankedRelease = {
   cause: RuledOut | null;
   /** The title's held file, or its files as one. */
   held: boolean;
-  /** Null for a held file with no known release. */
-  indexer_id: IndexerId | null;
   /** The level its size and resolution meet, 1 being best. */
   level: number | null;
   /** Its size and facts are the held file's, and its file list is not read yet: never taken. */
@@ -3846,6 +3841,8 @@ export type RankedRelease = {
   score: Score;
   /** Null when its tracker gave none. */
   seeders: number | null;
+  /** Null for a held file with no known release. */
+  tracker_id: TrackerId | null;
 };
 
 export type Rate = string;
@@ -3897,13 +3894,13 @@ export type RecentResponse = {
 export type Recognized = {
   /** None when it was not inferred: Radarr or Sonarr grabbed the file as this release. */
   by?: RecognizedBy | null;
-  /** None when Radarr or Sonarr grabbed it from a tracker that is not here. */
-  indexer_id?: IndexerId | null;
   info_hash?: InfoHash | null;
   info_url?: string | null;
   /** As its tracker listed it. */
   release_name: string;
   site_id?: string | null;
+  /** None when Radarr or Sonarr grabbed it from a tracker that is not here. */
+  tracker_id?: TrackerId | null;
 };
 
 /** What told that a file is a release's. */
@@ -3911,7 +3908,7 @@ export type RecognizedBy = "size" | "file_list";
 
 export type RecordKind = "grabbed" | "imported" | "failed" | "deleted";
 
-/** As `indexer_response` serves one or a fixture holds one. */
+/** As `tracker_response` serves one or a fixture holds one. */
 export type RecordedResponse = {
   function: RequestFunction;
   response: SiteResponseInput;
@@ -3973,7 +3970,7 @@ export type RefusalCause = "not_added" | "stalled" | "vanished" | "short" | "lar
 /** A `refusal_` id. */
 export type RefusalId = string;
 
-/** One offering as an indexer found it. */
+/** One offering as a tracker found it. */
 export type Release = {
   /**
    * The language its tracker marks only as a dub added to the original, as some mark
@@ -3988,14 +3985,13 @@ export type Release = {
    * those the name states.
    */
   category_language: Language | null;
-  /** The same for every sighting: a hash of the indexer and the name. */
+  /** The same for every sighting: a hash of the tracker and the name. */
   id: ReleaseId;
-  /** What the indexer says the release is; often empty. */
+  /** What the tracker says the release is; often empty. */
   ids: ExternalIds;
-  indexer_id: IndexerId;
-  /** Lowercase, when the indexer gives it. */
+  /** Lowercase, when the tracker gives it. */
   info_hash: InfoHash | null;
-  /** The indexer's page for it, for a person to look at. */
+  /** The tracker's page for it, for a person to look at. */
   info_url: string | null;
   link: DownloadLink;
   name: string;
@@ -4006,6 +4002,7 @@ export type Release = {
   seeders: number | null;
   /** The tracker's own id for the torrent. */
   site_id?: string | null;
+  tracker_id: TrackerId;
 };
 
 /** `YYYY-MM-DD`, `None` when not announced. */
@@ -4137,10 +4134,10 @@ export type RuledOutBy = {
   job_id: JobId;
   kind: "job";
 } | {
-  indexer_id: IndexerId;
   kind: "feed";
   /** When the feed showed it, RFC 3339. */
   seen_at: string;
+  tracker_id: TrackerId;
 } | {
   kind: "search";
 };
@@ -4405,17 +4402,17 @@ export type ScriptLimits = {
 
 export type SearchFailed = {
   error: OperationError;
-  /** The trackers that failed; empty when the search could not run. */
-  indexer_ids: IndexerId[];
   /** What each search asked, and how many releases it brought or why it failed. */
   terms: SearchTerms[];
+  /** The trackers that failed; empty when the search could not run. */
+  tracker_ids: TrackerId[];
 };
 
 /** Why a tracker's search failed. */
 export type SearchFailure = "quota_spent" | "failed" | "refused" | "unanswered" | "rate_limited" | "unreadable";
 
 /**
- * What the search stage asks every indexer. A protocol uses the ids when its indexer
+ * What the search stage asks every tracker. A protocol uses the ids when its tracker
  * supports them and falls back to the name.
  */
 export type SearchQuery = {
@@ -4436,7 +4433,6 @@ export type SearchQuery = {
 export type SearchTerms = {
   /** Absent when it was answered. */
   failed?: SearchFailure | null;
-  indexer_id: IndexerId;
   /** The releases it brought. */
   releases: number;
   /**
@@ -4444,6 +4440,7 @@ export type SearchTerms = {
    * none.
    */
   terms: string | null;
+  tracker_id: TrackerId;
 };
 
 export type SeasonDeletion = {
@@ -4644,7 +4641,7 @@ export type SiteRequest = {
 };
 
 /**
- * Every secret value the indexer holds reads as its marker, but `username` in the one a
+ * Every secret value the tracker holds reads as its marker, but `username` in the one a
  * script gets.
  */
 export type SiteResponse = {
@@ -4661,7 +4658,7 @@ export type SiteResponse = {
 };
 
 /**
- * Every secret value the indexer holds reads as its marker, but `username` in the one a
+ * Every secret value the tracker holds reads as its marker, but `username` in the one a
  * script gets.
  */
 export type SiteResponseInput = {
@@ -4805,11 +4802,11 @@ export type StepDetail = {
   /** Why the search failed; absent when it did not. */
   failed?: SearchFailure | null;
   feed: boolean;
-  indexer_ids: IndexerId[];
   name: "searched";
   releases: number;
   /** The search terms the search sent. */
   terms?: string | null;
+  tracker_ids: TrackerId[];
 } | {
   /**
    * The tracker category it was listed under, as the tracker names it; absent when it
@@ -4820,7 +4817,6 @@ export type StepDetail = {
   compared?: Comparison[];
   /** Its facts, held against a file or not; absent when it meets no level. */
   facts?: Facts | null;
-  indexer_id: IndexerId;
   /** The level it meets, 1 being best; absent when it meets none. */
   level: number | null;
   /** `Level 1, 2160p`. */
@@ -4853,10 +4849,11 @@ export type StepDetail = {
    * without a `per_hour`.
    */
   running_assumed: boolean;
-  /** Absent when the indexer did not say. */
+  /** Absent when the tracker did not say. */
   seeders: number | null;
-  /** Bytes per part; absent when the indexer did not say. */
+  /** Bytes per part; absent when the tracker did not say. */
   size: number | null;
+  tracker_id: TrackerId;
   /**
    * Why it meets no level, in the few words of the release list: `Too big for its
    * level`; absent when it meets one.
@@ -4866,9 +4863,9 @@ export type StepDetail = {
   /** Distinct names among the accepted, the chosen included. */
   acceptable: number;
   decided_by: DecidedBy;
-  /** Distinct names among `found`: a release two indexers offered counts once. */
+  /** Distinct names among `found`: a release two trackers offered counts once. */
   distinct: number;
-  /** Every release judged, each indexer's sighting counted. */
+  /** Every release judged, each tracker's sighting counted. */
   found: number;
   /** Its level takes the largest in range (`Level::takes_largest`: no target): say so, not closeness to a target. */
   largest: boolean;
@@ -4908,8 +4905,8 @@ export type StepDetail = {
   error: string;
   name: "not_placed";
 } | {
-  indexer_id: IndexerId;
   name: "cross_seeded";
+  tracker_id: TrackerId;
 } | {
   name: "quota_spent";
   resets_at: string;
@@ -4933,7 +4930,7 @@ export type StepResult = {
   /** The release the step was about, when it was about one. */
   release_name?: string | null;
   stage: Stage;
-  /** Which plugin ran, e.g. `indexer alpha`, `rule chain`, `placer`. */
+  /** Which plugin ran, e.g. `tracker alpha`, `rule chain`, `placer`. */
   step: string;
 };
 
@@ -5307,8 +5304,6 @@ export type TitleFile = {
   hdr_unread: boolean;
   height?: number | null;
   id: MediaFileId;
-  /** The tracker of that release: an upgrade ranks it as a release is ranked. */
-  indexer_id?: IndexerId | null;
   /** That release's info hash; none when neither the tracker nor the client stated it. */
   info_hash?: InfoHash | null;
   /** The tracker's page for that release, never its download link. */
@@ -5346,6 +5341,8 @@ export type TitleFile = {
   site_id?: string | null;
   /** The name inside the torrent file, where it is not `release_name`. */
   torrent_name?: string | null;
+  /** The tracker of that release: an upgrade ranks it as a release is ranked. */
+  tracker_id?: TrackerId | null;
   /**
    * What its headers state of each track, as the last read of them that worked found;
    * none until then.
@@ -5707,6 +5704,9 @@ export type Tracker = {
   variables?: Record<string, string>;
 };
 
+/** A tracker's config item name. */
+export type TrackerId = string;
+
 export type TrackerOffer = {
   from: ImportSource[];
   /** The source has a key for it, which it never gives. */
@@ -6066,8 +6066,6 @@ export type Warning = {
   /** Left out of the warnings count, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
-  /** The tracker an `indexer_failing` or `tracker_unavailable` is about. */
-  indexer_id?: IndexerId | null;
   /** The config item an `update_conflict` or `item_off` is about. */
   item?: WarningItem | null;
   /** A `not_merged`'s reason constant; `reason` holds its words. */
@@ -6093,7 +6091,7 @@ export type Warning = {
   /** RFC 3339, UTC. */
   raised_at: string;
   /**
-   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
+   * Why, for a `scan_refused`, `metadata_unavailable`, `tracker_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
    * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file;
    * an `update_conflict`'s release and its note; what an `item_off` fails.
@@ -6103,8 +6101,8 @@ export type Warning = {
   release_id?: ReleaseId | null;
   release_name?: string | null;
   /**
-   * The title it asks about; absent for a warning about a media path, a metadata source, an
-   * indexer or the download client.
+   * The title it asks about; absent for a warning about a media path, a metadata source, a
+   * tracker or the download client.
    */
   title?: Title | null;
   /**
@@ -6112,6 +6110,8 @@ export type Warning = {
    * a `not_merged` names.
    */
   titles?: Title[];
+  /** The tracker a `tracker_failing` or `tracker_unavailable` is about. */
+  tracker_id?: TrackerId | null;
   /** The want it asks about, if any; answering may change it. */
   want_id: WantId | null;
   /** The Bowerbird a `newer_file` is from, where that is known. */
@@ -6137,8 +6137,6 @@ export type WarningDetail = {
   /** Left out of the warnings count, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
-  /** The tracker an `indexer_failing` or `tracker_unavailable` is about. */
-  indexer_id?: IndexerId | null;
   /** The config item an `update_conflict` or `item_off` is about. */
   item?: WarningItem | null;
   /** A `not_merged`'s reason constant; `reason` holds its words. */
@@ -6166,7 +6164,7 @@ export type WarningDetail = {
   /** RFC 3339, UTC. */
   raised_at: string;
   /**
-   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
+   * Why, for a `scan_refused`, `metadata_unavailable`, `tracker_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
    * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file;
    * an `update_conflict`'s release and its note; what an `item_off` fails.
@@ -6176,8 +6174,8 @@ export type WarningDetail = {
   release_id?: ReleaseId | null;
   release_name?: string | null;
   /**
-   * The title it asks about; absent for a warning about a media path, a metadata source, an
-   * indexer or the download client.
+   * The title it asks about; absent for a warning about a media path, a metadata source, a
+   * tracker or the download client.
    */
   title?: Title | null;
   /**
@@ -6190,6 +6188,8 @@ export type WarningDetail = {
    * a `not_merged` names.
    */
   titles?: Title[];
+  /** The tracker a `tracker_failing` or `tracker_unavailable` is about. */
+  tracker_id?: TrackerId | null;
   /** The want it asks about, if any; answering may change it. */
   want_id: WantId | null;
   /** The Bowerbird a `newer_file` is from, where that is known. */
@@ -6211,7 +6211,7 @@ export type WarningItem = {
   name: string;
 };
 
-export type WarningKind = "still_wanted" | "file_gone" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "indexer_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "update_conflict" | "item_off" | "newer_file";
+export type WarningKind = "still_wanted" | "file_gone" | "scan_refused" | "metadata_unavailable" | "parts_unlisted" | "tracker_failing" | "read_only" | "client_unavailable" | "no_media_path" | "file_incomplete" | "not_merged" | "tracker_unavailable" | "history_unreadable" | "relay_too_old" | "save_path_overlap" | "password_sign_in" | "provider_allows_no_one" | "setting_needed" | "certificate_failed" | "certificate_ending" | "automation_failed" | "webhook_failed" | "no_match" | "file_longer" | "media_path_full" | "not_imported" | "files_copied" | "update_conflict" | "item_off" | "newer_file";
 
 /** A title's plays, as pages read them. */
 export type WatchData = {
@@ -6685,27 +6685,6 @@ export type ImportRunOutput = {
   waits_for_path: boolean;
 };
 
-export type IndexerResponseOutput = {
-  /** Newest first: the last few since start. */
-  responses: RecentResponse[];
-};
-
-export type IndexerTestOutput = {
-  /** Listings the pages gave that the contract check dropped, by reason. */
-  dropped: Record<string, number>;
-  /**
-   * Why `adapter` or `tracker` would not save, or which saved secret was not sent; when
-   * any, nothing ran.
-   */
-  errors?: ValidationError[];
-  /**
-   * The listings in site order: the fields each gave, and for a dropped one the reason,
-   * field and value.
-   */
-  listings: ListingReport[];
-  releases: Release[];
-};
-
 export type InstallRotateOutput = {
   /** The new install id. */
   install_id: string;
@@ -6800,7 +6779,7 @@ export type LibrarySearchGetOutput = {
   /** When the first of them takes a search again; null while it searches. */
   waits: TaskWait | null;
   /** The trackers its queued searches wait for. */
-  waits_for: IndexerId[];
+  waits_for: TrackerId[];
 };
 
 export type LibraryUnmatchedOutput = {
@@ -7454,7 +7433,7 @@ export type TitleListRefusalsOutput = {
 
 export type TitleListReleasesOutput = {
   /** With `progress`, the trackers still asked: `releases` holds what the others brought. */
-  asking: IndexerId[];
+  asking: TrackerId[];
   /** What is held of what was asked for, as one row scored as the rest. Null when nothing is. */
   held_file: RankedRelease | null;
   /**
@@ -7477,7 +7456,7 @@ export type TitleListReleasesOutput = {
   /** What each search asked, and how many releases it brought or why it failed. */
   terms: SearchTerms[];
   /** Trackers whose search failed: what they have is not listed. */
-  unsearched: IndexerId[];
+  unsearched: TrackerId[];
 };
 
 export type TitleListTagsOutput = {
@@ -7763,6 +7742,27 @@ export type TrackerListOutput = {
   trackers: ListedTracker[];
 };
 
+export type TrackerResponseOutput = {
+  /** Newest first: the last few since start. */
+  responses: RecentResponse[];
+};
+
+export type TrackerTestOutput = {
+  /** Listings the pages gave that the contract check dropped, by reason. */
+  dropped: Record<string, number>;
+  /**
+   * Why `adapter` or `tracker` would not save, or which saved secret was not sent; when
+   * any, nothing ran.
+   */
+  errors?: ValidationError[];
+  /**
+   * The listings in site order: the fields each gave, and for a dropped one the reason,
+   * field and value.
+   */
+  listings: ListingReport[];
+  releases: Release[];
+};
+
 export type UserAddOutput = {
   /** RFC 3339, UTC. */
   added_at: string;
@@ -7844,8 +7844,6 @@ export type WarningGetOutput = {
   /** Left out of the warnings count, still open; raising it again clears this. */
   dismissed?: Dismissal | null;
   id: WarningId;
-  /** The tracker an `indexer_failing` or `tracker_unavailable` is about. */
-  indexer_id?: IndexerId | null;
   /** The config item an `update_conflict` or `item_off` is about. */
   item?: WarningItem | null;
   /** A `not_merged`'s reason constant; `reason` holds its words. */
@@ -7873,7 +7871,7 @@ export type WarningGetOutput = {
   /** RFC 3339, UTC. */
   raised_at: string;
   /**
-   * Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
+   * Why, for a `scan_refused`, `metadata_unavailable`, `tracker_failing`,
    * `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
    * or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file;
    * an `update_conflict`'s release and its note; what an `item_off` fails.
@@ -7883,8 +7881,8 @@ export type WarningGetOutput = {
   release_id?: ReleaseId | null;
   release_name?: string | null;
   /**
-   * The title it asks about; absent for a warning about a media path, a metadata source, an
-   * indexer or the download client.
+   * The title it asks about; absent for a warning about a media path, a metadata source, a
+   * tracker or the download client.
    */
   title?: Title | null;
   /**
@@ -7897,6 +7895,8 @@ export type WarningGetOutput = {
    * a `not_merged` names.
    */
   titles?: Title[];
+  /** The tracker a `tracker_failing` or `tracker_unavailable` is about. */
+  tracker_id?: TrackerId | null;
   /** The want it asks about, if any; answering may change it. */
   want_id: WantId | null;
   /** The Bowerbird a `newer_file` is from, where that is known. */
@@ -7941,7 +7941,7 @@ export type AdapterCheckInput = {
    */
   requests?: RequestAsked[];
   /**
-   * More site responses to run it on: entries of `indexer_response`, or fixtures.
+   * More site responses to run it on: entries of `tracker_response`, or fixtures.
    * Each should yield as a fixture with no `expect`.
    */
   responses?: RecordedResponse[];
@@ -8181,42 +8181,6 @@ export type ImportRunInput = {
   sonarr_root_folders?: Record<string, MediaPathId>;
   /** E.g. `http://sonarr:8989`. */
   sonarr_url?: string | null;
-};
-
-export type IndexerResponseInput = {
-  /** Only this answer, 0 the newest. */
-  index?: number | null;
-  indexer_id: IndexerId;
-  /** At most this many characters of each body; 0 for the status and headers alone. */
-  length?: number | null;
-  /** Leave out this many characters at the start of each body. */
-  offset?: number;
-};
-
-export type IndexerTestInput = {
-  /** Unsaved: the header and `source`. */
-  adapter?: AdapterInput | null;
-  /**
-   * Hands the adapter no categories, not those of the query's kind: finds where a
-   * site files a title its kind's search misses.
-   */
-  every_category?: boolean;
-  /** Read the first feed page instead of searching. */
-  feed?: boolean;
-  /** Saved, or the unsaved `tracker`. */
-  indexer_id: IndexerId;
-  /**
-   * Get this page instead, a path below the tracker's `url` (`""` the front page), for
-   * indexer_response to show. Nothing parses it. A `tracker` whose `adapter` does not exist
-   * is asked as a stranger.
-   */
-  look?: string | null;
-  /** What a live search looks for. */
-  query?: SearchQuery | null;
-  /** For this call alone, by the secret's name in `tracker`. */
-  secrets?: Record<string, GivenSecret>;
-  /** Unsaved, for `indexer_id`. */
-  tracker?: Tracker | null;
 };
 
 export type InstallRotateInput = Record<string, never>;
@@ -8579,7 +8543,7 @@ export type ShadowPlanInput = {
 };
 
 export type SignInHoldClearInput = {
-  indexer_id: IndexerId;
+  tracker_id: TrackerId;
 };
 
 export type SinkListInput = Record<string, never>;
@@ -8647,7 +8611,7 @@ export type TitleClearRefusalsInput = {
 
 export type TitleCreateInput = {
   /**
-   * When known: indexers search by them. A film already stored with the same id is reused
+   * When known: trackers search by them. A film already stored with the same id is reused
    * whatever its name.
    */
   ids?: ExternalIdsInput;
@@ -8921,6 +8885,42 @@ export type TokenSetInput = {
 
 export type TrackerListInput = Record<string, never>;
 
+export type TrackerResponseInput = {
+  /** Only this answer, 0 the newest. */
+  index?: number | null;
+  /** At most this many characters of each body; 0 for the status and headers alone. */
+  length?: number | null;
+  /** Leave out this many characters at the start of each body. */
+  offset?: number;
+  tracker_id: TrackerId;
+};
+
+export type TrackerTestInput = {
+  /** Unsaved: the header and `source`. */
+  adapter?: AdapterInput | null;
+  /**
+   * Hands the adapter no categories, not those of the query's kind: finds where a
+   * site files a title its kind's search misses.
+   */
+  every_category?: boolean;
+  /** Read the first feed page instead of searching. */
+  feed?: boolean;
+  /**
+   * Get this page instead, a path below the tracker's `url` (`""` the front page), for
+   * tracker_response to show. Nothing parses it. A `tracker` whose `adapter` does not exist
+   * is asked as a stranger.
+   */
+  look?: string | null;
+  /** What a live search looks for. */
+  query?: SearchQuery | null;
+  /** For this call alone, by the secret's name in `tracker`. */
+  secrets?: Record<string, GivenSecret>;
+  /** Unsaved, for `tracker_id`. */
+  tracker?: Tracker | null;
+  /** Saved, or the unsaved `tracker`. */
+  tracker_id: TrackerId;
+};
+
 export type UserAddInput = {
   /** Asked for at their first sign-in when left out. */
   display_name?: string | null;
@@ -9058,8 +9058,8 @@ export type Nudge = {
   job_id: JobId;
   name: "job";
 } | {
-  indexer_id: IndexerId;
   name: "feed";
+  tracker_id: TrackerId;
 } | {
   name: "title";
   title_id: TitleId;
@@ -9108,7 +9108,7 @@ export type Nudge = {
 };
 
 /** What a step result is about, where its name holds no id. */
-export type JobStep = "cancel" | "collected" | "cross-seed" | "download client" | "engine" | "file list" | "indexers" | "library" | "matcher" | "media file" | "media path choice" | "naming" | "pick" | "placer" | "processor" | "profile" | "room" | "store" | "tracker" | "verify" | "choose" | "collect" | "finish first" | "guard" | "quota" | "rate limit" | "refuse" | "replace" | "rule chain" | "shadow" | "step aside" | "wait for seasons";
+export type JobStep = "cancel" | "collected" | "cross-seed" | "download client" | "engine" | "file list" | "library" | "matcher" | "media file" | "media path choice" | "naming" | "pick" | "placer" | "processor" | "profile" | "room" | "store" | "verify" | "choose" | "collect" | "finish first" | "guard" | "quota" | "rate limit" | "refuse" | "replace" | "rule chain" | "shadow" | "step aside" | "tracker" | "wait for seasons";
 
 /** Why a media file was not changed. */
 export type FileFault = "disk_full" | "read_only" | "disk_error" | "not_loaded" | "taken" | "no_permission" | "overlap" | "source_unreadable" | "changed" | "not_confirmed" | "still_needed" | "other_disk";
@@ -9185,7 +9185,6 @@ export const READ_OPERATIONS: readonly string[] = [
   "import_check",
   "import_folder_check",
   "import_get",
-  "indexer_response",
   "jellyfin_test",
   "job_get",
   "job_list",
@@ -9223,6 +9222,7 @@ export const READ_OPERATIONS: readonly string[] = [
   "title_read",
   "token_list",
   "tracker_list",
+  "tracker_response",
   "user_list",
   "warning_get",
   "warning_list",
@@ -9230,4 +9230,4 @@ export const READ_OPERATIONS: readonly string[] = [
 ];
 
 /** How the name of each search of a tracker starts. */
-export const INDEXER_STEP = "indexer ";
+export const TRACKER_STEP = "tracker ";

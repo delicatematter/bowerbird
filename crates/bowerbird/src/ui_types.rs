@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use bowerbird_core::{INDEXER_STEP, Registry, ToolClass};
+use bowerbird_core::{Registry, TRACKER_STEP, ToolClass};
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value};
@@ -121,7 +121,7 @@ fn render(registry: &Registry) -> String {
     );
     let _ = write!(
         out,
-        "\n/** How the name of each search of a tracker starts. */\nexport const INDEXER_STEP = {INDEXER_STEP:?};\n"
+        "\n/** How the name of each search of a tracker starts. */\nexport const TRACKER_STEP = {TRACKER_STEP:?};\n"
     );
     out
 }

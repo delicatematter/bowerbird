@@ -3,11 +3,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::TrackerId;
 use bowerbird_core::plugin::{ClientDownload, ClientDownloadId, DownloadState};
 
-/// The `indexer` label of a Download no Job holds.
-const NO_INDEXER: &str = "none";
+/// The `tracker` label of a Download no Job holds.
+const NO_TRACKER: &str = "none";
 
 #[derive(Default)]
 pub(crate) struct Transfer {
@@ -28,13 +28,13 @@ enum Read {
     Listed {
         download_speed: u64,
         upload_speed: u64,
-        /// Complete Downloads by `indexer` label; a label with a Download listed and none
+        /// Complete Downloads by `tracker` label; a label with a Download listed and none
         /// complete is 0.
         complete: BTreeMap<String, u64>,
     },
 }
 
-/// Bytes one read adds to an `indexer` label.
+/// Bytes one read adds to a `tracker` label.
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Moved {
     pub downloaded: u64,
@@ -53,13 +53,13 @@ impl Transfer {
         matches!(self.last, Some(Read::Failed))
     }
 
-    /// Takes one listing of the category; `indexers` gives the Indexer of each Download a
+    /// Takes one listing of the category; `trackers` gives the Tracker of each Download a
     /// Job holds. A Download's first sighting only sets its baseline, a total that went down
     /// sets a new one, and one no longer listed is forgotten.
     pub(crate) fn read(
         &mut self,
         listed: &[ClientDownload],
-        indexers: &HashMap<ClientDownloadId, IndexerId>,
+        trackers: &HashMap<ClientDownloadId, TrackerId>,
     ) -> BTreeMap<String, Moved> {
         let mut moved: BTreeMap<String, Moved> = BTreeMap::new();
         let mut complete: BTreeMap<String, u64> = BTreeMap::new();
@@ -67,9 +67,9 @@ impl Transfer {
         let (mut download_speed, mut upload_speed) = (0_u64, 0_u64);
         for download in listed {
             let id = &download.client_download_id;
-            let label = indexers
+            let label = trackers
                 .get(id)
-                .map_or_else(|| NO_INDEXER.to_owned(), ToString::to_string);
+                .map_or_else(|| NO_TRACKER.to_owned(), ToString::to_string);
             let figures = &download.figures;
             download_speed = download_speed.saturating_add(figures.bytes_per_second.unwrap_or(0));
             upload_speed =
@@ -116,8 +116,8 @@ impl Transfer {
             .set(*download_speed as f64);
         metrics::gauge!("bowerbird_downloads_speed_bytes", "direction" => "up")
             .set(*upload_speed as f64);
-        for (indexer, count) in complete {
-            metrics::gauge!("bowerbird_downloads_complete", "indexer" => indexer.clone())
+        for (tracker, count) in complete {
+            metrics::gauge!("bowerbird_downloads_complete", "tracker" => tracker.clone())
                 .set(*count as f64);
         }
     }
@@ -125,13 +125,13 @@ impl Transfer {
 
 /// Adds `moved` to the counters on the global recorder.
 pub(crate) fn count(moved: BTreeMap<String, Moved>) {
-    for (indexer, moved) in moved {
+    for (tracker, moved) in moved {
         metrics::counter!(
-            "bowerbird_transferred_bytes_total", "direction" => "down", "indexer" => indexer.clone()
+            "bowerbird_transferred_bytes_total", "direction" => "down", "tracker" => tracker.clone()
         )
         .increment(moved.downloaded);
         metrics::counter!(
-            "bowerbird_transferred_bytes_total", "direction" => "up", "indexer" => indexer
+            "bowerbird_transferred_bytes_total", "direction" => "up", "tracker" => tracker
         )
         .increment(moved.uploaded);
     }
@@ -166,8 +166,8 @@ mod tests {
         }
     }
 
-    fn held(id: &str, indexer: &str) -> HashMap<ClientDownloadId, IndexerId> {
-        HashMap::from([(ClientDownloadId::new(id), IndexerId::new(indexer))])
+    fn held(id: &str, tracker: &str) -> HashMap<ClientDownloadId, TrackerId> {
+        HashMap::from([(ClientDownloadId::new(id), TrackerId::new(tracker))])
     }
 
     fn moved(downloaded: u64, uploaded: u64) -> Moved {
@@ -178,32 +178,32 @@ mod tests {
     }
 
     #[test]
-    fn two_reads_add_the_difference_by_indexer() {
+    fn two_reads_add_the_difference_by_tracker() {
         let mut transfer = Transfer::default();
-        let indexers = held("a", "alpha");
+        let trackers = held("a", "alpha");
         let first = transfer.read(
             &[
                 listed("a", DownloadState::Downloading, 1_000, 10),
                 listed("b", DownloadState::Completed, 50, 500),
             ],
-            &indexers,
+            &trackers,
         );
         assert_eq!(
             first["alpha"],
             moved(0, 0),
             "a first sighting is a baseline"
         );
-        assert_eq!(first[NO_INDEXER], moved(0, 0));
+        assert_eq!(first[NO_TRACKER], moved(0, 0));
 
         let second = transfer.read(
             &[
                 listed("a", DownloadState::Downloading, 4_000, 30),
                 listed("b", DownloadState::Completed, 50, 900),
             ],
-            &indexers,
+            &trackers,
         );
         assert_eq!(second["alpha"], moved(3_000, 20));
-        assert_eq!(second[NO_INDEXER], moved(0, 400));
+        assert_eq!(second[NO_TRACKER], moved(0, 400));
     }
 
     #[test]
@@ -215,9 +215,9 @@ mod tests {
             &none,
         );
         let lower = transfer.read(&[listed("a", DownloadState::Downloading, 200, 100)], &none);
-        assert_eq!(lower[NO_INDEXER], moved(0, 0));
+        assert_eq!(lower[NO_TRACKER], moved(0, 0));
         let after = transfer.read(&[listed("a", DownloadState::Downloading, 700, 150)], &none);
-        assert_eq!(after[NO_INDEXER], moved(500, 50), "from the new baseline");
+        assert_eq!(after[NO_TRACKER], moved(500, 50), "from the new baseline");
     }
 
     #[test]
@@ -229,7 +229,7 @@ mod tests {
         assert!(gone.is_empty());
         let back = transfer.read(&[listed("a", DownloadState::Completed, 1_000, 900)], &none);
         assert_eq!(
-            back[NO_INDEXER],
+            back[NO_TRACKER],
             moved(0, 0),
             "added again: a first sighting"
         );
@@ -243,7 +243,7 @@ mod tests {
         transfer.failed();
         assert!(transfer.failing());
         let next = transfer.read(&[listed("a", DownloadState::Downloading, 1_500, 0)], &none);
-        assert_eq!(next[NO_INDEXER], moved(500, 0));
+        assert_eq!(next[NO_TRACKER], moved(500, 0));
         assert!(!transfer.failing());
     }
 }

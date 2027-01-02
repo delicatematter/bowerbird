@@ -71,7 +71,7 @@ impl Harness {
             plugins.metadata_source = Arc::new(FakeMetadataSource {
                 titles: vec![listed.clone()],
             });
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         });
         Self {
             rig,

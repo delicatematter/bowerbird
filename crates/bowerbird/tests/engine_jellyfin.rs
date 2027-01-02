@@ -64,7 +64,7 @@ struct Told {
 async fn told(url: &str) -> Told {
     let mut world = World::new();
     let plugins = Plugins {
-        indexers: common::indexers(vec![(
+        trackers: common::trackers(vec![(
             "fake",
             FakeFeed::finding(vec![common::release_from(
                 "fake",

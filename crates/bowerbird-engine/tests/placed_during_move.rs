@@ -92,7 +92,7 @@ async fn gap() -> Gap {
     let placer = Arc::new(InThePlan::default());
     let feed = FakeFeed::finding(vec![release_from("tracker", FOUND)]);
     let rig = Rig::with(world, json!({ "hd": levels(&["any"]) }), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", feed)]);
+        plugins.trackers = common::trackers(vec![("tracker", feed)]);
         plugins.placer = placer.clone();
     });
     let show = rig

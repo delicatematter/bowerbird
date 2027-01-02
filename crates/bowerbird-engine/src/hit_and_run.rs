@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use bowerbird_core::id::{IndexerId, JobId, TitleId};
+use bowerbird_core::id::{JobId, TitleId, TrackerId};
 use bowerbird_core::plugin::DownloadFigures;
 use bowerbird_core::store::StoreError;
 use bowerbird_titles::want::{self, TitleChange};
@@ -29,7 +29,7 @@ impl HitAndRuns {
         let (Some(release), Some(id)) = (row.release, row.job.client_download_id) else {
             return Ok(None);
         };
-        let Some(must_finish) = (self.0)(&release.indexer_id) else {
+        let Some(must_finish) = (self.0)(&release.tracker_id) else {
             return Ok(None);
         };
         if row.job.stage != Stage::Fetch {
@@ -45,9 +45,9 @@ impl HitAndRuns {
         Ok((past && !kept()?).then(|| line(&must_finish.tracker)))
     }
 
-    /// The line for a Download of `indexer_id` with these `figures`.
-    pub(crate) fn on(&self, indexer_id: &IndexerId, figures: &DownloadFigures) -> Option<String> {
-        (self.0)(indexer_id)
+    /// The line for a Download of `tracker_id` with these `figures`.
+    pub(crate) fn on(&self, tracker_id: &TrackerId, figures: &DownloadFigures) -> Option<String> {
+        (self.0)(tracker_id)
             .filter(|must_finish| figures.is_past(must_finish.at))
             .map(|must_finish| line(&must_finish.tracker))
     }

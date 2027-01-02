@@ -32,7 +32,7 @@ const UNPAGED: &[(&str, &str)] = &[
     ("feed_list", "one per tracker in config"),
     ("import_get", "the first 20 files outside every media path"),
     ("tracker_list", "Config, written by a person"),
-    ("indexer_response", "the last few, a handful at most"),
+    ("tracker_response", "the last few, a handful at most"),
     ("adapter_contract", "fixed tables from the code"),
     ("jellyfin_test", "Config, written by a person"),
     ("plex_test", "Config, written by a person"),

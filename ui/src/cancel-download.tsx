@@ -50,7 +50,7 @@ export function CancelCrossSeed({ jobId, name, download }: { jobId: string; name
           title={title}
           text={
             <>
-              Ends the cross-seed{download.indexer_id && <> to <TrackerName id={download.indexer_id} /></>} and keeps your files
+              Ends the cross-seed{download.tracker_id && <> to <TrackerName id={download.tracker_id} /></>} and keeps your files
             </>
           }
           action={CANCEL_AND_REMOVE_LABEL}
@@ -85,7 +85,7 @@ export function CancelDownload({ jobId, titleId, download }: { jobId?: string; t
       async () => {
         const listed = await call<JobListOutput>("job_list", { title_id: titleId, state: "running" });
         const job = listed.items.find((one) => one.id === jobId);
-        return job?.indexer_id ? { job, tracker: job.indexer_id, hitAndRun: (await call<TitleCancelDownloadOutput>("title_cancel_download", { job_id: jobId, plan: true })).hit_and_run } : undefined;
+        return job?.tracker_id ? { job, tracker: job.tracker_id, hitAndRun: (await call<TitleCancelDownloadOutput>("title_cancel_download", { job_id: jobId, plan: true })).hit_and_run } : undefined;
       },
       setAsked,
     );

@@ -922,7 +922,7 @@ function TitleRow(props: {
     [],
   );
   const failed = searchFailed ?? rankFailed ?? rank?.search_failed?.error;
-  const unsearched = rank?.search_failed?.indexer_ids ?? [];
+  const unsearched = rank?.search_failed?.tracker_ids ?? [];
   const answered = !searchFailed && !rankFailed && unsearched.length > 0;
   const differs = rank?.differs === true;
   const found = rank?.releases.filter((release) => !release.held).length ?? 0;
@@ -976,7 +976,7 @@ function Releases({ releases, season, was, levels }: { releases: RankedRelease[]
   const names = useNames();
   const rows = releases.map((release) => ({
     name: release.name,
-    tracker: release.indexer_id === null ? "" : names.tracker(release.indexer_id),
+    tracker: release.tracker_id === null ? "" : names.tracker(release.tracker_id),
     sizeText: release.bytes != null && sizeLabel(release.bytes),
     seeders: release.seeders,
     quality: release.quality,
@@ -1016,7 +1016,7 @@ function Why({ release, target }: { release: RankedRelease; target?: string | nu
       const of = target ? rateBytes(target) : null;
       return `${rateLabel(release.per_hour)}${of == null ? "" : ` of ${rateLabel(of)}`}`;
     }
-    if (point === "tracker") return release.indexer_id === null ? null : names.tracker(release.indexer_id);
+    if (point === "tracker") return release.tracker_id === null ? null : names.tracker(release.tracker_id);
     return null;
   };
   return (

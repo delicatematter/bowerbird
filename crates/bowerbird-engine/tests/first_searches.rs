@@ -52,7 +52,7 @@ impl Harness {
         let tracker = FakeFeed::new(true);
         let rig = Rig::with_settings(world, settings, hd(), |plugins| {
             plugins.metadata_source = source.clone();
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         });
         Self {
             rig,

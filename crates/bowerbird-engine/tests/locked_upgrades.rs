@@ -16,7 +16,7 @@ use bowerbird_compare::import::{
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{
-    IndexerProtocol, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata,
+    PartMetadata, ReleaseDates, ShowStatus, TitleMetadata, TrackerProtocol,
 };
 use bowerbird_core::{ExternalIds, Kind, LibraryPath, PartNumber};
 use bowerbird_titles::want;
@@ -135,7 +135,7 @@ impl Harness {
         let uhd = json!({ "uhd": levels(&["2160p", "1080p"]) });
         let rig = Rig::with(World::new(), uhd, |plugins| {
             plugins.metadata_source = metadata();
-            plugins.indexers = common::indexers(vec![("tracker", answering)]);
+            plugins.trackers = common::trackers(vec![("tracker", answering)]);
         });
         Self {
             rig,

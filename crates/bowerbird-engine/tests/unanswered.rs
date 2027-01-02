@@ -12,7 +12,7 @@ use std::ops::Deref;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::TrackerId;
 use bowerbird_core::{Event, LoggedEvent, PartState, WarningKind};
 use bowerbird_engine::{Feed, Plugins};
 use common::{Rig, levels, now};
@@ -57,14 +57,14 @@ impl Harness {
 
     async fn feed(&self) -> Feed {
         let feeds = self.engine.feeds().await.unwrap();
-        let tracker = IndexerId::new("tracker");
-        feeds.into_iter().find(|f| f.indexer_id == tracker).unwrap()
+        let tracker = TrackerId::new("tracker");
+        feeds.into_iter().find(|f| f.tracker_id == tracker).unwrap()
     }
 
     /// The open `tracker_unavailable`s' Trackers.
-    async fn open(&self) -> Vec<Option<IndexerId>> {
+    async fn open(&self) -> Vec<Option<TrackerId>> {
         let open = self.open_warnings(WarningKind::TrackerUnavailable);
-        open.await.into_iter().map(|open| open.indexer_id).collect()
+        open.await.into_iter().map(|open| open.tracker_id).collect()
     }
 
     /// The `tracker_unavailable`s raised and closed since last asked.
@@ -104,7 +104,7 @@ async fn a_tracker_unanswered_for_an_hour_raises_one_warning_its_first_answer_cl
 
     h.engine.follow(start + HOUR).await;
     assert_eq!(h.raised_and_closed(), (1, 0), "an hour");
-    assert_eq!(h.open().await, [Some(IndexerId::new("tracker"))]);
+    assert_eq!(h.open().await, [Some(TrackerId::new("tracker"))]);
     for minutes in [75, 90, 120] {
         h.engine.follow(start + minutes * MINUTE).await;
     }
@@ -251,13 +251,13 @@ async fn a_tracker_with_no_feed_reads_worked_from_its_search_until_removed() {
     assert_eq!(h.feed().await.worked_at, worked);
 
     let with_tracker = || Plugins {
-        indexers: common::indexers(vec![("tracker", h.tracker.clone())]),
+        trackers: common::trackers(vec![("tracker", h.tracker.clone())]),
         ..h.plugins()
     };
     let tracker_feed = |feeds: Vec<Feed>| {
         feeds
             .into_iter()
-            .find(|f| f.indexer_id.as_str() == "tracker")
+            .find(|f| f.tracker_id.as_str() == "tracker")
             .expect("tracker's feed")
     };
     let restarted = h.engine(h.settings(), with_tracker());
@@ -265,7 +265,7 @@ async fn a_tracker_with_no_feed_reads_worked_from_its_search_until_removed() {
     assert_eq!(feed.worked_at, worked, "a restart keeps it");
 
     let without = Plugins {
-        indexers: common::indexers(vec![]),
+        trackers: common::trackers(vec![]),
         ..h.plugins()
     };
     let removed = h.engine(h.settings(), without);

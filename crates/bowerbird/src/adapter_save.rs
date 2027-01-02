@@ -1,24 +1,24 @@
 //! A save of an `adapter`, or one that turns a Tracker on over an Adapter, runs
-//! `adapter_check`; `Indexers::check_save` holds the rule. One by a Token that lets a Tracker
+//! `adapter_check`; `Trackers::check_save` holds the rule. One by a Token that lets a Tracker
 //! reach a new host gives that Tracker's Secrets again (BEHAVIORS 9.7).
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_config::config::{ItemNote, Joint, JointCheck, JointSave, SaveFieldError, SaveNote};
-use bowerbird_core::id::{AdapterId, ConfigItemId, IndexerId};
+use bowerbird_core::id::{AdapterId, ConfigItemId, TrackerId};
 use bowerbird_core::{Caller, ConfigKind, ErrorKind, OperationError};
-use bowerbird_indexers::{Adapter, Indexers, SaveChecked, Tracker};
+use bowerbird_trackers::{Adapter, SaveChecked, Tracker, Trackers};
 use serde_json::Value;
 
 const REACHES_FURTHER: &str = "its adapter reaches a new host: give this tracker's secrets again";
 
-pub(crate) fn joint_check(indexers: Arc<Indexers>) -> JointCheck {
+pub(crate) fn joint_check(trackers: Arc<Trackers>) -> JointCheck {
     Arc::new(move |save: JointSave| {
-        let indexers = Arc::clone(&indexers);
+        let trackers = Arc::clone(&trackers);
         Box::pin(async move {
             let mut adapters = Vec::new();
-            let mut trackers = BTreeMap::new();
+            let mut changed = BTreeMap::new();
             for change in save.changes {
                 // An item that does not parse is refused by its kind's own check.
                 if change.kind == Adapter::KEY {
@@ -29,13 +29,13 @@ pub(crate) fn joint_check(indexers: Arc<Indexers>) -> JointCheck {
                     adapters.push((AdapterId::from(change.id), adapter));
                 } else if change.kind == Tracker::KEY {
                     let tracker = (change.item).and_then(|item| serde_json::from_value(item).ok());
-                    trackers.insert(IndexerId::from(change.id), tracker);
+                    changed.insert(TrackerId::from(change.id), tracker);
                 }
             }
             let mut joint = Joint::default();
             if matches!(save.caller, Caller::Token { .. }) {
                 let given = |name: &_| save.secrets.contains_key(name);
-                for (id, field) in indexers.reaching_further(&adapters, &trackers, given) {
+                for (id, field) in trackers.reaching_further(&adapters, &changed, given) {
                     joint.refused.push(SaveFieldError::new(
                         Some(Tracker::KEY.to_owned()),
                         Some(ConfigItemId::from(id)),
@@ -44,7 +44,7 @@ pub(crate) fn joint_check(indexers: Arc<Indexers>) -> JointCheck {
                     ));
                 }
             }
-            for checked in indexers.check_save(adapters, trackers).await? {
+            for checked in trackers.check_save(adapters, changed).await? {
                 let SaveChecked {
                     id,
                     tracker,

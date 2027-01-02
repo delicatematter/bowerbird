@@ -1,5 +1,5 @@
 //! Every page serves a Want's one word, worked out with what only a read for a page knows:
-//! the Indexers, the Media paths and the held files.
+//! the Trackers, the Media paths and the held files.
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use crate::common;
@@ -9,10 +9,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, LibraryId, MediaPathId, WantId};
-use bowerbird_core::plugin::{IndexerProtocol, StorageProbe};
+use bowerbird_core::id::{LibraryId, MediaPathId, TrackerId, WantId};
+use bowerbird_core::plugin::{StorageProbe, TrackerProtocol};
 use bowerbird_core::{EventBus, Library, PartState, Registry, WantState, WarningKind};
-use bowerbird_engine::{Indexers, Plugins};
+use bowerbird_engine::{Plugins, Trackers};
 use bowerbird_library::{LiveLibrary, media_path_storage};
 use bowerbird_profiles::Profiles;
 use bowerbird_titles::{want, warning};
@@ -150,13 +150,13 @@ async fn title_list_wanted_hides_done_and_canceled_unless_named() {
     );
 }
 
-/// The Indexers in Config, the one fake taken away once `removed` is set.
-fn removable(removed: Arc<AtomicBool>) -> Arc<Indexers> {
-    let feed: Arc<dyn IndexerProtocol> = FakeFeed::finding(Vec::new());
+/// The Trackers in Config, the one fake taken away once `removed` is set.
+fn removable(removed: Arc<AtomicBool>) -> Arc<Trackers> {
+    let feed: Arc<dyn TrackerProtocol> = FakeFeed::finding(Vec::new());
     Arc::new(move || {
         let mut all = BTreeMap::new();
         if !removed.load(Ordering::SeqCst) {
-            all.insert(IndexerId::new("fake"), Arc::clone(&feed));
+            all.insert(TrackerId::new("fake"), Arc::clone(&feed));
         }
         all
     })
@@ -264,17 +264,17 @@ async fn probed(world: &World, media_path: &str, read_only: bool) {
 }
 
 /// The store's, the engine's and the metadata area's operations, as the binary has them.
-fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
+fn every_registry(world: &World, trackers: Arc<Trackers>) -> Registry {
     let plugins = Plugins {
-        indexers: Arc::clone(&indexers),
+        trackers: Arc::clone(&trackers),
         profiles: profiles(),
         ..world.plugins()
     };
     let engine = world.engine(world.settings(), plugins.clone());
     let served = want::Served {
         unplaceable_of: media_path_storage::unplaceable_of(world.live_library.clone(), world.mode),
-        has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
-        is_searched: bowerbird_engine::is_searched(Arc::clone(&indexers)),
+        has_tracker: bowerbird_engine::has_tracker(Arc::clone(&trackers)),
+        is_searched: bowerbird_engine::is_searched(Arc::clone(&trackers)),
         judged_of: bowerbird_engine::judged_of(profiles()),
     };
     let mut registry = Registry::default();
@@ -367,7 +367,7 @@ async fn a_want_only_a_feed_brings_reads_missing_and_not_searched() {
         feed_only: true,
         ..FakeFeed::default()
     });
-    let registry = every_registry(&world, common::indexers(vec![("feed", feed_only as _)]));
+    let registry = every_registry(&world, common::trackers(vec![("feed", feed_only as _)]));
     let (want, _) = world
         .matched_film("Quillon", 2019, "hd", PartState::Missing, None)
         .await;

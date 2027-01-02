@@ -13,16 +13,16 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, PAGE};
-use bowerbird_core::id::{IndexerId, PartId, ProfileId, ReleaseId, TitleId};
+use bowerbird_core::id::{PartId, ProfileId, ReleaseId, TitleId, TrackerId};
 use bowerbird_core::plugin::{
     ClientDownloadId, Color, Container, ContainerReader, DownloadFigures, DownloadFile,
-    DownloadState, FeedPage, FetchedLink, IndexerProtocol, PageToken, Picture, ReadFailure,
-    SearchQuery,
+    DownloadState, FeedPage, FetchedLink, PageToken, Picture, ReadFailure, SearchQuery,
+    TrackerProtocol,
 };
 use bowerbird_core::{
     ErrorKind, OperationError, Release, Span, Title, WantDetail, WantState, date,
 };
-use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
+use bowerbird_engine::{Engine, EngineSettings, Plugins, Trackers};
 use bowerbird_library::media_file;
 use bowerbird_profiles::TrackerOrder;
 use bowerbird_titles::want::{self, TrackerOrderOf};
@@ -75,7 +75,7 @@ struct Harness {
     /// Its Feed is everything published so far, and every search finds all of it.
     tracker: Arc<FakeFeed>,
     /// The tracker alone unless a test sets others, then [`Harness::restart`]s.
-    indexers: Arc<Indexers>,
+    trackers: Arc<Trackers>,
     tracker_order: TrackerOrderOf,
     /// Profiles by id; Dune has `p`.
     profiles: Value,
@@ -108,10 +108,10 @@ impl Harness {
     async fn with_profiles(way: Way, profiles: Value) -> Self {
         let world = World::new();
         let tracker = FakeFeed::new(true);
-        let indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        let trackers = common::trackers(vec![("tracker", tracker.clone())]);
         let wait_for_better = Span::hours(1);
         let tracker_order = common::points(&[]);
-        let plugged = (&indexers, &tracker_order);
+        let plugged = (&trackers, &tracker_order);
         let engine = engine(&world, plugged, &profiles, wait_for_better);
         // One two-hour episode of a running show, so its Want stays open once it is held:
         // only an open Want chases a better copy within a Level.
@@ -121,7 +121,7 @@ impl Harness {
         Self {
             world,
             tracker,
-            indexers,
+            trackers,
             tracker_order,
             profiles,
             wait_for_better,
@@ -142,7 +142,7 @@ impl Harness {
     fn restart(&mut self) {
         self.engine = engine(
             &self.world,
-            (&self.indexers, &self.tracker_order),
+            (&self.trackers, &self.tracker_order),
             &self.profiles,
             self.wait_for_better,
         );
@@ -157,7 +157,7 @@ impl Harness {
     fn read_containers_as(&mut self, reads: Reads) {
         self.engine = engine_with(
             &self.world,
-            (&self.indexers, &self.tracker_order),
+            (&self.trackers, &self.tracker_order),
             &self.profiles,
             self.wait_for_better,
             Arc::new(reads),
@@ -564,13 +564,13 @@ impl Harness {
 
 fn engine(
     world: &World,
-    (indexers, tracker_order): (&Arc<Indexers>, &TrackerOrderOf),
+    (trackers, tracker_order): (&Arc<Trackers>, &TrackerOrderOf),
     profiles: &Value,
     wait_for_better: Span,
 ) -> Engine {
     engine_with(
         world,
-        (indexers, tracker_order),
+        (trackers, tracker_order),
         profiles,
         wait_for_better,
         world.plugins().container_reader,
@@ -579,13 +579,13 @@ fn engine(
 
 fn engine_with(
     world: &World,
-    (indexers, tracker_order): (&Arc<Indexers>, &TrackerOrderOf),
+    (trackers, tracker_order): (&Arc<Trackers>, &TrackerOrderOf),
     profiles: &Value,
     wait_for_better: Span,
     container_reader: Arc<dyn ContainerReader>,
 ) -> Engine {
     let plugins = Plugins {
-        indexers: indexers.clone(),
+        trackers: trackers.clone(),
         tracker_order: tracker_order.clone(),
         profiles: common::profiles(profiles.clone()),
         container_reader,
@@ -1010,7 +1010,7 @@ async fn a_profile_change_while_choosing_takes_the_best_at_once() {
     }
 }
 
-/// Judging what was collected, under a new Profile or at `choose_at`, asks no Indexer, so
+/// Judging what was collected, under a new Profile or at `choose_at`, asks no Tracker, so
 /// the Want's last search stays the Feed's.
 #[tokio::test]
 async fn judging_what_was_collected_is_not_a_search() {
@@ -1114,7 +1114,7 @@ async fn the_want_page_ranks_by_tracker_points_as_the_job_does() {
         }
         let first = FakeFeed::new(true);
         h.tracker_order = common::points(&[("first", 1)]);
-        h.indexers = common::indexers(vec![
+        h.trackers = common::trackers(vec![
             ("tracker", h.tracker.clone()),
             ("first", first.clone()),
         ]);
@@ -1122,8 +1122,8 @@ async fn the_want_page_ranks_by_tracker_points_as_the_job_does() {
         let start = now();
         let other = offer("B", "2160p", 40, start);
         let mut preferred = offer("A", "2160p", 40, start);
-        preferred.indexer_id = IndexerId::new("first");
-        preferred.id = ReleaseId::of(&preferred.indexer_id, &preferred.name);
+        preferred.tracker_id = TrackerId::new("first");
+        preferred.id = ReleaseId::of(&preferred.tracker_id, &preferred.name);
         assert!(
             preferred.id > other.id,
             "the last rung alone picks the other"
@@ -1153,22 +1153,22 @@ async fn the_want_page_ranks_by_tracker_points_as_the_job_does() {
 /// is two Releases to the Job: a rival both beat on its own is the Want page's best, as it
 /// is the Job's.
 #[tokio::test]
-async fn the_want_page_ranks_each_indexers_copy_as_the_job_does() {
+async fn the_want_page_ranks_each_trackers_copy_as_the_job_does() {
     for way in [Way::Feed, Way::Search] {
         let mut h = Harness::new(way, profile(json!([uhd()]))).await;
         let (first, second) = (FakeFeed::new(true), FakeFeed::new(true));
         h.tracker_order = common::points(&[("first", 1), ("second", 1)]);
-        h.indexers = common::indexers(vec![
+        h.trackers = common::trackers(vec![
             ("tracker", h.tracker.clone()),
             ("first", first.clone()),
             ("second", second.clone()),
         ]);
         h.restart();
         let start = now();
-        let from = |indexer: &str, group: &str, seeders: u32| {
+        let from = |tracker: &str, group: &str, seeders: u32| {
             let mut release = offer(group, "2160p", 40, start);
-            release.indexer_id = IndexerId::new(indexer);
-            release.id = ReleaseId::of(&release.indexer_id, &release.name);
+            release.tracker_id = TrackerId::new(tracker);
+            release.id = ReleaseId::of(&release.tracker_id, &release.name);
             release.seeders = Some(seeders);
             release
         };
@@ -1199,7 +1199,7 @@ async fn decide_the_job_and_the_want_page_rank_alike() {
         let mut release = offer(group, "1080p", 10, now());
         if proper {
             release.name = release.name.replace("BluRay", "PROPER.BluRay");
-            release.id = ReleaseId::of(&release.indexer_id, &release.name);
+            release.id = ReleaseId::of(&release.tracker_id, &release.name);
         }
         release.seeders = Some(seeders);
         release
@@ -1270,7 +1270,7 @@ fn held_profiles() -> Value {
 }
 
 /// A held Title's new Profile that wants better searches at once, its Want open or done,
-/// with no timer, through the Indexer, where its Rate limit sits, and what it finds
+/// with no timer, through the Tracker, where its Rate limit sits, and what it finds
 /// is taken with no wait (BEHAVIORS.md 2.8).
 #[tokio::test]
 async fn a_new_profile_wanting_a_higher_level_searches_a_held_file_at_once() {
@@ -1294,7 +1294,7 @@ async fn a_new_profile_wanting_a_higher_level_searches_a_held_file_at_once() {
         assert_eq!(
             h.tracker.searches(),
             1,
-            "done {done}: the indexer was asked"
+            "done {done}: the tracker was asked"
         );
         assert_eq!(
             h.taken(),
@@ -1616,12 +1616,12 @@ async fn a_new_profile_searches_a_wanted_title() {
     assert_eq!(h.taken(), ["Dune.S01E01.1080p.BluRay.x265-A"]);
 }
 
-/// No Indexer, no Job: neither a new Profile nor `title_search` for a Title starts one.
+/// No Tracker, no Job: neither a new Profile nor `title_search` for a Title starts one.
 #[tokio::test]
-async fn without_an_indexer_nothing_is_searched_for_better() {
+async fn without_a_tracker_nothing_is_searched_for_better() {
     let mut h = Harness::with_profiles(Way::Search, held_profiles()).await;
     h.held_720p(4).await;
-    h.indexers = h.world.plugins().indexers;
+    h.trackers = h.world.plugins().trackers;
     h.restart();
     let answer = h.set_title_profile("q").await;
     assert_eq!(
@@ -1684,7 +1684,7 @@ impl Paused {
             entered: Notify::new(),
             open: Notify::new(),
         });
-        h.indexers = common::indexers(vec![("tracker", paused.clone())]);
+        h.trackers = common::trackers(vec![("tracker", paused.clone())]);
         let judged = paused.clone();
         h.tracker_order = Arc::new(move |_| {
             if judged.pauses(true) {
@@ -1706,7 +1706,7 @@ impl Paused {
     }
 }
 
-impl IndexerProtocol for Paused {
+impl TrackerProtocol for Paused {
     fn search<'a>(
         &'a self,
         query: &'a SearchQuery,

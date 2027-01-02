@@ -114,7 +114,7 @@ function listedRow(release: ListedRelease, picked: boolean, onToggle: () => void
   const is = release.best ? best : release.held ? same : release.ruled_out === maybe && maybe;
   return {
     name: release.name,
-    tracker: <TrackerName id={release.indexer_id} />,
+    tracker: <TrackerName id={release.tracker_id} />,
     sizeText: sizeTextLabel(release.size),
     seeders: release.seeders,
     quality: release.quality,
@@ -133,7 +133,7 @@ function listedRow(release: ListedRelease, picked: boolean, onToggle: () => void
 
 const heldRow = (held: RankedRelease, season: boolean): ReleaseRowView => ({
   name: held.name,
-  tracker: held.indexer_id && <TrackerName id={held.indexer_id} />,
+  tracker: held.tracker_id && <TrackerName id={held.tracker_id} />,
   sizeText: held.bytes != null && sizeLabel(held.bytes),
   seeders: held.seeders,
   quality: held.quality,

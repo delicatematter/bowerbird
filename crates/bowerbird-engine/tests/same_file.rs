@@ -10,7 +10,7 @@ use crate::common;
 use std::sync::Arc;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, MediaPathId, PartId, ReleaseId};
+use bowerbird_core::id::{MediaPathId, PartId, ReleaseId, TrackerId};
 use bowerbird_core::plugin::TorrentFile;
 use bowerbird_core::{LibraryPath, Mode, PartState, Release, Want};
 use bowerbird_library::MediaFile;
@@ -58,7 +58,7 @@ fn rig_in(mode: Mode, tracker: &Arc<FakeFeed>) -> Rig {
     let mut world = World::new();
     world.mode = mode;
     Rig::with(world, p, |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
     })
 }
 
@@ -136,7 +136,7 @@ async fn an_adopted_file_as_long_as_the_torrents_film_is_that_release_after_one_
         let recognized = file.recognized.unwrap();
         assert_eq!(recognized.by, Some(RecognizedBy::FileList), "{case}");
         assert_eq!(recognized.release_name, NAME, "{case}");
-        assert_eq!(recognized.indexer_id.unwrap().as_str(), "tracker", "{case}");
+        assert_eq!(recognized.tracker_id.unwrap().as_str(), "tracker", "{case}");
         assert_eq!(recognized.site_id.as_deref(), Some("42"), "{case}");
         assert_eq!(
             file.release_name, None,
@@ -201,7 +201,7 @@ async fn the_tuner_judges_a_release_with_a_tracker_id_by_the_list_kept_for_it() 
     // Archives: no video tells, so it is judged by its score.
     let archives = torrent(&[]);
     (tracker.torrents.lock().unwrap()).insert(NAME.into(), archives);
-    let release_id = ReleaseId::with_site_id(&IndexerId::new("tracker"), NAME, Some("42"));
+    let release_id = ReleaseId::with_site_id(&TrackerId::new("tracker"), NAME, Some("42"));
     tracker.find(vec![Release {
         id: release_id.clone(),
         bytes: Some(HELD + 5000),
@@ -396,7 +396,7 @@ async fn an_imported_files_release_in_archives_is_not_taken_again() {
         let (want, part_id) = adopted_film(&rig).await;
         (rig.store)
             .call(move |c| {
-                let from = IndexerId::new("other");
+                let from = TrackerId::new("other");
                 let path = LibraryPath::new(PATH);
                 let films = MediaPathId::new("films");
                 media_file::fill_grabbed(c, &films, &path, NAME, Some(&from), 1_600_000_000)?;

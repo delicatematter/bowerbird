@@ -59,7 +59,7 @@ static DISK: Mutex<()> = Mutex::new(());
 
 struct Harness {
     rig: Rig,
-    indexer: Arc<FakeFeed>,
+    tracker: Arc<FakeFeed>,
     source: Arc<ChangingSource>,
     registry: Registry,
     now: i64,
@@ -80,18 +80,18 @@ impl Harness {
     fn new() -> Self {
         let disk = DISK.lock().unwrap_or_else(PoisonError::into_inner);
         let mut world = World::new();
-        let indexer = FakeFeed::new(true);
+        let tracker = FakeFeed::new(true);
         let source = Arc::new(ChangingSource::default());
         world.storage.delete_files_of_removed_titles = false;
         let rig = Rig::with(world, top(), |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
             plugins.placer = Arc::new(FilePlacer);
             plugins.metadata_source = source.clone();
         });
         let registry = rig.registry();
         Self {
             rig,
-            indexer,
+            tracker,
             source,
             registry,
             now: now(),
@@ -114,7 +114,7 @@ impl Harness {
     /// one video that size, starting `mark`.
     async fn feed(&mut self, name: &str, gb: u64, mark: &str) {
         let before = self.client.added().len();
-        self.indexer.publish([release_gb(name, gb)]);
+        self.tracker.publish([release_gb(name, gb)]);
         self.now += 16 * MINUTE;
         self.engine.follow(self.now).await;
         self.tick().await;
@@ -381,7 +381,7 @@ impl Harness {
                 self.live_library.clone(),
                 self.world.mode,
             ),
-            has_indexer: Arc::new(|_| true),
+            has_tracker: Arc::new(|_| true),
             is_searched: Arc::new(|_| true),
             judged_of: bowerbird_engine::judged_of(self.profiles.clone()),
         };

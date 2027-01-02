@@ -13,14 +13,14 @@ use bowerbird_config::config::{
     Config, ConfigFiles, FailedItem, FileError, FileProblem, KindFile, REQUIRED, Upgrade,
 };
 use bowerbird_config::{Field, Settings, SettingsError};
-use bowerbird_core::id::{AdapterId, IndexerId, ProfileId};
+use bowerbird_core::id::{AdapterId, ProfileId, TrackerId};
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
     Library, Profile, WarningItem, library_config_patches, profile_config_patches,
 };
-use bowerbird_indexers::{Adapter, Tracker, adapter_config_patches, tracker_config_patches};
 use bowerbird_lists::{List, list_config_patches};
 use bowerbird_titles::warning::{self, AboutItem};
+use bowerbird_trackers::{Adapter, Tracker, adapter_config_patches, tracker_config_patches};
 use rusqlite::Connection;
 
 use crate::folders::Folders;
@@ -41,7 +41,7 @@ fn kind_files() -> Vec<KindFile> {
         ),
         KindFile::of::<Library>(library_config_patches::PATCHES, &[]),
         KindFile::of::<Profile>(profile_config_patches::PATCHES, bowerbird_profiles::SHIPPED),
-        KindFile::of::<Adapter>(adapter_config_patches::PATCHES, bowerbird_indexers::SHIPPED),
+        KindFile::of::<Adapter>(adapter_config_patches::PATCHES, bowerbird_trackers::SHIPPED),
         KindFile::of::<Automation>(
             automation_config_patches::PATCHES,
             bowerbird_automations::SHIPPED,
@@ -72,7 +72,7 @@ struct Sources<'a> {
     /// Loaded or not. `None` when the file cannot be read, as for `adapters`.
     profiles: Option<BTreeSet<ProfileId>>,
     adapters: Option<BTreeSet<AdapterId>>,
-    trackers: BTreeMap<IndexerId, Tracker>,
+    trackers: BTreeMap<TrackerId, Tracker>,
     /// How many Titles each Profile has.
     titles: BTreeMap<ProfileId, u32>,
 }

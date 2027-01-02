@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use crate::id::{IndexerId, JobId, ProfileId};
+use crate::id::{JobId, ProfileId, TrackerId};
 use crate::text_enum;
 
 text_enum! {
@@ -46,7 +46,6 @@ text_enum! {
         FinishFirst = "finish first",
         /// A refusal of the Guard (`bowerbird_library::guard`).
         Guard = "guard",
-        Indexers = "indexers",
         Library = "library",
         Matcher = "matcher",
         MediaFile = "media file",
@@ -73,6 +72,7 @@ text_enum! {
         /// A Part another Job took for its Release.
         StepAside = "step aside",
         Store = "store",
+        /// The Trackers of a search or a fetch: none to ask, one switched off, a link that failed.
         Tracker = "tracker",
         Verify = "verify",
         /// The Job waits for its Title's other seasons' searches.
@@ -81,16 +81,16 @@ text_enum! {
 }
 
 /// How the name of each search of a Tracker starts; its id follows.
-pub const INDEXER_STEP: &str = "indexer ";
+pub const TRACKER_STEP: &str = "tracker ";
 
 /// A step's name, as it is stored.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StepName {
     Of(JobStep),
     /// A search of a Tracker; with a label, a later one of the same Job.
-    Indexer(IndexerId, Option<String>),
+    Tracker(TrackerId, Option<String>),
     /// Releases a Feed of these Trackers offered.
-    Feed(Vec<IndexerId>),
+    Feed(Vec<TrackerId>),
     /// Releases another Job found.
     Job(JobId),
     Profile(ProfileId),
@@ -106,10 +106,10 @@ impl fmt::Display for StepName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Of(step) => step.fmt(f),
-            Self::Indexer(id, None) => write!(f, "{INDEXER_STEP}{id}"),
-            Self::Indexer(id, Some(label)) => write!(f, "{INDEXER_STEP}{id} ({label})"),
+            Self::Tracker(id, None) => write!(f, "{TRACKER_STEP}{id}"),
+            Self::Tracker(id, Some(label)) => write!(f, "{TRACKER_STEP}{id} ({label})"),
             Self::Feed(ids) => {
-                let ids: Vec<&str> = ids.iter().map(IndexerId::as_str).collect();
+                let ids: Vec<&str> = ids.iter().map(TrackerId::as_str).collect();
                 write!(f, "feed {}", ids.join(", "))
             }
             Self::Job(id) => write!(f, "job {id}"),

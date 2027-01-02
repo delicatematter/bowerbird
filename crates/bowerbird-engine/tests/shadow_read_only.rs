@@ -74,7 +74,7 @@ async fn read_only_shadow() -> ReadOnly {
     }
     let feed = FakeFeed::finding(vec![release_from("fake", FOUND)]);
     ReadOnly(Rig::with(world, hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("fake", feed)]);
+        plugins.trackers = common::trackers(vec![("fake", feed)]);
         plugins.download_client = Arc::new(|| None);
         plugins.placer = Arc::new(FilePlacer);
     }))

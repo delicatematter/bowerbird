@@ -112,17 +112,17 @@ The one secret that is not sealed here: [https.md](https.md#the-certificate-is-t
 ## Where a secret may be sent
 
 ### A moved address needs its secret again
-**Chose:** `settings_save` refuses a save that would send a stored secret to another scheme, host or port, unless the save gives the secret again (`config/secret_address.rs`). For plain http, another proxy counts as a move. `indexer_test` sends no secret past what the saved tracker reaches, nor to another address of its own host ([indexers.md](indexers.md)).
+**Chose:** `settings_save` refuses a save that would send a stored secret to another scheme, host or port, unless the save gives the secret again (`config/secret_address.rs`). For plain http, another proxy counts as a move. `tracker_test` sends no secret past what the saved tracker reaches, nor to another address of its own host ([adapters.md](adapters.md)).
 
 A stored secret that has no address yet may get one from a person. A token has to give the secret again, or it could clear the address in one save and set its own in the next. A new tracker is the exception (`ConfigKind::SECRETS_FIRST`), because an agent stores a tracker's keys before it adds the tracker ([adapters.md](../adapters.md)).
-A token also gives a tracker's secrets again when its save lets the tracker reach a new host: the tracker's adapter gains one, or the tracker moves to an adapter that lists one. `Indexers::reaching_further` compares what each saved tracker reaches before and after the save, on or off, as `indexer_test` does.
+A token also gives a tracker's secrets again when its save lets the tracker reach a new host: the tracker's adapter gains one, or the tracker moves to an adapter that lists one. `Trackers::reaching_further` compares what each saved tracker reaches before and after the save, on or off, as `tracker_test` does.
 **Over:** clearing the secret on a move; asking a token alone; comparing an adapter's `hosts` only when that adapter is saved, which misses a tracker that moves to another one.
 **Because:** whoever may save an address could otherwise have the stored secret sent to theirs.
 **Not covered:** a person's own save sends the keys to the hosts it adds. Its answer and Activity name them.
 **Revisit if:** agents often stop here for a host the site plainly owns.
 
 ### A key can come from Prowlarr
-**Chose:** a value in the `secrets` of `settings_save` and `indexer_test` is the text typed, or `{"prowlarr": 4}`: the key the connected Prowlarr has for its site 4. The server reads it there and treats it as typed from then on. One read serves all keys of a site. A Prowlarr that does not answer refuses the whole call, and no field, because nothing typed is wrong. A Prowlarr not saved yet is given with its `url` and `api_key`.
+**Chose:** a value in the `secrets` of `settings_save` and `tracker_test` is the text typed, or `{"prowlarr": 4}`: the key the connected Prowlarr has for its site 4. The server reads it there and treats it as typed from then on. One read serves all keys of a site. A Prowlarr that does not answer refuses the whole call, and no field, because nothing typed is wrong. A Prowlarr not saved yet is given with its `url` and `api_key`.
 **Over:** the key in the answer of `prowlarr_test` or `tracker_list` for the page to send back, which would show it.
 **Because:** a page, a log and an answer hold only the site's number and which keys Prowlarr gives.
 **Not for a token**, unless it gives that Prowlarr's `url` and `api_key`: it could otherwise have a key it never saw sent to an address of its choice.

@@ -8,16 +8,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crate::import::ImportSource;
 use bowerbird_config::Live;
 use bowerbird_core::comparison::{episode_runs, episode_span};
-use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
+use bowerbird_core::id::{JobId, PartId, ProfileId, TitleId, TrackerId};
 use bowerbird_core::store::feed_reject::{self, FeedReject};
 use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::title::comparable;
 use bowerbird_core::want::{Announced, Scope};
 use bowerbird_core::{
-    CallContext, ChosenWhy, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr,
-    INDEXER_STEP, JobStep, Kind, LanguagePoints, Limit, Offset, Operation, OperationError, Page,
-    Part, PartState, Point, Quality, RuledOut, Score, ScorePart, SearchFailure, SearchTerms, Title,
-    date,
+    CallContext, ChosenWhy, Comparison, ComparisonReason, ErrorKind, Event, Facts, Hdr, JobStep,
+    Kind, LanguagePoints, Limit, Offset, Operation, OperationError, Page, Part, PartState, Point,
+    Quality, RuledOut, Score, ScorePart, SearchFailure, SearchTerms, TRACKER_STEP, Title, date,
 };
 use bowerbird_engine::ReleaseMeasure;
 use bowerbird_library::media_file::{self, WasOnDisk};
@@ -125,7 +124,7 @@ pub enum BowerbirdNothing {
 /// A tracker whose every search failed, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct FailedTracker {
-    pub indexer_id: IndexerId,
+    pub tracker_id: TrackerId,
     pub failed: SearchFailure,
 }
 
@@ -182,7 +181,7 @@ pub enum RuledOutBy {
     },
     /// A kept feed reject.
     Feed {
-        indexer_id: IndexerId,
+        tracker_id: TrackerId,
         /// When the feed showed it, RFC 3339.
         seen_at: String,
     },
@@ -263,7 +262,7 @@ pub struct BowerbirdLine {
     pub quality: String,
     /// The HDR its name reads to; absent when it reads none.
     pub hdr: Option<Hdr>,
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     /// RFC 3339.
     pub at: String,
     /// Absent for a search's.
@@ -848,7 +847,7 @@ fn same_name(a: &str, b: &str) -> bool {
 /// Their indexer is Bowerbird's Tracker when one name holds the other, in letters and
 /// digits, case aside, before any bracket: Prowlarr calls a site `Site (Prowlarr)`. A name
 /// that leaves nothing is unknown, so never differs.
-fn same_tracker(ours: &IndexerId, theirs: &str) -> bool {
+fn same_tracker(ours: &TrackerId, theirs: &str) -> bool {
     let (ours, theirs) = (plain_name(ours.as_str()), plain_name(theirs));
     ours.is_empty() || theirs.is_empty() || ours.contains(&theirs) || theirs.contains(&ours)
 }
@@ -864,14 +863,14 @@ fn plain_name(name: &str) -> String {
 /// The one of `ours` that is their indexer, by [`same_tracker`]: the very name first. None when
 /// several are, or a name leaves nothing to tell by.
 pub(crate) fn tracker_named<'a>(
-    ours: impl Iterator<Item = &'a IndexerId>,
+    ours: impl Iterator<Item = &'a TrackerId>,
     theirs: &str,
-) -> Option<&'a IndexerId> {
+) -> Option<&'a TrackerId> {
     let their_name = plain_name(theirs);
     if their_name.is_empty() {
         return None;
     }
-    let same: Vec<&IndexerId> = ours
+    let same: Vec<&TrackerId> = ours
         .filter(|id| !plain_name(id.as_str()).is_empty() && same_tracker(id, theirs))
         .collect();
     let exact = (same.iter()).find(|id| plain_name(id.as_str()) == their_name);
@@ -925,7 +924,7 @@ fn compare(
             title,
             parts,
             release_name,
-            indexer_id,
+            tracker_id,
             level_name,
             size,
             ..
@@ -966,7 +965,7 @@ fn compare(
                         .or_else(|| level_name.clone()),
                     quality: bowerbird_core::words::quality_lead(&read),
                     hdr: read.hdr,
-                    indexer_id: Some(indexer_id.clone()),
+                    tracker_id: Some(tracker_id.clone()),
                     at: date::timestamp(at),
                     job_id: Some(job_id.clone()),
                     kind,
@@ -1005,7 +1004,7 @@ fn compare(
                         level: taken.and_then(|taken| taken.level_name.clone()),
                         quality: bowerbird_core::words::quality_lead(&took_read),
                         hdr: took_read.hdr,
-                        indexer_id: taken.map(|taken| taken.indexer_id.clone()),
+                        tracker_id: taken.map(|taken| taken.tracker_id.clone()),
                         at: date::timestamp(search.at),
                         job_id: None,
                         kind: None,
@@ -1453,7 +1452,7 @@ impl Group {
                         None => date::timestamp(date::now_seconds()),
                     },
                     by: RuledOutBy::Feed {
-                        indexer_id: reject.indexer_id,
+                        tracker_id: reject.tracker_id,
                         seen_at,
                     },
                     reason: then.map(str::to_owned),
@@ -2464,14 +2463,14 @@ fn last_searches(
 ) -> Result<HashMap<PartId, Vec<SearchTerms>>, StoreError> {
     let mut statement = connection.prepare(&format!(
         "SELECT job_part.part_id, job_part.job_id,
-             json_extract(step_result.body, '$.detail.indexer_ids[0]'),
+             json_extract(step_result.body, '$.detail.tracker_ids[0]'),
              json_extract(step_result.body, '$.outcome') = 'ok',
              json_extract(step_result.body, '$.detail.failed')
          FROM job_part JOIN step_result ON step_result.job_id = job_part.job_id
          WHERE job_part.part_id IN (SELECT value FROM json_each(?1))
-             AND json_extract(step_result.body, '$.step') LIKE '{INDEXER_STEP}%'
+             AND json_extract(step_result.body, '$.step') LIKE '{TRACKER_STEP}%'
              AND json_extract(step_result.body, '$.detail.name') = 'searched'
-             AND json_extract(step_result.body, '$.detail.indexer_ids[0]') IS NOT NULL
+             AND json_extract(step_result.body, '$.detail.tracker_ids[0]') IS NOT NULL
          ORDER BY job_part.job_id, step_result.id",
     ))?;
     let mut rows = statement.query([part_ids])?;
@@ -2489,7 +2488,7 @@ fn last_searches(
             (*of, *terms) = (job_id, Vec::new());
         }
         terms.push(SearchTerms {
-            indexer_id: IndexerId::new(row.get::<_, String>(2)?),
+            tracker_id: TrackerId::new(row.get::<_, String>(2)?),
             terms: None,
             releases: 0,
             failed,
@@ -2503,9 +2502,9 @@ fn last_searches(
 /// The Trackers of `terms` whose every search failed. Of those that are `theirs`, their
 /// indexer: another's failure does not say why their Release was not seen.
 fn failed_trackers(terms: &[SearchTerms], theirs: Option<&str>) -> Vec<FailedTracker> {
-    let mut asked: BTreeMap<&IndexerId, Option<SearchFailure>> = BTreeMap::new();
+    let mut asked: BTreeMap<&TrackerId, Option<SearchFailure>> = BTreeMap::new();
     for one in terms {
-        let failed = asked.entry(&one.indexer_id).or_insert(one.failed);
+        let failed = asked.entry(&one.tracker_id).or_insert(one.failed);
         *failed = failed.and(one.failed);
     }
     let theirs = theirs.and_then(|theirs| tracker_named(asked.keys().copied(), theirs));
@@ -2513,7 +2512,7 @@ fn failed_trackers(terms: &[SearchTerms], theirs: Option<&str>) -> Vec<FailedTra
         .filter(|(id, _)| theirs.is_none_or(|theirs| theirs == **id))
         .filter_map(|(id, failed)| {
             Some(FailedTracker {
-                indexer_id: (*id).clone(),
+                tracker_id: (*id).clone(),
                 failed: (*failed)?,
             })
         })
@@ -2640,9 +2639,9 @@ mod tests {
             ("not here", &["example"], "Elsewhere", None),
             ("no name", &["example"], "", None),
         ] {
-            let ours: Vec<_> = ours.iter().map(|id| IndexerId::new(*id)).collect();
+            let ours: Vec<_> = ours.iter().map(|id| TrackerId::new(*id)).collect();
             let found = tracker_named(ours.iter(), theirs);
-            assert_eq!(found.map(IndexerId::as_str), named, "{case}");
+            assert_eq!(found.map(TrackerId::as_str), named, "{case}");
         }
     }
 
@@ -2678,14 +2677,14 @@ mod tests {
         ] {
             let terms: Vec<_> = (terms.iter())
                 .map(|(id, failed)| SearchTerms {
-                    indexer_id: IndexerId::new(*id),
+                    tracker_id: TrackerId::new(*id),
                     terms: None,
                     releases: 0,
                     failed: *failed,
                 })
                 .collect();
             let failed = failed_trackers(&terms, theirs);
-            let ids: Vec<_> = failed.iter().map(|one| one.indexer_id.as_str()).collect();
+            let ids: Vec<_> = failed.iter().map(|one| one.tracker_id.as_str()).collect();
             assert_eq!(ids, named, "{case}");
         }
     }

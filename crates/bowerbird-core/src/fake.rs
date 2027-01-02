@@ -16,9 +16,9 @@ use crate::operation::{ErrorKind, OperationError};
 use crate::plugin::{
     CHECKING, ClientDownload, ClientDownloadId, ClientState, Container, ContainerReader,
     DestinationPath, DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile,
-    DownloadFiles, DownloadState, FeedPage, FetchedLink, IndexerProtocol, MetadataSource,
-    PageToken, Placed, PlacedAs, PlacementMethod, Placer, Processed, Processor, ReadFailure,
-    RemoveFiles, SearchQuery, SourcePath, TitleMetadata, TitleQuery, TorrentFile, UnpackLimits,
+    DownloadFiles, DownloadState, FeedPage, FetchedLink, MetadataSource, PageToken, Placed,
+    PlacedAs, PlacementMethod, Placer, Processed, Processor, ReadFailure, RemoveFiles, SearchQuery,
+    SourcePath, TitleMetadata, TitleQuery, TorrentFile, TrackerProtocol, UnpackLimits,
 };
 use crate::release::{InfoHash, Release};
 use crate::title::{ExternalIds, Kind, Title};
@@ -128,7 +128,7 @@ impl MetadataSource for LongNameMissingSource {
 /// Releases a page holds in [`FakeFeed`].
 pub const PAGE: usize = 10;
 
-/// An Indexer as the engine sees it: a Feed newest first in pages of [`PAGE`], and
+/// A Tracker as the engine sees it: a Feed newest first in pages of [`PAGE`], and
 /// searches that find `found` whatever the query. Both fail while `down`, and are recorded.
 /// A Release named in `torrents` is fetched as that file, any other as its magnet; each
 /// fetch is recorded by Release name.
@@ -205,7 +205,7 @@ impl FakeFeed {
     }
 }
 
-/// Passes on a magnet with no Secret marker, as a fake Indexer's link; anything else is
+/// Passes on a magnet with no Secret marker, as a fake Tracker's link; anything else is
 /// `invalid_input`.
 pub fn magnet_link(release: &Release) -> BoxFuture<'_, Result<FetchedLink, OperationError>> {
     let fetched = if release.link.is_magnet() {
@@ -242,7 +242,7 @@ impl FakeFeed {
     }
 }
 
-impl IndexerProtocol for FakeFeed {
+impl TrackerProtocol for FakeFeed {
     fn search<'a>(
         &'a self,
         query: &'a SearchQuery,
@@ -1192,14 +1192,14 @@ mod tests {
     use std::sync::Arc;
 
     use super::*;
-    use crate::id::{IndexerId, JobId, ReleaseId};
+    use crate::id::{JobId, ReleaseId, TrackerId};
     use crate::release::DownloadLink;
     use crate::title::Kind;
 
     fn release() -> Release {
         Release {
-            id: ReleaseId::of(&IndexerId::new("fake"), "Dune.2021.2160p.WEB-DL.x265-GROUP"),
-            indexer_id: IndexerId::new("fake"),
+            id: ReleaseId::of(&TrackerId::new("fake"), "Dune.2021.2160p.WEB-DL.x265-GROUP"),
+            tracker_id: TrackerId::new("fake"),
             name: "Dune.2021.2160p.WEB-DL.x265-GROUP".into(),
             link: DownloadLink::marked("magnet:?xt=urn:btih:0", &crate::Access::default()),
             bytes: Some(1),
@@ -1218,8 +1218,8 @@ mod tests {
 
     // Through `Arc<dyn _>`, as the engine holds them, which also proves the traits object-safe.
     #[tokio::test]
-    async fn a_release_goes_from_indexer_to_placer() {
-        let indexer: Arc<dyn IndexerProtocol> = FakeFeed::finding(vec![release()]);
+    async fn a_release_goes_from_tracker_to_placer() {
+        let tracker: Arc<dyn TrackerProtocol> = FakeFeed::finding(vec![release()]);
         let client = Arc::new(FakeDownloadClient::default());
         let download_client: Arc<dyn DownloadClient> = client.clone();
         let placer: Arc<dyn Placer> = Arc::new(FakePlacer::default());
@@ -1234,8 +1234,8 @@ mod tests {
             air_date: None,
             absolute: None,
         };
-        let found = indexer.search(&query).await.unwrap();
-        let fetched = indexer.fetch_link(&found[0]).await.unwrap();
+        let found = tracker.search(&query).await.unwrap();
+        let fetched = tracker.fetch_link(&found[0]).await.unwrap();
         let id = (download_client
             .add(&found[0], fetched, Path::new("/downloads"))
             .await)

@@ -61,7 +61,7 @@ impl Harness {
 fn engine(world: &World, trackers: Vec<(&str, &Arc<FakeFeed>)>) -> Engine {
     let trackers = trackers.into_iter().map(|(id, t)| (id, Arc::clone(t) as _));
     let plugins = Plugins {
-        indexers: common::indexers(trackers.collect()),
+        trackers: common::trackers(trackers.collect()),
         profiles: common::profiles(json!({"hd": { "levels": [{ "resolution": "any" }] }})),
         ..world.plugins()
     };

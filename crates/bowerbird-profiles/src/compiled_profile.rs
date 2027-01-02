@@ -1,4 +1,4 @@
-use bowerbird_core::id::{IndexerId, ProfileId};
+use bowerbird_core::id::{ProfileId, TrackerId};
 use bowerbird_core::words;
 use bowerbird_core::{
     Comparison, ComparisonReason, Facts, Hdr, HdrSeen, Kind, Language, Level, LevelResolution,
@@ -86,10 +86,10 @@ impl Unmet {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Provenance {
     /// `None` when not known, as an adopted file's.
-    pub held: Option<IndexerId>,
+    pub held: Option<TrackerId>,
     pub held_tracker: i64,
     /// `None` for `release_explain`'s, which names none.
-    pub offered: Option<IndexerId>,
+    pub offered: Option<TrackerId>,
     pub offered_tracker: i64,
 }
 
@@ -551,7 +551,7 @@ impl CompiledProfile {
     pub fn offered_facts(
         &self,
         (quality, fit, spoken): OfferedFit<'_>,
-        tracker: Option<IndexerId>,
+        tracker: Option<TrackerId>,
         score: Score,
     ) -> Facts {
         Facts {
@@ -1559,7 +1559,7 @@ mod tests {
     /// The best of `sizes` in GB/h, offered as 1080p films; the smaller have more seeders.
     fn best_of(profile: &CompiledProfile, sizes: &[f64]) -> f64 {
         use crate::rank::Rank;
-        use bowerbird_core::id::{IndexerId, ReleaseId};
+        use bowerbird_core::id::{ReleaseId, TrackerId};
         let ranked = sizes.iter().enumerate().map(|(index, &size)| {
             let quality = hd();
             let fit = profile.fit(&quality, at(size)).unwrap();
@@ -1573,7 +1573,7 @@ mod tests {
             let listed = crate::rank::Listed {
                 revision: 1,
                 seeders: Some(10_u32.pow(4 - u32::try_from(index).unwrap())),
-                release_id: ReleaseId::of(&IndexerId::new("a"), &index.to_string()),
+                release_id: ReleaseId::of(&TrackerId::new("a"), &index.to_string()),
             };
             let rank = Rank::new(profile, scored, listed);
             (rank, size)

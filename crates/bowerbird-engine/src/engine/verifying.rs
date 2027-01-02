@@ -305,7 +305,7 @@ impl<'a> Verifying<'a> {
                     (
                         self.languages,
                         self.release_in,
-                        &release.indexer_id,
+                        &release.tracker_id,
                         self.order,
                     ),
                     (&quality, measured),
@@ -490,7 +490,7 @@ fn names_of(pieces: &Pieces) -> (Vec<String>, Vec<String>) {
 mod tests {
     use std::collections::{HashMap, HashSet};
 
-    use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
+    use bowerbird_core::id::{ReleaseId, TitleId, TrackerId};
     use bowerbird_core::plugin::{AudioTrack, Picture, ReadFailure, ReleaseDates};
     use bowerbird_core::{DownloadLink, ExternalIds, PartState};
     use futures::FutureExt as _;
@@ -562,8 +562,8 @@ mod tests {
         usize,
     ) {
         let release = Release {
-            id: ReleaseId::of(&IndexerId::new("fake"), name),
-            indexer_id: IndexerId::new("fake"),
+            id: ReleaseId::of(&TrackerId::new("fake"), name),
+            tracker_id: TrackerId::new("fake"),
             name: name.into(),
             link: DownloadLink::marked("magnet:?", &bowerbird_core::Access::default()),
             bytes: None,

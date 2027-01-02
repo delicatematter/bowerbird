@@ -7,7 +7,7 @@ Only the owner changes this file. A change that breaks one of these is wrong, wh
 1. **One Library.** Everything Bowerbird holds is one catalog. Slicing it into collections is left to Jellyfin or Plex.
 2. **Everything has an id.** Every entity has an id of the form `entity_<alnum>`, such as `want_h9F30sfGp2yTnMpq0`, and a release has the same id every time it is seen.
 3. **Nobody is anonymous.** Every call comes from a signed-in person or a Token.
-4. **Every indexer call is rate limited.**
+4. **Every tracker call is rate limited.**
 5. **One Rust binary.** Bowerbird is one statically linked Rust binary that runs in a `FROM scratch` container.
 6. **No plaintext secrets.** No secret is stored in plain text in a config file or in the database. Config and records hold a Secret's name; its value is kept encrypted.
 7. **Shadow is one switch, read once at start.** In Shadow a chosen Release is recorded, not fetched: nothing new goes to a download client, and nothing Shadow starts writes into a Media path. The one exception is the copy check's test file, which it removes at once. Everything else runs the same code as in Active. Switching takes a restart and cancels or converts nothing. A download added in Active finishes as in Active. The code asks which mode it is in only in the places a test lists; no feature has a Shadow variant.

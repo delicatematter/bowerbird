@@ -1,4 +1,4 @@
-use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
+use bowerbird_core::id::{ProfileId, ReleaseId, TitleId, TrackerId};
 use bowerbird_core::plugin::{Candidate, NameChecks, Verdict};
 use std::pin::Pin;
 use std::sync::Arc;
@@ -313,8 +313,8 @@ fn named(input: &ReleaseExplainInput) -> bool {
 /// The Release `given` describes, listed by no Tracker.
 fn release_of(given: &ReleaseInput) -> Release {
     Release {
-        id: ReleaseId::of(&IndexerId::new("explain"), &given.name),
-        indexer_id: IndexerId::new("explain"),
+        id: ReleaseId::of(&TrackerId::new("explain"), &given.name),
+        tracker_id: TrackerId::new("explain"),
         name: given.name.clone(),
         link: DownloadLink::marked("", &bowerbird_core::Access::default()),
         bytes: given.bytes,

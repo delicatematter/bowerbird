@@ -27,7 +27,7 @@ use serde_json::{Value, json};
 async fn film_wanted(found: Vec<Release>) -> (Rig, TitleId) {
     let profile = json!({ "uhd": levels(&["2160p"]) });
     let rig = Rig::with(World::new(), profile, |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(found))]);
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     });
     let (want, _) = rig

@@ -38,7 +38,7 @@ const HIGHER: &str = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
 
 struct Harness {
     rig: Rig,
-    indexer: Arc<FakeFeed>,
+    tracker: Arc<FakeFeed>,
 }
 
 impl Deref for Harness {
@@ -53,13 +53,13 @@ impl Harness {
     /// Media path `films`, taking films and shows. 2160p over
     /// 1080p, no size range: [`HIGHER`] moves a 1080p file up a Level.
     fn new() -> Self {
-        let indexer = FakeFeed::new(true);
+        let tracker = FakeFeed::new(true);
         let two = json!({ "two": levels(&["2160p", "1080p"]) });
         let rig = Rig::with(World::new(), two, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
             plugins.placer = Arc::new(FilePlacer);
         });
-        Self { rig, indexer }
+        Self { rig, tracker }
     }
 
     /// Each Title's `not_found` in `title_list`, by name.
@@ -213,7 +213,7 @@ impl Harness {
 
     /// `releases` appear in the Feed and the worker takes what it takes.
     async fn feed(&self, now: i64, releases: Vec<bowerbird_core::Release>) {
-        self.indexer.publish(releases);
+        self.tracker.publish(releases);
         self.engine.follow(now).await;
         self.engine.tick_at(now).await.unwrap();
         self.engine.tick_at(now).await.unwrap();
@@ -224,7 +224,7 @@ impl Harness {
         self.rounds_for_a_day(start).await;
         self.feed(start + DAY, offered).await;
         assert_eq!(
-            (self.indexer.searches(), self.taken()),
+            (self.tracker.searches(), self.taken()),
             (0, vec![]),
             "{when}"
         );
@@ -412,7 +412,7 @@ async fn an_imported_film_is_never_searched_and_a_feed_upgrades_it() {
     );
 
     h.rounds_for_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0);
+    assert_eq!(h.tracker.searches(), 0);
     h.feed(start + DAY, vec![release(HIGHER, 20)]).await;
     assert_eq!(h.taken(), [HIGHER]);
 }
@@ -471,7 +471,7 @@ async fn an_imported_show_wants_whole_each_season_it_has_a_file_of() {
         assert_eq!(states, expected, "{name}");
 
         h.rounds_for_a_day(start).await;
-        assert_eq!(h.indexer.searches(), 0, "{name}");
+        assert_eq!(h.tracker.searches(), 0, "{name}");
     }
 }
 
@@ -614,7 +614,7 @@ async fn a_show_found_in_two_folders_wants_the_seasons_of_both() {
             .collect();
         assert_eq!(states, wanted, "{case}");
         h.rounds_for_a_day(start).await;
-        assert_eq!(h.indexer.searches(), 0, "{case}");
+        assert_eq!(h.tracker.searches(), 0, "{case}");
     }
 
     let h = Harness::new();
@@ -711,7 +711,7 @@ async fn a_done_films_deleted_file_is_done_once_put_back_and_fetched_once_wanted
         "put back: logged once"
     );
     h.rounds_for_a_day(start + DAY).await;
-    assert_eq!(h.indexer.searches(), 0, "put back");
+    assert_eq!(h.tracker.searches(), 0, "put back");
 
     h.delete(FILM);
     h.scan_one_gone().await;
@@ -719,7 +719,7 @@ async fn a_done_films_deleted_file_is_done_once_put_back_and_fetched_once_wanted
     let jobs = answered["jobs"].as_array().unwrap().len();
     assert_eq!(jobs, 1, "wanted again: {answered:#}");
     h.pace(start + 2 * DAY + MINUTE).await;
-    assert_eq!(h.indexer.searches(), 1, "wanted again");
+    assert_eq!(h.tracker.searches(), 1, "wanted again");
 }
 
 /// A Title no metadata source matched has no id to search by, so its `file_gone`
@@ -791,7 +791,7 @@ async fn an_open_wants_deleted_episode_is_fetched_only_once_wanted_again() {
     assert_eq!(jobs, 2, "wanted again, and the held one: {answered:#}");
     h.pace(start + DAY + MINUTE).await;
     assert_eq!(
-        h.indexer.searches(),
+        h.tracker.searches(),
         3,
         "wanted again: each episode, then their season once"
     );
@@ -886,7 +886,7 @@ async fn a_refused_scan_counts_missing_files_not_found_until_a_scan_settles_them
     );
     assert_eq!(h.open_warnings(WarningKind::FileGone).await, []);
     h.rounds_for_a_day(start).await;
-    assert_eq!((h.indexer.searches(), h.taken()), (0, vec![]));
+    assert_eq!((h.tracker.searches(), h.taken()), (0, vec![]));
 
     // Back at its path, moved within its season, and still away: found, paired, gone.
     std::fs::rename(outside.join("3"), films.join(&episodes[2])).unwrap();
@@ -969,5 +969,5 @@ async fn a_done_shows_deleted_episode_reads_missing_until_removed() {
     );
     // Done again, its 1080p episode is not searched for better.
     h.rounds_for_a_day(start + 2 * DAY).await;
-    assert_eq!(h.indexer.searches(), 0, "removed");
+    assert_eq!(h.tracker.searches(), 0, "removed");
 }

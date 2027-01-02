@@ -114,7 +114,7 @@ impl ChainDecision {
 #[cfg(test)]
 mod tests {
     use crate::parser::FilmParser;
-    use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
+    use bowerbird_core::id::{ReleaseId, TitleId, TrackerId};
     use bowerbird_core::plugin::{NameChecks, Parser};
     use bowerbird_core::{DownloadLink, ExternalIds, Kind, Language, Languages, Release, Title};
 
@@ -122,8 +122,8 @@ mod tests {
 
     fn decide(name: &str) -> ChainDecision {
         let release = Release {
-            id: ReleaseId::of(&IndexerId::new("test"), name),
-            indexer_id: IndexerId::new("test"),
+            id: ReleaseId::of(&TrackerId::new("test"), name),
+            tracker_id: TrackerId::new("test"),
             name: name.to_owned(),
             link: DownloadLink::marked("", &bowerbird_core::Access::default()),
             bytes: None,

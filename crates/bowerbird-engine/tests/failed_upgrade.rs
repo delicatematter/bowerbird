@@ -154,7 +154,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         release_from("fake", &format!("{}.1080p.WEB-DL-OTHER", holder.name())),
     ];
     let plugins = Plugins {
-        indexers: common::indexers(vec![("fake", FakeFeed::finding(found))]),
+        trackers: common::trackers(vec![("fake", FakeFeed::finding(found))]),
         profiles: common::profiles(serde_json::json!({"up": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
         }})),

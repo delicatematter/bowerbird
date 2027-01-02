@@ -102,7 +102,7 @@ impl Onboarding {
     async fn trackers(&self) -> Result<u32, OperationError> {
         let config = self.config.clone();
         let kinds = bowerbird_core::blocking(move || {
-            config.list(Some(<bowerbird_indexers::Tracker as ConfigKind>::KEY))
+            config.list(Some(<bowerbird_trackers::Tracker as ConfigKind>::KEY))
         })
         .await??;
         let loaded = kinds

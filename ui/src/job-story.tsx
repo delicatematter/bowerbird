@@ -281,7 +281,7 @@ function Outcome({ step }: { step: StepResult }) {
   if (step.detail?.name === "cross_seeded") {
     return (
       <>
-        <TrackerName id={step.detail.indexer_id} /> · {shownError(step.reason)}
+        <TrackerName id={step.detail.tracker_id} /> · {shownError(step.reason)}
       </>
     );
   }
@@ -307,7 +307,7 @@ function gather(steps: StepResult[]): Offered[] {
     if (step.detail?.name !== "judged" || !step.release_name) continue;
     const known = offered.find((o) => sameRelease(o.name, step.release_name));
     if (known) {
-      if (!known.trackers.includes(step.detail.indexer_id)) known.trackers.push(step.detail.indexer_id);
+      if (!known.trackers.includes(step.detail.tracker_id)) known.trackers.push(step.detail.tracker_id);
       // Seeders differ per Tracker, so one copy can pass where another failed: the passing one speaks.
       if (known.judged.ruled_out != null && step.detail.ruled_out == null) {
         known.step = step;
@@ -315,7 +315,7 @@ function gather(steps: StepResult[]): Offered[] {
       }
       continue;
     }
-    offered.push({ name: step.release_name, trackers: [step.detail.indexer_id], step, judged: step.detail });
+    offered.push({ name: step.release_name, trackers: [step.detail.tracker_id], step, judged: step.detail });
   }
   return offered;
 }

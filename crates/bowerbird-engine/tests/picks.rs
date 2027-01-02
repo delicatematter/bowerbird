@@ -123,7 +123,7 @@ impl Harness {
         tracker.find(found);
         let rig = Rig::with(world, profiles(), |plugins| {
             plugins.metadata_source = larkspur(digital);
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         });
         Self { rig, tracker }
     }
@@ -238,7 +238,7 @@ async fn a_ruled_out_release_is_listed_picked_placed_and_kept_until_search_now()
     assert_eq!(first["name"], BEST, "listed, best first: {listed:#}");
     assert_eq!(first["best"], true, "listed");
     assert_eq!(first["ruled_out"], Value::Null, "listed");
-    assert_eq!(first["indexer_id"], "tracker", "listed");
+    assert_eq!(first["tracker_id"], "tracker", "listed");
     assert_eq!(first["seeders"], 5, "listed");
     let low = row(&listed, LOW);
     assert_eq!(
@@ -321,7 +321,7 @@ async fn a_tag_taken_off_in_add_judges_no_release() {
         let mut film = larkspur_film(OUT);
         film.facts.original_language = None;
         plugins.metadata_source = Arc::new(FakeMetadataSource { titles: vec![film] });
-        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
     });
     let french = json!({"name": "French", "triggers": ["title.metadata_refreshed"], "actions": {"tag_add": ["french"]}});
     rig.automate("french", french).await;
@@ -824,7 +824,7 @@ impl Discs {
             })
             .collect();
         let rig = Rig::with(world, bluray(), |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+            plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(found))]);
         });
         let (want, part_id) = rig
             .matched_film(name, year, "uhd-bluray", PartState::Missing, Some(120))

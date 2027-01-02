@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeFeed, torrent_of};
-use bowerbird_core::id::{IndexerId, TitleId};
+use bowerbird_core::id::{TitleId, TrackerId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ClientState, DownloadFigures, DownloadFile, DownloadState, TorrentFile,
 };
@@ -60,12 +60,12 @@ struct Seeds {
     home: Arc<FakeFeed>,
     away: Arc<FakeFeed>,
     /// The Trackers that are cross-seeded to.
-    on: Arc<Mutex<HashSet<IndexerId>>>,
+    on: Arc<Mutex<HashSet<TrackerId>>>,
     start: i64,
 }
 
 /// `away` seeds two days, `home` one.
-fn rule_of(tracker: &IndexerId) -> SeedingRule {
+fn rule_of(tracker: &TrackerId) -> SeedingRule {
     let days = if tracker.as_str() == "away" { 2 } else { 1 };
     managed(None, Some(days), RemoveWhen::Any)
 }
@@ -87,13 +87,13 @@ impl Seeds {
         let home = FakeFeed::finding(on_home);
         let away = FakeFeed::finding(on_away);
         (away.torrents.lock().unwrap()).insert(AWAY_NAME.into(), torrent);
-        let on = Arc::new(Mutex::new(HashSet::from([IndexerId::new("away")])));
+        let on = Arc::new(Mutex::new(HashSet::from([TrackerId::new("away")])));
         let profile = json!({ "up": levels(&["1080p"]) });
         let mut world = World::new();
         world.storage.allow_unchecked_files = true;
         let rig = Rig::with(world, profile, |plugins| {
-            plugins.indexers =
-                common::indexers(vec![("home", home.clone()), ("away", away.clone())]);
+            plugins.trackers =
+                common::trackers(vec![("home", home.clone()), ("away", away.clone())]);
             plugins.seeding_rules = Arc::new(rule_of);
             let on = Arc::clone(&on);
             plugins.cross_seeding = Arc::new(move |tracker| {
@@ -190,7 +190,7 @@ impl Seeds {
 #[tokio::test]
 async fn the_same_release_on_another_tracker_seeds_from_the_same_files() {
     let seeds = Seeds::same().await;
-    seeds.on.lock().unwrap().insert(IndexerId::new("home"));
+    seeds.on.lock().unwrap().insert(TrackerId::new("home"));
     let searches = (seeds.home.searches(), seeds.away.searches());
     assert_eq!(seeds.fetched(), 0, "nothing before its files are placed");
     seeds.placed().await;
@@ -203,7 +203,7 @@ async fn the_same_release_on_another_tracker_seeds_from_the_same_files() {
     let row = (rows.iter()).find(|row| row["client_download_id"] == "fake-2");
     let row = row.unwrap();
     assert_eq!(row["checking"], true, "{row}");
-    assert_eq!(row["indexer_id"], "away", "{row}");
+    assert_eq!(row["tracker_id"], "away", "{row}");
     assert_eq!(row["seeding_since"], Value::Null, "{row}");
 
     seeds.at(MINUTE).await;
@@ -453,7 +453,7 @@ async fn only_an_enabled_tracker_is_cross_seeded_to() {
     let seeds = Seeds::same().await;
     seeds.on.lock().unwrap().clear();
     seeds.placed().await;
-    seeds.on.lock().unwrap().insert(IndexerId::new("away"));
+    seeds.on.lock().unwrap().insert(TrackerId::new("away"));
     seeds.at(HOUR).await;
     assert_eq!(
         (seeds.rig.client.over_files().len(), seeds.fetched()),
@@ -649,7 +649,7 @@ async fn a_link_that_fails_waits_or_is_left() {
     seeds.at(2 * DAY - 1).await;
     assert_eq!(seeds.fetched(), 1);
     assert_eq!(seeds.said().await, ["not added: no answer"]);
-    let open = seeds.rig.open_warnings(WarningKind::IndexerFailing);
+    let open = seeds.rig.open_warnings(WarningKind::TrackerFailing);
     assert_eq!(open.await.len(), 0);
 }
 

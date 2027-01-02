@@ -14,8 +14,8 @@ use std::sync::{Arc, Mutex};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{JobId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacedAs,
-    PlacementMethod, Placer, SourcePath, StorageProbe,
+    ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacedAs, PlacementMethod, Placer,
+    SourcePath, StorageProbe, TrackerProtocol,
 };
 use bowerbird_core::{
     Announced, Kind, Mode, Nudge, OperationError, PartState, Release, Size, SizePer,
@@ -224,8 +224,8 @@ impl Shelf {
         ])));
         let tracker = FakeFeed::finding(found);
         let rig = Rig::with(world, hd(), |plugins| {
-            let tracker = tracker.clone() as Arc<dyn IndexerProtocol>;
-            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            let tracker = tracker.clone() as Arc<dyn TrackerProtocol>;
+            plugins.trackers = common::trackers(vec![("tracker", tracker)]);
             plugins.placer = disks.clone();
         });
         Self {

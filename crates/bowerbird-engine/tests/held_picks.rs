@@ -20,7 +20,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, TrackerProtocol};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, LibraryPath, Nudge, OperationError, PartState};
 use bowerbird_library::OwnFolders;
 use bowerbird_library::media_file::{self, NewMediaFile};
@@ -62,7 +62,7 @@ async fn lib(wanted: bool) -> Lib {
 }
 
 /// [`lib`], with more Trackers.
-async fn lib_beside(wanted: bool, others: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Lib {
+async fn lib_beside(wanted: bool, others: Vec<(&str, Arc<dyn TrackerProtocol>)>) -> Lib {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let own_folders =
         OwnFolders::config(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
@@ -76,9 +76,9 @@ async fn lib_beside(wanted: bool, others: Vec<(&str, Arc<dyn IndexerProtocol>)>)
     // 1080p first, 720p after: a 720p file never betters a 1080p one.
     let up = json!({ "up": levels(&["1080p", "720p"]) });
     let rig = Rig::with(world, up, |plugins| {
-        let mut all: Vec<(&str, Arc<dyn IndexerProtocol>)> = vec![("tracker", tracker.clone())];
+        let mut all: Vec<(&str, Arc<dyn TrackerProtocol>)> = vec![("tracker", tracker.clone())];
         all.extend(others);
-        plugins.indexers = common::indexers(all);
+        plugins.trackers = common::trackers(all);
         plugins.tracker_order = common::points(&[("tracker", 200)]);
         plugins.processor = Some(Arc::new(bowerbird_library::Unpack));
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
@@ -415,7 +415,7 @@ async fn a_row_scores_as_its_comparison_with_an_adopted_file() {
     let lib = lib(true).await;
     (lib.store)
         .call(|c| {
-            let sql = "UPDATE media_file SET body = json_remove(body, '$.indexer_id')";
+            let sql = "UPDATE media_file SET body = json_remove(body, '$.tracker_id')";
             assert_eq!(c.execute(sql, [])?, 1);
             Ok(())
         })
@@ -524,7 +524,7 @@ async fn a_list_asked_with_progress_lists_each_trackers_releases_as_they_come() 
     while nudges.recv().await.unwrap() != Nudge::ReleaseList {}
     let one = ask().await;
     assert_eq!(one["asking"], json!(["slow"]), "one answered: {one:#}");
-    assert_eq!(one["terms"][0]["indexer_id"], "tracker", "one answered");
+    assert_eq!(one["terms"][0]["tracker_id"], "tracker", "one answered");
     row(&one, HELD);
     assert_eq!(row(&one, LOW)["pickable"], true, "one answered: {one:#}");
 
@@ -604,7 +604,7 @@ async fn a_list_asked_anew_asks_only_the_trackers_that_failed_again() {
 
     let anew = ask(false).await;
     assert_eq!(anew["asking"], json!(["flaky"]), "{anew:#}");
-    assert_eq!(anew["terms"][0]["indexer_id"], "tracker", "{anew:#}");
+    assert_eq!(anew["terms"][0]["tracker_id"], "tracker", "{anew:#}");
     let waits = ask(true).await;
     assert_eq!(waits["asking"], json!(["flaky"]), "still asked: {waits:#}");
     answers.notify_one();

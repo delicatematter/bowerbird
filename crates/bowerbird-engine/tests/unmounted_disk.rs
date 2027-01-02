@@ -74,7 +74,7 @@ impl Disk {
         let feed = FakeFeed::new(true);
         let up = json!({ "up": levels(&["1080p", "720p"]) });
         let rig = Rig::with(world, up, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", feed.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", feed.clone())]);
             plugins.placer = placer;
             plugins.container_reader = reader;
         });

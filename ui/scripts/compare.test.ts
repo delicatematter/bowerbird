@@ -30,7 +30,7 @@ const ours = (at: string, release = "Paper.Lanterns.2025.2160p.WEB-DL-GRP"): Bow
   level: "Level 1, 2160p",
   quality: "WEB-DL 2160p",
   hdr: null,
-  indexer_id: "tracker",
+  tracker_id: "tracker",
   release,
   kind: "missing",
   compared: [],
@@ -182,7 +182,7 @@ test("opening a row shows the job behind Bowerbird's nothing, else behind its la
   assert.equal(openedJob(row("differed", { bowerbird: unseen, theirs: ROWS.bowerbirdNothing.theirs })), undefined);
   const feed: BowerbirdNothing = {
     cause: "ruled_out",
-    by: { kind: "feed", indexer_id: "tracker", seen_at: "2026-12-12T02:00:00Z" },
+    by: { kind: "feed", tracker_id: "tracker", seen_at: "2026-12-12T02:00:00Z" },
     judged_at: "2026-12-14T09:00:00Z",
     reason: null,
     beaten_by: null,
@@ -303,7 +303,7 @@ test("a row says why the outcome is what it is", () => {
   assert.equal(whyOf(against({ ours: high, theirs: low, outcome: "matched" })), "", "a match needs no reason");
   assert.match(whyOf(against({ ours: high, theirs: low, nothing: ruledOut })), /2018.*2019/, "ruled out, though Bowerbird scores higher");
   assert.equal(whyOf(against({ ours: low, theirs: high, nothing: unseen })), COMPARE_WHY.neverSaw("Radarr"));
-  const down: BowerbirdNothing = { ...unseen, failed: [{ indexer_id: "moth", failed: "refused" }] };
+  const down: BowerbirdNothing = { ...unseen, failed: [{ tracker_id: "moth", failed: "refused" }] };
   for (const sides of [{ ours: low, theirs: high }, { theirs: high }])
     assert.match(whyOf(against({ ...sides, nothing: down })), new RegExp(`^${COMPARE_WHY.neverSaw("Radarr")}.*Tracker moth: ${SEARCH_FAILURE_WORDS.refused}$`), "the tracker that failed");
   const unscored = (ours: string | null, more: Partial<CompareRow> = {}) => {
@@ -312,7 +312,7 @@ test("a row says why the outcome is what it is", () => {
   };
   assert.equal(unscored("turned down: meets no level of hd: 1080p of unknown size, and 1080p has a size range"), COMPARE_WHY.sizeUnknown, "a choice kept by its name");
   assert.equal(unscored(null), COMPARE_WHY.noProfile);
-  const both: BowerbirdNothing = { ...unseen, failed: [...down.failed, { indexer_id: "fern", failed: "unanswered" }] };
+  const both: BowerbirdNothing = { ...unseen, failed: [...down.failed, { tracker_id: "fern", failed: "unanswered" }] };
   assert.match(whyOf(against({ theirs: high, nothing: both })), /\b2\b/, "of several, how many");
   assert.equal(whyOf(against({ ours: high, theirs: low, nothing: unseen })), gapWords("on_target", true, true, high.target), "not the reason where Bowerbird did better");
   assert.equal(whyOf(against({ theirs: low, file: high, nothing: { cause: "same_as_their_file", job_id: "job_1" } })), COMPARE_WHY.notBetter);

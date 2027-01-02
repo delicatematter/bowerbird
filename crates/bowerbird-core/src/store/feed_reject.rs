@@ -2,7 +2,7 @@
 //! them, a Release Sonarr or Radarr took that a Feed showed and Bowerbird passed on reads as
 //! never seen.
 
-use crate::id::{IndexerId, ReleaseId, TitleId};
+use crate::id::{ReleaseId, TitleId, TrackerId};
 use crate::{DownloadLink, ExternalIds, Language, Release, date};
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,7 @@ pub const PER_TITLE: u32 = 200;
 pub struct FeedReject {
     pub title_id: TitleId,
     pub release_id: ReleaseId,
-    pub indexer_id: IndexerId,
+    pub tracker_id: TrackerId,
     pub name: String,
     pub bytes: Option<u64>,
     pub seeders: Option<u32>,
@@ -55,7 +55,7 @@ impl FeedReject {
         Self {
             title_id: title_id.clone(),
             release_id: release.id.clone(),
-            indexer_id: release.indexer_id.clone(),
+            tracker_id: release.tracker_id.clone(),
             name: release.name.clone(),
             bytes: release.bytes,
             seeders: release.seeders,
@@ -171,10 +171,10 @@ mod tests {
     }
 
     fn reject(title: &TitleId, name: &str, seen_at: i64) -> FeedReject {
-        let indexer_id = IndexerId::new("tracker");
+        let tracker_id = TrackerId::new("tracker");
         let release = Release {
-            id: ReleaseId::of(&indexer_id, name),
-            indexer_id,
+            id: ReleaseId::of(&tracker_id, name),
+            tracker_id,
             name: name.into(),
             link: DownloadLink::marked("https://tracker.example/dl/1", &Access::default()),
             bytes: Some(1_500_000_000),

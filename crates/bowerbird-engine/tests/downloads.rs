@@ -43,7 +43,7 @@ fn up() -> Value {
 async fn downloading(count: usize, seeding_rules: Arc<SeedingRules>) -> (Rig, Vec<TitleId>) {
     let releases = (0..count).map(release).collect();
     let rig = Rig::with(World::new(), up(), |plugins| {
-        plugins.indexers = common::indexers(vec![("fake", FakeFeed::finding(releases))]);
+        plugins.trackers = common::trackers(vec![("fake", FakeFeed::finding(releases))]);
         plugins.seeding_rules = seeding_rules;
     });
     let mut titles = Vec::new();
@@ -167,7 +167,7 @@ async fn a_download_another_job_still_holds_does_not_read_stopping() {
         shared("Shoal.Bay.S02E01.1080p.WEB-DL-GROUP"),
     ];
     let rig = Rig::with(World::new(), up(), |plugins| {
-        plugins.indexers = common::indexers(vec![("fake", FakeFeed::finding(found.to_vec()))]);
+        plugins.trackers = common::trackers(vec![("fake", FakeFeed::finding(found.to_vec()))]);
     });
     let want = rig
         .matched_show("Shoal Bay", 2020, "up", &[(1, 1), (2, 1)], None)
@@ -608,14 +608,14 @@ async fn a_scrape_shows_what_the_category_moved() {
         ),
         (r#"bowerbird_downloads_speed_bytes{direction="up"}"#, 20.0),
         (
-            r#"bowerbird_transferred_bytes_total{direction="down",indexer="fake"}"#,
+            r#"bowerbird_transferred_bytes_total{direction="down",tracker="fake"}"#,
             3_000.0,
         ),
         (
-            r#"bowerbird_transferred_bytes_total{direction="up",indexer="fake"}"#,
+            r#"bowerbird_transferred_bytes_total{direction="up",tracker="fake"}"#,
             20.0,
         ),
-        (r#"bowerbird_downloads_complete{indexer="fake"}"#, 0.0),
+        (r#"bowerbird_downloads_complete{tracker="fake"}"#, 0.0),
     ] {
         assert_eq!(
             sample(&rendered, series),

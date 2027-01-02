@@ -49,10 +49,10 @@ fn film(levels: Value) -> Ask {
 }
 
 fn from(tracker: &str, name: &str, bytes: u64) -> Release {
-    let indexer_id = IndexerId::new(tracker);
+    let tracker_id = TrackerId::new(tracker);
     Release {
-        id: ReleaseId::of(&indexer_id, name),
-        indexer_id,
+        id: ReleaseId::of(&tracker_id, name),
+        tracker_id,
         name: name.into(),
         link: DownloadLink::marked("magnet:?", &Access::default()),
         bytes: Some(bytes),
@@ -115,7 +115,7 @@ impl Ask {
             picked: false,
             stated: parsed.languages,
             several_tracks: parsed.several_tracks,
-            indexer_id: Some(release.indexer_id.clone()),
+            tracker_id: Some(release.tracker_id.clone()),
             placed_from: None,
             recognized_as: None,
             bytes,
@@ -149,10 +149,10 @@ impl Ask {
             .collect();
         let order = TrackerOrder {
             points: (self.trackers.iter())
-                .map(|&(id, points)| (IndexerId::new(id), points))
+                .map(|&(id, points)| (TrackerId::new(id), points))
                 .collect(),
         };
-        let used: HashSet<IndexerId> = releases.iter().map(|r| r.indexer_id.clone()).collect();
+        let used: HashSet<TrackerId> = releases.iter().map(|r| r.tracker_id.clone()).collect();
         let wanted = Wanted {
             title: &title,
             languages: &Languages::new(&self.languages, &title),
@@ -702,7 +702,7 @@ fn no_seeders_is_refused_and_unknown_seeders_pass() {
     }
 }
 
-/// A Release naming another year is a remake; some Indexers strip the year. Its title reads
+/// A Release naming another year is a remake; some Trackers strip the year. Its title reads
 /// before its Level.
 #[test]
 fn a_film_naming_another_year_is_refused_and_one_naming_none_passes() {

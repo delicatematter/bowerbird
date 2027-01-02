@@ -12,9 +12,8 @@ use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, EventBus, Nudge, Operation, OperationError, Registry,
     RegistryError, ToolClass, date,
 };
-use bowerbird_engine::Indexers;
+use bowerbird_engine::Trackers;
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_indexers::{Site, prowlarr::read_here};
 use bowerbird_library::{
     FileRead, LiveLibrary, judge_again, media_file, media_path_storage, onboarding,
 };
@@ -22,6 +21,7 @@ use bowerbird_lists::Readers;
 use bowerbird_profiles::Profiles;
 use bowerbird_secrets::Secrets;
 use bowerbird_titles::want;
+use bowerbird_trackers::{Site, prowlarr::read_here};
 use futures::StreamExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -50,7 +50,7 @@ use crate::import::waiting::{self, Kept, KeptSource, Waiting, items_of};
 use crate::their_nothing::{self, TheirRead};
 
 /// Radarr and Sonarr are the person's own, on their network: each call is a local database
-/// read, so they are paced far above an Indexer.
+/// read, so they are paced far above a Tracker.
 pub(crate) const RATE_LIMIT: RateLimit = RateLimit::per_minute(1800, 30);
 
 /// Files under no Media path an answer lists; the count covers them all.
@@ -103,7 +103,7 @@ impl Importer {
     }
 
     /// Imports name a file's Tracker from here on. Called once Config's Trackers are read.
-    pub fn name_trackers(&self, trackers: Arc<Indexers>) {
+    pub fn name_trackers(&self, trackers: Arc<Trackers>) {
         if self.0.trackers.set(trackers).is_err() {
             tracing::error!("an Importer was given its trackers twice");
         }
@@ -254,7 +254,7 @@ struct Shared {
     /// Unset where nothing brings a list over.
     lists: OnceLock<BringLists>,
     /// Set once Config has them; without, no Tracker is named.
-    trackers: OnceLock<Arc<Indexers>>,
+    trackers: OnceLock<Arc<Trackers>>,
 }
 
 #[derive(Debug, Default, Deserialize, JsonSchema)]

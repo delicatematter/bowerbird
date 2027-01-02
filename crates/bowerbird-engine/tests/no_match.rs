@@ -84,7 +84,7 @@ fn searching(world: World) -> (Rig, Arc<FakeFeed>) {
     let profiles = json!({ "p": levels(&["1080p"]) });
     let rig = Rig::with(world, profiles, |plugins| {
         plugins.metadata_source = Arc::new(OneIdSource::default());
-        plugins.indexers = common::indexers(vec![("tracker", feed.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", feed.clone())]);
     });
     (rig, feed)
 }

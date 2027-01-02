@@ -75,7 +75,7 @@ async fn run(scene: &Scene) {
     };
     let profile = json!({ "hd": levels(&["1080p", "720p"]) });
     let rig = Rig::with(World::new(), profile, |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(vec![found]))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(vec![found]))]);
         plugins.container_reader = Arc::new(HeaderReader);
         plugins.processor = Some(Arc::new(Unpack));
         plugins.placer = Arc::new(FilePlacer);

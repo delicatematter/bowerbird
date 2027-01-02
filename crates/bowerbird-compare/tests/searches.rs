@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use bowerbird_compare::import::ImportSource;
-use bowerbird_core::id::{IndexerId, ReleaseId};
+use bowerbird_core::id::{ReleaseId, TrackerId};
 use bowerbird_core::{DownloadLink, ExternalIds, Nudge, Release, date};
 use bowerbird_library::onboarding;
 use common::{StandIn, World};
@@ -105,10 +105,10 @@ fn grab(id: i64, at: i64) -> Value {
 }
 
 fn release(name: &str) -> Release {
-    let indexer = IndexerId::new("tracker");
+    let tracker = TrackerId::new("tracker");
     Release {
-        id: ReleaseId::of(&indexer, name),
-        indexer_id: indexer,
+        id: ReleaseId::of(&tracker, name),
+        tracker_id: tracker,
         name: name.into(),
         link: DownloadLink::marked("magnet:?xt=urn:btih:made-up", &Default::default()),
         bytes: Some(30_000_000_000),
@@ -142,7 +142,7 @@ async fn a_film_added_and_grabbed_there_reads_both_choices_after_one_poll() {
     assert_eq!(setup.world.tracker.searches(), 1, "one search, one tracker");
     let row = setup.row().await;
     let line = &row["bowerbird"]["lines"][0];
-    assert_eq!(line["indexer_id"], "tracker", "{row}");
+    assert_eq!(line["tracker_id"], "tracker", "{row}");
     assert_eq!(line["bytes"], 30_000_000_000_u64, "{row}");
     assert_eq!(line["why"]["decided_by"], "only", "{row}");
     assert!(line["level"].is_string(), "{row}");

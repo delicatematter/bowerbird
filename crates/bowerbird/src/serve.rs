@@ -20,7 +20,7 @@ use bowerbird_core::store::Store;
 use bowerbird_core::{Nudge, Registry};
 use bowerbird_engine::Engine;
 use bowerbird_engine::schedules::Schedules;
-use bowerbird_indexers::Indexers;
+use bowerbird_trackers::Trackers;
 use tokio::net::TcpListener;
 use tokio::signal::{self, unix::SignalKind};
 use tokio::sync::watch;
@@ -53,7 +53,7 @@ pub async fn serve(
     auth: Auth,
     store: Store,
     outlets: &Outlets,
-    indexers: Arc<Indexers>,
+    trackers: Arc<Trackers>,
     workers: &Workers,
     listen: SocketAddr,
     saved: &SavedSettings,
@@ -65,7 +65,7 @@ pub async fn serve(
     let metrics = observability.router(set_gauges(Gauged {
         store: store.clone(),
         engine: workers.engine.clone(),
-        indexers: Arc::clone(&indexers),
+        trackers: Arc::clone(&trackers),
         live_streams: Arc::new(outlets.live_streams()),
     }));
     let router = router(
@@ -94,7 +94,7 @@ pub async fn serve(
     let stop = {
         let until = until_shutdown(outlets, holder.clone());
         let restart = Arc::clone(&restart);
-        let stopping = Arc::clone(&indexers);
+        let stopping = Arc::clone(&trackers);
         async move {
             let restarting = until.await;
             stopping.stop();
@@ -104,7 +104,7 @@ pub async fn serve(
     let (request, stopping) = (http_server::REQUEST_WAIT, http_server::STOP_WAIT);
     http_server::serve(listener, router, door, request, stopping, stop).await;
     drop(holder);
-    indexers.http().settle_rate_limits().await;
+    trackers.http().settle_rate_limits().await;
     Ok(if restart.load(Ordering::Relaxed) {
         crate::Exit::Restart
     } else {
@@ -224,7 +224,7 @@ async fn ui(method: Method, uri: Uri) -> Response {
 pub(crate) struct Gauged {
     pub store: Store,
     pub engine: Engine,
-    pub indexers: Arc<Indexers>,
+    pub trackers: Arc<Trackers>,
     pub live_streams: Arc<dyn Fn() -> usize + Send + Sync>,
 }
 
@@ -247,7 +247,7 @@ pub(crate) fn set_gauges(gauged: Gauged) -> SetGauges {
                     })
                 })
                 .await;
-            gauged.indexers.set_gauges(Arc::clone(&recorder)).await;
+            gauged.trackers.set_gauges(Arc::clone(&recorder)).await;
             if let Err(error) = areas.and(gauged.engine.set_gauges(recorder).await) {
                 tracing::warn!(%error, "reading gauges");
             }
@@ -905,10 +905,10 @@ pub(crate) mod tests {
         // an unknown key by name.
         assert!(!list.to_string().contains("additionalProperties\":false"));
         // An embedded Config item points to config_schema.
-        let indexer_test = tools
+        let tracker_test = tools
             .iter()
-            .find(|tool| tool.get("name") == Some(&json!("indexer_test")));
-        let input = indexer_test.map(|tool| tool["inputSchema"].to_string());
+            .find(|tool| tool.get("name") == Some(&json!("tracker_test")));
+        let input = tracker_test.map(|tool| tool["inputSchema"].to_string());
         assert!(
             input.is_some_and(|input| input.contains("config_schema describes kind `tracker`")),
             "{list}"

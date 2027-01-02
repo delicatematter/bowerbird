@@ -2,7 +2,7 @@
 #![allow(dead_code, reason = "each test program uses part of it")]
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
-use bowerbird_core::id::{IndexerId, ReleaseId};
+use bowerbird_core::id::{ReleaseId, TrackerId};
 use bowerbird_core::{Access, DownloadLink, ExternalIds, Release};
 use sha1::{Digest, Sha1};
 use sha2::Sha256;
@@ -70,10 +70,10 @@ pub fn also_on(source: &str, torrent: &[u8]) -> Vec<u8> {
 
 pub fn release() -> Release {
     Release {
-        id: ReleaseId::of(&IndexerId::new("live"), "live"),
-        indexer_id: IndexerId::new("live"),
+        id: ReleaseId::of(&TrackerId::new("live"), "live"),
+        tracker_id: TrackerId::new("live"),
         name: "live".into(),
-        link: DownloadLink::marked("http://indexer/live.torrent", &Access::default()),
+        link: DownloadLink::marked("http://tracker/live.torrent", &Access::default()),
         bytes: None,
         seeders: None,
         peers: None,

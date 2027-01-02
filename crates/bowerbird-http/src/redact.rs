@@ -241,7 +241,7 @@ mod tests {
     }
 
     #[test]
-    fn the_indexers_own_values_are_marked_wherever_they_sit() {
+    fn the_trackers_own_values_are_marked_wherever_they_sit() {
         let access = Access::default().with("passkey", "pk-123");
         assert_eq!(
             redact(

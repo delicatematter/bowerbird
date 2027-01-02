@@ -12,17 +12,17 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeFeed, FakePlacer};
-use bowerbird_core::id::{IndexerId, JobId, TitleId, WantId};
+use bowerbird_core::id::{JobId, TitleId, TrackerId, WantId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFigures, DownloadFile, DownloadState,
-    IndexerProtocol, Placed, PlacementMethod, Placer, SourcePath, StorageProbe,
+    ClientDownloadId, DestinationPath, DownloadFigures, DownloadFile, DownloadState, Placed,
+    PlacementMethod, Placer, SourcePath, StorageProbe, TrackerProtocol,
 };
 use bowerbird_core::prometheus::PrometheusRecorder;
 use bowerbird_core::store::feed_reject;
 use bowerbird_core::{
     ErrorKind, Event, OperationError, PartState, Release, RemoveWhen, WantDetail,
 };
-use bowerbird_engine::{Engine, EngineSettings, Feed, Indexers, Plugins, ScheduleSettings};
+use bowerbird_engine::{Engine, EngineSettings, Feed, Plugins, ScheduleSettings, Trackers};
 use bowerbird_titles::want;
 use common::{DAY, Rig, World, agent, levels, now};
 use futures::future::BoxFuture;
@@ -37,7 +37,7 @@ fn release(name: &str) -> Release {
 
 struct Harness {
     rig: Rig,
-    indexer: Arc<FakeFeed>,
+    tracker: Arc<FakeFeed>,
 }
 
 impl Deref for Harness {
@@ -58,27 +58,27 @@ fn harness() -> Harness {
     harness_with(FakeFeed::new(true), |_| {})
 }
 
-/// [`harness`] on `indexer`, its Engine's plugins as `change` leaves them.
-fn harness_with(indexer: Arc<FakeFeed>, change: impl FnOnce(&mut Plugins)) -> Harness {
+/// [`harness`] on `tracker`, its Engine's plugins as `change` leaves them.
+fn harness_with(tracker: Arc<FakeFeed>, change: impl FnOnce(&mut Plugins)) -> Harness {
     let schedules = ScheduleSettings {
         feed_max_pages: 3,
         ..ScheduleSettings::default()
     };
-    scheduled(indexer, schedules, change)
+    scheduled(tracker, schedules, change)
 }
 
 fn scheduled(
-    indexer: Arc<FakeFeed>,
+    tracker: Arc<FakeFeed>,
     schedules: ScheduleSettings,
     change: impl FnOnce(&mut Plugins),
 ) -> Harness {
     let mut world = World::new();
     world.schedule_settings = schedules;
     let rig = Rig::with(world, hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         change(plugins);
     });
-    Harness { rig, indexer }
+    Harness { rig, tracker }
 }
 
 /// The Tracker's rule removes a Download as soon as nothing holds it (`seed_time: 0s`).
@@ -89,7 +89,7 @@ fn removing_at_once(plugins: &mut Plugins) {
 impl Harness {
     /// Newest last in `names`, as they appear.
     fn publish(&self, names: &[impl AsRef<str>]) {
-        self.indexer
+        self.tracker
             .publish(names.iter().map(|name| release(name.as_ref())));
     }
 
@@ -111,26 +111,26 @@ impl Harness {
     }
 }
 
-/// An Indexer removed from Config leaves the next scrape's gauges: each scrape sets
+/// A Tracker removed from Config leaves the next scrape's gauges: each scrape sets
 /// them into a fresh recorder, as `/metrics` does.
 #[tokio::test]
-async fn a_removed_indexer_leaves_the_next_scrape() {
+async fn a_removed_tracker_leaves_the_next_scrape() {
     let h = harness();
     let configured: Arc<Mutex<Vec<&'static str>>> = Arc::new(Mutex::new(vec!["tracker", "gone"]));
-    let (ids, indexer) = (Arc::clone(&configured), Arc::clone(&h.indexer));
-    let indexers: Arc<Indexers> = Arc::new(move || {
+    let (ids, tracker) = (Arc::clone(&configured), Arc::clone(&h.tracker));
+    let trackers: Arc<Trackers> = Arc::new(move || {
         let ids = ids.lock().unwrap().clone();
         ids.into_iter()
             .map(|id| {
-                let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
-                (IndexerId::new(id), protocol)
+                let protocol: Arc<dyn TrackerProtocol> = tracker.clone();
+                (TrackerId::new(id), protocol)
             })
             .collect::<BTreeMap<_, _>>()
     });
     let engine = h.engine(
         h.settings(),
         Plugins {
-            indexers,
+            trackers,
             ..h.plugins.clone()
         },
     );
@@ -143,16 +143,16 @@ async fn a_removed_indexer_leaves_the_next_scrape() {
 
     let before = scrape().await;
     assert!(
-        before.contains(r#"bowerbird_indexer_failing{indexer="gone"} 0"#),
+        before.contains(r#"bowerbird_tracker_failing{tracker="gone"} 0"#),
         "{before}"
     );
     configured.lock().unwrap().retain(|id| *id != "gone");
     let after = scrape().await;
     assert!(
-        after.contains(r#"bowerbird_indexer_failing{indexer="tracker"} 0"#),
+        after.contains(r#"bowerbird_tracker_failing{tracker="tracker"} 0"#),
         "{after}"
     );
-    assert!(!after.contains(r#"indexer="gone""#), "{after}");
+    assert!(!after.contains(r#"tracker="gone""#), "{after}");
 }
 
 /// A film wanted after the first poll: what the Feed brings is judged with no search, what
@@ -173,7 +173,7 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
 
     let want = h.wanted("Dune", 2021).await;
     h.pace(start).await;
-    assert_eq!(h.indexer.searches(), 1, "searched once, when wanted");
+    assert_eq!(h.tracker.searches(), 1, "searched once, when wanted");
 
     h.publish(&[
         "Nobody.Asked.2020.1080p.WEB-DL-X",
@@ -193,7 +193,7 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
         feed_reject::for_title(c, &title_id)
     });
     let mut kept: Vec<_> = (kept.await.unwrap().into_iter())
-        .map(|reject| (reject.indexer_id.to_string(), reject.name))
+        .map(|reject| (reject.tracker_id.to_string(), reject.name))
         .collect();
     kept.sort();
     let turned_down = ["Dune.1984.1080p.WEB-DL-X", "Dune.2021.CAM-X"]
@@ -205,7 +205,7 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
 
     h.ticks(1).await;
     assert_eq!(h.taken(), ["Dune.2021.1080p.WEB-DL-GROUP"]);
-    let searches = h.indexer.searches();
+    let searches = h.tracker.searches();
     assert_eq!(searches, 1, "the feed's releases were judged, not searched");
     let recorder = PrometheusRecorder::default();
     let handle = recorder.clone();
@@ -234,7 +234,7 @@ async fn a_wanted_film_comes_from_the_feed_with_no_search() {
     assert_eq!(h.jobs_made().await, 2, "the search and the feed's job");
 
     h.publish(&["Later.2018.1080p.WEB-DL-X"]);
-    *h.indexer.down.lock().unwrap() = true;
+    *h.tracker.down.lock().unwrap() = true;
     h.engine.follow(start + 45 * MINUTE).await;
     let feed = h.feed().await;
     assert!(feed.error.is_some(), "the poll failed");
@@ -252,7 +252,7 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     let start = now();
     h.engine.follow(start).await;
     assert_eq!(
-        h.indexer.pages_read(),
+        h.tracker.pages_read(),
         [0],
         "a first poll has no cursor to page to"
     );
@@ -261,7 +261,7 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     h.publish(&batch);
     h.engine.follow(start + 15 * MINUTE).await;
     assert_eq!(
-        h.indexer.pages_read(),
+        h.tracker.pages_read(),
         [0, 1],
         "15 new: back to the cursor on page 2"
     );
@@ -272,7 +272,7 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
     h.publish(&batch);
     let gap_at = start + 15 * MINUTE + 2 * HOUR;
     h.engine.follow(gap_at).await;
-    assert_eq!(h.indexer.pages_read(), [0, 1, 2], "stops at feed_max_pages");
+    assert_eq!(h.tracker.pages_read(), [0, 1, 2], "stops at feed_max_pages");
     let feed = h.feed().await;
     assert_eq!((feed.seen, feed.gap_open), (Some(30), true), "{feed:?}");
 
@@ -296,11 +296,11 @@ async fn a_poll_pages_back_to_its_cursor_and_a_gap_opens_past_the_bound() {
 async fn releases_below_one_dated_ahead_are_read_and_only_new_pages_asked_for() {
     let h = harness();
     let ahead = release("Ahead.2024.1080p.WEB-DL-X");
-    h.indexer.ahead.lock().unwrap().insert(ahead.id.clone());
+    h.tracker.ahead.lock().unwrap().insert(ahead.id.clone());
     let names: Vec<String> = (0..60).map(|n| format!("Filler.{n}.2020.720p-X")).collect();
     let mut start = now();
     let publish = |new: std::ops::Range<usize>| {
-        let mut feed = h.indexer.feed.lock().unwrap();
+        let mut feed = h.tracker.feed.lock().unwrap();
         feed.retain(|one| one.id != ahead.id);
         for name in &names[new] {
             feed.insert(0, release(name));
@@ -318,7 +318,7 @@ async fn releases_below_one_dated_ahead_are_read_and_only_new_pages_asked_for() 
         start += 15 * MINUTE;
         let feed = h.feed().await;
         assert_eq!((feed.seen, feed.gap_open), (Some(seen), false), "{case}");
-        assert_eq!(h.indexer.pages_read(), pages, "{case}");
+        assert_eq!(h.tracker.pages_read(), pages, "{case}");
     }
 }
 
@@ -328,7 +328,7 @@ async fn a_feed_dated_ahead_throughout_is_still_read_back_to_what_was_seen() {
     let h = harness();
     let names: Vec<String> = (0..60).map(|n| format!("Filler.{n}.2020.720p-X")).collect();
     let every = names.iter().map(|name| release(name).id);
-    h.indexer.ahead.lock().unwrap().extend(every);
+    h.tracker.ahead.lock().unwrap().extend(every);
     let start = now();
     for (at, (case, new, seen, pages)) in [
         ("the first poll", 0..30, 10, vec![0]),
@@ -343,7 +343,7 @@ async fn a_feed_dated_ahead_throughout_is_still_read_back_to_what_was_seen() {
         h.engine.follow(start + at as i64 * 15 * MINUTE).await;
         let feed = h.feed().await;
         assert_eq!((feed.seen, feed.gap_open), (Some(seen), false), "{case}");
-        assert_eq!(h.indexer.pages_read(), pages, "{case}");
+        assert_eq!(h.tracker.pages_read(), pages, "{case}");
     }
 }
 
@@ -361,7 +361,7 @@ async fn a_failed_search_counts_for_its_tracker_only() {
     let (good, down) = (FakeFeed::new(false), FakeFeed::new(false));
     *down.down.lock().unwrap() = true;
     let h = harness_with(good.clone(), |plugins| {
-        plugins.indexers = common::indexers(vec![("good", good.clone()), ("down", down.clone())]);
+        plugins.trackers = common::trackers(vec![("good", good.clone()), ("down", down.clone())]);
     });
     let want = h.wanted("Alien", 1979).await;
     h.engine.search(want).await.unwrap();
@@ -370,31 +370,31 @@ async fn a_failed_search_counts_for_its_tracker_only() {
     assert_eq!((good.searches(), down.searches()), (1, 1));
     let scrape = recorder.render();
     assert!(
-        scrape.contains(r#"bowerbird_indexer_search_failures_total{indexer="down"} 1"#),
+        scrape.contains(r#"bowerbird_tracker_search_failures_total{tracker="down"} 1"#),
         "{scrape}"
     );
     assert!(
-        !scrape.contains(r#"bowerbird_indexer_search_failures_total{indexer="good"}"#),
+        !scrape.contains(r#"bowerbird_tracker_search_failures_total{tracker="good"}"#),
         "{scrape}"
     );
     for tracker in ["good", "down"] {
-        let made = format!(r#"bowerbird_indexer_searches_total{{indexer="{tracker}"}} 1"#);
+        let made = format!(r#"bowerbird_tracker_searches_total{{tracker="{tracker}"}} 1"#);
         assert!(scrape.contains(&made), "{tracker}: {scrape}");
     }
 }
 
-/// With no Indexer the worker starts no Job and marks no Part searched, so the
-/// first Indexer saved searches every missing Part, those nobody asked for at the start spacing.
+/// With no Tracker the worker starts no Job and marks no Part searched, so the
+/// first Tracker saved searches every missing Part, those nobody asked for at the start spacing.
 #[tokio::test]
-async fn missing_parts_wait_for_the_first_indexer_then_are_searched_one_a_minute() {
+async fn missing_parts_wait_for_the_first_tracker_then_are_searched_one_a_minute() {
     let h = harness();
     let saved = Arc::new(Mutex::new(false));
-    let (is_saved, indexer) = (Arc::clone(&saved), Arc::clone(&h.indexer));
-    let indexers: Arc<Indexers> = Arc::new(move || {
-        let protocol: Arc<dyn IndexerProtocol> = indexer.clone();
+    let (is_saved, tracker) = (Arc::clone(&saved), Arc::clone(&h.tracker));
+    let trackers: Arc<Trackers> = Arc::new(move || {
+        let protocol: Arc<dyn TrackerProtocol> = tracker.clone();
         let saved = *is_saved.lock().unwrap();
         saved
-            .then(|| (IndexerId::new("tracker"), protocol))
+            .then(|| (TrackerId::new("tracker"), protocol))
             .into_iter()
             .collect()
     });
@@ -403,7 +403,7 @@ async fn missing_parts_wait_for_the_first_indexer_then_are_searched_one_a_minute
         ..h.settings()
     };
     let plugins = Plugins {
-        indexers,
+        trackers,
         ..h.plugins.clone()
     };
     let engine = h.engine(settings, plugins);
@@ -416,7 +416,7 @@ async fn missing_parts_wait_for_the_first_indexer_then_are_searched_one_a_minute
     for offset in (0..10 * 30).step_by(30) {
         run(&engine, start + offset).await;
     }
-    assert_eq!(h.jobs_made().await, 0, "no job without an indexer");
+    assert_eq!(h.jobs_made().await, 0, "no job without a tracker");
     for want in &wants {
         assert_eq!(h.searched_at(want).await, None, "not searched");
     }
@@ -430,18 +430,18 @@ async fn missing_parts_wait_for_the_first_indexer_then_are_searched_one_a_minute
     let mut searches = Vec::new();
     for offset in (0..3 * MINUTE).step_by(30) {
         run(&engine, saved_at + offset).await;
-        searches.push(h.indexer.searches());
+        searches.push(h.tracker.searches());
     }
     assert_eq!(searches, [1, 1, 2, 2, 3, 3], "one a minute");
 }
 
 /// A Part nothing finds, one whose every Release is rejected, and both through a week of
-/// the Indexer down, asked for every day for thirty days: one Job each that counts its searches,
+/// the Tracker down, asked for every day for thirty days: one Job each that counts its searches,
 /// and the last search's time moves.
 #[tokio::test]
 async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
     let h = harness();
-    *h.indexer.found.lock().unwrap() = vec![release("Alien.1979.CAM-X")];
+    *h.tracker.found.lock().unwrap() = vec![release("Alien.1979.CAM-X")];
     let dune = h.wanted("Dune", 2021).await;
     let alien = h.wanted("Alien", 1979).await;
     let start = now();
@@ -449,7 +449,7 @@ async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
     h.pace(start).await;
     let mut last = None;
     for day in 1..=30 {
-        *h.indexer.down.lock().unwrap() = (10..17).contains(&day);
+        *h.tracker.down.lock().unwrap() = (10..17).contains(&day);
         let at = start + day * 24 * HOUR + MINUTE;
         for want in [&dune, &alien] {
             h.engine.search(want.clone()).await.unwrap();
@@ -459,7 +459,7 @@ async fn a_month_of_finding_nothing_keeps_one_job_per_part() {
         assert_ne!(searched, last, "day {day}: the last search moved");
         last = searched;
     }
-    assert_eq!(h.indexer.searches(), 62, "each searched once a day");
+    assert_eq!(h.tracker.searches(), 62, "each searched once a day");
     let jobs: Vec<(String, u32)> = h
         .store
         .call(|c| {
@@ -552,7 +552,7 @@ impl Harness {
 
     /// The Feed brings `release` at `at`, then `rounds` of the worker.
     async fn brings(&self, release: Release, at: i64, rounds: usize) {
-        self.indexer.publish([release]);
+        self.tracker.publish([release]);
         self.engine.follow(at).await;
         self.ticks(rounds).await;
     }
@@ -596,7 +596,7 @@ impl Harness {
 
     /// How often the Tracker was asked for the Release's link.
     fn fetched(&self, name: &str) -> usize {
-        let fetched = self.indexer.fetched.lock().unwrap();
+        let fetched = self.tracker.fetched.lock().unwrap();
         fetched.iter().filter(|fetched| *fetched == name).count()
     }
 
@@ -666,7 +666,7 @@ async fn a_release_naming_no_year_is_placed_only_for_the_film_it_is_picked_for()
     h.brings(release(YEARLESS), start + 15 * MINUTE, 2).await;
     assert_eq!(h.taken(), [""; 0], "from the feed");
 
-    h.indexer.find(vec![release(YEARLESS), release(NEW)]);
+    h.tracker.find(vec![release(YEARLESS), release(NEW)]);
     let listed = h
         .call("title_list_releases", json!({ "title_id": old }))
         .await;
@@ -708,7 +708,7 @@ async fn a_release_naming_no_year_is_placed_only_for_the_film_it_is_picked_for()
 async fn one_download_is_never_placed_as_two_titles() {
     let h = harness();
     let start = h.namesakes().await;
-    h.indexer.publish([carrying(OLD, 1)]);
+    h.tracker.publish([carrying(OLD, 1)]);
     h.brings(carrying(NEW, 1), start + 15 * MINUTE, 2).await;
     assert_eq!(h.refusals().await, [], "the second job waits");
     assert_eq!(h.waiting_steps().await, 1, "it says why it waits");
@@ -781,8 +781,8 @@ async fn a_job_waiting_on_another_titles_stuck_download_gives_it_up_too() {
         h.brings(carrying(OLD, 8000), start + 15 * MINUTE, 2).await;
         assert_eq!(h.client.added().len(), 1, "{what}: the 1984 job fetched it");
         let moves_on = elsewhere.is_some();
-        h.indexer.find(elsewhere.into_iter().collect());
-        h.indexer.publish([carrying(NEW, 8000)]);
+        h.tracker.find(elsewhere.into_iter().collect());
+        h.tracker.publish([carrying(NEW, 8000)]);
         h.engine.follow(start + 30 * MINUTE).await;
         h.ticks(4).await;
         assert_eq!(h.waiting_steps().await, 1, "{what}: the 2021 job waits");
@@ -925,23 +925,23 @@ async fn a_download_another_title_placed_nothing_from_is_taken_after_its_removal
 /// The Download stays until the first Tracker's rule is met too.
 #[tokio::test]
 async fn a_download_another_job_seeds_out_stays_for_its_trackers_rule() {
-    let (indexer, quick) = (FakeFeed::new(true), FakeFeed::new(true));
-    let h = harness_with(indexer.clone(), |plugins| {
-        plugins.seeding_rules = Arc::new(|indexer: &IndexerId| match indexer.as_str() {
+    let (tracker, quick) = (FakeFeed::new(true), FakeFeed::new(true));
+    let h = harness_with(tracker.clone(), |plugins| {
+        plugins.seeding_rules = Arc::new(|tracker: &TrackerId| match tracker.as_str() {
             "quick" => common::managed(None, Some(0), RemoveWhen::Any),
             _ => common::managed(None, Some(3), RemoveWhen::Any),
         });
-        plugins.indexers =
-            common::indexers(vec![("tracker", indexer.clone()), ("quick", quick.clone())]);
+        plugins.trackers =
+            common::trackers(vec![("tracker", tracker.clone()), ("quick", quick.clone())]);
     });
     let start = h.namesakes().await;
     // Far larger than the file it holds: Process refuses it as short.
-    h.indexer.publish([carrying(OLD, 8000)]);
+    h.tracker.publish([carrying(OLD, 8000)]);
     h.engine.follow(start + 15 * MINUTE).await;
     h.engine.tick_at(start).await.unwrap();
     h.engine.tick_at(start).await.unwrap();
     quick.publish([Release {
-        indexer_id: IndexerId::new("quick"),
+        tracker_id: TrackerId::new("quick"),
         ..carrying(NEW, 1)
     }]);
     h.engine.follow(start + 30 * MINUTE).await;
@@ -1021,7 +1021,7 @@ async fn a_partly_placed_pack_stays_until_the_rest_is_placed_from_it() {
     assert_eq!(h.client.removed(), [], "the rest is wanted");
 
     full.store(false, Ordering::Relaxed);
-    h.indexer.find(vec![carrying(pack, 3)]);
+    h.tracker.find(vec![carrying(pack, 3)]);
     h.engine.search_title(show.title.id).await.unwrap();
     h.ticks(4).await;
     assert_eq!(h.live().await.len(), 3, "the rest placed");
@@ -1149,7 +1149,7 @@ async fn missing_episodes_are_placed_from_the_download_in_the_client_before_a_ne
 
         let single = release(case.single);
         if case.listed {
-            h.indexer.find(vec![single.clone()]);
+            h.tracker.find(vec![single.clone()]);
         }
         if case.by_feed {
             h.brings(single, start + 30 * MINUTE, 4).await;
@@ -1178,14 +1178,14 @@ async fn what_no_download_in_the_client_holds_is_searched_for() {
             full: Arc::clone(&full),
         });
         let first_on = Arc::clone(&first_on);
-        plugins.indexers = Arc::new(move || {
+        plugins.trackers = Arc::new(move || {
             let on = if first_on.load(Ordering::Relaxed) {
                 "tracker"
             } else {
                 "other"
             };
-            let indexer: Arc<dyn IndexerProtocol> = feed.clone();
-            BTreeMap::from([(IndexerId::new(on), indexer)])
+            let tracker: Arc<dyn TrackerProtocol> = feed.clone();
+            BTreeMap::from([(TrackerId::new(on), tracker)])
         });
     });
     let start = now();
@@ -1201,7 +1201,7 @@ async fn what_no_download_in_the_client_holds_is_searched_for() {
     full.store(false, Ordering::Relaxed);
     first_on.store(false, Ordering::Relaxed);
     let third = "Glass.Harbor.1984.S01E03.1080p.BluRay.x264-NEW";
-    h.indexer.find(vec![common::release_from("other", third)]);
+    h.tracker.find(vec![common::release_from("other", third)]);
     h.engine.search_title(show.title.id).await.unwrap();
     h.ticks(6).await;
     assert_eq!(h.live().await.len(), 1, "the one in the client is placed");

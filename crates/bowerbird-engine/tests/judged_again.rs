@@ -48,7 +48,7 @@ impl Harness {
         let profiles = Profiles::new(read).with_scoring(Arc::new(common::examples_scoring));
         let tracker = FakeFeed::new(true);
         let mut rig = Rig::with(world, json!({}), |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
             plugins.profiles = profiles.clone();
             plugins.download_client = Arc::new(|| None);
         });

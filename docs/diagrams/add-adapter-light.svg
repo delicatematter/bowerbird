@@ -29,7 +29,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="310" y="220.5" class="n" text-anchor="middle">4 settings_save</text>
 <text x="310" y="236.5" class="t" text-anchor="middle">stores the tracker&#x27;s secrets</text>
 <rect x="20" y="290" width="580" height="50" rx="2" class="b"/>
-<text x="310" y="310.5" class="n" text-anchor="middle">5 indexer_test</text>
+<text x="310" y="310.5" class="n" text-anchor="middle">5 tracker_test</text>
 <text x="310" y="326.5" class="t" text-anchor="middle">calls the site live for one page</text>
 <rect x="20" y="380" width="580" height="50" rx="2" class="b"/>
 <text x="310" y="400.5" class="n" text-anchor="middle">6 settings_save</text>

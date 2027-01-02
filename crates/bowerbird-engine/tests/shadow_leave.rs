@@ -50,7 +50,7 @@ impl Library {
         };
         let profiles = json!({ "p": level("3GB/h"), "large": level("6GB/h") });
         let rig = Rig::with(world, profiles, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         });
         Self { rig, tracker }
     }

@@ -116,7 +116,7 @@ impl Harness {
             plugins.metadata_source = Arc::new(FakeMetadataSource {
                 titles: vec![title],
             });
-            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker)]);
         });
         let h = Self { rig, name };
         let added = h.rig.call("title_create", input).await;

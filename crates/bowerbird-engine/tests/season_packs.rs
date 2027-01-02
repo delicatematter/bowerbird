@@ -378,7 +378,7 @@ async fn a_season_pick_replaces_the_pack_that_fills_a_part_of_it() {
         .await;
         run.feed(&[runs]).await;
         assert_eq!(run.taken(), [runs]);
-        run.indexer.find(vec![release(runs), release("S10.720p")]);
+        run.tracker.find(vec![release(runs), release("S10.720p")]);
         let input = json!({ "title_id": run.title_id, "season": 10 });
         let listed = run.call("title_list_releases", input).await;
         let running = replaced.then(|| name(runs));
@@ -449,8 +449,8 @@ async fn a_search_for_better_takes_the_pack_once() {
         };
         let mut run = script.start().await;
         run.play().await;
-        run.indexer.find(vec![release(pack)]);
-        let searches = run.indexer.searches();
+        run.tracker.find(vec![release(pack)]);
+        let searches = run.tracker.searches();
         let title = json!({ "title_id": run.title_id });
         match case {
             "a new profile" => {
@@ -475,7 +475,7 @@ async fn a_search_for_better_takes_the_pack_once() {
         }
         run.half_an_hour().await;
         if expected == 1 {
-            assert_eq!(run.indexer.searches() - searches, 1, "{case}: one search");
+            assert_eq!(run.tracker.searches() - searches, 1, "{case}: one search");
         }
         run.took_once(case, before, pack, files as usize).await;
     }
@@ -597,7 +597,7 @@ async fn a_single_leaves_the_client_only_once_its_job_has_the_pack() {
     for single in singles {
         run.feed(&[single]).await;
     }
-    run.indexer.publish([release("S10.1080p")]);
+    run.tracker.publish([release("S10.1080p")]);
     run.now += 16 * MINUTE;
     run.engine.follow(run.now).await;
     for _ in 0..30 {
@@ -667,7 +667,7 @@ fn release(short: &str) -> Release {
 
 struct Run {
     world: World,
-    indexer: Arc<FakeFeed>,
+    tracker: Arc<FakeFeed>,
     engine: Engine,
     metadata: TitleMetadata,
     want_id: WantId,
@@ -758,8 +758,8 @@ impl Script {
             ..TitleMetadata::new(Kind::Show, "Severance", Some(2022))
         };
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
-        let indexer = FakeFeed::new(true);
-        let engine = engine(&world, &indexer, &metadata, self.wait_for_better);
+        let tracker = FakeFeed::new(true);
+        let engine = engine(&world, &tracker, &metadata, self.wait_for_better);
         let input = NewWant {
             kind: Kind::Show,
             name: "Severance".into(),
@@ -787,7 +787,7 @@ impl Script {
         }
         let mut run = Run {
             world,
-            indexer,
+            tracker,
             engine,
             metadata,
             want_id: want.id,
@@ -813,7 +813,7 @@ impl Script {
 /// Chosen at once unless `wait_for_better` says otherwise, so each tick here is one decision.
 fn engine(
     world: &World,
-    indexer: &Arc<FakeFeed>,
+    tracker: &Arc<FakeFeed>,
     metadata: &TitleMetadata,
     wait_for_better: u32,
 ) -> Engine {
@@ -821,7 +821,7 @@ fn engine(
         metadata_source: Arc::new(FakeMetadataSource {
             titles: vec![metadata.clone()],
         }),
-        indexers: common::indexers(vec![("tracker", indexer.clone())]),
+        trackers: common::trackers(vec![("tracker", tracker.clone())]),
         profiles: profiles(),
         ..world.plugins()
     };
@@ -846,7 +846,7 @@ impl Run {
     fn restarted(&self) -> Engine {
         engine(
             &self.world,
-            &self.indexer,
+            &self.tracker,
             &self.metadata,
             self.wait_for_better,
         )
@@ -866,7 +866,7 @@ impl Run {
                 FeedRunning(short) => self.feed(&[short]).await,
                 Finish => self.finish().await,
                 Search(shorts) => {
-                    self.indexer
+                    self.tracker
                         .find(shorts.iter().map(|short| release(short)).collect());
                     let want_id = self.want_id.clone();
                     self.engine.search(want_id).await.unwrap();
@@ -891,7 +891,7 @@ impl Run {
 
     /// Publishes the Releases, then polls once a Feed interval later.
     async fn feed(&mut self, shorts: &[&str]) {
-        self.indexer
+        self.tracker
             .publish(shorts.iter().map(|short| release(short)));
         self.now += 16 * MINUTE;
         self.engine.follow(self.now).await;

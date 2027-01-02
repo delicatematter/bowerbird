@@ -5,7 +5,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::IndexerId;
+use crate::id::TrackerId;
 use crate::language::Language;
 use crate::parsed_release::{Hdr, HdrFrom, Resolution, Source};
 use crate::plugin::{AudioTrack, Container};
@@ -151,7 +151,7 @@ pub struct Facts {
     pub beside_another: bool,
     /// Absent when not known: an adopted file's, and `release_explain`'s.
     #[serde(default)]
-    pub tracker: Option<IndexerId>,
+    pub tracker: Option<TrackerId>,
     /// Absent for a file below every level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub score: Option<Score>,

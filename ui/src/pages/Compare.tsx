@@ -326,7 +326,7 @@ function Bowerbirds({ line }: { line: BowerbirdLine }) {
         parts={present([
           line.quality,
           hdrLabel(line.hdr),
-          line.indexer_id && <TrackerName id={line.indexer_id} />,
+          line.tracker_id && <TrackerName id={line.tracker_id} />,
           line.bytes != null && sizeLabel(line.bytes),
           perHour(line.facts),
           // Compare's own search ran after their grab, so its time says no more than that.

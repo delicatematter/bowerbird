@@ -81,7 +81,7 @@ pub use event::{
 pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
-pub use job_step::{INDEXER_STEP, JobState, JobStep, Stage, StepName};
+pub use job_step::{JobState, JobStep, Stage, StepName, TRACKER_STEP};
 pub use language::{Language, LanguagePoints, Languages, Spoken, language_words, languages_words};
 pub use library::{LibraryPath, UsedForRule};
 pub use library_config::{Library, MediaPath};

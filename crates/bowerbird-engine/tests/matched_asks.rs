@@ -60,7 +60,7 @@ impl Harness {
         let counted = Arc::new(Uncached::new(source.clone()));
         let rig = Rig::with(World::new(), hd(), |plugins| {
             plugins.metadata_source = counted.clone();
-            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::new(true))]);
+            plugins.trackers = common::trackers(vec![("tracker", FakeFeed::new(true))]);
         });
         Self {
             rig,

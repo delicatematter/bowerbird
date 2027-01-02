@@ -8,7 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{EventId, IndexerId};
+use bowerbird_core::id::{EventId, TrackerId};
 use bowerbird_core::plugin::ClientState;
 use bowerbird_core::store::event_log;
 use bowerbird_core::{ErrorKind, Event, OperationError, PartState, Warning, WarningKind};
@@ -22,7 +22,7 @@ use tokio::time::Instant;
 fn rig() -> Rig {
     let release = release_from("fake", "Dune.2021.1080p.WEB-DL.x264-GRP");
     Rig::with(World::new(), hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("fake", FakeFeed::finding(vec![release]))]);
+        plugins.trackers = common::trackers(vec![("fake", FakeFeed::finding(vec![release]))]);
     })
 }
 
@@ -202,8 +202,8 @@ async fn all_open_warnings_are_dismissed_at_once_and_one_is_restored() {
                 &warning::NewWarning {
                     reason: Some("refused key".to_owned()),
                     ..warning::NewWarning::new(
-                        WarningKind::IndexerFailing,
-                        warning::Subject::Indexer(IndexerId::new("fake")),
+                        WarningKind::TrackerFailing,
+                        warning::Subject::Tracker(TrackerId::new("fake")),
                         "fake: refused key".to_owned(),
                     )
                 },

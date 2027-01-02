@@ -922,7 +922,7 @@ test("a stored failure reads in plain words with its host or free room, never it
 });
 
 test("a failing tracker's warning says all its message holds past the tracker's id; another's says its reason", () => {
-  const warning = { kind: "indexer_failing", indexer_id: "north", reason: "signed out" } as const;
+  const warning = { kind: "tracker_failing", tracker_id: "north", reason: "signed out" } as const;
   assert.equal(warningReason({ ...warning, message: "north: signed out: the site asks for a CAPTCHA" }), "the site asks for a CAPTCHA");
   assert.equal(warningReason({ ...warning, reason: UNAUTHORIZED, message: `north: ${UNAUTHORIZED}` }), UNAUTHORIZED);
   assert.equal(warningReason({ ...warning, kind: "tracker_unavailable", reason: "links refused", message: "north: links refused: more" }), "links refused");

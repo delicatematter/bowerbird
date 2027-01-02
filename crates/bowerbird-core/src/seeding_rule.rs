@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{Span, ValidationError};
 
-// In core so the engine reads it without depending on the Indexers crate.
+// In core so the engine reads it without depending on the Trackers crate.
 // The type has no doc, to keep `tools/list` small; the field docs are for agents.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]

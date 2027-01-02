@@ -34,7 +34,7 @@ async fn a_feed_release_not_listed_yet_looks_the_show_up_hourly_until_it_is_and_
     let title_id = world.wanted_show(&unlisted, "hd").await;
     let rig = Rig::with(world, json!({ "hd": levels(&["any"]) }), |plugins| {
         plugins.metadata_source = source.clone();
-        plugins.indexers = common::indexers(vec![("tracker", feed.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", feed.clone())]);
     });
     let id = title_id.clone();
     let want = rig.store.call(move |c| want::of_title(c, &id)).await;

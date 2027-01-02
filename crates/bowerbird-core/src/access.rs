@@ -1,4 +1,4 @@
-//! An Indexer's secret values, and the Secret markers that stand for them in its links.
+//! A Tracker's secret values, and the Secret markers that stand for them in its links.
 
 use std::fmt;
 use std::fmt::Write as _;
@@ -9,7 +9,7 @@ use crate::release::DownloadLink;
 const OPEN: &str = SecretMarker::PREFIX;
 const CLOSE: char = '⟧';
 
-/// An Indexer's named secret values (`api_key`, `passkey`), resolved from its Config. Its
+/// A Tracker's named secret values (`api_key`, `passkey`), resolved from its Config. Its
 /// links are marked against them and filled from them. Never serialized; `Debug` shows
 /// the names alone.
 #[derive(Clone, Default, PartialEq, Eq)]
@@ -129,7 +129,7 @@ impl Access {
     }
 
     /// The link with each marker replaced by its value, spelled as it was found. A marker
-    /// naming a value this Access lacks is `forbidden`: the Indexer's Config no longer
+    /// naming a value this Access lacks is `forbidden`: the Tracker's Config no longer
     /// gives what its links need.
     pub fn fill(&self, link: &DownloadLink) -> Result<FilledLink, OperationError> {
         self.fill_text(link.as_str()).map(FilledLink)
@@ -321,7 +321,7 @@ impl fmt::Debug for Access {
     }
 }
 
-/// What stands in a stored or shown link for one of its Indexer's secret values:
+/// What stands in a stored or shown link for one of its Tracker's secret values:
 /// `⟦access:api_key⟧`, with `:pct` or `:pct2` where it was percent-encoded.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SecretMarker {
@@ -511,7 +511,7 @@ pub struct FilledLink(String);
 
 impl FilledLink {
     /// A link that came off the wire, such as a redirect's `Location`: it may hold the
-    /// Indexer's secrets as they are.
+    /// Tracker's secrets as they are.
     pub fn received(raw: impl Into<String>) -> Self {
         Self(raw.into())
     }

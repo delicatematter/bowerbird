@@ -2,7 +2,7 @@
 
 This doc records what happens when Bowerbird calls a tracker's site: what it sends, how it signs in, how often it may call, and what it does when the site says no. Read it before you change a site request, the sign-in, a rate limit, a feed poll or a link fetch. A mistake here can lock or ban a person's account, or send their key to the wrong place. A test run never shows either.
 
-What an adapter must convert, and how one is checked, is in [indexers.md](indexers.md).
+What an adapter must convert, and how one is checked, is in [adapters.md](adapters.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/tracker-calls-dark.svg">
@@ -19,7 +19,7 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 - **Hosts.** The URL's host must be in the header's `hosts` or be the host of the tracker's `url`. Hosts match by exact name, so an adapter also lists a download subdomain whose links hold a key. A link with no key [may go elsewhere](#a-link-with-no-key-may-leave-the-hosts). A secret may not be part of the host.
 - **https.** A host is reached over https on its usual port. Plain http, or another port, works only as the tracker's `url` has it. So a link never sends a key in clear for a site on https.
 - **A secret keeps to its address.** On the host of the tracker's `url`, a request, session or link that carries a secret goes only to that `url`'s scheme and port. One with none may also use https on its usual port. A site that moved from http to https therefore needs its `url` changed and its secrets given again, as [any moved address does](secrets.md#a-moved-address-needs-its-secret-again).
-- **Redirects.** None is followed; the 3xx reaches `parse`. Only a release link is followed, by hand ([below](#the-indexer-fetches-its-own-link)).
+- **Redirects.** None is followed; the 3xx reaches `parse`. Only a release link is followed, by hand ([below](#the-tracker-fetches-its-own-link)).
 - **Markers.** They are filled as the request leaves. Every access value but the user name ([below](#a-user-name-stays-in-what-a-script-reads)) in the answer's status line, headers and body is marked again before `parse` sees it, whether plain, percent-encoded or escaped as JSON or HTML, by name or by number.
 - **Size.** A body over the script host's 4 MB string limit fails the request.
 - **Links.** They are capped, and one with a control character is dropped, because qBittorrent reads each line of `urls` as a download.
@@ -44,21 +44,21 @@ Two ideas run through all of it. First, every call goes through one gate, whoeve
 **Revisit if:** a password or key turns out to be a common word too.
 
 ### A tracker's proxy is its own
-**Chose:** a tracker's `proxy` builds that tracker's own HTTP client, which shares every rate limit with the rest. Sign-in, feed, search, link fetch and `indexer_test` all use it. An https request goes through a CONNECT tunnel, so TLS is checked end to end. The address is `http://host:port` alone. No client reads `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`: metadata, the download client, Sonarr and Radarr always go direct.
+**Chose:** a tracker's `proxy` builds that tracker's own HTTP client, which shares every rate limit with the rest. Sign-in, feed, search, link fetch and `tracker_test` all use it. An https request goes through a CONNECT tunnel, so TLS is checked end to end. The address is `http://host:port` alone. No client reads `HTTP_PROXY`, `HTTPS_PROXY` or `ALL_PROXY`: metadata, the download client, Sonarr and Radarr always go direct.
 **Over:** one proxy setting for everything; reqwest's default of reading the environment; SOCKS or an https proxy; a user and password in the address.
 **Because:** one site may be reachable only through a proxy, while every other host must stay direct. The environment can only send every host through one proxy. A proxy with no credential is no secret, so it is a plain field. A proxy that is down, or will not open the tunnel, fails at connect. The site never saw that call, so it costs no quota and no sign-in, and the error names the proxy.
 **Revisit if:** a tracker on plain http needs a proxy. reqwest sends it a plain proxy request, so a proxy's refusal there reads as the site's own 403.
 
-### An off tracker is left out of the indexers
-**Chose:** `enabled: false` keeps a tracker in config and in `tracker_list`, but leaves it out of the indexers the engine asks. The engine then treats it as removed. It is not searched, polled or signed in to, its `indexer_failing` closes, and a chosen release of it is refused at the grab. `indexer_test` still calls it when a person asks.
+### An off tracker is not asked
+**Chose:** `enabled: false` keeps a tracker in config and in `tracker_list`, but leaves it out of those the engine asks. The engine then treats it as removed. It is not searched, polled or signed in to, its `tracker_failing` closes, and a chosen release of it is refused at the grab. `tracker_test` still calls it when a person asks.
 **Over:** an `enabled` check in each engine path; a grab that waits for the tracker to come back.
-**Because:** one filter where the indexers are built covers every path that calls a site, now and later. A tracker may stay off for good, and a job waiting on it would hold back a title that other trackers have. A live test is how a person checks a site before switching it on.
+**Because:** one filter in `Trackers`, where they are built, covers every path that calls a site, now and later. A tracker may stay off for good, and a job waiting on it would hold back a title that other trackers have. A live test is how a person checks a site before switching it on.
 **Revisit if:** switching a tracker off and on often refuses releases that someone wanted.
 
 ### A tracker's state is read from what Bowerbird holds
 **Chose:** `tracker_list` works out the state ([vocabulary.md](vocabulary.md), Standing) with no call to the site, and Settings adds what the feed knows. A session made with an older access counts as none. So does one that a sign-in has locked.
-**Over:** a test call per tracker; one state worked out in `bowerbird-indexers`; waiting for the session's lock.
-**Because:** a call made to show a page spends quota and can lock an account. The feed lives in the engine, which the indexers crate cannot name. A sign-in holds the lock across requests and rate limit waits, so waiting for it could stall the page for minutes.
+**Over:** a test call per tracker; one state worked out in `bowerbird-trackers`; waiting for the session's lock.
+**Because:** a call made to show a page spends quota and can lock an account. The feed lives in the engine, which that crate cannot name. A sign-in holds the lock across requests and rate limit waits, so waiting for it could stall the page for minutes.
 **Revisit if:** a state needs a fact that only a call to the site gives.
 
 ## Signing in
@@ -99,13 +99,13 @@ A site that asks for a CAPTCHA at every sign-in gets no form: a person [pastes a
 **Revisit if:** a site sets its session through script on the page, or needs a field that `login` cannot see, such as a token worked out in JavaScript.
 
 ### A sign-in hold is stored, and only a person ends it
-**Chose:** a held form sign-in is stored in `indexer_sign_in_hold`: since when, why, and the error that calls fail with. Why is `refused`, or `unexpected` for an answer that is no sign-in. A hold ends in one of two ways:
+**Chose:** a held form sign-in is stored in `tracker_sign_in_hold`: since when, why, and the error that calls fail with. Why is `refused`, or `unexpected` for an answer that is no sign-in. A hold ends in one of two ways:
 
 - `sign_in_hold_clear`, which is Retry sign-in on the tracker's page. It is logged with its caller and signs in nothing itself. The next poll or search signs in once.
 - A change of the tracker's access, even one made while Bowerbird was stopped. The record keeps an Argon2 hash of the access it was made with. A hash that cannot be read counts as another access.
 
 A tracker that is removed and added back with the same id and access is still held.
-**Over:** a hold that expires; one in memory alone; a field on the `indexer_rate_limit` record; a plain SHA-256 of the access.
+**Over:** a hold that expires; one in memory alone; a field on the `tracker_rate_limit` record; a plain SHA-256 of the access.
 **Because:** a hold that expires, or that a restart lifts, posts a wrong password again and again, which is how sites lock accounts. No answer is no refusal: holding it would stop a tracker for good because its proxy was down for a moment. The rate limit record is written by `bowerbird_http`, which knows nothing of holds, and a tracker can be held before that row exists. A fast hash of a password is cheap to guess from a copy of the database. Argon2 costs tens of milliseconds, paid when a hold is made and once per held tracker after a start.
 **Revisit if:** an access must be compared on every call, where that cost would show.
 
@@ -116,7 +116,7 @@ A tracker that is removed and added back with the same id and access is still he
 **Revisit if:** a site locks accounts that sign in once per start.
 
 ### The day's sign-ins are stored before the sign-in
-**Chose:** the count is stored before its sign-in is sent. One that cannot be stored fails the call. It sits as plain text in the `indexer_site_session` row, beside an empty cookie jar sealed with the access.
+**Chose:** the count is stored before its sign-in is sent. One that cannot be stored fails the call. It sits as plain text in the `tracker_site_session` row, beside an empty cookie jar sealed with the access.
 **Over:** a table of its own; the count inside the seal; logging the failure and signing in anyway.
 **Because:** the limit is a promise to the site, so a sign-in that Bowerbird could forget at a restart is one it must not make. The seal opens only with the same access, so a count made with another password goes with it.
 **Revisit if:** a site counts sign-ins per account across password changes.
@@ -130,7 +130,7 @@ A tracker that is removed and added back with the same id and access is still he
 ## When a tracker fails
 
 ### One rule for when a tracker is failing
-**Chose:** the four causes below. A failing tracker has one `indexer_failing` warning with the latest failure's message, and `bowerbird_indexer_failing` is 1. A new cause also brings back a dismissed warning; new words alone do not. The warning closes when the failure clears, or when the tracker leaves config.
+**Chose:** the four causes below. A failing tracker has one `tracker_failing` warning with the latest failure's message, and `bowerbird_tracker_failing` is 1. A new cause also brings back a dismissed warning; new words alone do not. The warning closes when the failure clears, or when the tracker leaves config.
 
 It also closes when a save changes what the tracker calls its site with: its address, proxy, adapter, variables or keys (`CalledWith`). The feed's record forgets its failing cause, last error, `unanswered_since`, `refused_since` and `worked_at` then, because they came from other values. `trackers_followed` compares the values after each save, Prowlarr's too, so a new seeding rule clears nothing.
 
@@ -142,7 +142,7 @@ It also closes when a save changes what the tracker calls its site with: its add
 | `link_refused` | a 401 or 403 on a release link that is no challenge page | a grab | yes | a grab |
 
 **Over:** the feed's `error` alone; a warning per failed poll.
-**Because:** each cause needs a person, and comes back on every call until it is fixed. With no grab due, nobody would hear of it otherwise. A site that is only down (a 5xx, a timeout, a 408) fixes itself, even when the adapter cannot read its error page. A poll asks for no link, so it cannot clear `link_refused`. `changed` and `mostly_dropped` ride on `OperationError::indexer_failing`, not on new `ErrorKind`s. To every other surface they are `unavailable`, and only the engine acts on the cause.
+**Because:** each cause needs a person, and comes back on every call until it is fixed. With no grab due, nobody would hear of it otherwise. A site that is only down (a 5xx, a timeout, a 408) fixes itself, even when the adapter cannot read its error page. A poll asks for no link, so it cannot clear `link_refused`. `changed` and `mostly_dropped` ride on `OperationError::tracker_failing`, not on new `ErrorKind`s. To every other surface they are `unavailable`, and only the engine acts on the cause.
 **Revisit if:** an adapter's feed fails while its search works, which flips the warning on each; or a site signs out its feed while its links still work.
 
 ### A link refused with 401 or 403 is the tracker failing
@@ -192,7 +192,7 @@ A refusal for a link carries `link`, with the tracker. That covers the fifth try
 ## Rate limits and quotas
 
 ### Rate limits live in the HTTP client, and a tracker's is stored ahead
-**Chose:** the shared `HttpClient` holds a token bucket per service. For a tracker, the next due time, the pause and the daily count are also stored in `indexer_rate_limit`:
+**Chose:** the shared `HttpClient` holds a token bucket per service. For a tracker, the next due time, the pause and the daily count are also stored in `tracker_rate_limit`:
 
 - The row is written up to 5 calls ahead, at most the tracker's `at_once`. It is written before a call goes, and only once a call passes what is stored.
 - A save keeps the later value of each field.
@@ -203,7 +203,7 @@ A refusal for a link carries `link`, with the tracker. That covers the fifth try
 
 Metadata sources and import sources stay in memory. A pause (`PauseBounds`) follows the site's Retry-After, from 10 minutes to 6 hours for a tracker and up to an hour for any other service.
 **Over:** memory alone; a write on every call; a write only at shutdown or on a timer.
-**Because:** a site counts what it was sent, not what Bowerbird remembers. Without the row, a restart would send a new burst and start the day's count again. Writing ahead costs one small write per 5 calls. A crash can then cost up to 5 calls, but never grant one. A write only at shutdown or on a timer loses everything in a crash. Going on without a readable row would grant what the row exists to prevent. A save rebuilds the indexers, and `indexer_test` builds its own, so only the shared client sees every call. The cap stops a far-off Retry-After from silencing a tracker for days, and one call in 6 hours is still polite.
+**Because:** a site counts what it was sent, not what Bowerbird remembers. Without the row, a restart would send a new burst and start the day's count again. Writing ahead costs one small write per 5 calls. A crash can then cost up to 5 calls, but never grant one. A write only at shutdown or on a timer loses everything in a crash. Going on without a readable row would grant what the row exists to prevent. A save rebuilds the trackers, and `tracker_test` builds its own, so only the shared client sees every call. The cap stops a far-off Retry-After from silencing a tracker for days, and one call in 6 hours is still polite.
 **Revisit if:** several Bowerbird processes share one account, since each reads the row once; or crashes are so frequent that 5 calls each matter to a small `daily`.
 
 ### A daily quota resets at 00:00 UTC and refuses at once
@@ -264,7 +264,7 @@ Metadata sources and import sources stay in memory. A pause (`PauseBounds`) foll
 ## Links and keys
 
 ### Links are stored with secret markers, found by value
-**Chose:** as a release is parsed, each of the tracker's secret values in its link or info URL becomes a marker (`⟦access:api_key⟧`). `Access::fill` puts it back only inside the indexer's fetch. Errors and logs about a tracker go through `bowerbird_http::redact`, which removes its values first, then parameters by name.
+**Chose:** as a release is parsed, each of the tracker's secret values in its link or info URL becomes a marker (`⟦access:api_key⟧`). `Access::fill` puts it back only inside the tracker's fetch. Errors and logs about a tracker go through `bowerbird_http::redact`, which removes its values first, then parameters by name.
 **Over:** redacting by parameter name; keeping the raw link and hiding it wherever it is used.
 **Because:** a passkey can sit in a path, a `;tp=` parameter or a magnet's `tr=`, where no name gives it away. A marker can be turned back into the key; `REDACTED` cannot. `DownloadLink` holds only the marked form, so a new place that stores or shows a link cannot leak. A marker for a value that config no longer gives is `forbidden`, so its jobs wait for the key.
 **Revisit if:** a site transforms the key before it puts it in links.
@@ -272,7 +272,7 @@ Metadata sources and import sources stay in memory. A pause (`PauseBounds`) foll
 ### A link's query value is a key unless the adapter says it is not
 **Chose:** a header's `plain_params` names the query parameters that hold no secret, such as `id`. Names match exactly as the link spells them. Every other query value must be a marker, and so must a query part with no name, a user name or password in the URL, and a magnet's `tr`. If not, the listing is dropped (`bad_link`, `bad_info_url`), and the report shows those places by name only. A magnet's `xt`, `dn` and `xl` are always plain; any other magnet parameter must be listed.
 **Over:** a list of secret names, which misses the one a site invents; storing only the site's id and building the link again at the fetch, which adds a function per site; marking the unknown value and keeping it in memory, which after a restart fills a value such as `id` from another link.
-**Because:** invariant 6. The safe default is the one that stores nothing an author forgot. The author learns of it at `indexer_test`. A key in a path cannot be told from a torrent's name, so only known values are found there.
+**Because:** invariant 6. The safe default is the one that stores nothing an author forgot. The author learns of it at `tracker_test`. A key in a path cannot be told from a torrent's name, so only known values are found there.
 **Revisit if:** a site puts a key that it never gives Bowerbird in a link's path.
 
 ### A site's own link secrets are taken from its answers
@@ -281,8 +281,8 @@ Metadata sources and import sources stay in memory. A pause (`PauseBounds`) foll
 **Because:** the site already sends them in every link, and Sonarr relies on that too. Asking for them adds a step, and a way to get it wrong. Taking them before `parse` keeps the rule that an adapter sees only markers. Every poll brings them again, so a stored copy would save little. `unavailable` keeps this wait from raising `link_refused`.
 **Revisit if:** a site's answers hold the value only transformed; or a grab after a restart cannot wait for a poll, as with a feed that is off and rare searches.
 
-### The indexer fetches its own link
-**Chose:** `IndexerProtocol::fetch_link` gives the download client a torrent file or a magnet. The HTTP client follows redirects by hand:
+### The tracker fetches its own link
+**Chose:** `TrackerProtocol::fetch_link` gives the download client a torrent file or a magnet. The HTTP client follows redirects by hand:
 
 - A hop is on the hosts, [leaves them](#a-link-with-no-key-may-leave-the-hosts) or is a magnet, and goes under the tracker's rate limit.
 - Markers are filled on the first hop only.
@@ -291,7 +291,7 @@ Metadata sources and import sources stay in memory. A pause (`PauseBounds`) foll
 
 A release whose tracker left config is refused.
 **Over:** the download client getting the link itself; reqwest's own redirects; sending the feed request's key headers with every link.
-**Because:** a site that wants its cookie on the download works only this way, and the keys stay with the indexer. A link that holds a key needs no header, so a site gets each key in one place. reqwest keeps custom headers across hosts, and sends the previous address, key and all, as `Referer`. Without its tracker, a marked link cannot be filled, and a job waiting for it would wait for good.
+**Because:** a site that wants its cookie on the download works only this way, and the keys stay with the tracker. A link that holds a key needs no header, so a site gets each key in one place. reqwest keeps custom headers across hosts, and sends the previous address, key and all, as `Referer`. Without its tracker, a marked link cannot be filled, and a job waiting for it would wait for good.
 **Revisit if:** people often remove a tracker and add it back while its jobs are fetching.
 
 ### A link with no key may leave the hosts

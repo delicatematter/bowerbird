@@ -18,7 +18,6 @@ bowerbird-core = { path = "crates/bowerbird-core" }
 bowerbird-download-clients = { path = "crates/bowerbird-download-clients" }
 bowerbird-engine = { path = "crates/bowerbird-engine" }
 bowerbird-http = { path = "crates/bowerbird-http" }
-bowerbird-indexers = { path = "crates/bowerbird-indexers" }
 bowerbird-library = { path = "crates/bowerbird-library" }
 bowerbird-lists = { path = "crates/bowerbird-lists" }
 bowerbird-media-reader = { path = "crates/bowerbird-media-reader" }
@@ -29,6 +28,7 @@ bowerbird-profiles = { path = "crates/bowerbird-profiles" }
 bowerbird-script = { path = "crates/bowerbird-script" }
 bowerbird-secrets = { path = "crates/bowerbird-secrets" }
 bowerbird-titles = { path = "crates/bowerbird-titles" }
+bowerbird-trackers = { path = "crates/bowerbird-trackers" }
 bowerbird-ui = { path = "crates/bowerbird-ui" }
 
 anyhow = "1"
@@ -42,8 +42,8 @@ flate2 = "1"
 futures = "0.3"
 getrandom = "0.4"
 hmac = "0.13"
-# Pure Rust, spec HTML parsing for Indexer scripts' `html()`; rcdom only as the tree it
-# builds into, copied out at once (indexers.md).
+# Pure Rust, spec HTML parsing for Tracker scripts' `html()`; rcdom only as the tree it
+# builds into, copied out at once (adapters.md).
 html5ever = "0.40"
 markup5ever_rcdom = "0.40"
 # rTorrent's XML-RPC answers; rcdom brings it already.
@@ -52,7 +52,7 @@ http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
 hyper-util = { version = "0.1", features = ["tokio", "server-graceful", "service"] }
-# Script dates; bowerbird-indexers bundles the zone database (plugins.md).
+# Script dates; bowerbird-trackers bundles the zone database (plugins.md).
 jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"
 # Reads RAR archives; process.md. Exact: it changes fast. No features: `write`, `recovery`, `encryption` and

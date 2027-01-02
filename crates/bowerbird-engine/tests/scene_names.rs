@@ -28,7 +28,7 @@ fn rig_finding(found: Arc<FakeFeed>) -> Rig {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     world.storage.allow_unchecked_files = false;
     Rig::with(world, hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("fake", found)]);
+        plugins.trackers = common::trackers(vec![("fake", found)]);
         plugins.processor = Some(Arc::new(bowerbird_library::Unpack));
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         plugins.placer = Arc::new(FilePlacer);

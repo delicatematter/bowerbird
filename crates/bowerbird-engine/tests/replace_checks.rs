@@ -130,7 +130,7 @@ async fn film(
     ];
     let profile = json!({ "uhd": levels(&["2160p"]) });
     let mut rig = Rig::with(World::new(), profile, |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(releases))]);
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     });
     let (engine, saving) = rig.saving_engine(rig.plugins.clone());

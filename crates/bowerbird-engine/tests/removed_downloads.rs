@@ -101,7 +101,7 @@ async fn removed_after_placing(method: PlacementMethod, managed: bool) {
         ..common::release_from("tracker", RELEASE)
     };
     let rig = Rig::with(world, json!({ "hd": levels(&["720p"]) }), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(vec![release]))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(vec![release]))]);
         if unpacked {
             plugins.container_reader = Arc::new(HeaderReader);
         }

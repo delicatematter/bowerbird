@@ -104,7 +104,7 @@ async fn a_pack_taken_for_two_of_ten_episodes_gives_each_file_a_tenth() {
         { "resolution": "1080p", "min": "1GB/h", "max": "10GB/h", "target": "4GB/h" },
     ] } });
     let rig = Rig::with(World::new(), profiles, |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         plugins.container_reader = Arc::new(Hour);
     });
     let episodes: Vec<(u32, u32)> = (1..=10).map(|number| (1, number)).collect();

@@ -126,9 +126,9 @@ async fn a_passed_test_of_a_saved_tracker_clears_its_polls_failure() {
     let held = async || {
         let feeds = call(&app, "feed_list", json!({})).await;
         let feeds = feeds["feeds"].as_array().unwrap().clone();
-        let ours = feeds.into_iter().find(|f| f["indexer_id"] == "lantern");
+        let ours = feeds.into_iter().find(|f| f["tracker_id"] == "lantern");
         let warnings = call(&app, "warning_list", json!({})).await;
-        let about = |w: &&Value| w["indexer_id"] == "lantern";
+        let about = |w: &&Value| w["tracker_id"] == "lantern";
         let open = warnings["items"]
             .as_array()
             .unwrap()
@@ -140,10 +140,10 @@ async fn a_passed_test_of_a_saved_tracker_clears_its_polls_failure() {
     };
     let test = async |input: Value| {
         let mut input = input;
-        input["indexer_id"] = json!("lantern");
+        input["tracker_id"] = json!("lantern");
         let caller = Caller::User(UserId::generate());
         (app.registry
-            .call(CallContext { caller }, "indexer_test", input)
+            .call(CallContext { caller }, "tracker_test", input)
             .await)
             .map_err(|e| e.message)
     };
@@ -186,11 +186,11 @@ async fn a_test_of_a_trackers_typed_values_stores_nothing() {
     let test = async |input: Value| {
         let caller = Caller::User(UserId::generate());
         (app.registry
-            .call(CallContext { caller }, "indexer_test", input)
+            .call(CallContext { caller }, "tracker_test", input)
             .await)
             .map_err(|e| e.message)
     };
-    let saved_one = json!({"indexer_id": "lantern", "feed": true});
+    let saved_one = json!({"tracker_id": "lantern", "feed": true});
     let typed_key = "made-up-second-key";
     prowlarr.lock().unwrap().key = typed_key.to_owned();
     test(saved_one.clone()).await.unwrap_err();
@@ -204,7 +204,7 @@ async fn a_test_of_a_trackers_typed_values_stores_nothing() {
     let items = before.0["kinds"][0]["items"].as_array().unwrap().clone();
     let mut typed = items.into_iter().find(|i| i["id"] == "lantern").unwrap()["item"].clone();
     typed["name"] = json!("Typed name");
-    let input = json!({"indexer_id": "lantern", "feed": true, "tracker": typed,
+    let input = json!({"tracker_id": "lantern", "feed": true, "tracker": typed,
         "secrets": {"tracker.lantern.api_key": typed_key}});
     let answer = test(input).await.unwrap();
     assert_eq!(answer["releases"].as_array().unwrap().len(), 1, "{answer}");
@@ -271,11 +271,11 @@ async fn trackers_follow_the_prowlarr_connected() {
     assert_eq!(test().await["prowlarr"], "ready");
 
     // Its newest Releases and a search go to that indexer alone, and no answer has the key.
-    let input = json!({"indexer_id": "lantern", "feed": true});
-    let feed = call(&app, "indexer_test", input).await;
+    let input = json!({"tracker_id": "lantern", "feed": true});
+    let feed = call(&app, "tracker_test", input).await;
     let film = json!({"kind": "film", "name": "Harbor Film", "ids": {"imdb_id": "tt0000009"}});
-    let input = json!({"indexer_id": "lantern", "query": film});
-    let search = call(&app, "indexer_test", input).await;
+    let input = json!({"tracker_id": "lantern", "query": film});
+    let search = call(&app, "tracker_test", input).await;
     for answer in [&feed, &search] {
         assert_eq!(answer["releases"].as_array().unwrap().len(), 1, "{answer}");
         assert!(!answer.to_string().contains(KEY), "{answer}");
@@ -308,11 +308,11 @@ async fn trackers_follow_the_prowlarr_connected() {
     let secrets = json!({"secrets": {"prowlarr.api_key": "made-up-second-key"}});
     save(&app, secrets).await;
     assert_eq!(synced(&app).await["outcome"], "2 trackers");
-    let input = json!({"indexer_id": "harbor", "feed": true});
-    call(&app, "indexer_test", input).await;
+    let input = json!({"tracker_id": "harbor", "feed": true});
+    call(&app, "tracker_test", input).await;
 
     // A site that goes and comes back is no added Tracker (BEHAVIORS.md 3.2): its feed stays read.
-    let read = "INSERT OR REPLACE INTO feed (indexer_id, body) VALUES ('harbor', '{}')";
+    let read = "INSERT OR REPLACE INTO feed (tracker_id, body) VALUES ('harbor', '{}')";
     let stored = app.store.call(move |c| Ok(c.execute(read, [])?));
     assert_eq!(stored.await.unwrap(), 1);
     let mut news = indexer(4, "News");
@@ -332,7 +332,7 @@ async fn trackers_follow_the_prowlarr_connected() {
     assert_eq!(sync(&app).await["failed"], true);
     assert_eq!(left_out().await, news, "no list says nothing");
     prowlarr.lock().unwrap().broken = None;
-    let kept = "SELECT count(*) FROM feed WHERE indexer_id = 'harbor'";
+    let kept = "SELECT count(*) FROM feed WHERE tracker_id = 'harbor'";
     let kept = (app.store).call(move |c| Ok(c.query_row(kept, [], |r| r.get::<_, u32>(0))?));
     assert_eq!(kept.await.unwrap(), 1);
     let secrets = || async {

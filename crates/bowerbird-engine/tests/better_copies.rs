@@ -28,7 +28,7 @@ const HIGHER: &str = "Arrow.Lake.2019.2160p.WEB-DL-GROUP";
 
 struct Harness {
     rig: Rig,
-    indexer: Arc<FakeFeed>,
+    tracker: Arc<FakeFeed>,
 }
 
 impl Deref for Harness {
@@ -43,15 +43,15 @@ impl Harness {
     /// 2160p, then 1080p with a target: a two-hour 1080p file of 6 GB is in range and off it,
     /// one of 8 GB on it.
     fn new() -> Self {
-        let indexer = FakeFeed::new(true);
+        let tracker = FakeFeed::new(true);
         let two = json!({"two": {
             "levels": [
                 { "resolution": "2160p" },
                 { "resolution": "1080p", "target": "4GB/h" },
             ],
         }});
-        let rig = Rig::new(two, &indexer);
-        Self { rig, indexer }
+        let rig = Rig::new(two, &tracker);
+        Self { rig, tracker }
     }
 
     /// `part` held as a two-hour 1080p file of 6 GB: off the 1080p target.
@@ -155,7 +155,7 @@ impl Harness {
 
     /// `releases` appear in the Feed and the worker takes what it takes.
     async fn feed(&self, now: i64, releases: Vec<Release>) {
-        self.indexer.publish(releases);
+        self.tracker.publish(releases);
         self.engine.follow(now).await;
         self.engine.tick_at(now).await.unwrap();
         self.engine.tick_at(now).await.unwrap();
@@ -186,7 +186,7 @@ impl Harness {
 
     /// `higher` found by an ask at `start` and half downloaded a minute later: its Download.
     async fn upgrading(&self, title_id: &TitleId, start: i64, higher: &str) -> ClientDownloadId {
-        self.indexer.find(vec![release(higher, 20)]);
+        self.tracker.find(vec![release(higher, 20)]);
         self.ask(title_id).await;
         self.pace(start).await;
         assert_eq!(self.taken(), [higher], "asked");
@@ -233,7 +233,7 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
     h.done_film_sized("1080p", 8).await;
 
     h.rounds_for_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0, "no search for a done want");
+    assert_eq!(h.tracker.searches(), 0, "no search for a done want");
 
     h.feed(start + DAY, vec![release(ON_TARGET, 8)]).await;
     assert!(
@@ -246,7 +246,7 @@ async fn a_done_film_takes_a_higher_level_from_a_feed_and_is_never_searched() {
     assert_eq!(h.taken(), [HIGHER]);
     h.rounds_for_a_day(start + 2 * DAY).await;
     assert_eq!(
-        h.indexer.searches(),
+        h.tracker.searches(),
         0,
         "taken from the feed, and no search after"
     );
@@ -259,17 +259,17 @@ async fn a_done_film_asked_by_hand_takes_only_a_higher_level() {
     let h = Harness::new();
     let start = now();
     let (_, title_id) = h.done_film_sized("1080p", 8).await;
-    h.indexer.find(vec![release(ON_TARGET, 8)]);
+    h.tracker.find(vec![release(ON_TARGET, 8)]);
     h.ask(&title_id).await;
     h.pace(start).await;
-    assert_eq!(h.indexer.searches(), 1, "searched at once");
+    assert_eq!(h.tracker.searches(), 1, "searched at once");
     assert!(h.taken().is_empty(), "the same level, on target");
 
-    h.indexer
+    h.tracker
         .find(vec![release(ON_TARGET, 8), release(HIGHER, 20)]);
     h.ask(&title_id).await;
     h.pace(start + MINUTE).await;
-    assert_eq!(h.indexer.searches(), 2);
+    assert_eq!(h.tracker.searches(), 2);
     assert_eq!(h.taken(), [HIGHER]);
 }
 
@@ -297,9 +297,9 @@ async fn a_canceled_wants_file_wants_no_better_and_is_never_upgraded() {
         );
 
         let offered = || vec![release(ON_TARGET, 8), release(HIGHER, 20)];
-        h.indexer.find(offered());
+        h.tracker.find(offered());
         h.rounds_for_a_day(start).await;
-        assert_eq!(h.indexer.searches(), 0, "{resolution}: the worker");
+        assert_eq!(h.tracker.searches(), 0, "{resolution}: the worker");
         h.feed(start + DAY, offered()).await;
         assert!(h.taken().is_empty(), "{resolution}: the feed");
     }
@@ -381,7 +381,7 @@ async fn an_open_wants_file_off_target_is_never_searched_and_a_feed_replaces_it(
     assert_eq!(h.state(&want.title.id).await, WantState::MayReturn);
 
     h.rounds_for_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0, "no timer looks for better");
+    assert_eq!(h.tracker.searches(), 0, "no timer looks for better");
 
     let on_target = "Copper.Street.S01E01.1080p.WEB-DL-GROUP";
     h.feed(start + DAY, vec![release(on_target, 8)]).await;
@@ -412,19 +412,19 @@ async fn no_timer_finds_a_held_episode_a_better_copy_and_an_ask_does() {
         let listed = h.judged(&want.title.id).await.2;
         assert!(listed, "{resolution} held: title_list lists it");
 
-        h.indexer.find(vec![better.clone()]);
+        h.tracker.find(vec![better.clone()]);
         for day in 0..2 {
             h.rounds_for_a_day(start + day * DAY).await;
         }
-        assert_eq!(h.indexer.searches(), 0, "{resolution}: no timer");
+        assert_eq!(h.tracker.searches(), 0, "{resolution}: no timer");
 
-        h.indexer.find(first);
+        h.tracker.find(first);
         h.ask(&want.title.id).await;
         h.pace(start + 2 * DAY).await;
-        assert!(h.indexer.searches() > 0, "{resolution}: asked");
+        assert!(h.tracker.searches() > 0, "{resolution}: asked");
         assert!(h.taken().is_empty(), "{resolution}: none better");
 
-        h.indexer.find(vec![better.clone()]);
+        h.tracker.find(vec![better.clone()]);
         h.ask(&want.title.id).await;
         h.pace(start + 2 * DAY + MINUTE).await;
         assert_eq!(h.taken(), [better.name], "{resolution}: asked again");
@@ -458,7 +458,7 @@ async fn no_timer_searches_a_title_with_no_want() {
         .unwrap();
 
     h.rounds_for_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0);
+    assert_eq!(h.tracker.searches(), 0);
 }
 
 /// A done Want's file that meets no Level takes any Level from a Feed, and is never searched.
@@ -471,9 +471,9 @@ async fn a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only() {
     assert_eq!(h.judged(&title_id).await, (Value::Null, json!(true), true));
 
     let fitting = "Arrow.Lake.2019.1080p.WEB-DL-GROUP";
-    h.indexer.find(vec![release(fitting, 6)]);
+    h.tracker.find(vec![release(fitting, 6)]);
     h.rounds_for_a_day(start).await;
-    assert_eq!(h.indexer.searches(), 0, "no search for a done want");
+    assert_eq!(h.tracker.searches(), 0, "no search for a done want");
     assert!(h.taken().is_empty());
 
     let no_level = "Arrow.Lake.2019.720p.WEB-DL-GROUP";
@@ -482,7 +482,7 @@ async fn a_done_wants_file_meeting_no_level_takes_any_level_from_a_feed_only() {
     h.feed(start + DAY + 15 * MINUTE, vec![release(fitting, 6)])
         .await;
     assert_eq!(h.taken(), [fitting], "below the top level");
-    assert_eq!(h.indexer.searches(), 0);
+    assert_eq!(h.tracker.searches(), 0);
 }
 
 /// Narrowing a Scope past a held episode while its upgrade downloads stops that
@@ -591,6 +591,6 @@ async fn a_done_film_on_target_or_with_no_target_is_done_and_never_searched() {
         let done = json!("available");
         assert_eq!(words, [done.clone(), Value::Null, done.clone(), done]);
         h.rounds_for_a_day(start).await;
-        assert_eq!(h.indexer.searches(), 0, "{resolution}");
+        assert_eq!(h.tracker.searches(), 0, "{resolution}");
     }
 }

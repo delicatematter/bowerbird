@@ -79,7 +79,7 @@ export function Trackers() {
   const names = namesOf(listed.value, adapterList.value);
   const saved = configured.value.kinds[0]?.items ?? [];
   const listedOf = (id: string) => trackers.find((tracker) => tracker.id === id);
-  const feedOf = (id: string) => feeds.value.feeds.find((f) => f.indexer_id === id);
+  const feedOf = (id: string) => feeds.value.feeds.find((f) => f.tracker_id === id);
   const movesHere = (id: string) => {
     const direct = listedOf(id)?.direct;
     return adapterList.value.adapters.some((adapter) => adapter.id === direct?.adapter);
@@ -247,7 +247,7 @@ export function StateWord({ file, listed, feed, held, brief }: { file: Pick<Item
 /** Clears a Sign-in hold: the next poll or search signs in once. */
 export function ClearHold({ id, name }: { id: string; name: string }) {
   return (
-    <ButtonSecondary label={`Retry ${name}'s sign-in`} confirm={{ title: `Retry ${name}'s sign-in?`, action: "Retry sign-in", harmless: true }} onClick={() => call("sign_in_hold_clear", { indexer_id: id })}>
+    <ButtonSecondary label={`Retry ${name}'s sign-in`} confirm={{ title: `Retry ${name}'s sign-in?`, action: "Retry sign-in", harmless: true }} onClick={() => call("sign_in_hold_clear", { tracker_id: id })}>
       Retry sign-in…
     </ButtonSecondary>
   );

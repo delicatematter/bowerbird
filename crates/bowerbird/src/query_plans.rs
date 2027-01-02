@@ -123,7 +123,7 @@ const MEDIA_PATHS: &[Walk] = &[
 
 /// Counted whole, once per scrape (`event` from its happened_at index: 7.5 ms at 200,000
 /// rows); `sink_cursor`, `feed`, `schedule` and `library_last_scan` hold a row per Sink, per
-/// Indexer, per Schedule and per Media path.
+/// Tracker, per Schedule and per Media path.
 const SCRAPE: &[Walk] = &[
     LAST_SCANS,
     walk_of("want", "AS added_at FROM want JOIN title"),
@@ -363,7 +363,7 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
 /// Want's Title, every Part and every file on disk: kept until their table changes, so read in
 /// whichever screen asks first.
 const BACKGROUND: &[&str] = &[
-    "DELETE FROM indexer_site_session WHERE indexer_id NOT IN (SELECT value FROM json_each(?1))",
+    "DELETE FROM tracker_site_session WHERE tracker_id NOT IN (SELECT value FROM json_each(?1))",
     "SELECT want.id, want.body, title.id, title.body FROM want JOIN title ON title.id = want.title_id WHERE TRUE",
     "SELECT id, body FROM part WHERE TRUE",
     "SELECT file.id, file.body FROM media_file AS file WHERE TRUE AND json_extract(file.body, '$.replaced_by') IS NULL AND json_extract(file.body, '$.gone_at') IS NULL ORDER BY file.part_id, file.id DESC",
@@ -437,7 +437,7 @@ async fn run(app: &App, run: &Run, title_id: &TitleId) {
             let set = crate::serve::set_gauges(crate::serve::Gauged {
                 store: app.store.clone(),
                 engine: app.engine.clone(),
-                indexers: Arc::clone(&app.indexers),
+                trackers: Arc::clone(&app.trackers),
                 live_streams: Arc::new(app.outlets.live_streams()),
             });
             set(Arc::new(metrics::NoopRecorder)).await;

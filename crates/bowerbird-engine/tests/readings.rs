@@ -17,9 +17,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{ProfileId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, EpisodeOrder, EpisodeOrderName, IndexerProtocol,
-    OrderedEpisode, PartMetadata, ReleaseDates, SearchQuery, ShowStatus, TitleMetadata,
-    TorrentFile,
+    ClientDownloadId, DownloadFile, EpisodeOrder, EpisodeOrderName, OrderedEpisode, PartMetadata,
+    ReleaseDates, SearchQuery, ShowStatus, TitleMetadata, TorrentFile, TrackerProtocol,
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Registry, Release, Scope, Selection};
 use bowerbird_titles::want::{self, NewWant};
@@ -402,7 +401,7 @@ impl Lib {
     ) -> Self {
         let tracker = FakeFeed::new(has_feed);
         let loose = Arc::new(AtomicBool::new(false));
-        let search: Arc<dyn IndexerProtocol> = if has_feed {
+        let search: Arc<dyn TrackerProtocol> = if has_feed {
             tracker.clone()
         } else {
             tag_search(&tracker, &loose)
@@ -412,7 +411,7 @@ impl Lib {
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let rig = Rig::with(world, json!({ "hd": levels(&["720p"]) }), |plugins| {
             plugins.metadata_source = source.clone();
-            plugins.indexers = common::indexers(vec![("tracker", search)]);
+            plugins.trackers = common::trackers(vec![("tracker", search)]);
         });
         let input = NewWant {
             kind: Kind::Show,

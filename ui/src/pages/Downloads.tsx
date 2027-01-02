@@ -192,9 +192,9 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
         )}
       </td>
       <td className="nowrap" data-label="Tracker">
-        {download.indexer_id && (
+        {download.tracker_id && (
           <div className="cell-lines">
-            <TrackerName id={download.indexer_id} />
+            <TrackerName id={download.tracker_id} />
             {download.cross_seed && <span className="cell-note">Cross-seed</span>}
           </div>
         )}
@@ -210,7 +210,7 @@ function Cells({ download, seeding, cancel }: RowProps & { cancel?: ReactNode })
           {download.seeding_since && <When at={download.seeding_since} />}
           {download.remove_seeded && (
             <span className="cell-note">
-              <SeedingWords rule={download.remove_seeded} trackerId={download.indexer_id} />
+              <SeedingWords rule={download.remove_seeded} trackerId={download.tracker_id} />
             </span>
           )}
         </td>

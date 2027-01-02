@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, IndexerProtocol,
+    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, TrackerProtocol,
 };
 use bowerbird_core::{PartState, Want, WarningKind, date};
 use bowerbird_engine::Plugins;
@@ -21,9 +21,9 @@ use common::{DAY, World, levels, now, release_from};
 use serde_json::json;
 
 /// `hd`: any resolution, chosen at once; the Tracker `tracker` finds `found`.
-fn plugins(world: &World, found: Arc<dyn IndexerProtocol>) -> Plugins {
+fn plugins(world: &World, found: Arc<dyn TrackerProtocol>) -> Plugins {
     Plugins {
-        indexers: common::indexers(vec![("tracker", found)]),
+        trackers: common::trackers(vec![("tracker", found)]),
         profiles: common::profiles(json!({ "hd": levels(&["any"]) })),
         ..world.plugins()
     }

@@ -51,7 +51,7 @@ mod tests {
         let mut answer = json!({
             "category": hidden,
             "steps": [{ "reason": hidden, "files": [{ "note": hidden, "path": hidden }] }],
-            "found": { "indexer": [hidden] },
+            "found": { "tracker": [hidden] },
             "path": hidden,
             "save_path": hidden,
             "tags": [hidden],
@@ -62,7 +62,7 @@ mod tests {
         let expected = json!({
             "category": read,
             "steps": [{ "reason": read, "files": [{ "note": read, "path": hidden }] }],
-            "found": { "indexer": [read] },
+            "found": { "tracker": [read] },
             "path": hidden,
             "save_path": hidden,
             "tags": [hidden],

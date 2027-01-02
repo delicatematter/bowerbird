@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use bowerbird_core::id::{IndexerId, JobId, PartId, RefusalId, ReleaseId, TitleId};
+use bowerbird_core::id::{JobId, PartId, RefusalId, ReleaseId, TitleId, TrackerId};
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::store::{StoreError, event_log, record};
 use bowerbird_core::{Event, FileComparison, LoggedEvent, RefusalCause, Release, date};
@@ -11,7 +11,7 @@ use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-// Decide matches it by name, not `release_id`: every Indexer that lists the same upload
+// Decide matches it by name, not `release_id`: every Tracker that lists the same upload
 // names it alike. One with `link` is its Tracker's alone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Refusal {
@@ -48,7 +48,7 @@ pub struct Refusal {
 /// The tracker a refusal is for alone.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FailedLink {
-    pub indexer_id: IndexerId,
+    pub tracker_id: TrackerId,
     /// The link failed again after the tracker had handed over another: refused until
     /// forgotten.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
@@ -66,7 +66,7 @@ impl Refusal {
     }
 
     fn is_same_link(&self, other: &Self) -> bool {
-        let tracker = |one: &Self| one.link.as_ref().map(|link| link.indexer_id.clone());
+        let tracker = |one: &Self| one.link.as_ref().map(|link| link.tracker_id.clone());
         self.link.is_some()
             && tracker(self) == tracker(other)
             && self.part_id == other.part_id
@@ -87,7 +87,7 @@ pub(crate) struct NewRefusal {
     pub unsure: bool,
     pub compared: Option<FileComparison>,
     /// The Tracker whose link failed.
-    pub link_of: Option<IndexerId>,
+    pub link_of: Option<TrackerId>,
 }
 
 /// What Decide reads of one Refusal.
@@ -101,13 +101,13 @@ pub(crate) struct Refused {
     /// Its file list is Unsure: a pick may still take it.
     pub unsure: bool,
     /// The one Tracker it is refused on, when its link failed there.
-    pub link_of: Option<IndexerId>,
+    pub link_of: Option<TrackerId>,
 }
 
 impl Refused {
     pub fn is(&self, release: &Release) -> bool {
         self.release_name.eq_ignore_ascii_case(&release.name)
-            && (self.link_of.as_ref()).is_none_or(|tracker| *tracker == release.indexer_id)
+            && (self.link_of.as_ref()).is_none_or(|tracker| *tracker == release.tracker_id)
     }
 
     pub fn overruled_by_pick(&self) -> bool {
@@ -134,8 +134,8 @@ pub(crate) fn record(
             blocked_by: refusal.blocked_by.clone(),
             unsure: refusal.unsure,
             compared: refusal.compared.clone(),
-            link: (refusal.link_of.clone()).map(|indexer_id| FailedLink {
-                indexer_id,
+            link: (refusal.link_of.clone()).map(|tracker_id| FailedLink {
+                tracker_id,
                 lasting: false,
                 ended: false,
             }),
@@ -156,14 +156,14 @@ pub(crate) fn record(
 /// for one that failed twice.
 pub(crate) fn links_work(
     connection: &Connection,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
 ) -> Result<(), StoreError> {
     connection.execute(
         "UPDATE refusal SET body = json_set(body, '$.link.ended', json('true'))
-         WHERE json_extract(body, '$.link.indexer_id') = ?1
+         WHERE json_extract(body, '$.link.tracker_id') = ?1
            AND json_extract(body, '$.link.lasting') IS NOT TRUE
            AND json_extract(body, '$.link.ended') IS NOT TRUE",
-        [indexer_id.as_str()],
+        [tracker_id.as_str()],
     )?;
     Ok(())
 }
@@ -197,7 +197,7 @@ pub(crate) fn refused(
             cause: refusal.cause,
             blocked: refusal.blocked_by.is_some(),
             unsure: refusal.unsure,
-            link_of: refusal.link.map(|link| link.indexer_id),
+            link_of: refusal.link.map(|link| link.tracker_id),
         };
         let of = match read.blocked {
             true => parts,
@@ -301,7 +301,7 @@ mod tests {
             let refusal = NewRefusal {
                 parts: vec![parts[0].clone()],
                 release_id: ReleaseId::of(
-                    &bowerbird_core::id::IndexerId::new("fake"),
+                    &bowerbird_core::id::TrackerId::new("fake"),
                     release_name,
                 ),
                 release_name: release_name.to_owned(),

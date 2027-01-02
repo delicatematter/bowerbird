@@ -1,10 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::TrackerId;
 use bowerbird_core::plugin::{
-    ContainerReader, DownloadClient, DownloadClientKind, IndexerProtocol, MetadataSource, Placer,
-    Processor,
+    ContainerReader, DownloadClient, DownloadClientKind, MetadataSource, Placer, Processor,
+    TrackerProtocol,
 };
 use bowerbird_core::{Percent, SeedingRule, Title};
 use bowerbird_profiles::Profiles;
@@ -17,7 +17,7 @@ use bowerbird_titles::want::TrackerOrderOf;
 pub struct Plugins {
     /// Matches pending Wants as the worker paces them.
     pub metadata_source: Arc<dyn MetadataSource>,
-    pub indexers: Arc<Indexers>,
+    pub trackers: Arc<Trackers>,
     /// Every Tracker's points, on or off: a held file keeps those of the one it came from.
     pub tracker_order: TrackerOrderOf,
     pub profiles: Profiles,
@@ -44,15 +44,15 @@ pub struct MustFinish {
 
 /// A Tracker's [`MustFinish`]; `None` when its downloads may always be canceled. Asked at every
 /// round, as [`SeedingRules`] is.
-pub type HitAndRunThreshold = dyn Fn(&IndexerId) -> Option<MustFinish> + Send + Sync;
+pub type HitAndRunThreshold = dyn Fn(&TrackerId) -> Option<MustFinish> + Send + Sync;
 
 /// The seeding rule a Tracker in Config states now, Unmanaged for an id it lacks. Asked at
 /// every round, so a saved rule applies to its downloads from the next one.
-pub type SeedingRules = dyn Fn(&IndexerId) -> SeedingRule + Send + Sync;
+pub type SeedingRules = dyn Fn(&TrackerId) -> SeedingRule + Send + Sync;
 
 /// What is cross-seeded to a Tracker in Config, `None` while its `cross_seeding.enabled` is off
 /// or for an id it lacks. Asked at every round, as [`SeedingRules`] is.
-pub type CrossSeeding = dyn Fn(&IndexerId) -> Option<CrossSeedTo> + Send + Sync;
+pub type CrossSeeding = dyn Fn(&TrackerId) -> Option<CrossSeedTo> + Send + Sync;
 
 /// A Tracker's `cross_seeding.match`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,30 +71,30 @@ pub type DownloadClientNow = dyn Fn() -> Option<Arc<dyn DownloadClient>> + Send 
 pub type FormerClient =
     dyn Fn(DownloadClientKind, Option<&str>) -> Option<Arc<dyn DownloadClient>> + Send + Sync;
 
-/// The Indexers in Config, built for their protocol. Asked at every Search, so an applied
-/// Indexer change reaches the next Job without a restart.
-pub type Indexers = dyn Fn() -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> + Send + Sync;
+/// The Trackers in Config, built for their protocol. Asked at every Search, so an applied
+/// Tracker change reaches the next Job without a restart.
+pub type Trackers = dyn Fn() -> BTreeMap<TrackerId, Arc<dyn TrackerProtocol>> + Send + Sync;
 
 /// Whether a Tracker, saved or about to be, is searched for a Title.
 pub type SearchedFor = Box<dyn Fn(&Title) -> bool + Send + Sync>;
 
 /// Whether some Tracker in Config is used for the Title, for the store's Want reads.
-pub fn has_indexer(indexers: Arc<Indexers>) -> bowerbird_titles::want::HasIndexer {
-    Arc::new(move |title| indexers().values().any(|indexer| indexer.used_for(title)))
+pub fn has_tracker(trackers: Arc<Trackers>) -> bowerbird_titles::want::HasTracker {
+    Arc::new(move |title| trackers().values().any(|tracker| tracker.used_for(title)))
 }
 
 /// The Trackers a search for the Title asks.
 pub(crate) fn searched_trackers(
-    indexers: &Indexers,
+    trackers: &Trackers,
     title: &bowerbird_core::Title,
-) -> BTreeSet<IndexerId> {
-    (indexers().into_iter())
-        .filter(|(_, indexer)| indexer.searched_for(title))
+) -> BTreeSet<TrackerId> {
+    (trackers().into_iter())
+        .filter(|(_, tracker)| tracker.searched_for(title))
         .map(|(id, _)| id)
         .collect()
 }
 
 /// Whether a search for the Title asks some Tracker in Config, for the store's Want reads.
-pub fn is_searched(indexers: Arc<Indexers>) -> bowerbird_titles::want::HasIndexer {
-    Arc::new(move |title| !searched_trackers(indexers.as_ref(), title).is_empty())
+pub fn is_searched(trackers: Arc<Trackers>) -> bowerbird_titles::want::HasTracker {
+    Arc::new(move |title| !searched_trackers(trackers.as_ref(), title).is_empty())
 }

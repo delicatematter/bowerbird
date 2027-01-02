@@ -6,8 +6,8 @@ use std::sync::Arc;
 
 use bowerbird_config::Live;
 use bowerbird_core::date;
-use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, ReleaseId, TitleId};
-use bowerbird_core::plugin::{Dropped, FeedPace, FeedPaces, IndexerProtocol};
+use bowerbird_core::id::{JobId, PartId, ProfileId, ReleaseId, TitleId, TrackerId};
+use bowerbird_core::plugin::{Dropped, FeedPace, FeedPaces, TrackerProtocol};
 use bowerbird_core::reading::Orders;
 use bowerbird_core::schedule::ScheduleName;
 use bowerbird_core::store::feed_reject::{self, FeedReject};
@@ -114,7 +114,7 @@ const GAP_SEARCHED_FROM: i64 = 2 * 60 * 60;
 /// What one [`Engine::follow`] did.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Polls {
-    /// Indexers with a Feed.
+    /// Trackers with a Feed.
     pub feeds: u32,
     pub read: u32,
     pub failed: u32,
@@ -137,7 +137,7 @@ enum Poll {
 
 /// A Feed read in this pass, its new Releases waiting to be judged with every other Feed's.
 struct Polled {
-    indexer_id: IndexerId,
+    tracker_id: TrackerId,
     row: feed::FeedRow,
     unseen: Vec<Release>,
     seen: Vec<ReleaseId>,
@@ -160,8 +160,8 @@ impl StoredFeedPaces {
 }
 
 impl FeedPaces for StoredFeedPaces {
-    fn of<'a>(&'a self, indexer: &'a IndexerId) -> BoxFuture<'a, Option<FeedPace>> {
-        let id = indexer.clone();
+    fn of<'a>(&'a self, tracker: &'a TrackerId) -> BoxFuture<'a, Option<FeedPace>> {
+        let id = tracker.clone();
         Box::pin(async move {
             let (on, every) = schedules::timing(&self.schedules.get(), ScheduleName::NewReleases);
             if !on {
@@ -174,7 +174,7 @@ impl FeedPaces for StoredFeedPaces {
                 })
                 .await;
             pace.unwrap_or_else(|error| {
-                tracing::error!(indexer_id = %indexer, %error, "reading a feed's pace");
+                tracing::error!(tracker_id = %tracker, %error, "reading a feed's pace");
                 None
             })
         })
@@ -185,14 +185,14 @@ impl Engine {
     /// Polls every Feed at `now`, Unix seconds: the `new_releases` Schedule's run. Errors are
     /// logged; the next run retries. Every Feed's new Releases are judged together.
     pub async fn follow(&self, now: i64) -> Polls {
-        let indexers = (self.inner.plugins.indexers)();
+        let trackers = (self.inner.plugins.trackers)();
         let mut polls = Polls::default();
         let mut polled = Vec::new();
         // Side by side: a slow Tracker holds back no other one's poll.
-        let reading = (indexers.into_iter())
-            .filter(|(_, indexer)| indexer.has_feed())
-            .map(|(id, indexer)| async move {
-                let poll = self.poll_feed(&id, indexer, now).await;
+        let reading = (trackers.into_iter())
+            .filter(|(_, tracker)| tracker.has_feed())
+            .map(|(id, tracker)| async move {
+                let poll = self.poll_feed(&id, tracker, now).await;
                 (id, poll)
             });
         for (id, poll) in futures::future::join_all(reading).await {
@@ -208,7 +208,7 @@ impl Engine {
                 Ok(Poll::Paused) => polls.waiting += 1,
                 Err(error) => {
                     polls.failed += 1;
-                    tracing::error!(indexer_id = %id, %error, "following a feed");
+                    tracing::error!(tracker_id = %id, %error, "following a feed");
                 }
             }
         }
@@ -230,12 +230,12 @@ impl Engine {
             }
         };
         for feed in polled {
-            let id = feed.indexer_id.clone();
+            let id = feed.tracker_id.clone();
             match self.feed_read(feed, &matched, now).await {
                 Ok(()) => polls.read += 1,
                 Err(error) => {
                     polls.failed += 1;
-                    tracing::error!(indexer_id = %id, %error, "following a feed");
+                    tracing::error!(tracker_id = %id, %error, "following a feed");
                 }
             }
         }
@@ -245,8 +245,8 @@ impl Engine {
     /// Reads the Feed's new pages.
     async fn poll_feed(
         &self,
-        id: &IndexerId,
-        indexer: Arc<dyn IndexerProtocol>,
+        id: &TrackerId,
+        tracker: Arc<dyn TrackerProtocol>,
         now: i64,
     ) -> Result<Poll, StoreError> {
         let settings = self.inner.schedule_settings.get();
@@ -269,7 +269,7 @@ impl Engine {
         let mut next = None;
         let mut dropped = Dropped::new();
         while pages < max_pages {
-            match indexer.feed_page(next.as_ref()).await {
+            match tracker.feed_page(next.as_ref()).await {
                 Ok(page) => {
                     pages += 1;
                     for (reason, count) in page.dropped {
@@ -305,19 +305,19 @@ impl Engine {
         if let Some(error) = failed {
             // Told from a site's own refusal by its wait: a 5xx on the day's last call has none.
             if let Some(left) = asked_to_wait(&error) {
-                row.quota_resets_at = indexer.quota_resets_at().await;
+                row.quota_resets_at = tracker.quota_resets_at().await;
                 if row.quota_resets_at.is_none() {
                     row.waits_until = Some(date::now_seconds().saturating_add(left));
                 }
             }
             let ended = match (row.quota_resets_at, row.waits_until) {
                 (Some(at), _) => {
-                    tracing::debug!(indexer_id = %id, error = %error.message, "a feed waits");
+                    tracing::debug!(tracker_id = %id, error = %error.message, "a feed waits");
                     row.error = None;
                     Poll::QuotaSpent(at)
                 }
                 (None, Some(_)) => {
-                    tracing::debug!(indexer_id = %id, error = %error.message, "a feed waits");
+                    tracing::debug!(tracker_id = %id, error = %error.message, "a feed waits");
                     self.tracker_refused(id, &error.message, now).await;
                     row.error = None;
                     Poll::Paused
@@ -336,7 +336,7 @@ impl Engine {
                 .call(move |c| feed::put(c, &put_id, &row))
                 .await?;
             self.inner.bus.nudge(Nudge::Feed {
-                indexer_id: id.clone(),
+                tracker_id: id.clone(),
             });
             return Ok(ended);
         }
@@ -344,7 +344,7 @@ impl Engine {
         let missed = (row.succeeded_at).map_or(0, |last_read| read.missed(last_read, now));
         let long_gap = gap && missed >= GAP_SEARCHED_FROM;
         row.cursor = read.cursor(row.cursor.take());
-        self.indexer_worked(id, Worked::Read, now).await;
+        self.tracker_worked(id, Worked::Read, now).await;
         let releases = read.releases;
         let unseen = self
             .inner
@@ -353,7 +353,7 @@ impl Engine {
             .await?;
         let seen = unseen.iter().map(|r| r.id.clone()).collect();
         tracing::debug!(
-            indexer_id = %id,
+            tracker_id = %id,
             pages,
             max_pages,
             unseen = unseen.len(),
@@ -363,7 +363,7 @@ impl Engine {
             "read a feed"
         );
         Ok(Poll::Read(Box::new(Polled {
-            indexer_id: id.clone(),
+            tracker_id: id.clone(),
             row,
             unseen,
             seen,
@@ -373,19 +373,19 @@ impl Engine {
         })))
     }
 
-    async fn poll_failed(&self, id: &IndexerId, error: &OperationError, now: i64) {
-        tracing::warn!(indexer_id = %id, error = %error.message, "polling a feed");
-        metrics::counter!("bowerbird_new_releases_failures_total", "indexer" => id.to_string())
+    async fn poll_failed(&self, id: &TrackerId, error: &OperationError, now: i64) {
+        tracing::warn!(tracker_id = %id, error = %error.message, "polling a feed");
+        metrics::counter!("bowerbird_new_releases_failures_total", "tracker" => id.to_string())
             .increment(1);
         if let Some(cause) = failing_cause(error) {
-            self.indexer_failed(id, cause, error.message.clone()).await;
+            self.tracker_failed(id, cause, error.message.clone()).await;
         } else if unanswered(error) {
             self.tracker_unanswered(id, &error.message, now).await;
         }
     }
 
     /// Stores a Feed's read once the pass judged it. `matched`: the pass's Releases that went
-    /// to a Job; a ReleaseId includes its Indexer, so no two Feeds share one.
+    /// to a Job; a ReleaseId includes its Tracker, so no two Feeds share one.
     async fn feed_read(
         &self,
         polled: Polled,
@@ -393,7 +393,7 @@ impl Engine {
         now: i64,
     ) -> Result<(), StoreError> {
         let Polled {
-            indexer_id: id,
+            tracker_id: id,
             mut row,
             seen,
             gap,
@@ -410,7 +410,7 @@ impl Engine {
         row.succeeded_at = Some(now);
         row.gap_opened_at = gap.then_some(now);
         if long_gap {
-            tracing::warn!(indexer_id = %id, pages, "the feed moved past its cursor");
+            tracing::warn!(tracker_id = %id, pages, "the feed moved past its cursor");
         }
         // The first poll of an added Tracker, or a long stretch missed: what is missing may be there.
         let rested = (row.missing_searched_at)
@@ -439,15 +439,15 @@ impl Engine {
             })
             .await?;
         if queued > 0 {
-            tracing::info!(indexer_id = %id, queued, "queued the staggered search");
+            tracing::info!(tracker_id = %id, queued, "queued the staggered search");
             self.tasks_changed();
         }
-        let indexer = id.to_string();
-        metrics::counter!("bowerbird_feed_releases_seen_total", "indexer" => indexer.clone())
+        let tracker = id.to_string();
+        metrics::counter!("bowerbird_feed_releases_seen_total", "tracker" => tracker.clone())
             .increment(seen_count);
-        metrics::counter!("bowerbird_feed_releases_matched_total", "indexer" => indexer)
+        metrics::counter!("bowerbird_feed_releases_matched_total", "tracker" => tracker)
             .increment(matched_count);
-        self.inner.bus.nudge(Nudge::Feed { indexer_id: id });
+        self.inner.bus.nudge(Nudge::Feed { tracker_id: id });
         Ok(())
     }
 
@@ -508,7 +508,7 @@ impl Engine {
             self.refresh_not_listed(&releases, now).await?;
         }
         let targets = Arc::new(Targets::new(self.targets().await?));
-        let indexers = (self.inner.plugins.indexers)();
+        let trackers = (self.inner.plugins.trackers)();
         let released = releases.len();
         let mut found: HashMap<usize, Vec<Release>> = HashMap::new();
         let mut passed_over: HashMap<TitleId, Vec<FeedReject>> = HashMap::new();
@@ -527,10 +527,10 @@ impl Engine {
                 let title = &targets.targets[index].title;
                 // A Tracker switched off or removed since the poll: its Release is left out, not
                 // passed over, so it counts once the Tracker is on again.
-                let Some(indexer) = indexers.get(&release.indexer_id) else {
+                let Some(tracker) = trackers.get(&release.tracker_id) else {
                     continue;
                 };
-                if indexer.used_for(title) {
+                if tracker.used_for(title) {
                     found.entry(index).or_default().push(release.clone());
                 } else {
                     (passed_over.entry(title.id.clone()).or_default())
@@ -585,7 +585,7 @@ impl Engine {
                 by_name.entry(name).or_default().push(index);
             }
         }
-        let indexers = (self.inner.plugins.indexers)();
+        let trackers = (self.inner.plugins.trackers)();
         let reading = Arc::clone(releases);
         // Parses every Release: CPU work.
         let naming = tokio::task::spawn_blocking(move || {
@@ -611,8 +611,8 @@ impl Engine {
             let release = &releases[at];
             for index in shown {
                 // A Tracker not used for the show: judge() keeps it as Passed over.
-                let used = indexers.get(&release.indexer_id);
-                if used.is_some_and(|indexer| indexer.used_for(&shows[index])) {
+                let used = trackers.get(&release.tracker_id);
+                if used.is_some_and(|tracker| tracker.used_for(&shows[index])) {
                     named
                         .entry(index)
                         .or_default()
@@ -856,7 +856,7 @@ impl Engine {
         let parts = target.parts.clone();
         let wanted = target.wanted.clone();
         let order = (self.inner.plugins.tracker_order)(&target.title);
-        let used = decide::used(self.inner.plugins.indexers.as_ref(), &target.title);
+        let used = decide::used(self.inner.plugins.trackers.as_ref(), &target.title);
         let languages = self.languages(&title);
         let allow_unchecked_files = self.allow_unchecked_files();
         let names = self.name_checks();
@@ -1003,16 +1003,16 @@ impl Engine {
             .await
     }
     pub async fn feeds(&self) -> Result<Vec<Feed>, StoreError> {
-        let indexers = (self.inner.plugins.indexers)();
+        let trackers = (self.inner.plugins.trackers)();
         let rows = self.inner.store.read(|c| feed::all(c)).await?;
         let mut feeds = Vec::new();
-        for (id, indexer) in indexers {
-            let stored = rows.iter().find(|stored| stored.indexer_id == id);
+        for (id, tracker) in trackers {
+            let stored = rows.iter().find(|stored| stored.tracker_id == id);
             let row = stored.map(|stored| stored.row.clone()).unwrap_or_default();
-            let has_feed = indexer.has_feed();
+            let has_feed = tracker.has_feed();
             let read = row.polled_at.is_some() && row.polled_at == row.succeeded_at;
             feeds.push(Feed {
-                indexer_id: id,
+                tracker_id: id,
                 has_feed,
                 polled_at: row.polled_at.map(date::timestamp),
                 error: row.error,

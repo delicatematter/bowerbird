@@ -17,9 +17,9 @@ use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeFeed, FakeMetadataSource, FakePlacer,
 };
 use bowerbird_core::id::{
-    EventId, IndexerId, JobId, LibraryId, MediaPathId, ProfileId, ReleaseId, UserId,
+    EventId, JobId, LibraryId, MediaPathId, ProfileId, ReleaseId, TrackerId, UserId,
 };
-use bowerbird_core::plugin::{IndexerProtocol, PartMetadata, TitleMetadata};
+use bowerbird_core::plugin::{PartMetadata, TitleMetadata, TrackerProtocol};
 use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, Caller, Event, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, Quality,
@@ -176,14 +176,14 @@ impl World {
             std::sync::Arc::new(bowerbird_core::fake::FakeContainerReader),
         );
         let tracker = FakeFeed::finding(Vec::new());
-        let indexer: Arc<dyn IndexerProtocol> = tracker.clone();
-        let indexers = BTreeMap::from([(IndexerId::new("tracker"), indexer)]);
+        let asked: Arc<dyn TrackerProtocol> = tracker.clone();
+        let trackers = BTreeMap::from([(TrackerId::new("tracker"), asked)]);
         let client = Arc::new(FakeDownloadClient::default());
         let plugins = Plugins {
             metadata_source: Arc::new(FakeMetadataSource {
                 titles: vec![lantern_bay()],
             }),
-            indexers: Arc::new(move || indexers.clone()),
+            trackers: Arc::new(move || trackers.clone()),
             tracker_order: Arc::new(|_| Default::default()),
             profiles,
             download_client: Arc::new(move || Some(client.clone() as _)),
@@ -346,7 +346,7 @@ impl World {
     /// Bowerbird's one Tracker answered a poll of its Feed.
     pub async fn feed_read(&self) {
         let body = serde_json::json!({
-            "indexer_id": "tracker", "failing": null, "failed_at": null, "failing_cause": null,
+            "tracker_id": "tracker", "failing": null, "failed_at": null, "failing_cause": null,
             "unanswered_since": null, "unanswered_at": null, "refused_since": null,
             "worked_at": "2026-12-16T14:49:28Z",
             "row": {
@@ -357,7 +357,7 @@ impl World {
             },
         });
         let call = move |c: &mut rusqlite::Connection| {
-            let insert = "INSERT INTO feed (indexer_id, body) VALUES ('tracker', ?1)";
+            let insert = "INSERT INTO feed (tracker_id, body) VALUES ('tracker', ?1)";
             Ok(c.execute(insert, [body.to_string()]).map(drop)?)
         };
         self.store.call(call).await.unwrap();
@@ -399,15 +399,15 @@ impl World {
                 .title;
             bowerbird_titles::want::film_part(c, &title.id).unwrap();
             let parts = bowerbird_titles::want::parts(c, &title.id).unwrap();
-            let indexer_id = IndexerId::new("tracker");
+            let tracker_id = TrackerId::new("tracker");
             let event = Event::TitleShadowMatched {
                 job_id: JobId::generate(),
                 title,
                 want_id: None,
                 parts,
-                release_id: ReleaseId::of(&indexer_id, &release),
+                release_id: ReleaseId::of(&tracker_id, &release),
                 release_name: release,
-                indexer_id,
+                tracker_id,
                 level_name: None,
                 quality: Quality::default(),
                 size: None,

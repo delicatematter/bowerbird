@@ -65,7 +65,7 @@ impl Wanted {
         };
         let profiles = json!({ "p": { "levels": levels } });
         let rig = Rig::with_settings(world, settings, profiles, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         });
         let (want, part_id) = rig
             .matched_film(name, year, "p", PartState::Missing, Some(minutes))
@@ -434,7 +434,7 @@ async fn an_open_wants_file_in_a_language_with_fewer_points_takes_the_most_from_
         };
         let profiles = json!({ "p": common::levels(&["2160p"]) });
         let rig = Rig::with_settings(world, settings, profiles, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         });
         let start = now();
         rig.engine.follow(start).await;

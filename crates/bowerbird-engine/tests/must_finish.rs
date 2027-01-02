@@ -14,7 +14,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, IndexerProtocol,
+    ClientDownloadId, DownloadFigures, DownloadFile, DownloadState, TrackerProtocol,
 };
 use bowerbird_core::{Event, PartState, RefusalCause, TitleFlag};
 use bowerbird_engine::MustFinish;
@@ -62,10 +62,10 @@ impl Downloading {
             "uhd": levels(&["2160p"]),
         });
         let rig = Rig::with(World::new(), profiles, |plugins| {
-            let mut trackers: Vec<(&str, Arc<dyn IndexerProtocol>)> =
+            let mut trackers: Vec<(&str, Arc<dyn TrackerProtocol>)> =
                 vec![("tracker", tracker.clone())];
             trackers.extend(second.map(|second| ("second", second as _)));
-            plugins.indexers = common::indexers(trackers);
+            plugins.trackers = common::trackers(trackers);
             plugins.hit_and_run_threshold = Arc::new(move |_| {
                 Some(MustFinish {
                     at: share?.parse().unwrap(),

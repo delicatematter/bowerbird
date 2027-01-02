@@ -12,7 +12,7 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 ## Adding a torrent
 
 ### Bowerbird fetches the torrent file and works out its id
-**Chose:** the indexer fetches the link ([trackers.md](trackers.md#the-indexer-fetches-its-own-link)). For a torrent file, Bowerbird works out the id qBittorrent will give it and uploads the file. For a magnet, or a URL that redirected to one, the id comes from `xt` and qBittorrent gets the magnet. The id is the info hash. For a v2 or hybrid torrent it is the SHA-256 info hash cut to 20 bytes, because qBittorrent lists it by nothing else.
+**Chose:** the tracker fetches the link ([trackers.md](trackers.md#the-tracker-fetches-its-own-link)). For a torrent file, Bowerbird works out the id qBittorrent will give it and uploads the file. For a magnet, or a URL that redirected to one, the id comes from `xt` and qBittorrent gets the magnet. The id is the info hash. For a v2 or hybrid torrent it is the SHA-256 info hash cut to 20 bytes, because qBittorrent lists it by nothing else.
 **Over:** handing qBittorrent the URL and then finding the new torrent by name or time.
 **Because:** `torrents/add` answers `Ok.` without the hash. Finding the torrent after that is a guess, which two similar releases can break. This way qBittorrent also never needs to reach the tracker or see its key.
 **Revisit if:** the oldest supported qBittorrent returns the hash from `torrents/add`. 5.2 does, as `added_torrent_ids`; 5.0 does not.

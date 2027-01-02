@@ -10,7 +10,7 @@ use std::future::Future;
 use std::sync::PoisonError;
 use std::time::Duration;
 
-use bowerbird_core::id::{IndexerId, JobId, MediaPathId, PartId, TaskId, TitleId};
+use bowerbird_core::id::{JobId, MediaPathId, PartId, TaskId, TitleId, TrackerId};
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::want::{AttemptOutcome, NotSearched, SearchWait};
 use bowerbird_core::{
@@ -282,7 +282,7 @@ pub(crate) struct OwedSearch {
     pub part_ids: Vec<PartId>,
     /// Those still to ask; empty, every one used for the Title.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub trackers: Vec<IndexerId>,
+    pub trackers: Vec<TrackerId>,
     /// The Job that judged what the other Trackers answered.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub job_id: Option<JobId>,
@@ -1424,7 +1424,7 @@ fn next_start(connection: &Connection, kinds: &Kinds, now: i64) -> Result<Option
 pub(crate) fn queue_missing(
     transaction: &Connection,
     kinds: &Kinds,
-    tracker: &IndexerId,
+    tracker: &TrackerId,
     groups: Vec<(TitleId, Vec<PartId>)>,
     now: i64,
     spacing: i64,
@@ -3781,7 +3781,7 @@ mod tests {
         let added = (held.store)
             .call(move |c| {
                 let owed = OwedSearch {
-                    trackers: vec![IndexerId::new("held")],
+                    trackers: vec![TrackerId::new("held")],
                     ..OwedSearch::whole(Vec::new())
                 };
                 let mut task = TaskRecord::new(search_change(title_id.clone()), OWN);

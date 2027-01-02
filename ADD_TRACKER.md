@@ -20,7 +20,7 @@ The order of work:
 The account belongs to a person, and a site can ban it. These rules come before everything else here.
 
 - **Act like a normal member.** Read the site's rules on automatic access first, or ask the person to. If the rules forbid it, stop and say so.
-- **Make few calls.** One page answers most questions. Read the answer you have before you ask for another. Look and test with about 20 requests in all, never more than 5 in a minute until you know the site's limit. One `indexer_test` can send several: a sign-in takes two or more. Work on saved pages in between, which costs the site nothing.
+- **Make few calls.** One page answers most questions. Read the answer you have before you ask for another. Look and test with about 20 requests in all, never more than 5 in a minute until you know the site's limit. One `tracker_test` can send several: a sign-in takes two or more. Work on saved pages in between, which costs the site nothing.
 - **Never fetch a torrent file to test.** Many sites count it against the account. A link of the right form is enough.
 - **Never try a refused sign-in again** until you know why it was refused. Sites lock accounts after a few.
 - **Never work around a CAPTCHA, a second factor or a browser check.** Tell the person. Only they answer one, in their own browser ([how](#a-site-where-only-a-person-can-sign-in)).
@@ -43,15 +43,15 @@ The account belongs to a person, and a site can ban it. These rules come before 
 | `adapter_list` | The adapters that are there, and the values each one asks for |
 | `adapter_contract` | The exact contract for writing an adapter. With `{"adapter": "<id>"}`, that adapter whole instead, to learn from or copy |
 | `adapter_check` | Runs an adapter on saved pages, and shows the requests it would send. Calls no site |
-| `indexer_test` | Calls the site for one page. Saves nothing. With `look`, it needs no adapter |
-| `indexer_response` | Shows the last 4 requests to the site and the answers: all, one, or a part |
+| `tracker_test` | Calls the site for one page. Saves nothing. With `look`, it needs no adapter |
+| `tracker_response` | Shows the last 4 requests to the site and the answers: all, one, or a part |
 | `adapter_fixture_keep`, `_list`, `_remove` | Saved pages that belong to an adapter |
 | `settings_save` | Saves adapters, trackers and secrets. With `"plan": true` it only says what it would do |
 | `config_schema`, `config_list` | The fields of a tracker or adapter (`{"kind": "tracker"}`), and the saved ones |
 | `secret_list` | The names of secrets, and if each is set. Never a value |
 | `tracker_list`, `feed_list`, `warning_list` | How each tracker is doing |
 
-An **indexer** in a tool's name is the same thing as a tracker. `indexer_id` is the tracker's id: a short name you pick, of lowercase letters, digits, `-` and `_`, like `harbor`. Use the same id from the first test to the save. Limits and holds are counted per id.
+`tracker_id` is the tracker's id: a short name you pick, of lowercase letters, digits, `-` and `_`, like `harbor`. Use the same id from the first test to the save. Limits and holds are counted per id.
 
 Without MCP, `POST /api/v1/operations/<tool>` takes the same JSON, and `GET` on that address describes the tool and every field of its answer.
 
@@ -77,13 +77,13 @@ A site with none of these signs most likely runs its own software. If it has an 
 
 ### Try it
 
-`indexer_test` calls a site for a tracker that is not saved. Give the tracker in `tracker`, name the adapter in it, and give the keys in `secrets`. A secret variable goes beside `url`, and its value is the *name* of a secret, always `tracker.<indexer_id>.<variable>`. Any other variable goes under `variables`.
+`tracker_test` calls a site for a tracker that is not saved. Give the tracker in `tracker`, name the adapter in it, and give the keys in `secrets`. A secret variable goes beside `url`, and its value is the *name* of a secret, always `tracker.<tracker_id>.<variable>`. Any other variable goes under `variables`.
 
 #### Torznab
 
 ```json
 {
-  "indexer_id": "harbor",
+  "tracker_id": "harbor",
   "feed": true,
   "tracker": {
     "adapter": "torznab",
@@ -135,13 +135,13 @@ UNIT3D and NexusPHP number their categories per site. If a test finds films but 
 
 `"adapter": "ptp"`, with `api_user` and `api_key` in the same way. Both are in the profile's security settings on the site. `url` is `https://passthepopcorn.me/`. It has films only, so a `query` for a show is refused.
 
-The adapters for AnimeBytes, BHD, HDBits, Nebulance and PTP are written from what is public about each site's API, and have not run against the site yet. If a test fails or gives odd names, sizes or dates, read `indexer_response`, fix the adapter, and please [report it](CONTRIBUTING.md).
+The adapters for AnimeBytes, BHD, HDBits, Nebulance and PTP are written from what is public about each site's API, and have not run against the site yet. If a test fails or gives odd names, sizes or dates, read `tracker_response`, fix the adapter, and please [report it](CONTRIBUTING.md).
 
 #### RSS Feed
 
 ```json
 {
-  "indexer_id": "harbor",
+  "tracker_id": "harbor",
   "feed": true,
   "tracker": {
     "adapter": "rss",
@@ -160,18 +160,18 @@ The person makes the feed's address on the site. Ask them to pick films and show
 
 `url` is the site's address, and `feed` is what follows it in the feed's address. `key` is the key in that address, by itself, so Bowerbird can hide it in every link. If the address holds more than one, give the passkey. The links must go to the host of `url`.
 
-A feed brings only the newest releases. The site is never searched, so something older never comes from it, and `indexer_test` refuses a `query`. If the site can be searched another way, write an adapter for it.
+A feed brings only the newest releases. The site is never searched, so something older never comes from it, and `tracker_test` refuses a `query`. If the site can be searched another way, write an adapter for it.
 
 #### RSS Feed with Search
 
-`"adapter": "rss-search"`, with the rest as for [RSS Feed](#rss-feed). It is for NexusPHP up to 1.9.6, whose feed also searches. Later versions ignore the search and send their newest releases. To tell, run `indexer_test` with a `query` for a name that does not exist. If it finds releases, use RSS Feed.
+`"adapter": "rss-search"`, with the rest as for [RSS Feed](#rss-feed). It is for NexusPHP up to 1.9.6, whose feed also searches. Later versions ignore the search and send their newest releases. To tell, run `tracker_test` with a `query` for a name that does not exist. If it finds releases, use RSS Feed.
 
 ### Read the answer
 
 | Answer | Meaning |
 |---|---|
 | `releases` has entries | It fits. Try one `query` too, unless the adapter is RSS Feed. Then go to [step 4](#step-4-save-it) |
-| `Unauthorized` | The kind is right and the key is wrong, or the site has no such API and sends every stranger to its sign-in page. `indexer_response` shows which. For a wrong key, check it with the person |
+| `Unauthorized` | The kind is right and the key is wrong, or the site has no such API and sends every stranger to its sign-in page. `tracker_response` shows which. For a wrong key, check it with the person |
 | `the site said: HTTP 404` | Not this kind, or the wrong `path` |
 | `the site changed: the feed links to pages, not downloads` | The address must be made again, with download links |
 | `the site changed: not a Torznab feed`, `not an RSS feed`, `no data list`, `no data.data list`, `no results list`, or `not JSON` | Not this kind |
@@ -198,18 +198,18 @@ A shipped adapter is a good example to read: `adapter_contract` with `{"adapter"
 
 ### Look at the site's pages
 
-You need to see the real HTML or JSON before you write `parse`. If you cannot open the site yourself, let Bowerbird fetch it with `indexer_test`. Start with the front page, and follow its links and redirects from there:
+You need to see the real HTML or JSON before you write `parse`. If you cannot open the site yourself, let Bowerbird fetch it with `tracker_test`. Start with the front page, and follow its links and redirects from there:
 
 <!-- example: look -->
 ```json
 {
-  "indexer_id": "harbor",
+  "tracker_id": "harbor",
   "look": "",
   "tracker": {"adapter": "harbor", "url": "https://harbor.example/"}
 }
 ```
 
-`indexer_response` then shows the page. [How both work](docs/adapters.md#look-at-a-page-before-there-is-an-adapter) has the details, such as reading a long page in parts.
+`tracker_response` then shows the page. [How both work](docs/adapters.md#look-at-a-page-before-there-is-an-adapter) has the details, such as reading a long page in parts.
 
 A redirect has an empty body, and its `location` header says where it goes.
 
@@ -221,9 +221,9 @@ What to look at, in this order, one call each:
 4. The profile page, if a link to a torrent file holds a key: is the same key shown there?
 5. A search with no result. `parse` must know this page from a broken one.
 
-**Behind the sign-in**, first write `login` ([below](#a-site-with-a-sign-in-form)) and check it on the saved form. Then give the look your adapter in `adapter`, and the user name, password and `secrets`, as in [the live test](#then-live). It must define `feed_request` and `parse` too, but a look calls neither, so they can be unfinished. Keep the same `indexer_id`, so that one sign-in serves every look.
+**Behind the sign-in**, first write `login` ([below](#a-site-with-a-sign-in-form)) and check it on the saved form. Then give the look your adapter in `adapter`, and the user name, password and `secrets`, as in [the live test](#then-live). It must define `feed_request` and `parse` too, but a look calls neither, so they can be unfinished. Keep the same `tracker_id`, so that one sign-in serves every look.
 
-Save the body of each page in your notes. You will test on it many times. **A key you have not declared yet is there in clear**, such as a passkey in the links. Replace it in your notes with `SCRUBBED`, and declare it in the next call ([Keys and secrets](#keys-and-secrets)). After that call `indexer_response` shows only its marker, in the older answers too.
+Save the body of each page in your notes. You will test on it many times. **A key you have not declared yet is there in clear**, such as a passkey in the links. Replace it in your notes with `SCRUBBED`, and declare it in the next call ([Keys and secrets](#keys-and-secrets)). After that call `tracker_response` shows only its marker, in the older answers too.
 
 ### The adapter as an item
 
@@ -611,7 +611,7 @@ source: |
 
 ### Check on saved pages first
 
-`adapter_check` runs the script on answers you give it. It calls no site, so use it as often as you like. `ADAPTER` below stands for the whole adapter as JSON. An entry of `indexer_response` can go into `responses` as it is, or write one by hand. The page of a look comes as an answer to `feed_request` with no `state`: change both to what your own request has. `function` says which request it answers: `feed_request` or `search_request` for a list, `login` for a sign-in step. Each entry of `requests` asks for one request, which is built and checked but not sent: `{}` for the newest list, `{"next": 2}` for a later page of it, or a `query` as in [the live test](#then-live).
+`adapter_check` runs the script on answers you give it. It calls no site, so use it as often as you like. `ADAPTER` below stands for the whole adapter as JSON. An entry of `tracker_response` can go into `responses` as it is, or write one by hand. The page of a look comes as an answer to `feed_request` with no `state`: change both to what your own request has. `function` says which request it answers: `feed_request` or `search_request` for a list, `login` for a sign-in step. Each entry of `requests` asks for one request, which is built and checked but not sent: `{}` for the newest list, `{"next": 2}` for a later page of it, or a `query` as in [the live test](#then-live).
 
 <!-- example: adapter_check -->
 ```json
@@ -714,11 +714,11 @@ Check these pages: a full list, a search with no result, the page a stranger get
 
 ### Then live
 
-`indexer_test`, with the adapter and the tracker, neither of them saved:
+`tracker_test`, with the adapter and the tracker, neither of them saved:
 
 ```json
 {
-  "indexer_id": "harbor",
+  "tracker_id": "harbor",
   "adapter": ADAPTER,
   "tracker": {
     "adapter": "harbor",
@@ -743,9 +743,9 @@ Then, in place of `"feed": true`, one search for a film and one for an episode t
 
 `kind`, `name` and `ids` are needed. If you have not seen the site's empty page yet, search for a name that does not exist. If a search finds nothing the site should have, send it again with `"every_category": true` beside `query`. If that finds it, `categories` in the header is wrong.
 
-After each call, `indexer_response` with `"index": 0` shows what was sent last and what came back. If something is wrong, take that answer into `adapter_check`, fix the script there, and only then call the site again. A call that waits its turn under the rate limit may take a minute. Let it.
+After each call, `tracker_response` with `"index": 0` shows what was sent last and what came back. If something is wrong, take that answer into `adapter_check`, fix the script there, and only then call the site again. A call that waits its turn under the rate limit may take a minute. Let it.
 
-If the person would rather not give you the keys, save the adapter alone ([step 4](#step-4-save-it)). They then open Settings > Trackers, press Add tracker, pick it and type the keys themselves, then press Connect and Add tracker. Now `indexer_test` works with `indexer_id` alone, and you never see a key. Add `adapter` to try a changed script on the saved keys.
+If the person would rather not give you the keys, save the adapter alone ([step 4](#step-4-save-it)). They then open Settings > Trackers, press Add tracker, pick it and type the keys themselves, then press Connect and Add tracker. Now `tracker_test` works with `tracker_id` alone, and you never see a key. Add `adapter` to try a changed script on the saved keys.
 
 ### A good result
 
@@ -779,10 +779,10 @@ If the person would rather not give you the keys, save the adapter alone ([step 
 | `Feed not newest first: ...` | See [Pages](#pages) |
 | `the adapter asked for https://..., which is not one of its hosts` | Add the host to `hosts`, or build the address from `feed.url` |
 | `the adapter's request takes a secret to https://..., which is not the tracker's address` | Build the address from `feed.url`. If the site moved, change the tracker's `url` and give its keys again |
-| `the site set no harbor cookie` | The sign-in did not work, or `session_cookie` has the wrong name. `indexer_response` shows that a cookie was set, not its name. If you are not sure of the name, leave `session_cookie` out |
+| `the site set no harbor cookie` | The sign-in did not work, or `session_cookie` has the wrong name. `tracker_response` shows that a cookie was set, not its name. If you are not sure of the name, leave `session_cookie` out |
 | `Unauthorized`, twice the same, on a tracker with a sign-in form | The sign-in is [held](#a-site-with-a-sign-in-form). The second call sent nothing |
 | `Unauthorized`, on a tracker with a pasted cookie that worked before | The cookie has expired. The person [copies a new one](#a-site-where-only-a-person-can-sign-in). Do not change the script |
-| `Unauthorized`, and `indexer_response` shows a sign-in that worked | The sign-in worked but `parse` still thinks you are a stranger. Check what it looks for |
+| `Unauthorized`, and `tracker_response` shows a sign-in that worked | The sign-in worked but `parse` still thinks you are a stranger. Check what it looks for |
 | ``the adapter's `search` does not list show`` | Nothing was sent. Add the kind to `search` if the site has it |
 | `its adapter reaches a new host: give this tracker's secrets again` | The save adds a host for a tracker that has its keys. Ask the person for the keys and give them in `secrets`, or ask them to save the adapter on its page |
 | `not HTML an adapter can read: more than ... elements` | Ask the site for fewer rows on a page |
@@ -826,9 +826,9 @@ The plan answers:
 
 Tell the person what will be saved. Then send the same again without `plan`.
 
-`"enabled": false` saves the tracker switched off. Nothing calls the site by itself yet, but `indexer_test` still works, now with `indexer_id` and `feed` or `query` alone.
+`"enabled": false` saves the tracker switched off. Nothing calls the site by itself yet, but `tracker_test` still works, now with `tracker_id` and `feed` or `query` alone.
 
-Now test the second page: one search with more results than one page holds, such as the name of a long show with no `season`, or `1080p`. `indexer_response` must show the same words and categories in both requests, and `releases` must hold more than one page.
+Now test the second page: one search with more results than one page holds, such as the name of a long show with no `season`, or `1080p`. `tracker_response` must show the same words and categories in both requests, and `releases` must hold more than one page.
 
 A plan's answer has `"plan": true`. Without it, and with no `errors`, the save was written.
 
@@ -861,7 +861,7 @@ After a minute, look at the result:
 
 ## Change or repair an adapter later
 
-1. `indexer_response` shows what the site answers now. After a restart, first call `indexer_test` once.
+1. `tracker_response` shows what the site answers now. After a restart, first call `tracker_test` once.
 2. `adapter_contract` with `{"adapter": "<id>"}` gives the adapter as `item`.
 3. Fix it. `adapter_check` with both `id` and `adapter` runs your version on the pages that were kept. Add the new page in `responses`.
 4. `settings_save` with the whole item. The save is refused while a kept page fails and a tracker that is on uses the adapter. If the site has really changed, keep the new page under the old one's name first. If you add a host, [give the tracker's keys again](docs/adapters.md#what-a-save-checks) in `secrets`.

@@ -5,7 +5,7 @@ use bowerbird_auth::{CallerName, caller_names};
 use bowerbird_config::config::{Change, Config};
 use bowerbird_core::SeedingRule;
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, ReleaseId, TitleId, WantId,
+    JobId, MediaPathId, PartId, ProfileId, RefusalId, ReleaseId, TitleId, TrackerId, WantId,
     WarningId,
 };
 use bowerbird_core::plugin::{
@@ -200,7 +200,7 @@ pub struct DownloadSummary {
     /// While it seeds for its job: its tracker's rule, which removes it.
     pub remove_seeded: Option<SeedingRule>,
     /// The tracker it came from, whose rule `remove_seeded` is.
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     /// Every running job holding it has no wanted part left: they let go of it at the worker's
     /// next round.
     pub stopping: bool,
@@ -499,7 +499,7 @@ fn held_by(
         /// Unix seconds.
         seeding_since: Option<i64>,
         remove_seeded: Option<SeedingRule>,
-        indexer_id: Option<IndexerId>,
+        tracker_id: Option<TrackerId>,
         /// Every running Job holding it stops.
         stopping: bool,
         checking: bool,
@@ -524,7 +524,7 @@ fn held_by(
                 release_name: row.job.release_name,
                 seeding_since: None,
                 remove_seeded: None,
-                indexer_id: row.release.map(|release| release.indexer_id),
+                tracker_id: row.release.map(|release| release.tracker_id),
                 checking: false,
                 cross_seed: false,
                 stopping: stored.as_ref().is_some_and(|progress| progress.stopping),
@@ -549,10 +549,10 @@ fn held_by(
                 release_name: seeding.release_name,
                 seeding_since: seeds.then_some(since),
                 remove_seeded: seeds
-                    .then(|| (seeding.indexer_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
+                    .then(|| (seeding.tracker_id.as_ref()).map_or(SeedingRule::UNMANAGED, rules)),
                 checking,
                 cross_seed: seeding.cross_seed.is_some(),
-                indexer_id: seeding.indexer_id,
+                tracker_id: seeding.tracker_id,
                 stopping: seeding.cross_seed == Some(CrossSeed::Canceled),
                 stuck: None,
             },
@@ -569,7 +569,7 @@ fn held_by(
                 release_name: None,
                 seeding_since: None,
                 remove_seeded: None,
-                indexer_id: None,
+                tracker_id: None,
                 stopping: false,
                 moving: false,
                 checking: false,
@@ -588,7 +588,7 @@ fn held_by(
             release_name: holder.release_name,
             seeding_since: holder.seeding_since.map(date::timestamp),
             remove_seeded: holder.remove_seeded,
-            indexer_id: holder.indexer_id,
+            tracker_id: holder.tracker_id,
             stopping: holder.stopping,
             moving,
             checking: holder.checking,
@@ -2029,7 +2029,7 @@ pub struct JobSummary {
     /// Its newest step result but those of cross-seeds: what an ended job ended on, and why.
     pub last_step: Option<StepResult>,
     /// The chosen release's tracker.
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     /// The chosen release's whole size, when the tracker said.
     pub release_size: Option<Size>,
     /// The chosen release's quality, as its name says.
@@ -2176,7 +2176,7 @@ fn summarize(connection: &Connection, rows: Vec<JobRow>) -> Result<Vec<JobSummar
         let outcome = outcome(connection, &job)?;
         summaries.push(JobSummary {
             placed: placed(connection, &job)?,
-            indexer_id: release.as_ref().map(|release| release.indexer_id.clone()),
+            tracker_id: release.as_ref().map(|release| release.tracker_id.clone()),
             release_size: release
                 .as_ref()
                 .and_then(|release| release.bytes)
@@ -2719,7 +2719,7 @@ mod tests {
             ),
             served: Served {
                 unplaceable_of: want::all_placeable(),
-                has_indexer: Arc::new(|_| true),
+                has_tracker: Arc::new(|_| true),
                 is_searched: Arc::new(|_| true),
                 judged_of: judging(None),
             },
@@ -2877,7 +2877,7 @@ mod tests {
             ),
             served: Served {
                 unplaceable_of: want::all_placeable(),
-                has_indexer: Arc::new(|_| true),
+                has_tracker: Arc::new(|_| true),
                 is_searched: Arc::new(|_| true),
                 judged_of: judging(None),
             },
@@ -3049,7 +3049,7 @@ mod tests {
             ),
             served: Served {
                 unplaceable_of: want::all_placeable(),
-                has_indexer: Arc::new(|_| true),
+                has_tracker: Arc::new(|_| true),
                 is_searched: Arc::new(|_| true),
                 judged_of: judging(None),
             },
@@ -3275,7 +3275,7 @@ mod tests {
             live_library: live_library.clone(),
             served: Served {
                 unplaceable_of: unplaceable_of(live_library, bowerbird_core::Mode::Active),
-                has_indexer: Arc::new(|_| true),
+                has_tracker: Arc::new(|_| true),
                 is_searched: Arc::new(|_| true),
                 judged_of: judging(None),
             },
@@ -3432,7 +3432,7 @@ mod tests {
                 live_library: live_library.clone(),
                 served: Served {
                     unplaceable_of: unplaceable_of(live_library, bowerbird_core::Mode::Active),
-                    has_indexer: Arc::new(|_| true),
+                    has_tracker: Arc::new(|_| true),
                     is_searched: Arc::new(|_| true),
                     judged_of: judging(None),
                 },

@@ -5,12 +5,12 @@
 mod blame;
 mod container_reader;
 mod download_client;
-mod indexer_protocol;
 mod metadata_source;
 mod parser;
 mod placer;
 mod processor;
 mod rule;
+mod tracker_protocol;
 
 pub use blame::{Blame, cannot_read};
 pub use container_reader::{
@@ -21,10 +21,6 @@ pub use download_client::{
     CHECKING, ClientDownload, ClientDownloadId, ClientLeft, ClientState, DownloadClient,
     DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress,
     DownloadState, RemoveFiles, Slow, Stuck, StuckKind,
-};
-pub use indexer_protocol::{
-    DropReason, Dropped, FailingCause, FeedPace, FeedPaces, FeedPage, FetchedLink, IndexerProtocol,
-    PageToken, SearchQuery, TorrentFile,
 };
 pub use metadata_source::{
     EpisodeOrder, EpisodeOrderName, MetadataSource, MetadataSourceName, OrderedEpisode,
@@ -38,3 +34,7 @@ pub use placer::{
 };
 pub use processor::{Processed, Processor, UnpackLimits, Unread};
 pub use rule::{Candidate, Decision, NameChecks, Verdict};
+pub use tracker_protocol::{
+    DropReason, Dropped, FailingCause, FeedPace, FeedPaces, FeedPage, FetchedLink, PageToken,
+    SearchQuery, TorrentFile, TrackerProtocol,
+};

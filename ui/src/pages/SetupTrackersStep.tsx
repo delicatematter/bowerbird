@@ -115,7 +115,7 @@ export function SetupTrackersStep({ onNext, skip }: { onNext: () => void; skip: 
       const seen = listed.trackers.find((one) => one.id === file.id);
       const state = trackerState(
         seen,
-        feeds.feeds.find((one) => one.indexer_id === file.id),
+        feeds.feeds.find((one) => one.tracker_id === file.id),
         switchedOn(file.item),
       );
       // One that just answered its Connect is not called again.
@@ -486,7 +486,7 @@ function Trackers({ onTyped, onGiven, applying, offers, answers, ask, forget, li
   /** What a saved Tracker's line shows. */
   const lineOf = (file: NonNullable<typeof stored>[number]) => {
     const tracker = listed.status === "ready" ? listed.value.trackers.find((t) => t.id === file.id) : undefined;
-    const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === file.id) : undefined;
+    const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.tracker_id === file.id) : undefined;
     const state = trackerState(tracker, feed, switchedOn(file.item), !!trackerTroubleWord(file));
     return { tracker, feed, state, known: answers[file.id] ?? stateAsked(state, feed) };
   };

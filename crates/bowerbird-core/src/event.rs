@@ -6,7 +6,7 @@ use serde::{Deserialize, Serialize};
 use crate::DecidedBy;
 use crate::config::ConfigChange;
 use crate::id::{
-    ConfigItemId, IndexerId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TokenId,
+    ConfigItemId, JobId, MediaPathId, ReleaseId, ScheduleId, ScheduleRunId, TokenId, TrackerId,
     UserId, WantId,
 };
 use crate::library::LibraryPath;
@@ -502,7 +502,7 @@ pub enum Event {
         parts: Vec<Part>,
         release_id: ReleaseId,
         release_name: String,
-        indexer_id: IndexerId,
+        tracker_id: TrackerId,
         /// `Level 1, 2160p`, from `decide`'s step; none when no step of the job judged it.
         level_name: Option<String>,
         /// Read from the name; `size` is bytes per part.
@@ -629,13 +629,13 @@ pub enum Event {
         media_path_id: MediaPathId,
         path: String,
     },
-    /// A person or agent cleared the indexer's sign-in hold: its next feed poll or search
+    /// A person or agent cleared the tracker's sign-in hold: its next feed poll or search
     /// signs in once.
     #[serde(rename = "tracker.auth_hold_cleared")]
     TrackerAuthHoldCleared {
         /// The caller, as `Caller` displays.
         by: String,
-        indexer_id: IndexerId,
+        tracker_id: TrackerId,
     },
     /// A sink cannot send: logged once per reason until it sends again. `sink_list` shows
     /// its state.

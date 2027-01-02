@@ -183,7 +183,7 @@ function notScored(row: CompareRow): string {
 function failedLine(failed: FailedTracker[], tracker: (id: string) => string): string {
   const [one, ...others] = failed;
   if (!one) return "";
-  return others.length > 0 ? `${countOf(failed.length, "tracker")} failed` : `${tracker(one.indexer_id)}: ${SEARCH_FAILURE_WORDS[one.failed]}`;
+  return others.length > 0 ? `${countOf(failed.length, "tracker")} failed` : `${tracker(one.tracker_id)}: ${SEARCH_FAILURE_WORDS[one.failed]}`;
 }
 
 /** The row's reason, in one line; empty where the scores say it all. `tracker` names one by its id. */
