@@ -1597,11 +1597,12 @@ mod tests {
         parts
     }
 
-    /// Sonarr only monitors S01E02.
+    /// Sonarr holds only S01E02, and takes new seasons.
     fn second_only() -> SourceItem {
         let mut item = copper_street();
         let show = item.show.as_mut().unwrap();
         show.seasons[0].episodes[0].has_file = false;
+        show.follow = true;
         item
     }
 

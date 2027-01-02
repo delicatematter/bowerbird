@@ -97,6 +97,11 @@ impl Job {
             && self.choose_at.is_some()
     }
 
+    /// Whether it is a choice Shadow recorded, which waits at Fetch.
+    pub(crate) fn is_shadow_choice(&self) -> bool {
+        self.stage == Stage::Fetch && self.shadowed_at.is_some()
+    }
+
     /// Whether it holds one of the Parts `only`; any Job does with none.
     pub(crate) fn holds_any(&self, only: Option<&HashSet<PartId>>) -> bool {
         only.is_none_or(|only| self.part_ids.iter().any(|part| only.contains(part)))
@@ -124,6 +129,10 @@ pub(crate) struct JobRecord {
     /// No person, agent or new Want asked for it: it asks no Tracker whose Feed is off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub followed_only: bool,
+    /// Lock or Skip left it for active: its search takes what is missing and replaces no file
+    /// (BEHAVIORS.md 5.13).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fills_only: bool,
     /// Releases a Feed brought while it was [`JobRow::search_open`], or [`ask`] moved from
     /// `offered`: judged with what it finds, then forgotten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -293,13 +302,14 @@ pub(crate) fn shadow_choices(
 ) -> Result<Vec<(JobId, TitleId, Vec<PartId>)>, StoreError> {
     Ok(running(connection)?
         .into_iter()
-        .filter(|row| row.job.stage == Stage::Fetch && row.job.shadowed_at.is_some())
+        .filter(|row| row.job.is_shadow_choice())
         .map(|row| (row.job.id, row.job.title_id, row.job.part_ids))
         .collect())
 }
 
 /// Takes every Part holding a whole file from the waiting Shadow choices, of `titles` or of all;
-/// a choice left with none ends `canceled`. The Jobs changed.
+/// a choice left with none ends `canceled`. The Jobs changed. Of all, those left are marked
+/// [`JobRecord::fills_only`]: a season pack would else bring the held Parts again.
 pub(crate) fn drop_shadow_upgrades(
     transaction: &Connection,
     titles: Option<&BTreeSet<TitleId>>,
@@ -307,6 +317,9 @@ pub(crate) fn drop_shadow_upgrades(
 ) -> Result<Vec<JobId>, StoreError> {
     let mut changed = Vec::new();
     for (job_id, title_id, part_ids) in shadow_choices(transaction)? {
+        let mut record = read(transaction, &job_id)?;
+        record.fills_only = titles.is_none();
+        write(transaction, &record)?;
         if titles.is_some_and(|titles| !titles.contains(&title_id)) {
             continue;
         }
@@ -335,7 +348,7 @@ pub(crate) fn drop_shadow_upgrades(
             }
         } else {
             // Its Parts' rows stay as its history, as in [`take_from`].
-            cancel(transaction, read(transaction, &job_id)?, now)?;
+            cancel(transaction, record, now)?;
         }
         changed.push(job_id);
     }
@@ -539,6 +552,7 @@ impl JobRecord {
             offered: self.offered,
             found_by: self.found_by,
             followed_only: self.followed_only,
+            fills_only: self.fills_only,
             from_feed: self.from_feed,
             replaced_files: self.replaced_files,
             alternatives: self.alternatives,
@@ -799,6 +813,7 @@ pub(crate) struct JobRow {
     pub offered: Vec<Release>,
     pub found_by: Option<JobId>,
     pub followed_only: bool,
+    pub fills_only: bool,
     pub from_feed: Vec<Release>,
     pub replaced_files: Vec<ReplacedFile>,
     pub alternatives: Vec<Release>,
@@ -1060,6 +1075,16 @@ pub(crate) fn follow_only(transaction: &Connection, jobs: &[Job]) -> Result<(), 
     Ok(())
 }
 
+/// The Jobs, just started, go on with the search of one that [`JobRecord::fills_only`].
+pub(crate) fn fill_only(transaction: &Connection, jobs: &[Job]) -> Result<(), StoreError> {
+    for job in jobs {
+        let mut record = read(transaction, &job.id)?;
+        record.fills_only = true;
+        write(transaction, &record)?;
+    }
+    Ok(())
+}
+
 /// [`start`] in the caller's transaction, asking every Tracker.
 pub(crate) fn start_in(
     transaction: &Connection,
@@ -1097,6 +1122,7 @@ pub(crate) fn start_in(
                 offered: offered.to_vec(),
                 found_by: found_by.cloned(),
                 followed_only: false,
+                fills_only: false,
                 from_feed: Vec::new(),
                 picked: false,
                 client_download_id: None,
@@ -1202,6 +1228,7 @@ pub(crate) fn start_picked(
         offered: Vec::new(),
         found_by: None,
         followed_only: false,
+        fills_only: false,
         from_feed: Vec::new(),
         picked: true,
         client_download_id: None,
@@ -1835,6 +1862,9 @@ fn apply_transition(
             )?;
             if record.followed_only {
                 follow_only(transaction, &started)?;
+            }
+            if record.fills_only {
+                fill_only(transaction, &started)?;
             }
             started.into_iter().map(|job| job.id).collect()
         }

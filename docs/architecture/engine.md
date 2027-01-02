@@ -195,7 +195,7 @@ The cost: `bowerbird-titles` reads the engine's tables, so its tests create ever
 ## Shadow
 
 ### A shadow choice is a running job held at `fetch`
-**Chose:** in shadow, a job that reaches `fetch` records `title.shadow_matched` once, sets `shadowed_at` and waits. This is the one place shadow stops a job. A start in active sends the job back to search. Going back clears `choose_at`, so the job searches rather than choose from a collection it no longer has. A refusal does the same. The event's level is read from the job's `rule chain` step for the choice.
+**Chose:** in shadow, a job that reaches `fetch` records `title.shadow_matched` once, sets `shadowed_at` and waits. This is the one place shadow stops a job. A start in active sends the job back to search, [after a scan](compare.md#the-first-start-in-active-scans-before-a-job-decides). Going back clears `choose_at`, so the job searches rather than choose from a collection it no longer has. A refusal does the same. The event's level is read from the job's `rule chain` step for the choice.
 **Over:** a final `shadowed` job state; judging the choice again at `fetch` for its level.
 **Because:** a running job already holds its parts against other searches, `decide` and the feeds.
 **Revisit if:** the Compare page needs a level for a choice that no step judged.

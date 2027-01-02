@@ -221,6 +221,8 @@ async fn a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active
         h.restart(Mode::Active, true);
         let after = start + DAY + 3 * HOUR;
         h.run(after).await;
+        h.engine.run_tasks().await;
+        h.run(after + MINUTE).await;
         let job = h.newest_job().await;
         assert!(
             shadow_step(&job, "Shadow pick dropped"),

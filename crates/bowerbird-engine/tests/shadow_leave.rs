@@ -95,6 +95,16 @@ impl Library {
         want.title.id
     }
 
+    /// Starts again in active at `at`, with the scan that start runs.
+    async fn start_active(&mut self, at: i64) {
+        self.rig.world.mode = Mode::Active;
+        self.rig.restart();
+        self.run(at).await;
+        self.work(5).await;
+        self.run(at + 60).await;
+        self.run(at + 120).await;
+    }
+
     async fn plan(&self) -> Value {
         self.call("shadow_plan", json!({})).await
     }
@@ -112,6 +122,15 @@ impl Library {
             .collect();
         names.sort();
         names
+    }
+
+    /// How many Parts the running Jobs hold.
+    async fn job_parts(&self) -> i64 {
+        (self.count(
+            "SELECT count(*) FROM job_part JOIN job ON job.id = job_part.job_id
+             WHERE json_extract(job.body, '$.state') = 'running'",
+        ))
+        .await
     }
 
     /// How many queued Tasks may start by `now`.
@@ -200,7 +219,7 @@ const EPISODE_3: &str = "Harbor.Lights.S01E03.1080p.WEB-DL-GRP";
 
 /// Every choice keeps what is missing for Active and drops the upgrades picked in Shadow. Lock
 /// alone locks, the listed Titles only; Queue alone queues; after Skip a Feed still upgrades.
-#[tokio::test]
+#[tokio::test(start_paused = true)]
 async fn queue_lock_and_skip_leave_active_the_missing_and_their_own_share_of_the_upgrades() {
     let sorted = |names: &[&str]| {
         let mut names: Vec<String> = names.iter().map(|&name| name.to_owned()).collect();
@@ -244,12 +263,7 @@ async fn queue_lock_and_skip_leave_active_the_missing_and_their_own_share_of_the
             release_gb(EPISODE, 3),
             release_gb(EPISODE_3, 3),
         ]);
-        library.rig.world.mode = Mode::Active;
-        library.rig.restart();
-        library.run(now() + 120).await;
-        library.tick().await;
-        library.run(now() + 180).await;
-        library.run(now() + 240).await;
+        library.start_active(now() + 120).await;
         let mut taken = library.taken();
         taken.sort();
         assert_eq!(taken, missing, "{choice}: downloaded after the switch");
@@ -263,6 +277,94 @@ async fn queue_lock_and_skip_leave_active_the_missing_and_their_own_share_of_the
             upgraded, later,
             "{choice}: a feed's better release, {film} {show}"
         );
+    }
+}
+
+const PACK: &str = "Harbor.Lights.S01.1080p.WEB-DL-GRP";
+
+/// A waiting season pack better than the files held brings Skip and Lock what is missing, and
+/// nothing when that is one episode. So does its search when a Tracker's limit held it back.
+/// Queue alone replaces.
+#[tokio::test(start_paused = true)]
+async fn skip_and_lock_fill_a_season_and_replace_none_of_it() {
+    let (held, gap) = (Some((2 * GB, HD)), None);
+    for (choice, episodes, paused, brings) in [
+        ("skip", [held, held, held, gap, gap], false, 2),
+        ("skip", [held, held, held, gap, gap], true, 2),
+        ("skip", [held, held, held, held, gap], false, 0),
+        ("lock", [held, held, held, gap, gap], false, 2),
+        ("queue", [held, held, held, gap, gap], false, 5),
+    ] {
+        let case = format!("{choice}, {brings} of 5, paused {paused}");
+        let mut library = Library::new();
+        library.show("Harbor Lights", &episodes).await;
+        library.tracker.publish([release_gb(PACK, 15)]);
+        library.run(now()).await;
+        library.run(now() + 60).await;
+        assert_eq!(library.choices().await, [PACK], "{case}");
+        assert_eq!(library.job_parts().await, 5, "{case}: chosen in shadow");
+
+        library.leave(choice).await;
+        library.tracker.find(vec![release_gb(PACK, 15)]);
+        if paused {
+            *library.tracker.paused_until.lock().unwrap() = Some(now() + 600);
+        }
+        library.start_active(now() + 120).await;
+        if paused {
+            assert!(library.taken().is_empty(), "{case}");
+            *library.tracker.paused_until.lock().unwrap() = None;
+            library.work(120).await;
+        }
+        assert_eq!(library.taken().len(), usize::from(brings > 0), "{case}");
+        assert_eq!(library.job_parts().await, brings, "{case}");
+    }
+}
+
+/// An episode and a film another program placed since the last scan, one with a choice and one
+/// still to be chosen, are held before anything is searched for.
+#[tokio::test(start_paused = true)]
+async fn what_came_on_disk_before_the_switch_is_not_downloaded() {
+    let mut library = Library::new();
+    let show = (library.show("Harbor Lights", &[Some((3 * GB, HD)), None])).await;
+    library.tracker.publish([release_gb(EPISODE, 3)]);
+    library.run(now()).await;
+    library.run(now() + 60).await;
+    assert_eq!(library.choices().await, [EPISODE]);
+    let film = library.film("Open Field", None).await;
+    library
+        .call("title_search", json!({ "title_id": film }))
+        .await;
+    assert_eq!(library.job_parts().await, 2, "the film's search waits");
+    let placed = [
+        (
+            "shows",
+            "Harbor Lights/Season 01/Harbor Lights - S01E02.mkv",
+        ),
+        ("films", "Open Field (2021)/Open Field (2021).mkv"),
+    ];
+    (library.store)
+        .call(move |c| {
+            for (media_path, path) in placed {
+                common::on_disk(c, media_path, path, 3 * GB);
+            }
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    library.leave("skip").await;
+    let others = [
+        "Harbor.Lights.S01E02.1080p.WEB-DL-NEW",
+        "Open.Field.2021.1080p.WEB-DL-NEW",
+    ];
+    library
+        .tracker
+        .find(others.map(|name| release_gb(name, 3)).to_vec());
+    library.start_active(now() + 2 * 3600).await;
+    assert!(library.taken().is_empty(), "{:?}", library.taken());
+    for id in [show, film] {
+        let title = library.call("title_read", json!({ "title_id": id })).await;
+        assert_eq!(title["parts_missing"], 0, "{title}");
     }
 }
 
@@ -345,7 +447,7 @@ async fn queued_upgrades_are_searched_ten_a_day() {
         while Instant::now() < until {
             let next = Instant::now() + Duration::from_secs(1800);
             tokio::time::sleep_until(next.min(until)).await;
-            library.work(30).await;
+            library.work(120).await;
         }
         library.work(120).await;
         let passed = i64::try_from(clock.elapsed().as_secs()).unwrap();

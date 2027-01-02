@@ -128,7 +128,7 @@ Each skip keeps its reason (`skipped_by`, and per item in `import_get`).
 ## Wants and profiles
 
 ### Every monitored item gets its one want
-**Chose:** each monitored film or show gets its one want, whatever it holds (BEHAVIORS.md 8.7). Its scope is the seasons the source monitors whole, less those with a file outside every media path.
+**Chose:** each monitored film or show gets its one want, whatever it holds (BEHAVIORS.md 8.7). Its scope is the seasons the source monitors whole, less those with a file outside every media path. With Sonarr's new seasons off, those seasons are named even when they are all of them: a whole-show scope without `future` takes no later episode of the season airing.
 
 **Over:** a want only for what is missing, and a profile with no want for what is held.
 **Because:** a held title with no want had nothing saying why it was or was not finished, and a done want blocked the import from asking for episodes outside its scope. A person's cancel is a decision about this title, as a chosen profile is. A file outside every media path is still the person's, and wanting it would fetch a second copy. A want a person narrowed without canceling widens back to what the source monitors: telling a narrowing from a scope that was never wider needs a record of who set it, which nothing keeps.

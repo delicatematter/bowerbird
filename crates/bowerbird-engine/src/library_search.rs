@@ -653,6 +653,7 @@ impl Engine {
                 trackers: gathered.held.into_keys().collect(),
                 job_id: None,
                 followed_only: false,
+                fills_only: false,
                 missing_only: false,
                 since: date::now_seconds(),
             });

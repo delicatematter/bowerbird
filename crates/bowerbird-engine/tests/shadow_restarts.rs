@@ -310,6 +310,7 @@ async fn shadow_then_active_then_shadow_leaves_what_the_switch_table_says() {
     let active = start + HOUR;
     for round in 0..=4 {
         h.run(active + round * HOUR).await;
+        h.engine.run_tasks().await;
     }
     assert_eq!(h.taken(), [DUNE_HD], "decided afresh and added");
     // Arrival chose, and the client refuses its add: it waits at Fetch with its Release.
