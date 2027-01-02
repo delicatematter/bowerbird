@@ -30,7 +30,7 @@ export const HINTS: Record<string, string> = {
   "compare.sonarr.api_key": "In Sonarr: Settings → General → API key.",
   "downloads.stuck_after": "How long a download may be stuck before it is canceled.",
   "downloads.least_daily_progress": "A download gaining less of its size a day is stuck.",
-  "storage.delete_files_of_removed_titles": "Subtitles, artwork and folders stay.",
+  "storage.delete_files_of_removed_titles": "Subtitles and artwork stay.",
   "scoring.wait_for_better": "How long a feed's release waits for better before choosing.",
   "engine.languages": "Audio languages to take, and the points of each.",
   "naming": "Existing folders keep their names.",

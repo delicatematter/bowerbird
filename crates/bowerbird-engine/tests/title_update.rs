@@ -531,6 +531,9 @@ async fn a_season_deleted_after_a_cancel_leaves_no_part_available_or_missing() {
         parts.iter().all(|part| !held.contains(&part.state)),
         "{parts:?}"
     );
+    let show = page.path("shows/Marrow (2024)");
+    assert!(!show.exists(), "the show's empty folders");
+    assert!(show.parent().unwrap().is_dir(), "the media path");
 }
 
 /// A new Tag that another Media path takes only suggests a move; a person makes it.

@@ -11,8 +11,7 @@ use bowerbird_core::id::{IdError, JobId, MediaPathId, TaskId, TitleId};
 use bowerbird_core::plugin::SourcePath;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    ErrorKind, Event, FileFault, LibraryPath, LoggedEvent, OperationError, Title, blocking,
-    confined, date,
+    ErrorKind, Event, FileFault, LibraryPath, LoggedEvent, OperationError, Title, blocking, date,
 };
 use bowerbird_library::guard::{self, Clearance, Guard, JudgedFiles};
 use bowerbird_library::{
@@ -325,7 +324,10 @@ impl Engine {
                 Err(why) => Some(why),
             };
         }
-        self.remove_emptied_folders(&moved).await;
+        let (files, left) = (self.inner.files.clone(), moved.at(&moved.from));
+        if let Err(error) = blocking(move || files.remove_empty_folders(&left)).await {
+            tracing::error!(%error, "removing a moved file's folders");
+        }
         if let Some(logged) = logged {
             self.inner.bus.publish(logged);
         }
@@ -479,19 +481,6 @@ impl Engine {
             still.push(file);
         }
         Ok(still)
-    }
-
-    /// Removes each folder above the moved file's old place that is now empty.
-    async fn remove_emptied_folders(&self, moved: &Moved) {
-        let (root, file) = (moved.folders.0.clone(), moved.path.clone());
-        let Some((folder, _)) = file.as_str().rsplit_once('/') else {
-            return;
-        };
-        let folder = root.join(folder);
-        let removed = blocking(move || confined::remove_empty_dirs(&root, &folder)).await;
-        if let Err(error) = removed {
-            tracing::error!(%error, "removing a moved file's folders");
-        }
     }
 
     /// Whether a Job of the Title is placing or waits to place, or a move of it is queued or

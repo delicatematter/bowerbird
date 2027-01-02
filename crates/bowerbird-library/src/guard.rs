@@ -888,6 +888,36 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_delete_takes_each_folder_it_left_empty_and_never_the_media_path() {
+        type Between = fn(&Path);
+        let skipped: Change = |c, part, _| {
+            mark_gone(c, "old.mkv")?;
+            mark_gone(c, "new.mkv")?;
+            want::set_part_state(c, part, PartState::Skipped)
+        };
+        let rows: [(Option<&str>, Between); 3] = [
+            (None, |_| {}),
+            (Some("notes.txt"), |folder| {
+                fs::write(folder.join("notes.txt"), b"a person's").unwrap();
+            }),
+            (Some("Extras"), |folder| {
+                fs::create_dir(folder.join("Extras")).unwrap();
+            }),
+        ];
+        for (beside, between) in rows {
+            let dune = Dune::new().await;
+            fs::remove_file(dune.folder().join("new.mkv")).unwrap();
+            assert_eq!(dune.delete(None, skipped, between).await, None);
+            assert!(!dune.folder().join("old.mkv").exists(), "{beside:?}");
+            match beside {
+                Some(name) => assert!(dune.folder().join(name).exists(), "{name}"),
+                None => assert!(!dune.folder().exists()),
+            }
+            assert!(dune.dir.path().join("films").is_dir(), "{beside:?}");
+        }
+    }
+
+    #[tokio::test]
     async fn a_file_the_disk_changed_since_its_receipt_stays() {
         fn write(name: &str) -> impl Fn(&Path) + Copy + '_ {
             move |folder| fs::write(folder.join(name), b"rewritten").unwrap()
@@ -1002,7 +1032,7 @@ mod tests {
                 .collect::<Vec<_>>())
         });
         assert_eq!(went.await.unwrap(), [true, true]);
-        assert_eq!(fs::read_dir(dune.folder()).unwrap().count(), 0);
+        assert!(!dune.folder().exists());
     }
 
     #[test]
