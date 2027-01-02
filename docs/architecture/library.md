@@ -130,16 +130,16 @@ While one runs, `media_path_list` also gives `progress`: the files found so far,
 **Revisit if:** people keep films in a shows path on purpose and want them counted as held.
 
 ### A film in numbered pieces is one film with several files, only when certain
-**Chose:** a set is one part with a media file per piece (`piece` 1 to n) only when it is certain. A set is the videos of a film folder, the largest included, named alike but for one `cd`, `disc`, `dvd`, `part` or `pt` number, running 1 to n with none missing.
+**Chose:** a new set is one part with a media file per piece (`piece` 1 to n) only when it is certain. A set is the videos of a film folder, the largest included, named alike but for one `cd`, `disc`, `dvd`, `part` or `pt` number, running 1 to n with none missing.
 
 | Word | Certain when |
 |---|---|
 | `cd`, `disc`, `dvd` | no two pieces run 60 minutes or more |
 | `part`, `pt` | every piece's container was read, and each runs under 45 minutes |
 
-Otherwise the largest is the film and the rest are `extra_video`. Each scan splits a part joined from a set that is no longer certain, keeping the largest. Decide weighs a join's summed size, and an upgrade retires every piece.
-**Over:** joining any such set; using the film's running time, which comes with the match, after adoption.
-**Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (BEHAVIORS.md 8.9). A wrong refusal only lists a piece as an extra. Films with other years or titles differ outside the number, so they never form a set. A length that cannot be read proves nothing. Place runs the same rule on a download's videos ([placement.md](placement.md#a-download-in-numbered-pieces-places-every-piece-or-none)), so it never places a set the scan would split.
+Otherwise the largest is the film and the rest are `extra_video`. A set with a recorded file stays as it is recorded, and its lengths are not read again. Decide weighs a join's summed size, and an upgrade retires every piece.
+**Over:** joining any such set; checking a recorded set at each scan; using the film's running time, which comes with the match, after adoption.
+**Because:** `Part 1` and `Part 2` are as often two films of one story as one film cut in two, and an upgrade of a wrong join deletes a film (BEHAVIORS.md 8.9). A wrong refusal only lists a piece as an extra. Films with other years or titles differ outside the number, so they never form a set. A length that cannot be read proves nothing, so one failed read on a network disk would take a recorded film apart. Place runs the same rule on a download's videos ([placement.md](placement.md#a-download-in-numbered-pieces-places-every-piece-or-none)).
 **Revisit if:** a `part` set should join once the match's running time says it adds up; split films of 45 to 60 minutes a piece show up unjoined; or sets show up loose at a media path's top level, which the walk does not join.
 
 ### An import gives its title a want
@@ -224,10 +224,10 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 - **Several fit:** the name decides. If it cannot, none follows, and the file is gone plus new.
 - **What moves:** `media_path_id` and `path` only. The id, part, quality, revision, judged size and header stay.
 - **Gone rows:** a gone row may follow too, unless its title was removed or its part holds another live file. Following brings it back and closes its `file_gone`.
-- **Media paths left out:** an absent or overlapping one takes no part, and an empty one only under `confirm_gone`. Until then, an unrecorded video that fits a record of the empty media path is neither adopted nor listed.
+- **Media paths left out:** an absent or overlapping one takes no part, and an empty one only under `confirm_gone`. Until then, a moved file is listed as `extra_video` where it is now, since its title still holds the record.
 
 **Over:** a content hash, which reads whole files; adopting again at the new path; a grace period before a missing file is gone.
-**Because:** people run scripts that rename and move files. Adopting again lost the download's quality words and judged size, and a film moved into a subfolder read as deleted. Listing is a stat, and only files of the same size are opened. Gone rows can follow, so an adapter that runs after the scan is caught without a grace period. An unmounted disk with copies elsewhere looks the same as an emptied one. Adopting the moved files meanwhile gave each title its file twice.
+**Because:** people run scripts that rename and move files. Adopting again lost the download's quality words and judged size, and a film moved into a subfolder read as deleted. Listing is a stat, and only files of the same size are opened. Gone rows can follow, so an adapter that runs after the scan is caught without a grace period. An unmounted disk with copies elsewhere looks the same as an emptied one, and looking for its files in every other media path would make each scan walk them all.
 **Revisit if:** two different files of one size and one header turn up often.
 
 ### A job that finds a file missing runs a whole scan first

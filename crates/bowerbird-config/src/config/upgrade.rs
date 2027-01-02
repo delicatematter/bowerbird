@@ -114,7 +114,7 @@ pub(crate) fn upgrade(
 
 fn yaml(text: &str) -> Option<Value> {
     // A test reads every one.
-    crate::settings::read_yaml(text).ok()
+    serde_saphyr::from_str(text).ok()
 }
 
 /// `value` as the kind reads it in `field`: what two values are compared by. It is read inside

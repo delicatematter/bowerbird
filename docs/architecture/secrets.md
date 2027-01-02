@@ -64,7 +64,7 @@ A first start makes `secrets/`, mode 700. Once there is a database, a missing `s
 - `SECRETS_EXPOSED` lists every call that takes the value out, and where it goes.
 - A field or parameter named as a secret (`password`, `api_key`, `token`) is refused as a `String`.
 
-Text that Bowerbird did not write, such as a site's answer, can still hold a key. The log writer redacts each value in every line by the names keys go by (`redact_names`). A parse error of a file or answer that may hold a secret names the place and never quotes it.
+Text that Bowerbird did not write, such as a site's answer, can still hold a key. The log writer redacts each value in every line by the names keys go by (`redact_names`). A parse error of an answer that may hold a secret names the place and never quotes it.
 **Over:** masking each stored value as a line is written, which keeps every value in memory and misses an encoded one; redacting only where each line is logged, which a new line forgets.
 **Because:** a new log line is safe without its author thinking of it, and a mistake fails the build or a test.
 **Given up:** a site's key under a name nobody lists is caught only where the tracker's own values are marked ([trackers.md](trackers.md)).
@@ -86,8 +86,7 @@ The one secret that is not sealed here: [https.md](https.md#the-certificate-is-t
 **Because:** a config item or settings file can then be shown, compared and committed whole.
 
 ### A field names only a secret of its own
-**Chose:** a config item names only secrets under `<kind>.<id>.`, and a setting only those under its section (`qbittorrent.`). Both are checked at save and at load.
-- A config item that breaks this at load is left out and named in `config_list`. A setting is left empty ([settings.md](settings.md)).
+**Chose:** a config item names only secrets under `<kind>.<id>.`, and a setting only those under its section (`qbittorrent.`). A save refuses any other name.
 - In a kind with a secret field, a new id may not nest under another: no `site.access` beside `site`.
 
 **Over:** naming any secret, or a list of Bowerbird's own that no field may name.
@@ -100,9 +99,9 @@ The one secret that is not sealed here: [https.md](https.md#the-certificate-is-t
 **Given up:** a setting sees a secret set on the command line only at the next start or settings save.
 
 ### A save deletes the secrets it leaves unnamed
-**Chose:** a save that deletes a config item, empties its secret field or resets a setting also deletes the secret named there. It keeps one that something else still names or that the same save sets. Only a secret under the item's or section's own prefix goes. The answer lists them in `secrets_removed`, and so does a `plan`: both come from `Config::work`.
+**Chose:** a save that deletes a config item, empties its secret field or resets a setting also deletes the secret named there. It keeps one that the same save names or sets. The answer lists them in `secrets_removed`, and so does a `plan`: both come from `Config::work`.
 **Over:** leaving them for `secret_remove`, or a second call from the page, which can fail alone and which an agent would not make.
-**Because:** a key that nothing uses should not stay stored. The prefix keeps a hand-edited file that names another secret from deleting it.
+**Because:** a key that nothing uses should not stay stored. Nothing else can name it, since a field names only a secret of its own.
 
 ### Secret operations live in `bowerbird_config::config`
 **Chose:** `secret_list` and `secret_remove` register there, not in `bowerbird-secrets`. An operation sets a secret only through `settings_save`'s `secrets`, which refuses Bowerbird's own, such as `auth.session_signing_key` and `webhook.signing_key`. `bowerbird secret set|rm|ls` works on the files alone, so its `rm` does not check what names a secret.
@@ -133,7 +132,7 @@ A token also gives a tracker's secrets again when its save lets the tracker reac
 **Because:** reqwest drops only Authorization and Cookie when the host changes, and sends a body again on a 307. `X-Api-Key` and the qBittorrent login would reach the other host. When a metadata API moves, change its url.
 
 ### A URL field takes no user, query or fragment
-**Chose:** every URL field in config and settings (`url_field::check`) refuses a user or password, any query and any fragment, at save and at load. A refused config item is listed without the value. A settings file that holds one stops the start and names the key.
+**Chose:** every URL field in config and settings (`url_field::check`) refuses a user or password, any query and any fragment, at save and at load. A settings file that holds one stops the start and names the key.
 **Over:** refusing only query parameters whose names look secret; dropping the setting and starting without it.
 **Because:** a site names its key as it likes, and no address Bowerbird is given needs a query. A dropped setting would start Bowerbird without a download client or sign-in, and only the log would say so.
 **Revisit if:** a service's address needs a query. That field then says why and checks its own.

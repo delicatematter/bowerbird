@@ -313,8 +313,6 @@ dependencies = [
  "bowerbird-ui",
  "futures",
  "http",
- "hyper",
- "hyper-util",
  "metrics",
  "rcgen",
  "reqwest",
@@ -432,7 +430,6 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
- "tracing-subscriber",
  "url",
 ]
 

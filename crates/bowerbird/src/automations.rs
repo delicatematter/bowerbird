@@ -4,7 +4,7 @@
 use bowerbird_automations::{Automation, FUNCTIONS, SampleOutcome, Webhook, samples, test};
 use bowerbird_config::config::Config;
 use bowerbird_core::id::{AutomationId, TitleId};
-use bowerbird_core::store::{Store, StoreError};
+use bowerbird_core::store::Store;
 use bowerbird_core::{
     CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, blocking,
 };
@@ -27,14 +27,6 @@ pub(crate) fn claim(config: &mut Config, store: &Store) -> anyhow::Result<()> {
         bowerbird_engine::cancel_dropped_webhooks(connection)
     });
     Ok(())
-}
-
-/// Forgets what nobody sends since an edit by hand. Once no check refuses the start.
-pub(crate) fn started(store: &Store) -> Result<(), StoreError> {
-    store.call_at_start(|connection| {
-        automation::started(connection)?;
-        bowerbird_engine::cancel_dropped_webhooks(connection)
-    })
 }
 
 pub(crate) fn register(registry: &mut Registry, store: &Store) -> Result<(), RegistryError> {

@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 
 use regex::Regex;
 
-use crate::parser::name::{regex, split_leading_group, strip_extension};
+use crate::parser::name::{regex, split_leading_group};
 use crate::parser::{YEARS, language, quality};
 
 /// `[Judas]` closing a name.
@@ -110,64 +110,13 @@ fn group(name: &str, title_end: usize) -> Option<String> {
     if let (Some(group), _) = split_leading_group(name) {
         return Some(group.to_owned());
     }
-    let mut name = name.to_owned();
-    loop {
-        let before = name.len();
-        if let Some((signed, mark)) = name.rsplit_once('-')
-            && marks_a_repost(mark)
-        {
-            name = signed.to_owned();
-        }
-        name = strip_extension(&name)
-            .trim_end_matches(['-', '_', ' '])
-            .to_owned();
-        if name.len() == before {
-            break;
-        }
-    }
-    let bracket = (TRAILING_BRACKET.captures(&name).and_then(|c| c.get(1)))
+    let bracket = (TRAILING_BRACKET.captures(name).and_then(|c| c.get(1)))
         .map(|inside| inside.as_str())
         .filter(|inside| !is_bracketed_tag(inside));
     bracket
-        .or_else(|| hyphen_groups(&name, title_end).last().copied())
+        .or_else(|| hyphen_groups(name, title_end).last().copied())
         .filter(|group| !NUMBER_OR_CHECKSUM.is_match(group))
         .map(str::to_owned)
-}
-
-/// What a Usenet post adds behind the group: `-NTb-Obfuscated`. A group of two words
-/// (`-Lost-Reels`) has the same shape, so the word itself has to say it.
-fn marks_a_repost(word: &str) -> bool {
-    let word = word.to_lowercase();
-    // What was done: the name hidden, a request filled, a post made again, a sample cut.
-    let done = matches!(
-        word.as_str(),
-        "1" | "alternativetorequested"
-            | "asrequested"
-            | "obfuscated"
-            | "obfuscation"
-            | "pre"
-            | "repackpost"
-            | "rp"
-            | "sample"
-            | "scrambled"
-            | "xpost"
-    );
-    // Who did it: an NZB site, a posting tool, or a person. Rakuv signs with endings too:
-    // `Rakuv02`, `Rakuvfinhel`.
-    let signed = matches!(
-        word.as_str(),
-        "4p" | "4planet"
-            | "altezachen"
-            | "buymore"
-            | "chamele0n"
-            | "gerov"
-            | "nzbgeek"
-            | "postbot"
-            | "whiterev"
-            | "z0ids3n"
-    ) || (word.strip_prefix("rakuv"))
-        .is_some_and(|ending| ending.bytes().all(|b| b.is_ascii_alphanumeric()));
-    done || signed
 }
 
 /// Every `-GROUP` or `-GROUP-PART` from `from` on that is not a hyphenated tag, left to right.

@@ -182,13 +182,13 @@ fn a_certificate_is_in_time_from_its_start_up_to_its_end() {
 
 fn serve(tcp: TcpListener, custom: &CustomCertificate) {
     let certificates = custom.certificates();
-    let door = crate::https::door(Arc::clone(&certificates));
-    let listener = crate::https::Listener::new(tcp, certificates).expect("answered");
     let router = Router::new().route("/", get(|| async { "hello" }));
-    let wait = crate::http_server::REQUEST_WAIT;
+    let router = crate::https::redirecting(router, Arc::clone(&certificates));
+    let listener = crate::https::Listener::new(tcp, certificates).expect("answered");
+    let wait = crate::http_server::STOP_WAIT;
     let never = std::future::pending();
-    tokio::spawn(crate::http_server::serve(
-        listener, router, door, wait, wait, never,
+    tokio::spawn(crate::http_server::serve::<_, crate::https::OverTls>(
+        listener, router, wait, never,
     ));
 }
 

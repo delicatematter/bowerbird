@@ -1,82 +1,44 @@
-//! `serve`'s HTTP server. axum's own sets no timer, so a request sent halfway would hold its
-//! connection for good; this one ends it.
+//! `serve`'s HTTP server: axum's own, which a request still in flight cannot keep from stopping.
 
+use std::fmt::Debug;
+use std::future::IntoFuture as _;
 use std::time::Duration;
 
 use axum::Router;
-use axum::body::Body;
-use axum::extract::Request;
-use axum::middleware::{self, Next};
-use axum::response::Response;
-use axum::serve::Listener;
-use futures::StreamExt as _;
-use hyper::server::conn::http1;
-use hyper_util::rt::{TokioIo, TokioTimer};
-use hyper_util::server::graceful::GracefulShutdown;
-use hyper_util::service::TowerToHyperService;
-
-/// For a request's head, idle time before it included, and then for its whole body.
-/// Over a minute, so a client that calls once a minute keeps its connection. An answer may
-/// take as long as it takes: a Live stream has no end.
-pub(crate) const REQUEST_WAIT: Duration = Duration::from_secs(75);
+use axum::extract::connect_info::Connected;
+use axum::serve::{IncomingStream, Listener};
+use tokio::sync::oneshot;
 
 /// For the requests in flight once Bowerbird stops: longer ones are cut, so none holds a restart.
 pub(crate) const STOP_WAIT: Duration = Duration::from_secs(30);
 
 /// Serves `router` until `stop` resolves, then returns once the answers in flight are sent, or
-/// after `stop_wait`. `door` gives each connection its router.
-pub(crate) async fn serve<L: Listener>(
-    mut listener: L,
+/// after `stop_wait`. Each request carries its connection's `ConnectInfo<C>`.
+pub(crate) async fn serve<L, C>(
+    listener: L,
     router: Router,
-    door: impl Fn(&L::Io, Router) -> Router,
-    wait: Duration,
     stop_wait: Duration,
-    stop: impl Future<Output = ()>,
-) {
-    let router = router.layer(middleware::from_fn(move |request: Request, next: Next| {
-        body_in_time(request, next, wait)
-    }));
-    let graceful = GracefulShutdown::new();
-    let mut stop = std::pin::pin!(stop);
-    loop {
-        let (stream, _) = tokio::select! {
-            () = &mut stop => break,
-            accepted = listener.accept() => accepted,
-        };
-        let mut builder = http1::Builder::new();
-        builder.timer(TokioTimer::new()).header_read_timeout(wait);
-        let service = TowerToHyperService::new(door(&stream, router.clone()));
-        let connection = graceful.watch(builder.serve_connection(TokioIo::new(stream), service));
-        tokio::spawn(async move {
-            if let Err(error) = connection.await {
-                tracing::trace!(%error, "a connection ended");
-            }
-        });
+    stop: impl Future<Output = ()> + Send + 'static,
+) where
+    L: Listener<Addr: Debug>,
+    C: for<'a> Connected<IncomingStream<'a, L>>,
+{
+    let (stopping, stopped) = oneshot::channel();
+    let stop = async move {
+        stop.await;
+        let _ = stopping.send(());
+    };
+    let served = axum::serve(listener, router.into_make_service_with_connect_info::<C>())
+        .with_graceful_shutdown(stop)
+        .into_future();
+    let waited = async {
+        let _ = stopped.await;
+        tokio::time::sleep(stop_wait).await;
+    };
+    tokio::select! {
+        _ = served => {}
+        () = waited => tracing::warn!("stopped with requests still in flight"),
     }
-    drop(listener);
-    if tokio::time::timeout(stop_wait, graceful.shutdown())
-        .await
-        .is_err()
-    {
-        tracing::warn!("stopped with requests still in flight");
-    }
-}
-
-/// Fails the body's read once `wait` passed without all of it.
-async fn body_in_time(request: Request, next: Next, wait: Duration) -> Response {
-    let end = tokio::time::Instant::now() + wait;
-    let request = request.map(|body| {
-        let parts =
-            futures::stream::unfold(Some(body.into_data_stream()), move |body| async move {
-                let mut body = body?;
-                match tokio::time::timeout_at(end, body.next()).await {
-                    Ok(part) => Some((part?.map_err(std::io::Error::other), Some(body))),
-                    Err(_) => Some((Err(std::io::ErrorKind::TimedOut.into()), None)),
-                }
-            });
-        Body::from_stream(parts)
-    });
-    next.run(request).await
 }
 
 #[cfg(test)]
@@ -84,16 +46,13 @@ mod tests {
     use std::net::SocketAddr;
     use std::sync::Arc;
 
-    use axum::body::Bytes;
-    use axum::routing::{get, post};
+    use axum::routing::get;
     use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
     use tokio::net::{TcpListener, TcpStream};
-    use tokio::sync::{Notify, oneshot};
+    use tokio::sync::Notify;
     use tokio::task::JoinHandle;
 
     use super::*;
-
-    const WAIT: Duration = Duration::from_millis(200);
 
     async fn serving(router: Router) -> (SocketAddr, oneshot::Sender<()>, JoinHandle<()>) {
         stopping_in(STOP_WAIT, router).await
@@ -110,14 +69,7 @@ mod tests {
         let stops = async move {
             let _ = stopped.await;
         };
-        let served = tokio::spawn(serve(
-            listener,
-            router,
-            |_, router| router,
-            WAIT,
-            stop_wait,
-            stops,
-        ));
+        let served = tokio::spawn(serve::<_, SocketAddr>(listener, router, stop_wait, stops));
         (address, stop, served)
     }
 
@@ -132,47 +84,7 @@ mod tests {
         answer
     }
 
-    fn counting() -> Router {
-        let length = async |body: Bytes| body.len().to_string();
-        Router::new().route("/", post(length))
-    }
-
-    const HALF_A_HEAD: &str = "POST / HTTP/1.1\r\nHost: a";
-
-    #[tokio::test]
-    async fn a_request_sent_halfway_is_closed() {
-        let (address, _stop, _) = serving(counting()).await;
-        let head = answer(address, HALF_A_HEAD).await;
-        assert!(!head.contains("200 OK"), "{head}");
-        let half = "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 9\r\n\r\nhalf";
-        let body = answer(address, half).await;
-        assert!(!body.contains("200 OK"), "{body}");
-        let whole = "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 4\r\n\r\nbody";
-        let whole = answer(address, whole).await;
-        assert!(whole.contains("200 OK") && whole.ends_with('4'), "{whole}");
-    }
-
-    /// A byte at a time, each well within the limit, is still held to one deadline.
-    #[tokio::test]
-    async fn a_body_sent_slowly_has_one_deadline() {
-        let (address, _stop, _) = serving(counting()).await;
-        let mut stream = TcpStream::connect(address).await.unwrap();
-        let head = "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 1000\r\n\r\n";
-        stream.write_all(head.as_bytes()).await.unwrap();
-        let mut answer = [0; 64];
-        for _ in 0..500 {
-            let read = tokio::time::timeout(WAIT / 10, stream.read(&mut answer)).await;
-            if let Ok(read) = read {
-                let read = read.unwrap_or(0);
-                assert!(!answer[..read].starts_with(b"HTTP/1.1 200"));
-                return;
-            }
-            let _ = stream.write_all(b"x").await;
-        }
-        panic!("still open after 500 bytes");
-    }
-
-    /// Neither a request sent halfway nor an answer without end holds a stop.
+    /// An answer without end does not hold a stop.
     #[tokio::test]
     async fn stopping_waits_only_so_long() {
         let entered = Arc::new(Notify::new());
@@ -181,7 +93,11 @@ mod tests {
             enters.notify_one();
             std::future::pending::<()>().await;
         });
-        let (address, stop, served) = stopping_in(WAIT, Router::new().route("/", endless)).await;
+        let (address, stop, served) = stopping_in(
+            Duration::from_millis(200),
+            Router::new().route("/", endless),
+        )
+        .await;
         let mut stream = TcpStream::connect(address).await.unwrap();
         stream
             .write_all(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n")
@@ -191,26 +107,6 @@ mod tests {
         stop.send(()).unwrap();
         let stopped = tokio::time::timeout(Duration::from_secs(20), served).await;
         stopped.expect("it stops").unwrap();
-    }
-
-    /// The answer waits until another connection has run out of time.
-    #[tokio::test]
-    async fn an_answer_may_take_longer_than_a_request() {
-        let done = Arc::new(Notify::new());
-        let waits = Arc::clone(&done);
-        let slow = get(async move || {
-            waits.notified().await;
-            "slow"
-        });
-        let (address, _stop, _) = serving(Router::new().route("/", slow)).await;
-        let (slow, ()) = tokio::join!(
-            answer(address, "GET / HTTP/1.1\r\nHost: a\r\n\r\n"),
-            async {
-                answer(address, HALF_A_HEAD).await;
-                done.notify_one();
-            }
-        );
-        assert!(slow.contains("200 OK") && slow.contains("slow"), "{slow}");
     }
 
     /// The answer waits until the port is closed.

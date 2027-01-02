@@ -508,15 +508,6 @@ impl Operation for SettingsSave {
         let schema = Value::Object(settings.running().schema.clone());
         let view = settings.view()?;
         let named = secret_fields(&Value::Object(view.values.clone()), &schema);
-        // A rebuild leaves out a name outside its section, so the names sent are read here.
-        let sent: BTreeSet<(String, SecretName)> = (input.values.iter())
-            .flat_map(|(key, value)| {
-                let nested = (key.rsplit('.')).fold(value.clone(), |inner, segment| {
-                    Value::Object(Map::from_iter([(segment.to_owned(), inner)]))
-                });
-                secret_fields(&nested, &schema)
-            })
-            .collect();
         let mut unnamed = BTreeSet::new();
         let prepared = if input.values.is_empty() && input.reset.is_empty() {
             None
@@ -528,9 +519,7 @@ impl Operation for SettingsSave {
             .await?;
             match checked {
                 Ok(prepared) => {
-                    let mut next =
-                        secret_fields(&Value::Object(prepared.values().clone()), &schema);
-                    next.extend(sent);
+                    let next = secret_fields(&Value::Object(prepared.values().clone()), &schema);
                     let secrets = config.secrets();
                     // An unset name is most likely a value, which the foreign refusal would echo.
                     let (unset, set): (Vec<_>, Vec<_>) = next
@@ -558,7 +547,6 @@ impl Operation for SettingsSave {
                     );
                     errors.extend(foreign);
                     unnamed = (named.iter())
-                        .filter(|named| foreign_setting_secret(named, own).is_none())
                         .map(|(_, name)| name.clone())
                         .filter(|name| !next.iter().any(|(_, named)| named == name))
                         .collect();

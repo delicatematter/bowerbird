@@ -8,8 +8,7 @@ use serde::{Deserialize, Serialize};
 pub struct PruningSettings {
     /// How long to keep activity, or 0s to keep it forever.
     ///
-    /// At least 1d. Entries an open want, an open warning or a refused release still needs stay
-    /// longer, as do those not yet sent to Jellyfin or Plex.
+    /// At least 1d. Entries not yet sent to Jellyfin or Plex stay longer.
     pub keep_activity: Span,
     /// How long to keep finished jobs, or 0s to keep them forever.
     ///

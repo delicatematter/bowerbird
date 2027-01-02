@@ -839,8 +839,6 @@ mod tests {
                         let open = warnings(&app).await.into_iter();
                         let off = open.filter(|open| open["kind"] == "item_off");
                         faults.extend(off.map(|open| format!("{name}: {}", open["message"])));
-                        let lost = app.saved.running().not_secret_names.iter();
-                        faults.extend(lost.map(|key| format!("{name}: {key} lost its secret")));
                         started.push(items_in(&files));
                         fields = call(&app, "config_schema", json!({})).await["fields"].take();
                         fields["settings"] =

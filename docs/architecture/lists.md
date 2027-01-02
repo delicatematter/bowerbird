@@ -43,9 +43,9 @@ An IMDb or Letterboxd list has no kind of its own. Put it on [MDBList](https://m
 **Revisit if:** a condition has to know what is on a list now.
 
 ### A list's id is not the list
-**Chose:** table `list_identity` holds what each id reads: the place, and for Plex the account behind the token. A save of a list and each run compare it (`listed::settle`). Another place or account takes the id off every title, and fires no trigger. A tag it gave stays. A deleted list keeps its row, so its id given to another list is caught too. A reading that ends after such a change notes nothing.
-**Over:** the id alone; clearing at a delete; the token as the account.
-**Because:** a condition names the id, and a person uses a name again or edits an address. A delete changes no title (above). A new token of one account opens the same watchlist, which drops what was watched, so its titles would leave the list for nothing.
+**Chose:** table `list_identity` holds the place each id reads. A save of a list and each run compare it (`listed::settle`). Another place takes the id off every title, and so does a save of a Plex token (`listed::forget`). Neither fires a trigger. A tag it gave stays. A deleted list keeps its row, so its id given to another list is caught too. A reading that ends after such a change notes nothing.
+**Over:** the id alone; clearing at a delete; asking Plex each hour whose the token is.
+**Because:** a condition names the id, and a person uses a name again or edits an address. A delete changes no title (above). A token of another account opens another watchlist. The cost: a new token of the same account also forgets what had left the watchlist, and the run after the save notes the rest again.
 
 ## Reading
 

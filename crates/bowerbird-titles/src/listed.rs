@@ -85,74 +85,59 @@ impl HadByIds {
     }
 }
 
-/// Which list a List is, whatever its id: an id is used again, and a List can be made to read
-/// another place.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Identity {
-    pub place: String,
-    /// Whose list it is, where the place alone does not say; `None` while not known.
-    pub account: Option<String>,
-}
-
-impl Identity {
-    /// An account not known differs from none.
-    fn is(&self, other: &Self) -> bool {
-        let accounts = self.account.as_ref().zip(other.account.as_ref());
-        self.place == other.place && accounts.is_none_or(|(one, two)| one == two)
-    }
-}
-
-fn identity_of(connection: &Connection, list: &ListId) -> Result<Option<Identity>, StoreError> {
+/// The place List `list` was last settled as reading. An id is used again, and a List can be made
+/// to read another place.
+fn place_of(connection: &Connection, list: &ListId) -> Result<Option<String>, StoreError> {
     let read = connection.query_row(
-        "SELECT place, account FROM list_identity WHERE list_id = ?1",
+        "SELECT place FROM list_identity WHERE list_id = ?1",
         [list.as_str()],
-        |row| {
-            Ok(Identity {
-                place: row.get(0)?,
-                account: row.get(1)?,
-            })
-        },
+        |row| row.get(0),
     );
     Ok(read.optional()?)
 }
 
 /// Keeps what List `list` reads from here on. When its id was another list's until now, no Title
 /// is on it any more.
-pub fn settle(
-    connection: &mut Connection,
-    list: &ListId,
-    identity: &Identity,
-) -> Result<(), StoreError> {
+pub fn settle(connection: &mut Connection, list: &ListId, place: &str) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
-    let before = identity_of(&transaction, list)?;
-    let same = before.as_ref().is_some_and(|before| before.is(identity));
-    if same && (identity.account.is_none() || before.as_ref() == Some(identity)) {
+    if place_of(&transaction, list)?.as_deref() == Some(place) {
         return Ok(());
     }
-    if !same {
-        let titles: Vec<TitleId> = transaction
-            .prepare(
-                "SELECT id FROM title WHERE EXISTS
-                     (SELECT 1 FROM json_each(title.body, '$.lists') WHERE value = ?1)",
-            )?
-            .query_map([list.as_str()], |row| row.get(0))?
-            .collect::<Result<_, _>>()?;
-        change_lists(&transaction, &titles, |lists| lists.remove(list))?;
-    }
+    clear(&transaction, list)?;
     transaction.execute(
-        "INSERT OR REPLACE INTO list_identity (list_id, place, account) VALUES (?1, ?2, ?3)",
-        (list.as_str(), &identity.place, &identity.account),
+        "INSERT OR REPLACE INTO list_identity (list_id, place) VALUES (?1, ?2)",
+        (list.as_str(), place),
     )?;
     Ok(transaction.commit()?)
 }
 
+/// List `list` may be another list from here on: no Title is on it any more, and a reading that
+/// runs notes nothing. The next [`settle`] keeps what it reads.
+pub fn forget(connection: &mut Connection, list: &ListId) -> Result<(), StoreError> {
+    let transaction = connection.transaction()?;
+    clear(&transaction, list)?;
+    transaction.execute(
+        "DELETE FROM list_identity WHERE list_id = ?1",
+        [list.as_str()],
+    )?;
+    Ok(transaction.commit()?)
+}
+
+/// Takes List `list` off every Title.
+fn clear(transaction: &Connection, list: &ListId) -> Result<(), StoreError> {
+    let titles: Vec<TitleId> = transaction
+        .prepare(
+            "SELECT id FROM title WHERE EXISTS
+                 (SELECT 1 FROM json_each(title.body, '$.lists') WHERE value = ?1)",
+        )?
+        .query_map([list.as_str()], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    change_lists(transaction, &titles, |lists| lists.remove(list))
+}
+
 /// Whether List `list` still is the list that was read: a save may have come since.
-fn still_is(
-    connection: &Connection,
-    list: &ListId,
-    identity: &Identity,
-) -> Result<bool, StoreError> {
-    Ok(identity_of(connection, list)?.is_some_and(|now| now.is(identity)))
+fn still_reads(connection: &Connection, list: &ListId, place: &str) -> Result<bool, StoreError> {
+    Ok(place_of(connection, list)?.as_deref() == Some(place))
 }
 
 /// Asks for a Title List `list` has, as title_create does for a person. False when Bowerbird has
@@ -166,14 +151,14 @@ pub fn ask(
     connection: &mut Connection,
     bus: &EventBus,
     input: NewWant,
-    (list, identity): (&ListId, &Identity),
+    (list, place): (&ListId, &str),
     picked: &Picked,
     unplaceable_of: &UnplaceableOf,
     adopt_kept_of: &AdoptKeptOf,
     by: &str,
 ) -> Result<bool, StoreError> {
     let transaction = connection.transaction()?;
-    if !still_is(&transaction, list, identity)? {
+    if !still_reads(&transaction, list, place)? {
         return Ok(false);
     }
     if input.ids.is_empty() || want::by_ids(&transaction, input.kind, &input.ids)?.is_some() {
@@ -206,11 +191,11 @@ pub fn ask(
 /// Notes on each of `titles` that List `list` has it, unless `list` is another list by now.
 pub fn note(
     connection: &mut Connection,
-    (list, identity): (&ListId, &Identity),
+    (list, place): (&ListId, &str),
     titles: &[TitleId],
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
-    if !still_is(&transaction, list, identity)? {
+    if !still_reads(&transaction, list, place)? {
         return Ok(());
     }
     change_lists(&transaction, titles, |lists| lists.insert(list.clone()))?;
@@ -255,25 +240,14 @@ mod tests {
         }
     }
 
-    fn at(place: &str, account: Option<&str>) -> Identity {
-        Identity {
-            place: place.to_owned(),
-            account: account.map(str::to_owned),
-        }
-    }
-
-    fn settled(connection: &mut Connection, list: &ListId, identity: &Identity) {
-        settle(connection, list, identity).unwrap();
-    }
-
     /// Asks for it from `list`, which reads `/a`.
     fn on_a_list(connection: &mut Connection, input: NewWant, list: &ListId) -> bool {
-        settled(connection, list, &at("/a", None));
+        settle(connection, list, "/a").unwrap();
         ask(
             connection,
             &EventBus::default(),
             input,
-            (list, &at("/a", None)),
+            (list, "/a"),
             &Picked::default(),
             &all_placeable(),
             &adopts_nothing(),
@@ -421,8 +395,7 @@ mod tests {
                 let had = HadByIds::read(connection)?;
                 let ids = [&before, &on_both]
                     .map(|input| had.get(input.kind, &input.ids).unwrap().title_id.clone());
-                let read = at("/a", None);
-                note(connection, (&friends, &read), &ids)?;
+                note(connection, (&friends, "/a"), &ids)?;
                 let tags = |connection: &Connection| {
                     [&new, &before, &on_both, &elsewhere].map(|one| tagged(connection, one))
                 };
@@ -436,16 +409,10 @@ mod tests {
             .unwrap();
     }
 
-    /// Each row is what the List reads next: its Titles stay on it for the same list alone.
+    /// Each row is what happens to the List next: its Titles stay on it for the same list alone.
     #[test]
     fn a_list_id_that_is_another_list_by_now_is_on_no_title() {
-        for (was, now, same) in [
-            (at("/a", None), at("/a", None), true),
-            (at("/a", None), at("/b", None), false),
-            (at("plex", Some("1")), at("plex", None), true),
-            (at("plex", None), at("plex", Some("1")), true),
-            (at("plex", Some("1")), at("plex", Some("2")), false),
-        ] {
+        for (now, same) in [(Some("/a"), true), (Some("/b"), false), (None, false)] {
             let dir = tempfile::tempdir().unwrap();
             let store = crate::testing::store(dir.path());
             store
@@ -459,16 +426,19 @@ mod tests {
                         let title = want::read_title(connection, &id[0]).unwrap();
                         title.lists.contains(&list)
                     };
-                    settled(connection, &list, &was);
-                    note(connection, (&list, &was), &id)?;
+                    settle(connection, &list, "/a")?;
+                    note(connection, (&list, "/a"), &id)?;
                     assert!(on(connection));
 
-                    settled(connection, &list, &now);
+                    match now {
+                        Some(place) => settle(connection, &list, place)?,
+                        None => forget(connection, &list)?,
+                    }
 
-                    assert_eq!(on(connection), same, "{was:?} {now:?}");
+                    assert_eq!(on(connection), same, "{now:?}");
                     // A reading of the old list that ends only now says nothing of the new one.
-                    note(connection, (&list, &was), &id)?;
-                    assert_eq!(on(connection), same, "{was:?} {now:?}");
+                    note(connection, (&list, "/a"), &id)?;
+                    assert_eq!(on(connection), same, "{now:?}");
                     Ok(())
                 })
                 .unwrap();
@@ -494,14 +464,13 @@ mod tests {
         let (none, places, adopts) = (Picked::default(), all_placeable(), adopts_nothing());
         tell(c, "title.requested", "fn run(event) { [webhook_send()] }");
         let list = ListId::new("mine");
-        let identity = at("https://a.test", None);
-        settle(c, &list, &identity).unwrap();
+        settle(c, &list, "https://a.test").unwrap();
 
         want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
         assert_eq!(told(c), 1, "a person's");
         want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
         assert_eq!(told(c), 1, "asked for twice");
-        let whose = (&list, &identity);
+        let whose = (&list, "https://a.test");
         let sand = film("Sand", 2);
         assert!(ask(c, &bus, sand, whose, &none, &places, &adopts, "list").unwrap());
         assert_eq!(told(c), 2, "a list's");

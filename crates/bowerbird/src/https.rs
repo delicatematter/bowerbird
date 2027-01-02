@@ -1,6 +1,6 @@
 //! The connections to `--listen`'s address. With the custom certificate on, one that opens with a TLS hello is
 //! TLS and any other plain HTTP, so one port takes both. Once a
-//! certificate is served, plain HTTP gets only a redirect ([`door`]). Off, every connection goes
+//! certificate is served, plain HTTP gets only a redirect ([`redirecting`]). Off, every connection goes
 //! straight to HTTP.
 
 use std::io;
@@ -11,9 +11,11 @@ use std::task::{Context, Poll};
 use std::time::Duration;
 
 use axum::Router;
+use axum::extract::connect_info::{ConnectInfo, Connected};
 use axum::extract::{Request, State};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse as _, Redirect, Response};
+use axum::serve::IncomingStream;
 use rustls::ServerConfig;
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::{TcpListener, TcpStream};
@@ -86,26 +88,31 @@ impl axum::serve::Listener for Listener {
     }
 }
 
-/// Each connection's router: a plain one's sends every request to HTTPS while a certificate is
-/// served, asked per request, so a connection kept open from before is not let through.
-pub(crate) fn door(certificates: Arc<Certificates>) -> impl Fn(&Connection, Router) -> Router {
-    move |connection, router| match connection {
-        Connection::Tls(_) => router,
-        Connection::Plain(_) => router.layer(middleware::from_fn_with_state(
-            Arc::clone(&certificates),
-            to_https,
-        )),
+/// Whether a request's connection is TLS.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct OverTls(bool);
+
+impl Connected<IncomingStream<'_, Listener>> for OverTls {
+    fn connect_info(stream: IncomingStream<'_, Listener>) -> Self {
+        Self(matches!(stream.io(), Connection::Tls(_)))
     }
+}
+
+/// `router`, whose plain connections get every request sent to HTTPS while a certificate is
+/// served, asked per request, so a connection kept open from before is not let through.
+pub(crate) fn redirecting(router: Router, certificates: Arc<Certificates>) -> Router {
+    router.layer(middleware::from_fn_with_state(certificates, to_https))
 }
 
 /// Temporary: a browser keeps a permanent redirect, which would shut it out once the
 /// certificate is off. To the DNS name, not the request's Host, since the certificate is for that name.
 async fn to_https(
     State(certificates): State<Arc<Certificates>>,
+    ConnectInfo(OverTls(tls)): ConnectInfo<OverTls>,
     request: Request,
     next: Next,
 ) -> Response {
-    let Some(origin) = certificates.https_origin() else {
+    let Some(origin) = certificates.https_origin().filter(|_| !tls) else {
         return next.run(request).await;
     };
     let path = (request.uri().path_and_query()).map_or("/", |path| path.as_str());

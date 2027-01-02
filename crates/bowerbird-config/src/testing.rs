@@ -54,7 +54,7 @@ pub fn sample(name: &str) -> std::path::PathBuf {
 #[cfg(test)]
 pub(crate) fn sample_items(name: &str, file: &str) -> Map<String, Value> {
     let text = std::fs::read_to_string(sample(name).join(format!("{file}.yaml"))).expect("text");
-    let mut top = crate::settings::read_yaml(&text).expect("YAML");
+    let mut top: Value = serde_saphyr::from_str(&text).expect("YAML");
     let items = top[file].as_object_mut().expect("items by id");
     std::mem::take(items)
 }
@@ -62,7 +62,7 @@ pub(crate) fn sample_items(name: &str, file: &str) -> Map<String, Value> {
 /// Writes `item`, YAML, as `id` in `<file>.yaml` of the config folder `config`, beside those
 /// there.
 pub fn write_item(config: &Path, file: &str, id: &str, item: &str) {
-    let item = crate::settings::read_yaml(item).expect("YAML");
+    let item: Value = serde_saphyr::from_str(item).expect("YAML");
     edit_items(config, file, |items| {
         items.insert(id.to_owned(), item);
     });
@@ -84,7 +84,7 @@ pub fn read_item(config: &Path, file: &str, id: &str) -> Option<Value> {
 fn edit_items(config: &Path, file: &str, edit: impl FnOnce(&mut Map<String, Value>)) {
     let path = config.join(format!("{file}.yaml"));
     let text = std::fs::read_to_string(&path).unwrap_or_default();
-    let before = crate::settings::read_yaml(&text).expect("YAML");
+    let before: Value = serde_saphyr::from_str(&text).expect("YAML");
     let mut top = before.as_object().cloned().unwrap_or_default();
     top.entry("version").or_insert(json!(1));
     // The Library is its file's one item, under its id.

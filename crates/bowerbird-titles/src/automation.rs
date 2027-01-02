@@ -95,11 +95,6 @@ pub fn all(connection: &Connection) -> Result<Vec<(AutomationId, Automation)>, S
     Ok(automations)
 }
 
-/// Forgets the webhooks nobody sends any more, as after an edit by hand before a start.
-pub fn started(connection: &Connection) -> Result<(), StoreError> {
-    drop_unaddressed(connection, &in_force(connection)?).map(drop)
-}
-
 /// A save of `automation`, in its transaction. What failed before it is over.
 pub fn saved(
     connection: &Connection,

@@ -1,20 +1,20 @@
 //! Follows the Lists: each film and show on one that Bowerbird does not have is asked for.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use bowerbird_core::id::ListId;
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{ConfigKind as _, EventBus, Kind, KindReceiver, Scope, TagOrigin};
 use bowerbird_profiles::Profiles;
-use bowerbird_secrets::{Plaintext, SecretUse, Secrets};
-use bowerbird_titles::listed::{self, HadByIds, Identity};
+use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
+use bowerbird_titles::listed::{self, HadByIds};
 use bowerbird_titles::recheck_profile;
 use bowerbird_titles::want::{AdoptKeptOf, NewWant, PickOf, Picked, UnplaceableOf};
 use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::barred::Barred;
-use crate::list_config::{List, ListSource};
+use crate::list_config::List;
 use crate::read::{Entries, Entry, ReadError, Readers};
 
 /// Titles read back in one transaction.
@@ -115,31 +115,25 @@ impl Lists {
     pub async fn settle(&self) -> Result<(), StoreError> {
         let lists: BTreeMap<ListId, List> = (**self.lists.borrow()).clone();
         for (id, list) in lists {
-            self.settle_one(&id, &identity(&list, None)).await?;
+            (self.handles.store)
+                .call(move |connection| listed::settle(connection, &id, &list.reads()))
+                .await?;
         }
         Ok(())
     }
 
-    async fn settle_one(&self, id: &ListId, identity: &Identity) -> Result<(), StoreError> {
-        let (id, identity) = (id.clone(), identity.clone());
-        (self.handles.store)
-            .call(move |connection| listed::settle(connection, &id, &identity))
-            .await
-    }
-
-    /// Whose watchlist a Plex List's token opens; `None` for another kind, or when Plex did not
-    /// say.
-    async fn account(&self, list: &List, secret: Option<&Plaintext>) -> Option<String> {
-        if list.kind != ListSource::PlexWatchlist {
-            return None;
-        }
-        match self.readers.plex_account(secret?).await {
-            Ok(account) => Some(account),
-            Err(error) => {
-                tracing::warn!(%error, "whose Plex watchlist a list is was not read");
-                None
+    /// Takes each Plex List whose token is one of `saved` off every Title: another token may open
+    /// another account's watchlist.
+    pub async fn forget_plex(&self, saved: &BTreeSet<SecretName>) -> Result<(), StoreError> {
+        let lists: BTreeMap<ListId, List> = (**self.lists.borrow()).clone();
+        for (id, list) in lists {
+            if list.token.is_some_and(|token| saved.contains(&token)) {
+                (self.handles.store)
+                    .call(move |connection| listed::forget(connection, &id))
+                    .await?;
             }
         }
+        Ok(())
     }
 
     /// Reads each List that is on, and asks for what is new on it. One that does not answer changes
@@ -153,8 +147,7 @@ impl Lists {
             match self.readers.read(&list, secret.as_ref()).await {
                 Ok(entries) => {
                     followed.read += 1;
-                    let identity = identity(&list, self.account(&list, secret.as_ref()).await);
-                    self.follow_one((&id, &identity), &list, entries, by, &mut followed)
+                    self.follow_one(&id, &list, entries, by, &mut followed)
                         .await?;
                 }
                 Err(error) => {
@@ -187,7 +180,7 @@ impl Lists {
 
     async fn follow_one(
         &self,
-        (id, identity): (&ListId, &Identity),
+        id: &ListId,
         list: &List,
         entries: Entries,
         by: &str,
@@ -197,17 +190,15 @@ impl Lists {
         if self.lists.borrow().get(id) != Some(list) {
             return Ok(());
         }
-        self.settle_one(id, identity).await?;
         let Sorted { known, new, .. } = self.sort(entries).await?;
         let unnoted: Vec<_> = (known.into_iter())
             .filter(|had| !had.lists.contains(id))
             .map(|had| had.title_id)
             .collect();
         for titles in unnoted.chunks(NOTED_AT_ONCE) {
-            let (id, identity) = (id.clone(), identity.clone());
-            let titles = titles.to_vec();
+            let (id, place, titles) = (id.clone(), list.reads(), titles.to_vec());
             (self.handles.store)
-                .call(move |connection| listed::note(connection, (&id, &identity), &titles))
+                .call(move |connection| listed::note(connection, (&id, &place), &titles))
                 .await?;
         }
         for entry in new {
@@ -215,7 +206,7 @@ impl Lists {
             if self.lists.borrow().get(id) != Some(list) {
                 break;
             }
-            match self.ask((id, identity), list, entry, by).await {
+            match self.ask(id, list, entry, by).await {
                 Ok(asked) => followed.wanted += usize::from(asked),
                 Err(StoreError::Conflict(why)) => {
                     tracing::debug!(list = %id, why, "a title on a list was not asked for");
@@ -229,7 +220,7 @@ impl Lists {
 
     async fn ask(
         &self,
-        (id, identity): (&ListId, &Identity),
+        id: &ListId,
         list: &List,
         entry: Entry,
         by: &str,
@@ -251,7 +242,7 @@ impl Lists {
             scope: Scope::default(),
             profile_id: list.profile.clone(),
         };
-        let (id, identity, by) = (id.clone(), identity.clone(), by.to_owned());
+        let (id, place, by) = (id.clone(), list.reads(), by.to_owned());
         let store = handles.store.clone();
         store
             .call(move |connection| {
@@ -260,7 +251,7 @@ impl Lists {
                     connection,
                     &handles.bus,
                     input,
-                    (&id, &identity),
+                    (&id, &place),
                     &picked,
                     &handles.unplaceable_of,
                     &handles.adopt_kept_of,
@@ -279,13 +270,6 @@ impl Lists {
             Ok(entries) => Ok(Ok(self.sort(entries).await?.counts)),
             Err(error) => Ok(Err(error)),
         }
-    }
-}
-
-fn identity(list: &List, account: Option<String>) -> Identity {
-    Identity {
-        place: list.reads(),
-        account,
     }
 }
 

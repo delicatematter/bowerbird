@@ -16,11 +16,10 @@ pub const BATCH: u32 = 500;
 
 /// Deletes up to `limit` Events logged before `before` (Unix seconds); returns how many.
 /// Keeps the newest Event, so the log's last id still answers a Live stream, and every
-/// Event a Sink has not passed, or that names an open Want, a Warning or a Refusal's Job.
+/// Event a Sink has not passed.
 pub fn prune_events(connection: &Connection, before: i64, limit: u32) -> Result<u64, StoreError> {
     let deleted = connection.execute(
-        concat!(
-            "DELETE FROM event WHERE seq IN (
+        "DELETE FROM event WHERE seq IN (
              SELECT seq FROM event
              WHERE happened_at < strftime('%Y-%m-%dT%H:%M:%SZ', ?1, 'unixepoch')
                AND seq < (SELECT max(seq) FROM event)
@@ -28,18 +27,7 @@ pub fn prune_events(connection: &Connection, before: i64, limit: u32) -> Result<
                AND seq < coalesce((SELECT min(event.seq) FROM sink_cursor
                                    JOIN event ON event.id = json_extract(sink_cursor.body, '$.cursor')),
                                   1e18)
-               AND coalesce(json_extract(payload, '$.want.id'),
-                            json_extract(payload, '$.want_id'), '')
-                   NOT IN (SELECT want.id FROM want JOIN title ON title.id = want.title_id
-                       WHERE ",
-            open_want!(),
-            ")
-               AND coalesce(json_extract(payload, '$.warning.id'), '')
-                   NOT IN (SELECT id FROM warning)
-               AND coalesce(json_extract(payload, '$.job_id'), '')
-                   NOT IN (SELECT job_id FROM refusal)
-             ORDER BY happened_at LIMIT ?2)"
-        ),
+             ORDER BY happened_at LIMIT ?2)",
         (before, limit),
     )?;
     Ok(deleted as u64)
@@ -312,7 +300,7 @@ mod tests {
     const DAY: i64 = 86_400;
 
     #[tokio::test]
-    async fn events_before_the_cutoff_go_unless_something_still_needs_them() {
+    async fn events_before_the_cutoff_go_but_the_newest() {
         let dir = tempfile::tempdir().unwrap();
         let cutoff = date::now_seconds() - 30 * DAY;
         let kept = store(&dir)
@@ -325,7 +313,6 @@ mod tests {
                 event_at(c, cutoff - DAY, &[]);
                 event_at(c, cutoff - 1, &[]);
                 event_at(c, cutoff - DAY, &[("want_id", "want_open")]);
-                event_at(c, cutoff - DAY, &[("want_id", "want_gone")]);
                 event_at(c, cutoff, &[("since", "at the cutoff")]);
                 event_at(c, cutoff - DAY, &[("since", "newest")]);
                 assert_eq!(prune_events(c, cutoff, 2)?, 2, "one batch");
@@ -333,22 +320,21 @@ mod tests {
                 assert_eq!(prune_events(c, cutoff, BATCH)?, 0);
                 Ok(ids(
                     c,
-                    "SELECT coalesce(json_extract(payload, '$.want_id'),
-                         json_extract(payload, '$.since')) FROM event ORDER BY seq",
+                    "SELECT json_extract(payload, '$.since') FROM event ORDER BY seq",
                 ))
             })
             .await
             .unwrap();
-        assert_eq!(kept, ["want_open", "at the cutoff", "newest"]);
+        assert_eq!(kept, ["at the cutoff", "newest"]);
     }
 
     /// A done Want stays, so only one not done keeps its Title's history.
     #[tokio::test]
-    async fn a_done_wants_old_events_and_jobs_go_and_an_open_ones_stay() {
+    async fn a_done_wants_old_jobs_go_and_an_open_ones_stay() {
         let dir = tempfile::tempdir().unwrap();
         let cutoff = date::now_seconds() - 90 * DAY;
         let old = cutoff - DAY;
-        let (events, jobs) = store(&dir)
+        let jobs = store(&dir)
             .call(move |c| {
                 for (want, title_id, body) in [
                     ("want_open", "title_open", "{}"),
@@ -368,7 +354,6 @@ mod tests {
                         "INSERT INTO want (id, title_id, body) VALUES (?1, ?2, ?3)",
                         [want, title_id, body],
                     )?;
-                    event_at(c, old, &[("want_id", want)]);
                     job(
                         c,
                         &format!("{want}_a"),
@@ -379,21 +364,11 @@ mod tests {
                     );
                     job(c, &format!("{want}_b"), title_id, &[want], "failed", old);
                 }
-                event_at(c, cutoff, &[]);
-                prune_events(c, cutoff, BATCH)?;
                 prune_jobs(c, cutoff, BATCH)?;
-                Ok((
-                    ids(
-                        c,
-                        "SELECT json_extract(payload, '$.want_id') FROM event
-                         WHERE json_extract(payload, '$.want_id') IS NOT NULL",
-                    ),
-                    ids(c, "SELECT id FROM job ORDER BY id"),
-                ))
+                Ok(ids(c, "SELECT id FROM job ORDER BY id"))
             })
             .await
             .unwrap();
-        assert_eq!(events, ["want_open"]);
         assert_eq!(jobs, ["want_done_b", "want_open_a", "want_open_b"]);
     }
 
