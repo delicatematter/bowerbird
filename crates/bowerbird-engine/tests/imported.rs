@@ -15,7 +15,7 @@ use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{MediaPathId, ProfileId};
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
 use bowerbird_core::{ExternalIds, Kind, LibraryPath, PartNumber, WantState};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{Rig, World, levels};
 use serde_json::json;
 

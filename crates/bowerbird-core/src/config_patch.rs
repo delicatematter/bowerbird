@@ -1,4 +1,4 @@
-//! How a release changes a config file. What runs the patches is `bowerbird_settings::config`.
+//! How a release changes a config file. What runs the patches is `bowerbird_config::config`.
 
 use serde_json::{Map, Value};
 

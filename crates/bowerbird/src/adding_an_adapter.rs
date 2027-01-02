@@ -547,7 +547,7 @@ async fn a_tracker_removed_and_added_again_starts_the_search_of_what_is_missing(
             .prepare("SELECT id FROM part")?
             .query_map([], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
-        bowerbird_wants::want::found_missing(c, &ids)
+        bowerbird_titles::want::found_missing(c, &ids)
     });
     found_missing.await.expect("stored");
 

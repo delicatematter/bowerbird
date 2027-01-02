@@ -19,7 +19,7 @@ use bowerbird_library::{
     Confirmed, FileAt, Source, To, Version, Why, in_flight, is_main_video, media_file,
     media_path_choice, media_path_storage,
 };
-use bowerbird_wants::want::{self, Commit, TitleMediaPaths};
+use bowerbird_titles::want::{self, Commit, TitleMediaPaths};
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -344,12 +344,12 @@ impl Engine {
     ) -> Result<T, String> {
         let library = self
             .inner
-            .library_config
+            .live_library
             .library()
             .ok_or_else(|| "no library in config".to_owned())?;
-        let library_config = self.inner.library_config.clone();
+        let live_library = self.inner.live_library.clone();
         self.in_store(move |c| {
-            let guard = Guard::new(c, library, &library_config)?;
+            let guard = Guard::new(c, library, &live_library)?;
             work(c, &guard)
         })
         .await
@@ -456,7 +456,7 @@ impl Engine {
     /// Those of `left` still in their old place. One on a Media path that is not loaded, or whose
     /// disk does not answer, counts as there.
     pub(crate) async fn still_left(&self, left: Vec<Left>) -> Result<Vec<Left>, StoreError> {
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return Ok(left);
         };
         if left.is_empty() {
@@ -521,7 +521,7 @@ impl Engine {
     }
 
     pub(crate) fn media_path_dir(&self, id: &MediaPathId) -> Option<PathBuf> {
-        let library = self.inner.library_config.library()?;
+        let library = self.inner.live_library.library()?;
         library
             .media_path(id)
             .map(|media_path| media_path.path.clone())
@@ -534,7 +534,7 @@ impl Engine {
         to: Option<MediaPathId>,
     ) -> Result<Planned, OperationError> {
         let library =
-            self.inner.library_config.library().ok_or_else(|| {
+            self.inner.live_library.library().ok_or_else(|| {
                 OperationError::new(ErrorKind::Unavailable, "no library in config")
             })?;
         if let Some(to) = to.as_ref().filter(|to| library.media_path(to).is_none()) {
@@ -548,13 +548,13 @@ impl Engine {
             cause: MoveRefused::Busy,
             reason: why.into(),
         });
-        let library_config = self.inner.library_config.clone();
+        let live_library = self.inner.live_library.clone();
         let unplaceable_of = self.unplaceable_of();
         let id = title_id.clone();
         let read = self
             .inner
             .store
-            .call(move |c| read_for_move(c, &id, to, library, &library_config, &unplaceable_of))
+            .call(move |c| read_for_move(c, &id, to, library, &live_library, &unplaceable_of))
             .await??;
         let read = match read {
             Reading::Files(read) => *read,
@@ -864,7 +864,7 @@ fn read_for_move(
     title_id: &TitleId,
     to: Option<MediaPathId>,
     library: bowerbird_core::Library,
-    library_config: &bowerbird_library::LibraryConfig,
+    live_library: &bowerbird_library::LiveLibrary,
     unplaceable_of: &want::UnplaceableOf,
 ) -> Result<Result<Reading, OperationError>, StoreError> {
     let title = want::title(connection, title_id)?;
@@ -1031,7 +1031,7 @@ fn read_for_move(
             });
         }
     }
-    let guard = Guard::new(connection, library.clone(), library_config)?;
+    let guard = Guard::new(connection, library.clone(), live_library)?;
     for id in [&from, &to] {
         if let Some(why) = guard.absent(id) {
             refused.push(MoveRefusal {
@@ -1246,6 +1246,7 @@ pub(crate) mod testing {
     use std::collections::BTreeMap;
     use std::sync::Arc;
 
+    use bowerbird_config::Live;
     use bowerbird_core::fake::{FakeContainerReader, FakeDownloadClient, FakeMetadataSource};
     use bowerbird_core::id::{LibraryId, ProfileId};
     use bowerbird_core::plugin::DownloadClient;
@@ -1253,11 +1254,10 @@ pub(crate) mod testing {
     use bowerbird_core::{
         EventBus, ExternalIds, Kind, Library, MediaPath, Mode, PartState, Revision, Scope,
     };
-    use bowerbird_files::placer::FilePlacer;
-    use bowerbird_library::{LibraryConfig, NewMediaFile};
+    use bowerbird_library::placer::FilePlacer;
+    use bowerbird_library::{LiveLibrary, NewMediaFile};
     use bowerbird_profiles::Profiles;
-    use bowerbird_settings::Live;
-    use bowerbird_wants::want::NewWant;
+    use bowerbird_titles::want::NewWant;
 
     use super::*;
     use crate::{DownloadSettings, EngineSettings, Plugins, ScheduleSettings};
@@ -1275,7 +1275,7 @@ pub(crate) mod testing {
 
     pub(crate) async fn held() -> Held {
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(dir.path());
+        let store = bowerbird_titles::testing::store(dir.path());
         let paths = [
             ("films", dir.path().join("films")),
             ("archive", dir.path().join("archive")),
@@ -1299,7 +1299,7 @@ pub(crate) mod testing {
                 .collect(),
         };
         let libraries = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
-        let library_config = LibraryConfig::new(tokio::sync::watch::channel(libraries).1);
+        let live_library = LiveLibrary::new(tokio::sync::watch::channel(libraries).1);
         let client: Arc<dyn DownloadClient> = Arc::new(FakeDownloadClient::default());
         let plugins = Plugins {
             metadata_source: Arc::new(FakeMetadataSource::default()),
@@ -1327,7 +1327,7 @@ pub(crate) mod testing {
             store.clone(),
             bus.clone(),
             plugins,
-            library_config,
+            live_library,
             Default::default(),
             Mode::default(),
         );
@@ -1450,7 +1450,7 @@ mod tests {
         /// A start's answer: the Task's state, and where the Title's live files are recorded.
         async fn started(&self) -> (String, Vec<String>) {
             // A start has no earlier look at the disk.
-            let looks = self.engine.inner.library_config.looks();
+            let looks = self.engine.inner.live_library.looks();
             looks.age(bowerbird_library::STANDS * 2);
             self.engine.requeue_cut_short_tasks().await;
             self.engine.run_tasks().await;

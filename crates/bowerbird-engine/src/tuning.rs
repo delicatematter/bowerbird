@@ -10,7 +10,7 @@ use bowerbird_core::store::StoreError;
 use bowerbird_core::{OperationError, Profile, Scoring, Title};
 use bowerbird_library::media_file;
 use bowerbird_profiles::{CompiledProfile, Provenance};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use futures::StreamExt;
 use rusqlite::Connection;
 use serde_json::{Map, Value};

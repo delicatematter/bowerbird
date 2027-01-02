@@ -8,14 +8,14 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use bowerbird_config::Live;
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::plugin::{
     MetadataSource, MetadataSourceName, PartMetadata, TitleMetadata, TitleQuery,
 };
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Scope, Want, WarningKind};
 use bowerbird_metadata::{MetadataSettings, Routing, ShowSource, Watched};
-use bowerbird_settings::Live;
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::{Rig, World};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};

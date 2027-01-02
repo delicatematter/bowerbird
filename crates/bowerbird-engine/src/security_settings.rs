@@ -1,6 +1,6 @@
+use bowerbird_config::SettingsSection;
 use bowerbird_core::plugin::{DownloadFile, UnpackLimits};
 use bowerbird_core::{Percent, RefusalCause, Size, words};
-use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

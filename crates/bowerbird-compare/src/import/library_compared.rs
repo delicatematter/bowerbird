@@ -8,7 +8,7 @@ use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{Library, PartNumber, Title};
 use bowerbird_library::media_path_choice;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;

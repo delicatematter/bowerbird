@@ -21,8 +21,8 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{Mode, PartState, Release};
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_wants::warning;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_titles::warning;
 use common::{Rig, World, hd, release_gb};
 use serde_json::{Value, json};
 
@@ -72,7 +72,7 @@ impl Library {
         world.storage.delete_files_of_removed_titles = delete_files;
         Self(Rig::with(world, hd(), |plugins| {
             plugins.indexers = common::indexers(vec![("tracker", tracker)]);
-            plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+            plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
             plugins.placer = Arc::new(FilePlacer);
         }))
     }
@@ -174,11 +174,11 @@ impl Library {
             &mut registry,
             &self.store,
             &self.bus,
-            &self.library_config,
+            &self.live_library,
             &self.profiles,
             self.engine.library_scan(),
             &Default::default(),
-            &bowerbird_wants::testing::no_remove_refused(),
+            &bowerbird_titles::testing::no_remove_refused(),
             &self.engine.facts_of(),
         )
         .unwrap();

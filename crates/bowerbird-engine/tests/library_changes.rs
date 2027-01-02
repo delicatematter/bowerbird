@@ -13,7 +13,7 @@ use bowerbird_core::id::{LibraryId, MediaPathId};
 use bowerbird_core::plugin::{Container, ContainerReader, ReadFailure};
 use bowerbird_core::{Library, Mode, Nudge, PartState, Tag, WarningKind};
 use bowerbird_engine::Plugins;
-use bowerbird_library::{LibraryConfig, LibraryScanInput};
+use bowerbird_library::{LibraryScanInput, LiveLibrary};
 use common::{World, library};
 use serde_json::json;
 use tokio::sync::{Semaphore, broadcast, watch};
@@ -26,8 +26,8 @@ async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<MediaP
     let shows = ("shows", world.path("shows"));
     std::fs::create_dir_all(&shows.1).unwrap();
     let (config, receiver) = watch::channel(library(std::slice::from_ref(&films)));
-    let library_config = LibraryConfig::new(receiver);
-    let engine = world.engine_in(world.settings(), world.plugins(), library_config);
+    let live_library = LiveLibrary::new(receiver);
+    let engine = world.engine_in(world.settings(), world.plugins(), live_library);
     let mut nudges = world.bus.subscribe_nudges();
     engine.start();
     assert_eq!(next_scanned(&mut nudges).await, "films", "never scanned");
@@ -109,7 +109,7 @@ async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() 
     };
     let start = library(&[("films", films.clone())]);
     let (config, receiver) = watch::channel(start);
-    let engine = world.engine_in(world.settings(), plugins, LibraryConfig::new(receiver));
+    let engine = world.engine_in(world.settings(), plugins, LiveLibrary::new(receiver));
     world
         .matched_film("Arrow Lake", 2019, "hd", PartState::Missing, Some(120))
         .await;
@@ -157,8 +157,8 @@ async fn a_start_scans_a_media_path_never_scanned() {
     let [films, shows] = ["films", "shows"].map(|name| (name, world.path(name)));
     std::fs::create_dir_all(&shows.1).unwrap();
     let engine = |library| {
-        let library_config = LibraryConfig::new(watch::channel(library).1);
-        world.engine_in(world.settings(), world.plugins(), library_config)
+        let live_library = LiveLibrary::new(watch::channel(library).1);
+        world.engine_in(world.settings(), world.plugins(), live_library)
     };
     // Never started: left running, it could take the next one's scan, of a path it does not know.
     let before = engine(library(std::slice::from_ref(&films)));
@@ -177,10 +177,10 @@ async fn a_start_makes_no_missing_media_path_folder() {
     std::fs::create_dir_all(&films).unwrap();
     let both = library(&[("shows", shows.clone()), ("films", films.clone())]);
     let (_config, receiver) = watch::channel(both);
-    let library_config = LibraryConfig::new(receiver);
+    let live_library = LiveLibrary::new(receiver);
     let probed = world.placer.hold_probe(films);
     world
-        .engine_in(world.settings(), world.plugins(), library_config)
+        .engine_in(world.settings(), world.plugins(), live_library)
         .start();
     // `shows` comes before it.
     probed.began.notified().await;
@@ -200,8 +200,8 @@ async fn an_added_media_path_scanned_while_it_is_probed_is_scanned_once() {
     }
     let held = world.placer.hold_probe(shows.clone());
     let (config, receiver) = watch::channel(library(&[("films", films.clone())]));
-    let library_config = LibraryConfig::new(receiver);
-    let engine = world.engine_in(world.settings(), world.plugins(), library_config);
+    let live_library = LiveLibrary::new(receiver);
+    let engine = world.engine_in(world.settings(), world.plugins(), live_library);
     let mut nudges = world.bus.subscribe_nudges();
     engine.start();
     assert_eq!(next_scanned(&mut nudges).await, "films", "never scanned");
@@ -236,8 +236,8 @@ async fn a_removed_media_path_takes_its_listed_files() {
     write_film(&more);
     let one = library(&[("films", films.clone())]);
     let (config, receiver) = watch::channel(one.clone());
-    let library_config = LibraryConfig::new(receiver);
-    let engine = world.engine_in(world.settings(), world.plugins(), library_config);
+    let live_library = LiveLibrary::new(receiver);
+    let engine = world.engine_in(world.settings(), world.plugins(), live_library);
     let mut nudges = world.bus.subscribe_nudges();
     engine.start();
     assert_eq!(next_scanned(&mut nudges).await, "films", "never scanned");
@@ -305,7 +305,7 @@ async fn a_removed_media_paths_scans_are_canceled_or_end_as_done() {
         }),
         ..world.plugins()
     };
-    let engine = world.engine_in(world.settings(), plugins, LibraryConfig::new(receiver));
+    let engine = world.engine_in(world.settings(), plugins, LiveLibrary::new(receiver));
     for id in REMOVED {
         let scan = LibraryScanInput {
             media_path_id: Some(MediaPathId::new(id)),

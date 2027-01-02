@@ -26,7 +26,7 @@ use crate::store::object::ObjectStore;
 use crate::store::{Row, Store};
 use crate::unsent::{Handover, Unsent};
 use crate::upstream::{Budget, FetchError, Fetched, KeyError, Upstream};
-use bowerbird_upstream::metadata_types::build::Version;
+use bowerbird_metadata_api::metadata_types::build::Version;
 
 pub type Body = Full<Bytes>;
 
@@ -193,7 +193,7 @@ impl Handler {
             .redirect(reqwest::redirect::Policy::none())
             .user_agent(format!(
                 "bowerbird-relay/{}",
-                bowerbird_upstream::metadata_types::build::version()
+                bowerbird_metadata_api::metadata_types::build::version()
             ))
             .build()
             .map_err(|e| StartError::Client(e.without_url().to_string()))?;

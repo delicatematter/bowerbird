@@ -200,7 +200,7 @@ To add a key, give it a default. To change the default of a setting, add a patch
 A released patch is never edited, moved or removed, and neither is a sample of a released version. A new patch goes after the released ones, also when git merges two branches.
 
 ### Patches are tested on whole config folders
-**Chose:** `crates/bowerbird-settings/tests/fixtures/config/<version>/` holds config folders with all nine files, in the format of that version. Every test of the patches starts from one.
+**Chose:** `crates/bowerbird-config/tests/fixtures/config/<version>/` holds config folders with all nine files, in the format of that version. Every test of the patches starts from one.
 
 | Sample | Holds |
 |---|---|
@@ -314,8 +314,8 @@ Each settings section is described in the crate that uses it (`SettingsSection`)
 **Because:** many crates use `Library` and `Profile`, so the structs are in core, and a patch belongs beside the struct it changes. One naming finds every pair.
 
 ### The kind contract lives in core
-**Chose:** `ConfigKind` and `ConfigPatch` are in `bowerbird-core`, the files, the save and what runs the patches in `bowerbird_settings::config`. The binary claims each kind with `config.kind::<K>()`.
-**Over:** both in `bowerbird_settings::config`, as `SettingsSection` is in `bowerbird-settings`.
+**Chose:** `ConfigKind` and `ConfigPatch` are in `bowerbird-core`, the files, the save and what runs the patches in `bowerbird_config::config`. The binary claims each kind with `config.kind::<K>()`.
+**Over:** both in `bowerbird_config::config`, as `SettingsSection` is in `bowerbird-config`.
 **Because:** profiles, trackers and the library belong to crates that should not depend on the store and config code just to describe a file and its patches. The orphan rule would forbid the binary from joining the two.
 
 ### Crates add checks to a kind at claim time

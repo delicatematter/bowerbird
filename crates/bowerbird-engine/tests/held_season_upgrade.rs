@@ -20,7 +20,7 @@ use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, ShowStatus};
 use bowerbird_core::{ExternalIds, Kind};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{DAY, Rig, World, levels, now};
 use serde_json::{Value, json};
 

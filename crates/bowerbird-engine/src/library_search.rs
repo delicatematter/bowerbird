@@ -15,7 +15,7 @@ use bowerbird_core::{
     Release, SearchTerms, TokenScope, ToolClass, date,
 };
 use bowerbird_profiles::CompiledProfile;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use futures::future::BoxFuture;
 use rusqlite::{Connection, OptionalExtension};
 use schemars::{JsonSchema, Schema, SchemaGenerator};

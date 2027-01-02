@@ -1,5 +1,5 @@
 //! Cleanup as people and agents use it, the timer that approves, and the pass of the `enumerate`
-//! Schedule. What a mark is: `bowerbird_wants::cleanup`.
+//! Schedule. What a mark is: `bowerbird_titles::cleanup`.
 
 use std::collections::BTreeSet;
 
@@ -8,8 +8,8 @@ use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     CallContext, Limit, Offset, Operation, OperationError, Page, ToolClass, date,
 };
-use bowerbird_wants::cleanup::{self, Pending};
-use bowerbird_wants::enumerate::{self, EnumerateSteps};
+use bowerbird_titles::cleanup::{self, Pending};
+use bowerbird_titles::enumerate::{self, EnumerateSteps};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

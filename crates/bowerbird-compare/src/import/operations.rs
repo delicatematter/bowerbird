@@ -3,6 +3,8 @@ use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::sync::{Arc, OnceLock};
 
+use bowerbird_config::Live;
+use bowerbird_config::config::Config;
 use bowerbird_core::id::{MediaPathId, ProfileId};
 use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::store::{Store, event_log};
@@ -14,14 +16,12 @@ use bowerbird_engine::Indexers;
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
 use bowerbird_indexers::{Site, prowlarr::read_here};
 use bowerbird_library::{
-    FileRead, LibraryConfig, judge_again, media_file, media_path_storage, onboarding,
+    FileRead, LiveLibrary, judge_again, media_file, media_path_storage, onboarding,
 };
 use bowerbird_lists::Readers;
 use bowerbird_profiles::Profiles;
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::Live;
-use bowerbird_settings::config::Config;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use futures::StreamExt;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -79,7 +79,7 @@ impl Importer {
         store: &Store,
         bus: &EventBus,
         profiles: &Profiles,
-        library_config: &LibraryConfig,
+        live_library: &LiveLibrary,
         reader: Arc<dyn ContainerReader>,
     ) -> Self {
         for source in [ImportSource::Radarr, ImportSource::Sonarr] {
@@ -93,7 +93,7 @@ impl Importer {
             store: store.clone(),
             bus: bus.clone(),
             profiles: profiles.clone(),
-            library_config: library_config.clone(),
+            live_library: live_library.clone(),
             reader,
             state: Mutex::default(),
             waiting: Mutex::default(),
@@ -144,7 +144,7 @@ impl Importer {
     /// setup's end does.
     fn watch(&self) {
         let shared = Arc::downgrade(&self.0);
-        let mut changes = self.0.library_config.config().clone();
+        let mut changes = self.0.live_library.config().clone();
         let mut events = self.0.bus.subscribe();
         tokio::spawn(async move {
             loop {
@@ -246,7 +246,7 @@ struct Shared {
     store: Store,
     bus: EventBus,
     profiles: Profiles,
-    library_config: LibraryConfig,
+    live_library: LiveLibrary,
     reader: Arc<dyn ContainerReader>,
     state: Mutex<ImportState>,
     /// Locked before `state` where both are.
@@ -432,7 +432,7 @@ impl Shared {
                 input.sonarr_profiles,
             ),
         ];
-        let library = self.library_config.library();
+        let library = self.live_library.library();
         let mut sources = Vec::new();
         for (source, url, api_key, root_folders, confirmed) in given {
             if url.is_none() && api_key.is_none() {
@@ -538,7 +538,7 @@ impl Shared {
     }
 
     fn pathless(&self) -> bool {
-        media_path_storage::no_media_path_at_all(self.library_config.library().as_ref())
+        media_path_storage::no_media_path_at_all(self.live_library.library().as_ref())
     }
 
     /// The folders and Profiles `input` confirms, whether or not it names a source.
@@ -546,7 +546,7 @@ impl Shared {
         &self,
         input: &ImportInput,
     ) -> Result<Vec<(ImportSource, Confirmed, RootFolders)>, OperationError> {
-        let library = self.library_config.library();
+        let library = self.live_library.library();
         let mut confirmed = Vec::new();
         for (source, folders, profiles) in [
             (
@@ -657,7 +657,7 @@ impl Shared {
     }
 
     fn media_paths(&self) -> MediaPaths {
-        MediaPaths::of(self.library_config.library().as_ref())
+        MediaPaths::of(self.live_library.library().as_ref())
     }
 
     /// Each item in turn, in its own transaction: a run stopped part way keeps what it
@@ -916,7 +916,7 @@ impl Shared {
         let Some((mut kept, found)) = self.store.call(read).await? else {
             return Ok(None);
         };
-        let library = self.library_config.library();
+        let library = self.live_library.library();
         let mut reads = Vec::new();
         for (one, (source, items, folders, confirmed)) in kept.sources.iter_mut().zip(found) {
             let mut root_folders = RootFolders::of(library.as_ref(), BTreeMap::new(), "")?;
@@ -998,7 +998,7 @@ impl Shared {
     ) -> Result<ImportState, OperationError> {
         let mut held = self.waiting.lock().await;
         let waiting = held.as_mut().ok_or_else(nothing_waits)?;
-        let library = self.library_config.library();
+        let library = self.live_library.library();
         // One refused leaves what waits as it was.
         let mut looked = Arc::clone(&waiting.looked);
         let mut answers = Vec::new();
@@ -1078,7 +1078,7 @@ impl Shared {
     ) -> Result<Tried, OperationError> {
         let group = looked.known(source, folder)?.clone();
         let (read, seen) = (Arc::clone(reads), Arc::clone(looked));
-        let (path, library) = (PathBuf::from(path.trim()), self.library_config.library());
+        let (path, library) = (PathBuf::from(path.trim()), self.live_library.library());
         let mut tried = bowerbird_core::blocking(move || {
             // Without a trailing `/`.
             let path: PathBuf = path.components().collect();
@@ -1130,7 +1130,7 @@ impl Shared {
         };
         self.refuse_absent_paths(held_absent).await;
         // Before the run ends: what a scan listed before its Title was made is that Title's now.
-        if let Err(error) = judge_again(&self.store, &self.bus, &self.library_config).await {
+        if let Err(error) = judge_again(&self.store, &self.bus, &self.live_library).await {
             tracing::error!(%error, "judging the listed files again after an import failed");
         }
         let counts = {
@@ -1413,7 +1413,7 @@ impl Shared {
 
     /// Reads the headers of the files the Library has no row for.
     async fn read_new(&self, mut found: Vec<FoundFile>) -> Result<Vec<FoundFile>, OperationError> {
-        let Some(library) = self.library_config.library() else {
+        let Some(library) = self.live_library.library() else {
             return Ok(found);
         };
         let at: Vec<_> = (found.iter())
@@ -1542,7 +1542,7 @@ impl Shared {
     /// Raises the scan's `scan_refused` Warning for each Media path the run held files under
     /// as not mounted, unless it reads mounted again by now.
     async fn refuse_absent_paths(&self, held_absent: BTreeMap<MediaPathId, usize>) {
-        let Some(library) = self.library_config.library() else {
+        let Some(library) = self.live_library.library() else {
             return;
         };
         for (media_path_id, held) in held_absent {
@@ -1748,7 +1748,7 @@ impl Operation for ImportGet {
             offers.mark(&trackers);
             state.offers = Some(offers);
         }
-        if let Some(library) = self.0.library_config.library()
+        if let Some(library) = self.0.live_library.library()
             && !state.running
         {
             let read = move |connection: &mut _| library_compared(connection, &library);

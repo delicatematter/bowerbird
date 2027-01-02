@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use bowerbird_automations::{Automation, PublicKey, SIGNATURE_HEADER, WebhookKey};
+use bowerbird_config::{Live, SettingsSection};
 use bowerbird_core::config::ConfigKind as _;
 use bowerbird_core::id::TaskId;
 use bowerbird_core::store::StoreError;
@@ -13,8 +14,7 @@ use bowerbird_core::{
 use bowerbird_engine::Engine;
 use bowerbird_http::WebhookClient;
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
-use bowerbird_settings::{Live, SettingsSection};
-use bowerbird_wants::automation::DueWebhook;
+use bowerbird_titles::automation::DueWebhook;
 use futures::StreamExt as _;
 use futures::stream::FuturesUnordered;
 use reqwest::Url;

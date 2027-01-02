@@ -19,9 +19,9 @@ use std::time::Duration;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Placer, StorageProbe};
 use bowerbird_core::{Mode, OperationError, PartState, Registry};
-use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::gauges::Statting;
-use bowerbird_library::{LibraryConfig, STANDS, media_path_storage};
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_library::{LiveLibrary, STANDS, media_path_storage};
 use common::{Across, Rig, World, read};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -103,11 +103,11 @@ impl Lib {
             &mut registry,
             &self.store,
             &self.bus,
-            &self.library_config,
+            &self.live_library,
             &self.profiles,
             self.engine.library_scan(),
             &Statting::default(),
-            &bowerbird_wants::testing::no_remove_refused(),
+            &bowerbird_titles::testing::no_remove_refused(),
             &self.engine.facts_of(),
         )
         .unwrap();
@@ -662,7 +662,7 @@ async fn a_partial_copy_on_a_disk_that_was_away_refuses_no_move_and_a_scan_remov
             lib.engine.run_tasks().await;
             assert_eq!(lib.archive_entries(), [""; 0], "{case}");
         } else {
-            (lib.library_config.looks()).age(STANDS + Duration::from_secs(1));
+            (lib.live_library.looks()).age(STANDS + Duration::from_secs(1));
         }
         let plan = lib.plan("archive").await;
         assert_eq!(Lib::causes(&plan), [""; 0], "{case}: {plan}");
@@ -968,7 +968,7 @@ async fn kinds_lib() -> Lib {
         media_path.films = ["films", "both"].contains(&id);
         media_path.shows = id != "films";
     }
-    world.library_config = LibraryConfig::new(watch::channel(Arc::new(items)).1);
+    world.live_library = LiveLibrary::new(watch::channel(Arc::new(items)).1);
     held(world, Arc::new(FilePlacer)).await
 }
 

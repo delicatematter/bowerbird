@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+use bowerbird_config::testing::started;
+use bowerbird_config::{Live, SavedSettings};
 use bowerbird_core::Span;
 use bowerbird_core::id::ScheduleId;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
@@ -18,8 +20,6 @@ use bowerbird_engine::ScheduleSettings;
 use bowerbird_engine::schedules::{
     Outcome, Run, SCHEDULE_DEFAULTS, Schedule, ScheduleRef, ScheduleRun, Schedules, work,
 };
-use bowerbird_settings::testing::started;
-use bowerbird_settings::{Live, SavedSettings};
 use tempfile::TempDir;
 use tokio::sync::{Notify, Semaphore};
 
@@ -794,12 +794,12 @@ async fn a_schedule_edited_while_down_counts_from_its_last_run() {
         .schedules
         .set(&scan, None, Some(Span::hours(8)), "test".into());
     set.await.unwrap();
-    let file = h.dirs.1.path().join(bowerbird_settings::SETTINGS_FILE);
+    let file = h.dirs.1.path().join(bowerbird_config::SETTINGS_FILE);
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.contains("when: 8h"), "{text}");
     std::fs::write(&file, text.replace("when: 8h", "when: 2h")).unwrap();
 
-    let (saved, settings) = bowerbird_settings::testing::restarted(h.dirs.1.path());
+    let (saved, settings) = bowerbird_config::testing::restarted(h.dirs.1.path());
     let h = harness_over(h.dirs, h.store, (Arc::new(saved), settings));
     assert_eq!(h.next_run(name).await, Some(ran + 2 * 3600));
 }

@@ -99,6 +99,6 @@ The image is that binary and a license file, on an empty base.
 **Watch for:** GitHub signs for a private repository only on an Enterprise plan, so the job is skipped unless the repository is public.
 
 ### The relay is a second binary in this workspace
-**Chose:** the crate `bowerbird-relay`. Of Bowerbird's crates it links only `bowerbird-upstream`, which holds everything the relay and Bowerbird's relay client must agree on. Its deploy files are in `deploy/relay/`, and [relay.md](relay.md) has its hosting.
+**Chose:** the crate `bowerbird-relay`. Of Bowerbird's crates it links only `bowerbird-metadata-api`, which holds everything the relay and Bowerbird's relay client must agree on. Its deploy files are in `deploy/relay/`, and [relay.md](relay.md) has its hosting.
 **Over:** its own repository, with a copy of the client's paths and names.
 **Because:** a copy drifts and nothing fails. Here a test drives `RelayFormat` itself against the relay. No Bowerbird crate depends on the relay.

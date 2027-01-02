@@ -1,5 +1,5 @@
+use bowerbird_config::SettingsSection;
 use bowerbird_core::{ValidationError, text_enum, url_field};
-use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

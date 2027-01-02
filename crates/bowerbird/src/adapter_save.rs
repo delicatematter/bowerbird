@@ -5,12 +5,10 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use bowerbird_config::config::{ItemNote, Joint, JointCheck, JointSave, SaveFieldError, SaveNote};
 use bowerbird_core::id::{AdapterId, ConfigItemId, IndexerId};
 use bowerbird_core::{Caller, ConfigKind, ErrorKind, OperationError};
 use bowerbird_indexers::{Adapter, Indexers, SaveChecked, Tracker};
-use bowerbird_settings::config::{
-    ItemNote, Joint, JointCheck, JointSave, SaveFieldError, SaveNote,
-};
 use serde_json::Value;
 
 const REACHES_FURTHER: &str = "its adapter reaches a new host: give this tracker's secrets again";

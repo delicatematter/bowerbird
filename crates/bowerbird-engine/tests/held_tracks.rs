@@ -1,5 +1,5 @@
 //! A held file's record holds every track its headers state, as `title_read` serves
-//! it. Videos are Matroska heads built by `bowerbird_files::process::testing`, read from disk by
+//! it. Videos are Matroska heads built by `bowerbird_media_reader::testing`, read from disk by
 //! `HeaderReader`.
 #![allow(
     clippy::unwrap_used,
@@ -18,7 +18,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{PartState, Release};
-use bowerbird_files::process::testing::{self, Track, Video};
+use bowerbird_media_reader::testing::{self, Track, Video};
 use common::{Rig, World, levels, release_gb};
 use serde_json::{Value, json};
 
@@ -28,7 +28,7 @@ async fn film_wanted(found: Vec<Release>) -> (Rig, TitleId) {
     let profile = json!({ "uhd": levels(&["2160p"]) });
     let rig = Rig::with(World::new(), profile, |plugins| {
         plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     });
     let (want, _) = rig
         .matched_film("Paper Lantern", 2011, "uhd", PartState::Missing, Some(120))

@@ -23,8 +23,8 @@ use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DownloadFile, ReadFailure,
 };
 use bowerbird_core::{PartState, Want, WantState, WarningKind};
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_wants::want;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_titles::want;
 use common::{Rig, World, hd, release_gb};
 use futures::future::BoxFuture;
 use serde_json::json;
@@ -56,7 +56,7 @@ struct Counted(AtomicUsize);
 impl ContainerReader for Counted {
     fn read<'a>(&'a self, path: &'a Path) -> BoxFuture<'a, Result<Option<Container>, ReadFailure>> {
         self.0.fetch_add(1, Ordering::SeqCst);
-        bowerbird_files::process::HeaderReader.read(path)
+        bowerbird_media_reader::HeaderReader.read(path)
     }
 }
 

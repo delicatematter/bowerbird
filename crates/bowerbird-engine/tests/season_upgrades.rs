@@ -13,7 +13,7 @@ use std::sync::Arc;
 use bowerbird_core::PartState;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{Answering, Rig, World, levels, now, unsized_release};
 use futures::FutureExt as _;
 use serde_json::json;

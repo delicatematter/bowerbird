@@ -18,7 +18,7 @@ use bowerbird_core::{
     Page, PartState, Span, TokenScope, ToolClass, date, text_enum,
 };
 use bowerbird_library::{Identity, Version, in_flight};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
@@ -3082,7 +3082,7 @@ mod tests {
     async fn a_long_run_of_tasks_takes_each_next_task_without_reading_the_whole_run() {
         const RUN: usize = 4_000;
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(dir.path());
+        let store = bowerbird_titles::testing::store(dir.path());
         store
             .call(|c| {
                 let new = want::NewWant {
@@ -3316,7 +3316,7 @@ mod tests {
         const RUN: usize = 20_000;
         const SET: &str = "title.set_profile";
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(dir.path());
+        let store = bowerbird_titles::testing::store(dir.path());
         store
             .call(|c| {
                 let bus = bowerbird_core::EventBus::default();
@@ -3378,7 +3378,7 @@ mod tests {
     #[tokio::test]
     async fn first_look_ups_wait_behind_no_search_and_leave_a_place() {
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(dir.path());
+        let store = bowerbird_titles::testing::store(dir.path());
         (store)
             .call(|c| {
                 let kinds = Kinds::of(HANDLERS);
@@ -3421,7 +3421,7 @@ mod tests {
     #[tokio::test]
     async fn webhooks_are_sent_apart_and_hold_no_place() {
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(dir.path());
+        let store = bowerbird_titles::testing::store(dir.path());
         (store)
             .call(|c| {
                 let kinds = Kinds::of(HANDLERS);

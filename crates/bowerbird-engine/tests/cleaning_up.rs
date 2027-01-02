@@ -15,15 +15,15 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{JobId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, IndexerProtocol, Placed, PlacedAs,
-    PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
+    PlacementMethod, Placer, SourcePath, StorageProbe,
 };
 use bowerbird_core::{
     Announced, Kind, Mode, Nudge, OperationError, PartState, Release, Size, SizePer,
 };
 use bowerbird_engine::CleanupSettings;
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_library::LibraryConfig;
-use bowerbird_wants::want;
+use bowerbird_library::LiveLibrary;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_titles::want;
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
 
@@ -98,19 +98,18 @@ fn files_in(folder: &Path, all: &mut BTreeMap<PathBuf, (u64, u64)>) {
 }
 
 impl Placer for Disks {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let bytes = std::fs::metadata(source.as_path()).unwrap().len();
         if self.free_bytes(destination.as_path()).unwrap() >= bytes {
-            return FilePlacer.place_file(source, destination, job, methods, retire);
+            return FilePlacer.write_placing(source, destination, job, methods);
         }
-        let error = bowerbird_files::placer::PlacementError::Method {
+        let error = bowerbird_library::placer::PlacementError::Method {
             method: PlacementMethod::Copy,
             source: std::io::ErrorKind::StorageFull.into(),
         };
@@ -208,7 +207,7 @@ impl Shelf {
             library.media_paths[0].shows = false;
             library.media_paths[1].shows = true;
         }
-        world.library_config = LibraryConfig::new(tokio::sync::watch::channel(Arc::new(items)).1);
+        world.live_library = LiveLibrary::new(tokio::sync::watch::channel(Arc::new(items)).1);
         world.cleanup = cleanup;
         std::fs::create_dir_all(world.path("downloads")).unwrap();
         let disks = Arc::new(Disks(Mutex::new(vec![
@@ -1161,7 +1160,7 @@ async fn a_title_left_empty_and_unwanted_is_removed() {
     let away = (shelf.store)
         .call(move |c| {
             let ids = want::title(c, &film)?.ids;
-            let had = bowerbird_wants::listed::HadByIds::read(c)?;
+            let had = bowerbird_titles::listed::HadByIds::read(c)?;
             Ok(had.get(Kind::Film, &ids).is_some_and(|had| had.away))
         })
         .await

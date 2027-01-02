@@ -6,7 +6,7 @@ use bowerbird_core::id::{IndexerId, JobId, PartId, RefusalId, ReleaseId, TitleId
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::store::{StoreError, event_log, record};
 use bowerbird_core::{Event, FileComparison, LoggedEvent, RefusalCause, Release, date};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

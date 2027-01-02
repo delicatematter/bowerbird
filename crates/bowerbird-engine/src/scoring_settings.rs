@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use bowerbird_config::{Live, SettingsSection};
 use bowerbird_core::{Scoring, Span};
 use bowerbird_profiles::ScoringOf;
-use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

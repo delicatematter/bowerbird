@@ -1522,7 +1522,7 @@ impl IndexerProtocol for AdapterIndexer {
                 )
                 .await?;
             if let FetchedLink::Magnet(magnet) = &fetched
-                && crate::client_download_id::names_two(magnet.expose())
+                && bowerbird_core::magnet::names_two(magnet.expose())
             {
                 let reason = "the magnet link names more than one torrent";
                 return Err(OperationError::new(ErrorKind::InvalidInput, reason));

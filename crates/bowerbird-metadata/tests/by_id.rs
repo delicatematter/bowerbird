@@ -58,7 +58,7 @@ impl MetadataSource for OneShow {
 
 async fn search(source: &Arc<OneShow>, input: Value) -> (Value, Vec<String>) {
     let dir = tempfile::tempdir().unwrap();
-    let store = bowerbird_wants::testing::store(&dir);
+    let store = bowerbird_titles::testing::store(&dir);
     let libraries = tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1;
     let mut registry = Registry::default();
     let source_dyn: Arc<dyn MetadataSource> = source.clone();
@@ -67,11 +67,11 @@ async fn search(source: &Arc<OneShow>, input: Value) -> (Value, Vec<String>) {
         &source_dyn,
         &store,
         &EventBus::default(),
-        &bowerbird_library::LibraryConfig::new(libraries),
+        &bowerbird_library::LiveLibrary::new(libraries),
         &Caches::new(dir.path().join("cache")),
-        &bowerbird_wants::testing::served(),
+        &bowerbird_titles::testing::served(),
         Mode::Active,
-        &bowerbird_wants::testing::no_refresh_queue(),
+        &bowerbird_titles::testing::no_refresh_queue(),
     )
     .unwrap();
     let context = CallContext {

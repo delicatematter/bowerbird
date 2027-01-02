@@ -14,7 +14,7 @@ use bowerbird_core::{
     ErrorKind, ExternalIds, InfoHash, Kind, Library, Mode, OperationError, PartState, Tag,
     TagOrigin, WarningKind,
 };
-use bowerbird_library::LibraryConfig;
+use bowerbird_library::LiveLibrary;
 use common::{Answering, Rig, World, hd, now, release_from};
 use futures::FutureExt as _;
 use serde_json::json;
@@ -49,7 +49,7 @@ pub(crate) fn own_folders() -> World {
     }))
     .unwrap();
     let libraries = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
-    world.library_config = LibraryConfig::new(tokio::sync::watch::channel(libraries).1);
+    world.live_library = LiveLibrary::new(tokio::sync::watch::channel(libraries).1);
     world
 }
 
@@ -143,11 +143,11 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
         &rig.plugins.metadata_source,
         &rig.store,
         &rig.bus,
-        &rig.library_config,
+        &rig.live_library,
         &bowerbird_http::cache::Caches::new(rig.path("cache")),
-        &bowerbird_wants::testing::served(),
+        &bowerbird_titles::testing::served(),
         Mode::Active,
-        &bowerbird_wants::testing::no_refresh_queue(),
+        &bowerbird_titles::testing::no_refresh_queue(),
     )
     .unwrap();
     let kids = json!(["kids"]);
@@ -177,7 +177,7 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
                 let title_id = serde_json::from_value(title_id).unwrap();
                 let (tag, origin) = (Tag::new("kids").unwrap(), TagOrigin::Added);
                 (store
-                    .call(move |c| bowerbird_wants::tag::set(c, &title_id, &tag, origin))
+                    .call(move |c| bowerbird_titles::tag::set(c, &title_id, &tag, origin))
                     .await)
                     .unwrap();
             };
@@ -201,7 +201,7 @@ async fn a_title_with_no_folder_to_download_into_waits_and_the_others_go_on() {
         let tracker =
             FakeFeed::finding((names.iter().map(|name| release_from("tracker", name))).collect());
         let mut world = own_folders();
-        let fixed = world.library_config.config().borrow().clone();
+        let fixed = world.live_library.config().borrow().clone();
         let mut broken = (*fixed).clone();
         if no_folder {
             for library in broken.values_mut() {
@@ -209,7 +209,7 @@ async fn a_title_with_no_folder_to_download_into_waits_and_the_others_go_on() {
             }
         }
         let saved = tokio::sync::watch::Sender::new(Arc::new(broken));
-        world.library_config = LibraryConfig::new(saved.subscribe());
+        world.live_library = LiveLibrary::new(saved.subscribe());
         let rig = Rig::with(world, hd(), |plugins| {
             plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
         });

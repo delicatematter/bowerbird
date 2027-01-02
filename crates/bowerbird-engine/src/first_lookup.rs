@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use bowerbird_core::date;
 use bowerbird_core::id::{TitleId, WantId};
 use bowerbird_core::store::StoreError;
-use bowerbird_wants::want::{self, ToLookUp};
+use bowerbird_titles::want::{self, ToLookUp};
 use rusqlite::Connection;
 use serde_json::Map;
 

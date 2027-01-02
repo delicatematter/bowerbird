@@ -4,8 +4,8 @@
 
 use std::time::Duration;
 
-use bowerbird_upstream::metadata_types::date;
-use bowerbird_upstream::tvdb::Answer as Page;
+use bowerbird_metadata_api::metadata_types::date;
+use bowerbird_metadata_api::tvdb::Answer as Page;
 use hyper::StatusCode;
 use serde::Deserialize;
 

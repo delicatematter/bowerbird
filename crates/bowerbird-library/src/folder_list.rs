@@ -12,7 +12,7 @@ use bowerbird_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::library_config::LibraryConfig;
+use crate::live_library::LiveLibrary;
 use crate::own_folders::OwnFolders;
 
 /// How long one folder may take: a network share that is gone can hold a read forever.
@@ -58,7 +58,7 @@ pub struct FolderListOutput {
 }
 
 pub struct FolderList {
-    pub library_config: LibraryConfig,
+    pub live_library: LiveLibrary,
 }
 
 impl Operation for FolderList {
@@ -86,7 +86,7 @@ impl Operation for FolderList {
             ));
         }
         let (read, until) = (path.clone(), Instant::now() + ANSWERS_WITHIN);
-        let own = self.library_config.own_folders().clone();
+        let own = self.live_library.own_folders().clone();
         let reading = bowerbird_core::blocking(move || names_in(&read, input.files, &own, until));
         let names = match tokio::time::timeout(ANSWERS_WITHIN, reading).await {
             Ok(read) => read?,
@@ -207,9 +207,8 @@ mod tests {
             caller: Caller::User(UserId::generate()),
         };
         let input = serde_json::from_value(input).unwrap();
-        let library_config =
-            LibraryConfig::new(watch::channel(Arc::default()).1).with_own_folders(own);
-        let output = FolderList { library_config }.call(context, input).await?;
+        let live_library = LiveLibrary::new(watch::channel(Arc::default()).1).with_own_folders(own);
+        let output = FolderList { live_library }.call(context, input).await?;
         Ok(serde_json::to_value(output).unwrap())
     }
 

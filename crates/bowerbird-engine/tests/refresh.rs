@@ -17,7 +17,7 @@ use bowerbird_core::{
     ErrorKind, ExternalIds, Kind, OperationError, PartState, Registry, Scope, WantState,
 };
 use bowerbird_engine::{Engine, TaskListInput, TaskState};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{ChangingSource, DAY, Rig, WEEK, World, call, now, show};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
@@ -172,9 +172,9 @@ fn refreshing(rig: &Rig) -> Registry {
         &rig.plugins.metadata_source,
         &rig.store,
         &rig.bus,
-        &rig.library_config,
+        &rig.live_library,
         &bowerbird_http::cache::Caches::new(rig.path("cache")),
-        &bowerbird_wants::testing::served(),
+        &bowerbird_titles::testing::served(),
         bowerbird_core::Mode::Active,
         &rig.engine.refresh_queue_of(),
     )

@@ -10,7 +10,7 @@ use bowerbird_core::id::ProfileId;
 use bowerbird_core::store::Store;
 use bowerbird_core::{ExternalIds, Kind, Nudge, WantState, date};
 use bowerbird_secrets::{Plaintext, SecretName};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{StandIn, World, at, since};
 use serde_json::{Value, json};
 
@@ -126,7 +126,7 @@ async fn a_saved_address_is_read_at_the_next_round() {
     poller.round(1).await;
     assert_eq!(world.ids(ImportSource::Radarr).await, Vec::<i64>::new());
     let address = serde_json::json!(format!("{url}/radarr"));
-    bowerbird_settings::testing::save(&saved, serde_json::json!({"compare.radarr.url": address}));
+    bowerbird_config::testing::save(&saved, serde_json::json!({"compare.radarr.url": address}));
     poller.round(2).await;
     assert_eq!(world.ids(ImportSource::Radarr).await, [201, 202]);
 }

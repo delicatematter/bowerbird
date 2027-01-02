@@ -14,7 +14,7 @@ use std::time::Duration;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::{ErrorKind, Mode, PartState, date};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{DAY, GB, Rig, World, now, release_gb};
 use serde_json::{Value, json};
 use tokio::time::Instant;

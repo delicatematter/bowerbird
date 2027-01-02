@@ -17,7 +17,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{TitleId, WantId};
 use bowerbird_core::{Mode, PartState, Span};
-use bowerbird_wants::warning;
+use bowerbird_titles::warning;
 use common::{GB, Rig, levels, now, release_from};
 use serde_json::{Value, json};
 
@@ -74,7 +74,7 @@ impl Harness {
             mode,
             self.rig.settings.clone(),
             plugins,
-            self.rig.world.library_config.clone(),
+            self.rig.world.live_library.clone(),
         );
     }
 

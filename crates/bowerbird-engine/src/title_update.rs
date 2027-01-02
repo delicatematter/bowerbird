@@ -17,8 +17,8 @@ use bowerbird_library::media_file;
 use bowerbird_library::media_path_choice::suggested;
 use bowerbird_metadata::Matched;
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::want::{self, TitleChange};
-use bowerbird_wants::{cleanup, tag};
+use bowerbird_titles::want::{self, TitleChange};
+use bowerbird_titles::{cleanup, tag};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -363,7 +363,7 @@ impl Engine {
         };
         if let Some(profile_id) = &input.profile_id
             && let Err(error) =
-                bowerbird_wants::check_profile(&self.inner.plugins.profiles, profile_id)
+                bowerbird_titles::check_profile(&self.inner.plugins.profiles, profile_id)
         {
             refused.push(SaveRefusal::of(SavePart::Profile, error));
         }
@@ -675,7 +675,7 @@ impl Engine {
                 }
                 let follows = follows(&transaction, &title_id)?;
                 let retagged = !(asked.tags_added.is_empty() && asked.tags_removed.is_empty());
-                let library = (saving.engine.inner.library_config.library())
+                let library = (saving.engine.inner.live_library.library())
                     .filter(|_| retagged && asked.media_path_id.is_none());
                 let current = want::media_paths_of_title(&transaction, &title_id)?.current;
                 let suggested_media_path_id =
@@ -917,7 +917,7 @@ fn write(
         )));
     }
     if let Some(matched) = matched {
-        let library = engine.inner.library_config.clone();
+        let library = engine.inner.live_library.clone();
         let done = part(transaction, &mut written, SavePart::Match, |c| {
             change_match(c, &title_id, matched, library, today, by)
         })?;
@@ -1021,7 +1021,7 @@ fn change_match(
     transaction: &Connection,
     title_id: &TitleId,
     matched: &Matched,
-    library: bowerbird_library::LibraryConfig,
+    library: bowerbird_library::LiveLibrary,
     today: &str,
     by: &str,
 ) -> Result<Option<(TitleId, Vec<LoggedEvent>)>, StoreError> {
@@ -1111,13 +1111,13 @@ fn delete_seasons(
         refuse(MoveRefused::Shadow, String::new());
         return Ok(());
     }
-    let library_config = &engine.inner.library_config;
+    let live_library = &engine.inner.live_library;
     let of_seasons = |part: &Part| part.season.is_some_and(|season| seasons.contains(&season));
     let ClearedFiles {
         cleared,
         kept,
         gone,
-    } = match parts_to_clear(transaction, library_config, title_id, of_seasons)? {
+    } = match parts_to_clear(transaction, live_library, title_id, of_seasons)? {
         Ok(going) => let_go(transaction, title_id, going)?,
         Err(absent) => {
             refuse(MoveRefused::Absent, absent.message);
@@ -1125,7 +1125,7 @@ fn delete_seasons(
         }
     };
     written.kept.extend(kept);
-    let library = engine.inner.library_config.library();
+    let library = engine.inner.live_library.library();
     for season in seasons {
         let of_season: Vec<PathBuf> = (files.iter())
             .filter(|(of, file)| of == season && gone.iter().any(|gone| gone.id == file.id))

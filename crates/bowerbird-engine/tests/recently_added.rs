@@ -199,11 +199,11 @@ async fn an_imported_file_has_its_time_on_disk_at_once() {
         &mut registry,
         &rig.store,
         &rig.bus,
-        &rig.library_config,
+        &rig.live_library,
         &rig.profiles,
         scan,
         &Default::default(),
-        &bowerbird_wants::testing::no_remove_refused(),
+        &bowerbird_titles::testing::no_remove_refused(),
         &rig.engine.facts_of(),
     )
     .unwrap();

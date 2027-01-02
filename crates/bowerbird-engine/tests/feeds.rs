@@ -15,7 +15,7 @@ use bowerbird_core::fake::{FakeFeed, FakePlacer};
 use bowerbird_core::id::{IndexerId, JobId, TitleId, WantId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFigures, DownloadFile, DownloadState,
-    IndexerProtocol, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
+    IndexerProtocol, Placed, PlacementMethod, Placer, SourcePath, StorageProbe,
 };
 use bowerbird_core::prometheus::PrometheusRecorder;
 use bowerbird_core::store::feed_reject;
@@ -23,7 +23,7 @@ use bowerbird_core::{
     ErrorKind, Event, OperationError, PartState, Release, RemoveWhen, WantDetail,
 };
 use bowerbird_engine::{Engine, EngineSettings, Feed, Indexers, Plugins, ScheduleSettings};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{DAY, Rig, World, agent, levels, now};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -965,13 +965,12 @@ struct Filling {
 }
 
 impl Placer for Filling {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         // File name only: the temp folder can hold the marker too.
         let name = destination.as_path().file_name().unwrap_or_default();
@@ -981,8 +980,7 @@ impl Placer for Filling {
             let error = OperationError::new(ErrorKind::Internal, "no space left on the device");
             return Box::pin(std::future::ready(Err(error)));
         }
-        self.placer
-            .place_file(source, destination, job, methods, retire)
+        self.placer.write_placing(source, destination, job, methods)
     }
 
     fn probe(

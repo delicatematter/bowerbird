@@ -148,7 +148,7 @@ Each `[[upstream]]`:
 
 Any other path, or a query name not listed here or given twice, is 404 with no upstream call.
 
-- **Format:** JSON of `TitleMetadata`, or a list of `SearchRow`, both from `bowerbird_upstream::metadata_types`. It is compressed once, when stored. A client that does not take gzip gets plain bytes. An episode holds no overview.
+- **Format:** JSON of `TitleMetadata`, or a list of `SearchRow`, both from `bowerbird_metadata_api::metadata_types`. It is compressed once, when stored. A client that does not take gzip gets plain bytes. An episode holds no overview.
 - **Search text:** at most 200 characters. It is lowercased, its runs of spaces become one, and its ends are trimmed. That form is the cache key and what goes upstream.
 - **Posters:** a whole URL. A TMDB poster gets the prefix `https://image.tmdb.org/t/p/w342`.
 - **Unknown title:** 404 `not_found`.

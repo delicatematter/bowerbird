@@ -9,8 +9,8 @@ use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     Announced, LoggedEvent, PartState, Want, WantState, WarningCause, WarningKind,
 };
-use bowerbird_wants::want;
-use bowerbird_wants::warning::{self, HeldFileWarning, NewWarning, Subject};
+use bowerbird_titles::want;
+use bowerbird_titles::warning::{self, HeldFileWarning, NewWarning, Subject};
 use rusqlite::Connection;
 
 use crate::media_file::{self, JudgedFile, LongerFile};

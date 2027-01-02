@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use axum::Router;
 use axum::extract::RawQuery;
 use axum::routing::get;
+use bowerbird_config::Live;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::store::Store;
@@ -16,8 +17,7 @@ use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_metadata::tmdb::{Tmdb, TmdbSettings};
-use bowerbird_settings::Live;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use serde_json::{Value, json};
 
 fn fixture(name: &str) -> String {
@@ -73,33 +73,33 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     };
     let http = HttpClient::new().unwrap();
     let caches = Caches::new(dir.path().join("cache"));
-    let store = bowerbird_wants::testing::store(&dir);
+    let store = bowerbird_titles::testing::store(&dir);
     let bus = EventBus::default();
     let mut registry = Registry::default();
     let profiles = bowerbird_profiles::Profiles::shipped();
-    bowerbird_wants::register(
+    bowerbird_titles::register(
         &mut registry,
         &store,
         &bus,
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
-        &bowerbird_wants::want::Served {
+        &bowerbird_titles::want::Served {
             // These tests place nothing, and title_create needs a Media path.
-            unplaceable_of: bowerbird_wants::want::all_placeable(),
+            unplaceable_of: bowerbird_titles::want::all_placeable(),
             has_indexer: Arc::new(|_| true),
             is_searched: Arc::new(|_| true),
-            judged_of: bowerbird_wants::testing::nothing_judged(),
+            judged_of: bowerbird_titles::testing::nothing_judged(),
         },
         &(Arc::new(|_: &bowerbird_core::Title| bowerbird_profiles::TrackerOrder::default())
-            as bowerbird_wants::want::TrackerOrderOf),
-        &bowerbird_wants::testing::default_languages(),
-        &bowerbird_wants::testing::no_ask_again(),
-        &bowerbird_wants::testing::no_match_at(),
-        &bowerbird_wants::testing::no_search_at(),
-        &bowerbird_wants::want::adopts_nothing(),
-        &bowerbird_wants::testing::no_picks(),
-        &bowerbird_wants::testing::no_remove_refused(),
-        &bowerbird_settings::testing::no_files(),
+            as bowerbird_titles::want::TrackerOrderOf),
+        &bowerbird_titles::testing::default_languages(),
+        &bowerbird_titles::testing::no_ask_again(),
+        &bowerbird_titles::testing::no_match_at(),
+        &bowerbird_titles::testing::no_search_at(),
+        &bowerbird_titles::want::adopts_nothing(),
+        &bowerbird_titles::testing::no_picks(),
+        &bowerbird_titles::testing::no_remove_refused(),
+        &bowerbird_config::testing::no_files(),
     )
     .unwrap();
     let tmdb = Tmdb::new(Live::fixed(settings), &url, http, &caches, secrets.clone()).unwrap();
@@ -109,11 +109,11 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &source,
         &store,
         &bus,
-        &no_library_config(),
+        &no_library(),
         &caches,
-        &bowerbird_wants::testing::served(),
+        &bowerbird_titles::testing::served(),
         bowerbird_core::Mode::Active,
-        &bowerbird_wants::testing::no_refresh_queue(),
+        &bowerbird_titles::testing::no_refresh_queue(),
     )
     .unwrap();
 
@@ -190,11 +190,11 @@ async fn without_a_key_it_says_what_to_set() {
         &source,
         &store,
         &EventBus::default(),
-        &no_library_config(),
+        &no_library(),
         &caches,
-        &bowerbird_wants::testing::served(),
+        &bowerbird_titles::testing::served(),
         bowerbird_core::Mode::Active,
-        &bowerbird_wants::testing::no_refresh_queue(),
+        &bowerbird_titles::testing::no_refresh_queue(),
     )
     .unwrap();
     let found = call(
@@ -207,7 +207,7 @@ async fn without_a_key_it_says_what_to_set() {
 }
 
 /// Without a Library, metadata_lookup places nothing.
-fn no_library_config() -> bowerbird_library::LibraryConfig {
+fn no_library() -> bowerbird_library::LiveLibrary {
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
-    bowerbird_library::LibraryConfig::new(libraries)
+    bowerbird_library::LiveLibrary::new(libraries)
 }

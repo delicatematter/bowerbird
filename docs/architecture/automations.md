@@ -4,7 +4,7 @@ An automation is one or more triggers, and a form or a script that says what to 
 
 - `bowerbird-script` runs Rhai with limits. Adapters use it too ([plugins.md](plugins.md#scripts)).
 - `bowerbird-automations` holds the config item, the code its conditions and actions make, what a script reads and answers, and the test events. It knows no store.
-- `bowerbird-wants/src/automation.rs` fires a trigger inside a transaction and notes each run.
+- `bowerbird-titles/src/automation.rs` fires a trigger inside a transaction and notes each run.
 - `bowerbird-engine/src/automated.rs` fires the ones a job reaches.
 - `bowerbird/src/webhooks.rs` sends the webhooks they ask for.
 
@@ -126,7 +126,7 @@ What a receiver gets and checks is in [webhooks.md](../webhooks.md).
 ### A webhook is written with its step and sent by a task
 **Chose:** the table `webhook` takes what it says in the step's transaction. Once a second `Engine::send_webhooks_at` queues a `webhook.send` task for each row that has none and takes those that are due, up to 8 at work together. It looks again as each one ends, so one that gets no answer holds only its own place. The row goes once it is sent or given up. One that failed waits as a look-up that failed does: 5 minutes more each time, up to an hour ([tasks.md](tasks.md#a-background-task-is-a-run-apart-that-no-page-shows)).
 **Over:** sending inside the step; a queue of its own; one try.
-**Because:** a step that is rolled back then told nobody, and a slow receiver holds up no step. Tasks already wait, try again and outlive a restart. The step is stored in `bowerbird-wants`, which knows no tasks, so the row stands between them.
+**Because:** a step that is rolled back then told nobody, and a slow receiver holds up no step. Tasks already wait, try again and outlive a restart. The step is stored in `bowerbird-titles`, which knows no tasks, so the row stands between them.
 **Given up:** the order they arrive in. A crash between the answer and the delete sends one twice, with the same `id`. Eight sends to a receiver that never answers hold up those to other receivers for 10 seconds.
 
 ### A webhook is given up after a set time

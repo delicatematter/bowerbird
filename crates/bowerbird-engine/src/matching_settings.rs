@@ -1,5 +1,5 @@
+use bowerbird_config::SettingsSection;
 use bowerbird_core::plugin::NameChecks;
-use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

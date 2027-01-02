@@ -17,8 +17,8 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::plugin::StorageProbe;
 use bowerbird_core::{ErrorKind, Mode, PartState};
-use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::media_path_storage;
+use bowerbird_library::placer::FilePlacer;
 use common::{Rig, World, hd, release_from};
 use serde_json::{Value, json};
 

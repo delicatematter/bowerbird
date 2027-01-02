@@ -13,7 +13,7 @@ use crate::common;
 
 use bowerbird_core::PartState;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{GB, Rig, World, levels, now};
 use serde_json::{Value, json};
 

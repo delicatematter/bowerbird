@@ -45,7 +45,7 @@ const RTORRENT: &[&str] = &[
 /// Every folder of recorded Fixtures, with what was kept when they were recorded.
 pub const SCRUB_RULES: &[ScrubRules] = &[
     ScrubRules {
-        folder: "crates/bowerbird-indexers/tests/fixtures/qbittorrent/recorded-5.3.1",
+        folder: "crates/bowerbird-download-clients/tests/fixtures/qbittorrent/recorded-5.3.1",
         keep: &[
             "added_on",
             "amount_left",
@@ -121,7 +121,7 @@ pub const SCRUB_RULES: &[ScrubRules] = &[
         as_is: &["infohash_v2", "xt", "dn", "xl"],
     },
     ScrubRules {
-        folder: "crates/bowerbird-indexers/tests/fixtures/transmission/recorded-4.1.5",
+        folder: "crates/bowerbird-download-clients/tests/fixtures/transmission/recorded-4.1.5",
         keep: &[
             "arguments",
             "downloadDir",
@@ -159,17 +159,17 @@ pub const SCRUB_RULES: &[ScrubRules] = &[
         as_is: &["hashString"],
     },
     ScrubRules {
-        folder: "crates/bowerbird-indexers/tests/fixtures/rtorrent/recorded-0.16.29",
+        folder: "crates/bowerbird-download-clients/tests/fixtures/rtorrent/recorded-0.16.29",
         keep: RTORRENT,
         as_is: &["message", "errors", "d.name", "d.message"],
     },
     ScrubRules {
-        folder: "crates/bowerbird-indexers/tests/fixtures/rtorrent/recorded-0.9.8",
+        folder: "crates/bowerbird-download-clients/tests/fixtures/rtorrent/recorded-0.9.8",
         keep: RTORRENT,
         as_is: &["message", "errors", "d.name", "d.message"],
     },
     ScrubRules {
-        folder: "crates/bowerbird-indexers/tests/fixtures/deluge/recorded-2.2.0",
+        folder: "crates/bowerbird-download-clients/tests/fixtures/deluge/recorded-2.2.0",
         keep: &[
             // The torrents recorded: each answer names its torrents by id.
             "62ede1d39467*",

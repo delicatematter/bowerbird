@@ -27,7 +27,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::Plugins;
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::{GB, Rig, World, user};
 use serde_json::{Value, json};
 use tokio::sync::{broadcast, watch};
@@ -1061,7 +1061,7 @@ async fn stalls_once(bytes: u64) {
     let one: bowerbird_automations::Automation = serde_json::from_value(item).unwrap();
     let id = bowerbird_core::id::AutomationId::new("one");
     (offered.store)
-        .call(move |c| bowerbird_wants::testing::save_automation(c, &id, &one))
+        .call(move |c| bowerbird_titles::testing::save_automation(c, &id, &one))
         .await
         .unwrap();
     let store = offered.store.clone();

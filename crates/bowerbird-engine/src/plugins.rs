@@ -76,7 +76,7 @@ pub type Indexers = dyn Fn() -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> + 
 pub type SearchedFor = Box<dyn Fn(&Title) -> bool + Send + Sync>;
 
 /// Whether some Tracker in Config is used for the Title, for the store's Want reads.
-pub fn has_indexer(indexers: Arc<Indexers>) -> bowerbird_wants::want::HasIndexer {
+pub fn has_indexer(indexers: Arc<Indexers>) -> bowerbird_titles::want::HasIndexer {
     Arc::new(move |title| indexers().values().any(|indexer| indexer.used_for(title)))
 }
 
@@ -92,6 +92,6 @@ pub(crate) fn searched_trackers(
 }
 
 /// Whether a search for the Title asks some Tracker in Config, for the store's Want reads.
-pub fn is_searched(indexers: Arc<Indexers>) -> bowerbird_wants::want::HasIndexer {
+pub fn is_searched(indexers: Arc<Indexers>) -> bowerbird_titles::want::HasIndexer {
     Arc::new(move |title| !searched_trackers(indexers.as_ref(), title).is_empty())
 }

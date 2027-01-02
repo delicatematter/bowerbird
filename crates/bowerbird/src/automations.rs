@@ -2,14 +2,14 @@
 //! the test of one.
 
 use bowerbird_automations::{Automation, FUNCTIONS, SampleOutcome, Webhook, samples, test};
+use bowerbird_config::config::Config;
 use bowerbird_core::id::{AutomationId, TitleId};
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
     CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError, blocking,
 };
 use bowerbird_script::ScriptError;
-use bowerbird_settings::config::Config;
-use bowerbird_wants::automation::{self, LastRun};
+use bowerbird_titles::automation::{self, LastRun};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

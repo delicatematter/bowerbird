@@ -17,7 +17,7 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, Release, Scope};
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::{Rig, World, levels};
 use serde_json::{Value, json};
 
@@ -87,7 +87,7 @@ async fn run(
             titles: vec![metadata],
         });
         plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     });
     let want_id = add_want(&rig).await;
     rig.engine.pace_at(common::now()).await;

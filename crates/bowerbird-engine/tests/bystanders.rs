@@ -24,9 +24,9 @@ use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::want::{FileNumbering, PartNumber};
 use bowerbird_core::{ExternalIds, Kind, PartState, Scope};
 use bowerbird_engine::{JobState, StorageSettings};
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_library::{LibraryConfig, LibraryScanOutput, OwnFolders, Unmatchable};
-use bowerbird_wants::want::{self, Commit, NewWant};
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_library::{LibraryScanOutput, LiveLibrary, OwnFolders, Unmatchable};
+use bowerbird_titles::want::{self, Commit, NewWant};
 use common::{Rig, World, levels, release_from};
 use serde_json::json;
 use tokio::sync::watch;
@@ -191,14 +191,14 @@ impl Lib {
         let libraries = common::library(&[("media", world.path("media"))]);
         let own_folders = OwnFolders::config(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
-        world.library_config =
-            LibraryConfig::new(watch::channel(libraries).1).with_own_folders(own_folders);
+        world.live_library =
+            LiveLibrary::new(watch::channel(libraries).1).with_own_folders(own_folders);
         world.storage = StorageSettings::default();
         let tracker = FakeFeed::new(false);
         let up = json!({ "up": levels(&["1080p", "720p"]) });
         let rig = Rig::with(world, up, |plugins| {
             plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
-            plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+            plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
             plugins.placer = Arc::new(FilePlacer);
         });
         for (path, bytes) in LAID_OUT {

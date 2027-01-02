@@ -1,6 +1,6 @@
+use bowerbird_config::SettingsSection;
 use bowerbird_core::condition::{Condition, RuleFact, RuleMatch, RuleTest};
 use bowerbird_core::{Kind, Part, Title, ValidationError};
-use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

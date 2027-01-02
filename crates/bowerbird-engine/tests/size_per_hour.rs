@@ -19,7 +19,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DownloadFile, Picture, ReadFailure,
 };
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{GB, Rig, World, levels, now, release_gb};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;

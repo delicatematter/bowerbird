@@ -6,7 +6,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{IndexerId, JobId, TitleId};
 use bowerbird_core::plugin::DownloadFigures;
 use bowerbird_core::store::StoreError;
-use bowerbird_wants::want::{self, TitleChange};
+use bowerbird_titles::want::{self, TitleChange};
 use rusqlite::Connection;
 
 use crate::engine::{Engine, stops_now};

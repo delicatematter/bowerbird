@@ -13,9 +13,9 @@ use bowerbird_core::id::{IndexerId, LibraryId, MediaPathId, WantId};
 use bowerbird_core::plugin::{IndexerProtocol, StorageProbe};
 use bowerbird_core::{EventBus, Library, PartState, Registry, WantState, WarningKind};
 use bowerbird_engine::{Indexers, Plugins};
-use bowerbird_library::{LibraryConfig, media_path_storage};
+use bowerbird_library::{LiveLibrary, media_path_storage};
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::{want, warning};
+use bowerbird_titles::{want, warning};
 use common::{World, call, levels};
 use serde_json::{Value, json};
 
@@ -238,14 +238,14 @@ async fn refusals_counts_names_refused_for_missing_parts() {
 
 /// `films` takes films and `vault` nothing: a show has no place, and a film goes to `vault`
 /// only when picked there.
-fn films_and_vault(world: &World) -> LibraryConfig {
+fn films_and_vault(world: &World) -> LiveLibrary {
     let library: Library = serde_json::from_value(json!({"media_paths": [
         {"id": "films", "path": world.path("films"), "films": true},
         {"id": "vault", "path": world.path("vault")},
     ]}))
     .unwrap();
     let libraries = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
-    LibraryConfig::new(tokio::sync::watch::channel(libraries).1)
+    LiveLibrary::new(tokio::sync::watch::channel(libraries).1)
 }
 
 /// Records a probe of `media_path` as the worker does.
@@ -272,45 +272,42 @@ fn every_registry(world: &World, indexers: Arc<Indexers>) -> Registry {
     };
     let engine = world.engine(world.settings(), plugins.clone());
     let served = want::Served {
-        unplaceable_of: media_path_storage::unplaceable_of(
-            world.library_config.clone(),
-            world.mode,
-        ),
+        unplaceable_of: media_path_storage::unplaceable_of(world.live_library.clone(), world.mode),
         has_indexer: bowerbird_engine::has_indexer(Arc::clone(&indexers)),
         is_searched: bowerbird_engine::is_searched(Arc::clone(&indexers)),
         judged_of: bowerbird_engine::judged_of(profiles()),
     };
     let mut registry = Registry::default();
-    bowerbird_wants::register(
+    bowerbird_titles::register(
         &mut registry,
         &world.store,
         &world.bus,
         &profiles(),
-        world.library_config.config(),
+        world.live_library.config(),
         &served,
         &bowerbird_engine::tracker_order_of(indexers),
-        &bowerbird_wants::testing::default_languages(),
-        &bowerbird_wants::testing::no_ask_again(),
-        &bowerbird_wants::testing::no_match_at(),
-        &bowerbird_wants::testing::no_search_at(),
-        &bowerbird_library::media_file::adopt_kept_of(world.library_config.clone()),
-        &bowerbird_wants::testing::no_picks(),
-        &bowerbird_wants::testing::no_remove_refused(),
-        &bowerbird_settings::testing::no_files(),
+        &bowerbird_titles::testing::default_languages(),
+        &bowerbird_titles::testing::no_ask_again(),
+        &bowerbird_titles::testing::no_match_at(),
+        &bowerbird_titles::testing::no_search_at(),
+        &bowerbird_library::media_file::adopt_kept_of(world.live_library.clone()),
+        &bowerbird_titles::testing::no_picks(),
+        &bowerbird_titles::testing::no_remove_refused(),
+        &bowerbird_config::testing::no_files(),
     )
     .unwrap();
-    let config = bowerbird_settings::testing::no_config(&world.store);
+    let config = bowerbird_config::testing::no_config(&world.store);
     bowerbird_engine::register(&mut registry, &engine, &world.store, &config).unwrap();
     bowerbird_metadata::register(
         &mut registry,
         &plugins.metadata_source,
         &world.store,
         &world.bus,
-        &world.library_config,
+        &world.live_library,
         &bowerbird_http::cache::Caches::new(world.path("cache")),
         &served,
         world.mode,
-        &bowerbird_wants::testing::no_refresh_queue(),
+        &bowerbird_titles::testing::no_refresh_queue(),
     )
     .unwrap();
     registry
@@ -410,7 +407,7 @@ async fn every_operation_serving_a_want_gives_it_the_same_word() {
     let mut world = World::with_media_paths(|dir| {
         vec![("films", dir.join("films")), ("vault", dir.join("vault"))]
     });
-    world.library_config = films_and_vault(&world);
+    world.live_library = films_and_vault(&world);
     let removed = Arc::new(AtomicBool::new(false));
     let registry = every_registry(&world, removable(Arc::clone(&removed)));
     probed(&world, "films", false).await;

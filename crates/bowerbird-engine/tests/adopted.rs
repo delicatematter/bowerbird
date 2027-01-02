@@ -23,7 +23,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::EngineSettings;
 use bowerbird_library::media_file;
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::{DAY, Rig, World, now};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -148,11 +148,11 @@ impl Harness {
             &self.source,
             &self.store,
             &self.bus,
-            &self.library_config,
+            &self.live_library,
             &bowerbird_http::cache::Caches::new(self.path("cache")),
-            &bowerbird_wants::testing::served(),
+            &bowerbird_titles::testing::served(),
             bowerbird_core::Mode::Active,
-            &bowerbird_wants::testing::no_refresh_queue(),
+            &bowerbird_titles::testing::no_refresh_queue(),
         )
         .unwrap();
         registry

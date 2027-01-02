@@ -2,8 +2,6 @@
 #![allow(dead_code, reason = "each test program uses part of it")]
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
-pub mod made_torrent;
-
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;

@@ -1,6 +1,6 @@
 //! Bowerbird's TMDB client, `find` and `pick` and the shipped Automations over made-up answers in
 //! TMDB's format (`fixtures/tmdb/README.md`). What a missing or wrong field does is in
-//! `bowerbird-upstream`'s `tests/format.rs`.
+//! `bowerbird-metadata-api`'s `tests/format.rs`.
 
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
@@ -11,6 +11,7 @@ use std::collections::BTreeSet;
 use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use bowerbird_automations::AddSteps;
+use bowerbird_config::Live;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::part::is_out;
 use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata};
@@ -21,7 +22,6 @@ use bowerbird_http::cache::Caches;
 use bowerbird_http::testing::Answer;
 use bowerbird_metadata::tmdb::{Tmdb, TmdbSettings};
 use bowerbird_metadata::{NoMatch, find};
-use bowerbird_settings::Live;
 use serde_json::{Value, json};
 
 /// The day the tests take for today.
@@ -93,7 +93,7 @@ fn seasons(title: &TitleMetadata) -> BTreeSet<u32> {
 }
 
 fn tags(title: &TitleMetadata) -> Vec<String> {
-    let steps = AddSteps::new(bowerbird_wants::testing::shipped_automations());
+    let steps = AddSteps::new(bowerbird_titles::testing::shipped_automations());
     let tags = steps.tags(&title.name, &title.into());
     tags.iter().map(ToString::to_string).collect()
 }

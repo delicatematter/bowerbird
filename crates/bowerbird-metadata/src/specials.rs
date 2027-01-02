@@ -1,7 +1,7 @@
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata};
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 
 /// `metadata` with TMDB's list beside it when the Title holds a special `metadata` has no
 /// number for, so the match or refresh that takes it can tell which episode that file is.

@@ -104,7 +104,7 @@ The one secret that is not sealed here: [https.md](https.md#the-certificate-is-t
 **Over:** leaving them for `secret_remove`, or a second call from the page, which can fail alone and which an agent would not make.
 **Because:** a key that nothing uses should not stay stored. The prefix keeps a hand-edited file that names another secret from deleting it.
 
-### Secret operations live in `bowerbird_settings::config`
+### Secret operations live in `bowerbird_config::config`
 **Chose:** `secret_list` and `secret_remove` register there, not in `bowerbird-secrets`. An operation sets a secret only through `settings_save`'s `secrets`, which refuses Bowerbird's own, such as `auth.session_signing_key` and `webhook.signing_key`. `bowerbird secret set|rm|ls` works on the files alone, so its `rm` does not check what names a secret.
 **Over:** putting them in the secrets crate.
 **Because:** they need to know what names each secret, and only config and settings do.

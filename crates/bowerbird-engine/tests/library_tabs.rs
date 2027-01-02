@@ -11,9 +11,9 @@ use bowerbird_core::{
     ExternalIds, FileNumbering, Kind, Library, LibraryPath, PartNumber, PartState, Quality,
     Resolution, Scope, Tag, TagOrigin,
 };
-use bowerbird_library::LibraryConfig;
+use bowerbird_library::LiveLibrary;
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_wants::{tag, want};
+use bowerbird_titles::{tag, want};
 use common::{Rig, World};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -23,7 +23,7 @@ fn over(media_paths: Value) -> Rig {
     let library: Library = serde_json::from_value(json!({ "media_paths": media_paths })).unwrap();
     let library = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
     let mut world = World::new();
-    world.library_config = LibraryConfig::new(watch::channel(library).1);
+    world.live_library = LiveLibrary::new(watch::channel(library).1);
     Rig::with(world, json!({}), |_| {})
 }
 

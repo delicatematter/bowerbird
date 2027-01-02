@@ -2,17 +2,17 @@
 
 use std::sync::Arc;
 
+use bowerbird_config::{Live, Settings, SettingsSection};
 use bowerbird_core::plugin::{DownloadClient, DownloadClientKind};
 use bowerbird_core::{ErrorKind, OperationError};
+use bowerbird_download_clients::deluge::{Deluge, DelugeSettings};
+use bowerbird_download_clients::qbittorrent::{Qbittorrent, QbittorrentSettings};
+use bowerbird_download_clients::rtorrent::{RTorrent, RTorrentSettings};
+use bowerbird_download_clients::transmission::{Transmission, TransmissionSettings};
+use bowerbird_download_clients::{PathMapping, client_address};
 use bowerbird_engine::{DownloadClientNow, DownloadSettings, FormerClient};
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::deluge::{Deluge, DelugeSettings};
-use bowerbird_indexers::qbittorrent::{Qbittorrent, QbittorrentSettings};
-use bowerbird_indexers::rtorrent::{RTorrent, RTorrentSettings};
-use bowerbird_indexers::transmission::{Transmission, TransmissionSettings};
-use bowerbird_indexers::{PathMapping, client_address};
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::{Live, Settings, SettingsSection};
 use serde_json::{Map, Value};
 
 /// The client chosen now, `None` while it has no address, whatever the others have; and any client
@@ -43,23 +43,28 @@ pub(crate) fn chosen(
         }
     };
     let (http, secrets) = with();
-    let qbittorrent =
-        bowerbird_indexers::following(qbittorrent, move |section: &QbittorrentSettings| {
+    let qbittorrent = bowerbird_download_clients::following(
+        qbittorrent,
+        move |section: &QbittorrentSettings| {
             Qbittorrent::new(section.clone(), http.clone(), secrets.clone())
-        })?;
+        },
+    )?;
     let (http, secrets) = with();
-    let transmission =
-        bowerbird_indexers::following(transmission, move |section: &TransmissionSettings| {
+    let transmission = bowerbird_download_clients::following(
+        transmission,
+        move |section: &TransmissionSettings| {
             Transmission::new(section.clone(), http.clone(), secrets.clone())
-        })?;
+        },
+    )?;
     let (http, secrets) = with();
-    let deluge = bowerbird_indexers::following(deluge, move |section: &DelugeSettings| {
+    let deluge = bowerbird_download_clients::following(deluge, move |section: &DelugeSettings| {
         Deluge::new(section.clone(), http.clone(), secrets.clone())
     })?;
     let (http, secrets) = with();
-    let rtorrent = bowerbird_indexers::following(rtorrent, move |section: &RTorrentSettings| {
-        RTorrent::new(section.clone(), http.clone(), secrets.clone())
-    })?;
+    let rtorrent =
+        bowerbird_download_clients::following(rtorrent, move |section: &RTorrentSettings| {
+            RTorrent::new(section.clone(), http.clone(), secrets.clone())
+        })?;
     let now = move || match downloads.get().client {
         DownloadClientKind::Qbittorrent => qbittorrent(),
         DownloadClientKind::Transmission => transmission(),

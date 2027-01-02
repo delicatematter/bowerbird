@@ -14,7 +14,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::{PartState, Want, date};
 use bowerbird_engine::JobState;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{Rig, World, levels, now};
 use serde_json::{Value, json};
 

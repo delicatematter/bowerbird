@@ -113,7 +113,7 @@ import { CLIENT_NAMES } from "./download-client.ts";
 import { STATES, type Said, type State, type Tone } from "./states.ts";
 import { trackerAnswers } from "./tracker-answers.ts";
 import { frequencyWords, timeAmount, timeWord } from "./units.ts";
-import KIND_PHRASES from "../../crates/bowerbird-files/src/process/track_kind_words.json" with { type: "json" };
+import KIND_PHRASES from "../../crates/bowerbird-media-reader/src/process/track_kind_words.json" with { type: "json" };
 
 export const kindWord = (kind: Kind) => (isShow(kind) ? "Show" : "Film");
 

@@ -11,6 +11,8 @@ use axum::http::StatusCode;
 use axum::response::IntoResponse as _;
 use bowerbird_compare::import::ImportSource;
 use bowerbird_compare::{CompareRecord, CompareSettings, Connection, Poller};
+use bowerbird_config::Live;
+use bowerbird_config::SavedSettings;
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeFeed, FakeMetadataSource, FakePlacer,
 };
@@ -26,11 +28,9 @@ use bowerbird_core::{
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, ScheduleSettings};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
-use bowerbird_library::LibraryConfig;
+use bowerbird_library::LiveLibrary;
 use bowerbird_profiles::Profiles;
 use bowerbird_secrets::{SecretName, Secrets};
-use bowerbird_settings::Live;
-use bowerbird_settings::SavedSettings;
 use serde_json::Value;
 use tokio::time::Instant;
 
@@ -157,7 +157,7 @@ impl World {
     /// A Library whose one Media path, `films`, is `media_path` and takes films and shows.
     pub fn with_media_path(media_path: Option<PathBuf>) -> Self {
         let store_dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&store_dir);
+        let store = bowerbird_titles::testing::store(&store_dir);
         let (secrets_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[
             ("compare.sonarr.api_key", KEY),
             ("compare.radarr.api_key", KEY),
@@ -165,14 +165,14 @@ impl World {
         let http = HttpClient::new().unwrap();
         let bus = EventBus::default();
         let libraries = tokio::sync::watch::channel(library(media_path)).1;
-        let library_config = LibraryConfig::new(libraries);
+        let live_library = LiveLibrary::new(libraries);
         let profiles = Profiles::shipped();
         let importer = bowerbird_compare::import::Importer::new(
             &http,
             &store,
             &bus,
             &profiles,
-            &library_config,
+            &live_library,
             std::sync::Arc::new(bowerbird_core::fake::FakeContainerReader),
         );
         let tracker = FakeFeed::finding(Vec::new());
@@ -206,7 +206,7 @@ impl World {
             store.clone(),
             bus.clone(),
             plugins,
-            library_config,
+            live_library,
             Default::default(),
             Mode::Shadow,
         );
@@ -234,7 +234,7 @@ impl World {
         sonarr: Option<String>,
         radarr: Option<String>,
     ) -> (tempfile::TempDir, SavedSettings, Poller) {
-        let (dir, saved, live) = bowerbird_settings::testing::started(&settings(sonarr, radarr));
+        let (dir, saved, live) = bowerbird_config::testing::started(&settings(sonarr, radarr));
         let poller = Poller::new(
             live,
             &self.http,
@@ -283,10 +283,10 @@ impl World {
         radarr: Option<String>,
         input: Value,
     ) -> Value {
-        let (_dir, _saved, live) = bowerbird_settings::testing::started(&settings(sonarr, radarr));
+        let (_dir, _saved, live) = bowerbird_config::testing::started(&settings(sonarr, radarr));
         let mut registry = Registry::default();
         let engine_settings =
-            bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default());
+            bowerbird_config::Live::fixed(bowerbird_engine::EngineSettings::default());
         bowerbird_compare::register(
             &mut registry,
             live,
@@ -298,8 +298,8 @@ impl World {
                 bowerbird_engine::decide_of(
                     self.store.clone(),
                     engine_settings.clone(),
-                    bowerbird_settings::Live::fixed(Default::default()),
-                    bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
+                    bowerbird_config::Live::fixed(Default::default()),
+                    bowerbird_config::Live::fixed(bowerbird_engine::MatchingSettings::default()),
                     std::sync::Arc::new(std::collections::BTreeMap::new),
                     bowerbird_profiles::Profiles::shipped().clone(),
                 ),
@@ -309,8 +309,8 @@ impl World {
             ),
             (
                 engine_settings,
-                bowerbird_settings::Live::fixed(Default::default()),
-                bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
+                bowerbird_config::Live::fixed(Default::default()),
+                bowerbird_config::Live::fixed(bowerbird_engine::MatchingSettings::default()),
             ),
         )
         .unwrap();
@@ -328,7 +328,10 @@ impl World {
 
     /// The open Warnings, as `warning_list` serves each.
     pub async fn warnings(&self) -> Vec<Value> {
-        let listed = self.store.call(|c| bowerbird_wants::warning::list(c)).await;
+        let listed = self
+            .store
+            .call(|c| bowerbird_titles::warning::list(c))
+            .await;
         let listed = listed.unwrap().into_iter();
         listed.map(|w| serde_json::to_value(w).unwrap()).collect()
     }
@@ -381,7 +384,7 @@ impl World {
     pub async fn shadowed_film(&self, name: &str, tmdb_id: u64, release: &str) {
         let (name, release) = (name.to_owned(), release.to_owned());
         let call = move |c: &mut rusqlite::Connection| {
-            let input = bowerbird_wants::want::NewWant {
+            let input = bowerbird_titles::want::NewWant {
                 kind: Kind::Film,
                 name,
                 year: None,
@@ -392,11 +395,11 @@ impl World {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("1080p-compressed"),
             };
-            let title = bowerbird_wants::want::add(c, &EventBus::default(), input, "test")
+            let title = bowerbird_titles::want::add(c, &EventBus::default(), input, "test")
                 .unwrap()
                 .title;
-            bowerbird_wants::want::film_part(c, &title.id).unwrap();
-            let parts = bowerbird_wants::want::parts(c, &title.id).unwrap();
+            bowerbird_titles::want::film_part(c, &title.id).unwrap();
+            let parts = bowerbird_titles::want::parts(c, &title.id).unwrap();
             let indexer_id = IndexerId::new("tracker");
             let event = Event::TitleShadowMatched {
                 job_id: JobId::generate(),

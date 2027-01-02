@@ -6,7 +6,7 @@ use bowerbird_core::id::{MediaFileId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::Store;
 use bowerbird_core::{EventBus, ExternalIds, Kind, Part, Scope};
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 
 struct World {
     store: Store,
@@ -39,7 +39,7 @@ async fn parts(store: &Store, title_id: &TitleId) -> Vec<Part> {
 async fn switching_a_film_between_sources_keeps_its_title_and_file() {
     let dir = tempfile::tempdir().unwrap();
     let world = World {
-        store: bowerbird_wants::testing::store(&dir),
+        store: bowerbird_titles::testing::store(&dir),
         bus: EventBus::default(),
     };
     let film = |name: &str| TitleMetadata {

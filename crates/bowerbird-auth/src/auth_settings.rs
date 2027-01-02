@@ -1,7 +1,7 @@
+use bowerbird_config::{Need, SettingsSection};
 use bowerbird_core::address_filter::AddressFilter;
 use bowerbird_core::{Frequency, Span, ValidationError, url_field};
 use bowerbird_secrets::SecretName;
-use bowerbird_settings::{Need, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;

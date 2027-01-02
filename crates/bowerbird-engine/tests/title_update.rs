@@ -17,8 +17,8 @@ use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{IndexerProtocol, ShowStatus, TitleMetadata};
 use bowerbird_core::{ErrorKind, Mode, OperationError, PartState, WarningKind};
-use bowerbird_library::LibraryConfig;
-use bowerbird_wants::want;
+use bowerbird_library::LiveLibrary;
+use bowerbird_titles::want;
 use common::{Rig, World, levels, now};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -86,7 +86,7 @@ impl Page {
             library.media_paths[1].films = true;
             library.media_paths[1].shows = true;
         }
-        world.library_config = LibraryConfig::new(watch::channel(Arc::new(items)).1);
+        world.live_library = LiveLibrary::new(watch::channel(Arc::new(items)).1);
         let tracker = FakeFeed::new(false);
         let source = Arc::new(FakeMetadataSource {
             titles: vec![
@@ -118,7 +118,7 @@ impl Page {
             let trackers = trackers.iter();
             let trackers = trackers.map(|id| (*id, tracker.clone() as Arc<dyn IndexerProtocol>));
             plugins.indexers = common::indexers(trackers.collect());
-            plugins.placer = Arc::new(bowerbird_files::placer::FilePlacer);
+            plugins.placer = Arc::new(bowerbird_library::placer::FilePlacer);
         });
         let title = rig.wanted_show(&marrow(), "hd").await;
         let page = Self {

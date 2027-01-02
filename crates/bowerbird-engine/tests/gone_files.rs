@@ -24,10 +24,10 @@ use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{
     Announced, ExternalIds, Kind, Part, PartState, Scope, Want, WantState, WarningKind,
 };
-use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::gauges::Statting;
+use bowerbird_library::placer::FilePlacer;
 use bowerbird_library::{LibraryScanInput, LibraryScanOutput};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{DAY, Rig, World, levels, now, release_gb as release};
 use serde_json::{Value, json};
 
@@ -304,11 +304,11 @@ impl Harness {
             &mut registry,
             &self.store,
             &self.bus,
-            &self.library_config,
+            &self.live_library,
             &self.profiles,
             scan,
             &Statting::default(),
-            &bowerbird_wants::testing::no_remove_refused(),
+            &bowerbird_titles::testing::no_remove_refused(),
             &self.engine.facts_of(),
         )
         .unwrap();

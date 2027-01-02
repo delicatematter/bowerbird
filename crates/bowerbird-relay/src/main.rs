@@ -27,7 +27,7 @@ fn main() -> anyhow::Result<()> {
 
 #[tokio::main]
 async fn serve() -> anyhow::Result<()> {
-    bowerbird_upstream::metadata_types::build::stamp(
+    bowerbird_metadata_api::metadata_types::build::stamp(
         option_env!("BOWERBIRD_VERSION"),
         option_env!("BOWERBIRD_COMMIT"),
     );

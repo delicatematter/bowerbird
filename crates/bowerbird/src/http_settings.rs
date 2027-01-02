@@ -1,6 +1,6 @@
+use bowerbird_config::{Live, SettingsSection};
 use bowerbird_core::{Span, ValidationError};
 use bowerbird_http::{DEFAULT_REQUEST_TIMEOUT, RequestTimeout};
-use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -109,9 +109,9 @@ mod tests {
         for (length, taken) in [("9s", false), ("10s", true), ("301s", false)] {
             let dir = tempfile::tempdir().unwrap();
             let text = format!("http:\n  request_timeout: {length}\n");
-            bowerbird_settings::testing::write_settings(dir.path(), &text);
-            let files = bowerbird_settings::testing::settings_files(dir.path());
-            let mut settings = bowerbird_settings::Settings::load(&files);
+            bowerbird_config::testing::write_settings(dir.path(), &text);
+            let files = bowerbird_config::testing::settings_files(dir.path());
+            let mut settings = bowerbird_config::Settings::load(&files);
             settings.section::<super::HttpSettings>();
             assert_eq!(settings.errors().is_empty(), taken, "{length}");
         }

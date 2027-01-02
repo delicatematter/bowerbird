@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::time::Duration;
 
 use crate::import::{Arr, ArrAccess, ImportInput, ImportSource, Importer};
+use bowerbird_config::Live;
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::Store;
 use bowerbird_core::words::UNAUTHORIZED;
@@ -10,8 +11,7 @@ use bowerbird_engine::Engine;
 use bowerbird_http::HttpClient;
 use bowerbird_profiles::Profiles;
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::Live;
-use bowerbird_wants::warning;
+use bowerbird_titles::warning;
 
 use crate::CompareSettings;
 use crate::compare_record::{self, CompareRecord, TheirRecord};

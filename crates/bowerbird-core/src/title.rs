@@ -5,7 +5,7 @@ use crate::id::{ProfileId, TitleId};
 use crate::language::Language;
 use crate::plugin::{Rating, ShowStatus, ShowType};
 use crate::tag::Tag;
-pub use bowerbird_upstream::metadata_types::title::{
+pub use bowerbird_metadata_api::metadata_types::title::{
     ExternalIds, Kind, LanguageName, MAX_NAME_CHARS, aliases, clean_name, clean_text, comparable,
     imdb_id, invisible, is_clean_text, language_names, non_empty, number_id, original_name,
     release_spelling, title_name,

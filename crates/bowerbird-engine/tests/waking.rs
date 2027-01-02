@@ -211,7 +211,7 @@ async fn an_add_by_its_ids_fires_title_identified_once() {
             let tell: bowerbird_automations::Automation = tell.unwrap();
             let id = bowerbird_core::id::AutomationId::new("one");
             (rig.store)
-                .call(move |c| bowerbird_wants::testing::save_automation(c, &id, &tell))
+                .call(move |c| bowerbird_titles::testing::save_automation(c, &id, &tell))
                 .await
                 .unwrap();
             let mut input = json!({"kind": "film", "name": "Dune", "year": 2021,

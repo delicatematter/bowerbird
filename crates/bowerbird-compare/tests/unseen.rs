@@ -20,7 +20,7 @@ use bowerbird_core::{
 };
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
-use bowerbird_library::LibraryConfig;
+use bowerbird_library::LiveLibrary;
 use bowerbird_profiles::{Profiles, shipped_profiles};
 use serde_json::{Value, json};
 
@@ -43,7 +43,7 @@ struct World {
     bus: EventBus,
     importer: Importer,
     registry: Registry,
-    library_config: LibraryConfig,
+    live_library: LiveLibrary,
     libraries: tokio::sync::watch::Sender<Arc<BTreeMap<LibraryId, Library>>>,
     profiles_config: Profiles,
     profiles: tokio::sync::watch::Sender<Arc<BTreeMap<ProfileId, Profile>>>,
@@ -62,16 +62,16 @@ impl World {
             std::fs::create_dir_all(dir.path().join(id)).unwrap();
             json!({"id": id, "path": dir.path().join(id)})
         });
-        let store = bowerbird_wants::testing::store(dir.path());
+        let store = bowerbird_titles::testing::store(dir.path());
         let library: Library =
             serde_json::from_value(json!({"media_paths": media_paths.to_vec()})).unwrap();
         let libraries = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
         let bus = EventBus::default();
         let (libraries, read) = tokio::sync::watch::channel(Arc::new(libraries));
-        let library_config = LibraryConfig::new(read);
+        let live_library = LiveLibrary::new(read);
         let (profiles, read) = tokio::sync::watch::channel(Arc::new(shipped_profiles()));
         let profiles_config = Profiles::new(read);
-        let (importer, registry) = started(&store, &bus, &library_config, &profiles_config);
+        let (importer, registry) = started(&store, &bus, &live_library, &profiles_config);
         let begin = |c: &mut rusqlite::Connection| bowerbird_library::onboarding::begin(c, Some(0));
         store.call(begin).await.unwrap();
         let (films, shows) = (films.to_vec(), shows.to_vec());
@@ -90,7 +90,7 @@ impl World {
             bus,
             importer,
             registry,
-            library_config,
+            live_library,
             libraries,
             profiles_config,
             profiles,
@@ -106,7 +106,7 @@ impl World {
         (self.importer, self.registry) = started(
             &self.store,
             &self.bus,
-            &self.library_config,
+            &self.live_library,
             &self.profiles_config,
         );
         let mut nudges = self.bus.subscribe_nudges();
@@ -203,7 +203,7 @@ impl ContainerReader for Pictures {
 fn started(
     store: &Store,
     bus: &EventBus,
-    library: &LibraryConfig,
+    library: &LiveLibrary,
     profiles: &Profiles,
 ) -> (Importer, Registry) {
     let importer = Importer::new(

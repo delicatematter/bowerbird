@@ -9,12 +9,10 @@ use std::fs::{self, File, Metadata, OpenOptions};
 use std::io;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 use std::path::{Component, Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Weak};
 
 use bowerbird_core::id::{JobId, MediaPathId};
-use bowerbird_core::plugin::{
-    DestinationPath, Placed, PlacementMethod, Placer, Retire, SourcePath,
-};
+use bowerbird_core::plugin::{DestinationPath, Placed, PlacementMethod, Placer, SourcePath};
 use bowerbird_core::{
     ErrorKind, FileFault, Library, LibraryPath, OperationError, blocking, confined, disk,
 };
@@ -22,7 +20,8 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::guard::{Cleared, Receipt};
-use crate::library_config::LibraryConfig;
+use crate::live_library::LiveLibrary;
+use crate::placer::PlacementError;
 
 /// A media file, or a video beside one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -156,12 +155,12 @@ impl To {
 /// files are still those its caller means. Cheap to clone.
 #[derive(Clone)]
 pub struct Files {
-    library: LibraryConfig,
+    library: LiveLibrary,
     placer: Arc<dyn Placer>,
 }
 
 impl Files {
-    pub fn new(library: LibraryConfig, placer: Arc<dyn Placer>) -> Self {
+    pub fn new(library: LiveLibrary, placer: Arc<dyn Placer>) -> Self {
         Self { library, placer }
     }
 
@@ -195,24 +194,13 @@ impl Files {
         let at = to.at().clone();
         let (files, ready_at) = (self.clone(), at.clone());
         let named = blocking(move || files.ready_to_place(&ready_at)).await??;
-        let calling = Arc::new(());
-        let called = Arc::downgrade(&calling);
-        let retire: Retire = Box::new(move |placing: &Path| {
-            // A copy can take longer than the caller waits.
-            if called.upgrade().is_none() {
-                return Err(OperationError::new(ErrorKind::Conflict, "given up on"));
-            }
-            match to {
-                To::New(_) => Ok(false),
-                To::Over(old) => rename_over(placing, &old),
-            }
-        });
+        let over = match to {
+            To::New(_) => None,
+            To::Over(old) => Some(old),
+        };
         let destination = DestinationPath::new(named.clone());
-        let placed = (self.placer)
-            .place_file(from, destination, job, methods, Some(retire))
-            .await;
-        drop(calling);
-        let error = match placed {
+        let placed = self.write_and_name(job, from, destination, methods, over);
+        let error = match placed.await {
             Ok(placed) => return Ok(placed),
             Err(error) => error,
         };
@@ -232,6 +220,42 @@ impl Files {
         .await?
     }
 
+    /// Hard links `source` at `to`, a free name in a cross-seed's own folder.
+    pub async fn link(
+        &self,
+        job: &JobId,
+        source: SourcePath,
+        to: &Path,
+    ) -> Result<Placed, OperationError> {
+        let to = DestinationPath::new(to);
+        self.write_and_name(job, source, to, &[PlacementMethod::Hardlink], None)
+            .await
+    }
+
+    /// Writes `source` beside `to`, then gives it the name. In a task of its own, so that a call
+    /// that is dropped still removes what was written for it.
+    async fn write_and_name(
+        &self,
+        job: &JobId,
+        source: SourcePath,
+        to: DestinationPath,
+        methods: &'static [PlacementMethod],
+        over: Option<Cleared>,
+    ) -> Result<Placed, OperationError> {
+        let calling = Arc::new(());
+        let called = Arc::downgrade(&calling);
+        let (placer, job) = (Arc::clone(&self.placer), job.clone());
+        let writing = tokio::spawn(async move {
+            let written = placer.write_placing(source, to.clone(), &job, methods);
+            let placed = written.await?;
+            blocking(move || give_name(&to, &job, over.as_ref(), &called)).await??;
+            Ok(placed)
+        });
+        let placed = writing.await;
+        drop(calling);
+        placed.unwrap_or_else(|_| Err(PlacementError::Panicked.into()))
+    }
+
     /// Gives the file `from`, still `was`, the name `to`, when that is free. A fault, `other_disk`
     /// too, renames nothing, and removes the folders down to `to` that are empty. Blocks shortly:
     /// called in the store call that records it, so no scan comes between the two.
@@ -242,10 +266,7 @@ impl Files {
         to: &FileAt,
     ) -> Result<(), OperationError> {
         self.rename_by(from, was, to, |from, to| {
-            use rustix::fs::{CWD, RenameFlags, renameat_with};
-            rename_free(from, to, |from, to| {
-                Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
-            })
+            rename_free(from, to, rename_noreplace)
         })
     }
 
@@ -356,7 +377,7 @@ impl Files {
     }
 }
 
-fn library_of(config: &LibraryConfig) -> Result<Library, OperationError> {
+fn library_of(config: &LiveLibrary) -> Result<Library, OperationError> {
     (config.library())
         .ok_or_else(|| OperationError::new(ErrorKind::NotFound, "no library in config"))
 }
@@ -370,6 +391,99 @@ fn unconfirmed(error: &io::Error) -> FileFault {
     match FileFault::from(error) {
         FileFault::Full => FileFault::Full,
         _ => FileFault::NotConfirmed,
+    }
+}
+
+/// Gives the file `job` wrote beside `to` that name: over `over` while that file is there, else
+/// only when the name is free. A failure removes what was written.
+fn give_name(
+    to: &DestinationPath,
+    job: &JobId,
+    over: Option<&Cleared>,
+    called: &Weak<()>,
+) -> Result<(), OperationError> {
+    let path = to.as_path();
+    let (Some(placing), Some(folder)) = (to.placing_path(job), path.parent()) else {
+        return Err(PlacementError::NoFileName(path.to_owned()).into());
+    };
+    let named = || {
+        // A copy can take longer than the caller waits.
+        if called.upgrade().is_none() {
+            return Err(OperationError::new(ErrorKind::Conflict, "given up on"));
+        }
+        if let Some(old) = over
+            && rename_over(&placing, old)?
+        {
+            return Ok(());
+        }
+        publish(&placing, path, rename_noreplace, |from, to| {
+            fs::hard_link(from, to)
+        })
+        .map_err(|error| unnamed(path, error))
+    };
+    let named = named();
+    // Gone after a rename; after a hard link, or the same file already there, the placing name is
+    // left.
+    let _ = confined::remove_file(folder, &placing);
+    named?;
+    // Makes the new name durable. The file is in place, so a failure here is not worth failing
+    // over. Before an old file goes for it, the engine asks the disk again ([`Files::confirm`]).
+    let _ = File::open(folder).and_then(|folder| disk::sync(&folder));
+    Ok(())
+}
+
+fn unnamed(path: &Path, error: io::Error) -> OperationError {
+    if error.kind() != io::ErrorKind::AlreadyExists {
+        let path = path.to_owned();
+        return PlacementError::Io {
+            path,
+            source: error,
+        }
+        .into();
+    }
+    let at = path.display();
+    let why = format!("{at} is taken: a file came there after it was checked, and was kept");
+    OperationError {
+        file_fault: Some(FileFault::Taken),
+        ..OperationError::new(ErrorKind::Conflict, why)
+    }
+}
+
+/// Fails rather than replace a file at `to`.
+pub(crate) fn rename_noreplace(from: &Path, to: &Path) -> io::Result<()> {
+    use rustix::fs::{CWD, RenameFlags, renameat_with};
+    Ok(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE)?)
+}
+
+/// Gives `temp` the name `destination`: by a rename that refuses to replace, else a hard link,
+/// else a plain rename. Each of the first two says when the name is taken, and the next is tried
+/// after any other answer. NFS asks the server about a name only for the link: a file another
+/// machine put there during a long copy is refused by nothing else. `AlreadyExists` when the name
+/// is taken, unless by `temp`'s own file.
+fn publish(
+    temp: &Path,
+    destination: &Path,
+    rename: impl Fn(&Path, &Path) -> io::Result<()>,
+    link: impl Fn(&Path, &Path) -> io::Result<()>,
+) -> io::Result<()> {
+    use io::ErrorKind::AlreadyExists;
+    let linked = rename(temp, destination).or_else(|error| match error.kind() {
+        AlreadyExists => Err(error),
+        _ => link(temp, destination),
+    });
+    match linked {
+        Err(error) if error.kind() == AlreadyExists => own_file(temp, destination, error),
+        Err(_) => fs::rename(temp, destination),
+        Ok(()) => Ok(()),
+    }
+}
+
+/// What is at the taken `destination` is placed when it is `temp`'s own file, as a hard link placed
+/// twice is; anything else is `taken`.
+fn own_file(temp: &Path, destination: &Path, taken: io::Error) -> io::Result<()> {
+    match (Identity::of(temp), Identity::of(destination)) {
+        (Ok(ours), Ok(there)) if ours == there => Ok(()),
+        _ => Err(taken),
     }
 }
 
@@ -523,55 +637,34 @@ mod tests {
     use bowerbird_core::plugin::{PlacedAs, StorageProbe};
 
     use super::*;
+    use crate::placer::FilePlacer;
 
     type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
     type Between = Box<dyn FnOnce() + Send>;
 
-    /// Copies, has the test change the disk, then does what a Placer must.
+    /// Copies, then has the test change the disk.
     #[derive(Default)]
     struct Copying(Mutex<Option<Between>>);
 
     impl Placer for Copying {
-        fn place_file(
+        fn write_placing(
             &self,
             source: SourcePath,
             destination: DestinationPath,
             job: &JobId,
             _: &[PlacementMethod],
-            retire: Option<Retire>,
         ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-            let (to, placing) = (
-                destination.as_path(),
-                destination.placing_path(job).unwrap(),
-            );
+            let placing = destination.placing_path(job).unwrap();
             let bytes = fs::copy(source.as_path(), &placing).unwrap();
             if let Some(between) = lock(&self.0).take() {
                 between();
             }
-            let retired = retire.unwrap()(&placing);
-            let placed = match retired {
-                Ok(true) => Ok(bytes),
-                Ok(false) => fs::hard_link(&placing, to).map(|()| bytes),
-                Err(error) => {
-                    fs::remove_file(&placing).unwrap();
-                    return Box::pin(ready(Err(error)));
-                }
-            };
-            let _ = fs::remove_file(&placing);
-            let placed = placed.map(|bytes| Placed {
+            Box::pin(ready(Ok(Placed {
                 method: PlacementMethod::Copy,
                 placed_as: PlacedAs::Copy,
                 bytes,
                 fell_back: Vec::new(),
-            });
-            let placed = placed.map_err(|error| OperationError {
-                file_fault: Some(match error.kind() {
-                    io::ErrorKind::AlreadyExists => FileFault::Taken,
-                    _ => FileFault::from(&error),
-                }),
-                ..OperationError::new(ErrorKind::Internal, error.to_string())
-            });
-            Box::pin(ready(placed))
+            })))
         }
 
         fn probe(&self, _: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -580,7 +673,7 @@ mod tests {
     }
 
     impl Files {
-        pub(crate) fn of(library: LibraryConfig) -> Self {
+        pub(crate) fn of(library: LiveLibrary) -> Self {
             Self::new(library, Arc::new(Copying::default()))
         }
     }
@@ -608,7 +701,7 @@ mod tests {
         };
         let items = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
-        Files::of(LibraryConfig::new(receiver))
+        Files::of(LiveLibrary::new(receiver))
     }
 
     fn at(path: &str) -> FileAt {
@@ -815,35 +908,52 @@ mod tests {
         fs::create_dir(&root).unwrap();
         let film = dir.path().join("film.mkv");
         fs::write(&film, b"film").unwrap();
-        let held = Arc::new(Mutex::new(None));
+        let slow = Arc::new(Slow::default());
         let files = Files {
-            placer: Arc::new(Never(Arc::clone(&held))),
+            placer: slow.clone(),
             ..files(&root)
         };
         files.library.looks().look(&films(&root), Vec::new());
         let source = Source::Moved(SourcePath::in_folder(dir.path(), &film));
         let job = JobId::generate();
-        let placing = files.place(&job, source, To::New(at("film.mkv")));
-        let wait = std::time::Duration::from_millis(100);
-        assert!(tokio::time::timeout(wait, placing).await.is_err());
-        let retire = lock(&held).take().unwrap();
-        assert!(retire(&film).is_err());
+        tokio::select! {
+            placed = files.place(&job, source, To::New(at("film.mkv"))) => panic!("{placed:?}"),
+            () = slow.written.notified() => {}
+        }
+        assert_eq!(fs::read_dir(&root).unwrap().count(), 1, "the placing file");
+        slow.goes_on.notify_one();
+        while Arc::strong_count(&slow) > 2 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(tree(&root), []);
     }
 
-    /// Keeps its last step and never ends.
-    struct Never(Arc<Mutex<Option<Retire>>>);
+    /// [`Copying`], ending only once it is told.
+    #[derive(Default)]
+    struct Slow {
+        written: tokio::sync::Notify,
+        goes_on: tokio::sync::Notify,
+    }
 
-    impl Placer for Never {
-        fn place_file(
+    impl Placer for Slow {
+        fn write_placing(
             &self,
-            _: SourcePath,
-            _: DestinationPath,
-            _: &JobId,
-            _: &[PlacementMethod],
-            retire: Option<Retire>,
+            source: SourcePath,
+            destination: DestinationPath,
+            job: &JobId,
+            methods: &[PlacementMethod],
         ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-            *lock(&self.0) = retire;
-            Box::pin(std::future::pending())
+            let job = job.clone();
+            let methods = methods.to_vec();
+            Box::pin(async move {
+                let copying = Copying::default();
+                let written = copying
+                    .write_placing(source, destination, &job, &methods)
+                    .await;
+                self.written.notify_one();
+                self.goes_on.notified().await;
+                written
+            })
         }
 
         fn probe(&self, _: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -864,7 +974,7 @@ mod tests {
         let media_paths = vec![films(&dir.join("films")), shows.clone()];
         let items = BTreeMap::from([(LibraryId::new(Library::ID), Library { media_paths })]);
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
-        let files = Files::of(LibraryConfig::new(receiver));
+        let files = Files::of(LiveLibrary::new(receiver));
         let looks = files.library.looks();
         looks.look(
             &films(&dir.join("films")),
@@ -879,6 +989,68 @@ mod tests {
             media_path_id: MediaPathId::new("shows"),
             path: LibraryPath::new(path),
         }
+    }
+
+    /// With a rename that refuses to replace; with a hard link alone, as NFS; and with neither, as
+    /// exFAT on macOS, where a free name is refused and a taken one is said.
+    #[test]
+    fn a_new_file_gets_only_a_free_name_whatever_the_disk_can_do() {
+        type Call = fn(&Path, &Path) -> io::Result<()>;
+        let link: Call = |from, to| fs::hard_link(from, to);
+        let refused: Call = |_, to| match to.exists() {
+            true => Err(io::ErrorKind::AlreadyExists.into()),
+            false => Err(io::ErrorKind::Unsupported.into()),
+        };
+        let absent: Call = |_, _| Err(io::ErrorKind::Unsupported.into());
+        for (case, rename, link) in [
+            ("a refusing rename", rename_noreplace as Call, refused),
+            ("a hard link", absent, link),
+            ("neither", refused, refused),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let [placing, film] = ["placing", "film"].map(|name| dir.path().join(name));
+            fs::write(&placing, b"new").unwrap();
+            publish(&placing, &film, rename, link).unwrap();
+            assert_eq!(fs::read(&film).unwrap(), b"new", "{case}");
+
+            let _ = fs::remove_file(&placing);
+            fs::write(&placing, b"newer").unwrap();
+            let taken = publish(&placing, &film, rename, link).unwrap_err();
+            assert_eq!(taken.kind(), io::ErrorKind::AlreadyExists, "{case}");
+            assert_eq!(fs::read(&film).unwrap(), b"new", "{case}");
+        }
+    }
+
+    /// The same file already there is linked; another keeps the name, and nothing is left.
+    #[tokio::test]
+    async fn a_link_takes_a_free_name_or_its_own() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("seeds");
+        fs::create_dir(&folder).unwrap();
+        let film = dir.path().join("film.mkv");
+        fs::write(&film, b"film").unwrap();
+        let files = Files {
+            placer: Arc::new(FilePlacer),
+            ..files(dir.path())
+        };
+        let to = folder.join("seed.mkv");
+        let link = async || {
+            let source = SourcePath::in_folder(dir.path(), &film);
+            files.link(&JobId::generate(), source, &to).await
+        };
+        for _ in 0..2 {
+            link().await.unwrap();
+            assert_eq!(Identity::of(&to).unwrap(), Identity::of(&film).unwrap());
+            assert_eq!(tree(&folder), [("seed.mkv".into(), "film".into())]);
+        }
+        fs::remove_file(&to).unwrap();
+        fs::write(&to, b"a stranger").unwrap();
+        let taken = link().await.unwrap_err();
+        assert_eq!(
+            (taken.kind, taken.file_fault),
+            (ErrorKind::Conflict, Some(FileFault::Taken))
+        );
+        assert_eq!(tree(&folder), [("seed.mkv".into(), "a stranger".into())]);
     }
 
     /// As NFS and exFAT on macOS answer: a taken name is said, a free one is refused.

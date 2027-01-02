@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 use std::{env, fs, io};
 
 /// The readers, bar [`NOT_READERS`]: a new file there counts until it is named.
-const READERS: &str = "../bowerbird-files/src/process";
-const NOT_READERS: [&str; 3] = ["testing.rs", "tracks_tests.rs", "unpack.rs"];
+const READERS: &str = "../bowerbird-media-reader/src/process";
+const NOT_READERS: [&str; 2] = ["testing.rs", "tracks_tests.rs"];
 const RECORDED: [&str; 2] = [
     "../bowerbird-core/src/plugin/container_reader.rs",
     "src/media_file/headers_read.rs",

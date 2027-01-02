@@ -14,7 +14,7 @@ use bowerbird_core::plugin::{Parser as _, Unchecked};
 use bowerbird_core::{LibraryPath, PartState, Release};
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_profiles::parser::FilmParser;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{GB, Rig, release_gb};
 use serde_json::{Value, json};
 

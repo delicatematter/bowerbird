@@ -18,7 +18,7 @@ use bowerbird_core::id::{IndexerId, TitleId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::{PartState, Release};
 use bowerbird_engine::{EngineSettings, Indexers, SearchedFor};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{DAY, GB, Rig, World, hd, now};
 use serde_json::{Value, json};
 use tokio::task::JoinSet;

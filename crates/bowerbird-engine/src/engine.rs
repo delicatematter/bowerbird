@@ -7,6 +7,7 @@ use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
 use bowerbird_automations::Trigger;
+use bowerbird_config::Live;
 use bowerbird_core::confined;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TaskId, TitleId,
@@ -36,7 +37,7 @@ use bowerbird_library::copy_checks::CopyCheck;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles};
 use bowerbird_library::media_file::PartOnDisk;
 use bowerbird_library::{
-    Confirmed, FileAt, FileMatch, Files, LibraryConfig, LibraryScan, LibraryScanInput, MediaFile,
+    Confirmed, FileAt, FileMatch, Files, LibraryScan, LibraryScanInput, LiveLibrary, MediaFile,
     MediaPathChoice, NewMediaFile, Overruled, STANDS, Source, To, Why, gauges, in_flight,
     is_unpack_folder_name, media_file, media_path_storage, missing_from_disk, naming, onboarding,
     unpack_folder_name,
@@ -46,10 +47,9 @@ use bowerbird_profiles::{
     ChainDecision, CompiledProfile, Measured, OnDisk, Profiles, Provenance, REJECT_EXTRAS, Running,
     TITLE_MATCH, TrackerOrder,
 };
-use bowerbird_settings::Live;
-use bowerbird_wants::cleanup;
-use bowerbird_wants::want::{self, TitleChange, WantedPart};
-use bowerbird_wants::warning::{self, NewWarning, Subject};
+use bowerbird_titles::cleanup;
+use bowerbird_titles::want::{self, TitleChange, WantedPart};
+use bowerbird_titles::warning::{self, NewWarning, Subject};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex, Notify, watch};
 use tokio::task::AbortHandle;
@@ -182,7 +182,7 @@ pub(crate) struct Inner {
     pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
     pub(crate) files: Files,
-    pub(crate) library_config: LibraryConfig,
+    pub(crate) live_library: LiveLibrary,
     pub(crate) mode: Mode,
     scan: LibraryScan,
     pub(crate) wake: Notify,
@@ -826,17 +826,17 @@ impl Engine {
         store: Store,
         bus: EventBus,
         plugins: Plugins,
-        library_config: LibraryConfig,
+        live_library: LiveLibrary,
         statting: gauges::Statting,
         mode: Mode,
     ) -> Self {
         let scan = LibraryScan::new(
             store.clone(),
             bus.clone(),
-            library_config.clone(),
+            live_library.clone(),
             plugins.container_reader.clone(),
         );
-        let files = Files::new(library_config.clone(), Arc::clone(&plugins.placer));
+        let files = Files::new(live_library.clone(), Arc::clone(&plugins.placer));
         Self {
             inner: Arc::new(Inner {
                 scan,
@@ -885,7 +885,7 @@ impl Engine {
                 bus,
                 plugins,
                 files,
-                library_config,
+                live_library,
                 mode,
                 wake: Notify::new(),
                 probe_due: std::sync::Mutex::default(),
@@ -985,7 +985,7 @@ impl Engine {
     /// Checks each Media path whose folder and download folder were not checked yet, in Shadow
     /// too, and keeps the `files_copied` Warning in step. `raise`: a start's, which may open it.
     pub async fn check_copies(&self, raise: bool) -> Result<(), StoreError> {
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return Ok(());
         };
         let checks = self.inner.scan.copy_checks();
@@ -1053,7 +1053,7 @@ impl Engine {
                 ..FolderCheck::default()
             };
         }
-        let library = edited.or_else(|| self.inner.library_config.library());
+        let library = edited.or_else(|| self.inner.live_library.library());
         let looked = folder.clone();
         let overlaps = tokio::task::spawn_blocking(move || {
             bowerbird_library::media_path_in_the_way(&library?, &looked)
@@ -1079,12 +1079,12 @@ impl Engine {
         moving: Option<MediaPathId>,
         edited: Option<Library>,
     ) -> Option<String> {
-        let library_config = self.inner.library_config.clone();
-        let library = edited.or_else(|| library_config.library());
+        let live_library = self.inner.live_library.clone();
+        let library = edited.or_else(|| live_library.library());
         let (typed, among) = (path.to_owned(), library.clone());
         let moved = moving.clone();
         let clash = tokio::task::spawn_blocking(move || {
-            library_config
+            live_library
                 .own_folders()
                 .refusal(&among?, &typed, moved.as_ref())
         })
@@ -1116,9 +1116,9 @@ impl Engine {
         let probing = self.probes();
         // Apart from Jobs: probing or scanning a slow disk never holds them up.
         let library = self.clone();
-        let mut changes = self.inner.library_config.config().clone();
+        let mut changes = self.inner.live_library.config().clone();
         // Read now: a path added from here on is one to scan.
-        let known = self.inner.library_config.library();
+        let known = self.inner.live_library.library();
         tokio::spawn(async move {
             let mut starting = true;
             // So is one a stop came before the first scan of.
@@ -1224,7 +1224,7 @@ impl Engine {
     /// probed. Without `probing`, it only scans.
     async fn probe_media_paths(&self, probes: &mut MediaPathProbes, probing: bool) {
         const RETRY: Duration = Duration::from_secs(600);
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return;
         };
         let mut added = Vec::new();
@@ -1376,7 +1376,7 @@ impl Engine {
     /// Probes a Media path that just refused a file (BEHAVIORS.md 5.6): whether it is
     /// read-only. The probe loop then watches it for being writable again.
     async fn turned_read_only(&self, media_path_id: &MediaPathId) -> bool {
-        let library = self.inner.library_config.library();
+        let library = self.inner.live_library.library();
         let Some(media_path) = library
             .as_ref()
             .and_then(|library| library.media_path(media_path_id))
@@ -1577,7 +1577,7 @@ impl Engine {
                 }
             }
         }
-        let library = self.inner.library_config.library();
+        let library = self.inner.live_library.library();
         let mut settled = Vec::new();
         for full in open {
             let media_path = (library.as_ref()).and_then(|l| l.media_path(&full.media_path_id));
@@ -1661,7 +1661,7 @@ impl Engine {
     }
 
     async fn free_on(&self, media_path_id: &MediaPathId) -> Option<u64> {
-        let library = self.inner.library_config.library()?;
+        let library = self.inner.live_library.library()?;
         let path = library.media_path(media_path_id)?.path.clone();
         self.free_bytes(Some(path)).await
     }
@@ -1674,7 +1674,7 @@ impl Engine {
     pub async fn scan_library(
         &self,
     ) -> Result<Option<bowerbird_library::LibraryScanOutput>, OperationError> {
-        if self.inner.library_config.library().is_none() {
+        if self.inner.live_library.library().is_none() {
             return Ok(None);
         }
         let input = LibraryScanInput::default();
@@ -2470,7 +2470,7 @@ impl Engine {
     }
 
     pub(crate) fn unplaceable_of(&self) -> want::UnplaceableOf {
-        media_path_storage::unplaceable_of(self.inner.library_config.clone(), self.inner.mode)
+        media_path_storage::unplaceable_of(self.inner.live_library.clone(), self.inner.mode)
     }
 
     /// What every page's Want read serves a Want's state with (`want::with_state`).
@@ -2534,7 +2534,7 @@ impl Engine {
                 let bus = self.inner.bus.clone();
                 let today = date::date(now.div_euclid(86_400));
                 let (id, title) = (want_id.clone(), title_id.clone());
-                let adopt_kept_of = media_file::adopt_kept_of(self.inner.library_config.clone());
+                let adopt_kept_of = media_file::adopt_kept_of(self.inner.live_library.clone());
                 let matched = self
                     .inner
                     .store
@@ -2892,7 +2892,7 @@ impl Engine {
 
     /// [`media_path_storage::warn_no_media_path`], with the Library as Config holds it now.
     async fn warn_no_media_path(&self) -> Result<(), StoreError> {
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return Ok(());
         };
         let bus = self.inner.bus.clone();
@@ -3032,7 +3032,7 @@ impl Engine {
         let title_ids: BTreeSet<TitleId> = (due.iter()).map(|w| w.part.title_id.clone()).collect();
         let listed = title_ids.iter().filter_map(|id| titles.titles.get(id));
         let untracked = self.untracked_among(listed, Asks::Every).await;
-        let unplaceable = if self.inner.library_config.library().is_some() {
+        let unplaceable = if self.inner.live_library.library().is_some() {
             let (unplaceable_of, titles) = (self.unplaceable_of(), Arc::clone(titles));
             (self.inner.store)
                 .read(move |c| {
@@ -3072,7 +3072,7 @@ impl Engine {
         &self,
         title_ids: BTreeSet<TitleId>,
     ) -> Result<BTreeMap<TitleId, want::Unplaceable>, StoreError> {
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return Ok(BTreeMap::new());
         };
         let mode = self.inner.mode;
@@ -3719,7 +3719,7 @@ impl Engine {
         by: String,
     ) -> Result<(Title, Changed, Option<WantId>), OperationError> {
         if let Some(profile_id) = change.profile_id.clone() {
-            bowerbird_wants::check_profile(&self.inner.plugins.profiles, &profile_id)?;
+            bowerbird_titles::check_profile(&self.inner.plugins.profiles, &profile_id)?;
             // The Profile is the Want's: only a Want looks for better. A Title with none
             // gets one over what it holds, as a scan's adopted Profile gives it, and is
             // searched at once as a new Profile on a Want is.
@@ -3735,7 +3735,7 @@ impl Engine {
                 .inner
                 .store
                 .call(move |c| {
-                    bowerbird_wants::recheck_profile(&profiles, &profile_id)?;
+                    bowerbird_titles::recheck_profile(&profiles, &profile_id)?;
                     let transaction = c.transaction()?;
                     let before = want::title(&transaction, &id)?;
                     if !asks_held(&transaction, &before)? {
@@ -3916,7 +3916,7 @@ impl Engine {
                     }
                 }
                 if let Some(to) = &new_profile {
-                    bowerbird_wants::recheck_profile(&profiles, to)?;
+                    bowerbird_titles::recheck_profile(&profiles, to)?;
                 }
                 let title = want::set_title_in(&transaction, &title_id, &change)?;
                 if change.locked == Some(true) {
@@ -4380,7 +4380,7 @@ impl Engine {
         let followed_only = basis.followed_only;
         let claims = transition.parts.clone();
         let files = self.inner.files.clone();
-        let library_config = self.inner.library_config.clone();
+        let live_library = self.inner.live_library.clone();
         // The Profile, `choose_at`, what a Feed offered, the Parts another Job holds or
         // whether they are still wanted may have moved while this judged outside the store.
         let applied = self
@@ -4404,7 +4404,7 @@ impl Engine {
                 }
                 let stage = transition.stage;
                 let mut applied =
-                    job::apply(&transaction, &job, transition, Some(&library_config), now)?;
+                    job::apply(&transaction, &job, transition, Some(&live_library), now)?;
                 if let Some(owed) = owed {
                     task::owe(
                         &transaction,
@@ -4456,7 +4456,7 @@ impl Engine {
     /// Gives the Title what the last scans found of it and no Import took: a folder of a show left
     /// on the Import tab may hold what a Job is about to download. True when its files changed.
     async fn took_waiting(&self, title_id: &TitleId) -> Result<bool, StoreError> {
-        let take = media_file::adopt_kept_of(self.inner.library_config.clone());
+        let take = media_file::adopt_kept_of(self.inner.live_library.clone());
         let title_id = title_id.clone();
         let (took, logged) = (self.inner.store)
             .call(move |connection| {
@@ -8199,7 +8199,7 @@ impl Engine {
                 )));
             }
         };
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return Ok(Some("no library in config".into()));
         };
         let kept = tokio::task::spawn_blocking(move || {
@@ -8227,7 +8227,7 @@ impl Engine {
     }
 
     pub(crate) async fn inside_library(&self, files: Vec<DownloadFile>) -> Option<String> {
-        let library = self.inner.library_config.library()?;
+        let library = self.inner.live_library.library()?;
         tokio::task::spawn_blocking(move || {
             guard::inside_library(&library, files.iter().map(|file| file.path.as_path()))
         })
@@ -8340,7 +8340,7 @@ impl Engine {
 
     /// At start: see [`onboarding::begin`].
     pub async fn begin_onboarding(&self) {
-        let media_paths = self.inner.library_config.media_paths();
+        let media_paths = self.inner.live_library.media_paths();
         let begun = (self.inner.store)
             .call(move |c| onboarding::begin(c, media_paths))
             .await;
@@ -8362,11 +8362,11 @@ impl Engine {
     /// BEHAVIORS.md 8.12. Settled while unfinished, on purpose: it closes an `error`-kind
     /// client Warning, which no longer applies when no client exists.
     async fn no_client(&self) {
-        let library_config = self.inner.library_config.clone();
+        let live_library = self.inner.live_library.clone();
         let unfinished = self
             .inner
             .store
-            .call(move |c| onboarding::unfinished(c, library_config.media_paths()))
+            .call(move |c| onboarding::unfinished(c, live_library.media_paths()))
             .await;
         let said = match unfinished {
             Ok(true) => ClientSaid::Settled,
@@ -8965,7 +8965,7 @@ impl Engine {
             return Placing::Failed(steps);
         };
         let media_path_id = choice.media_path_id;
-        let (of, config) = (library.clone(), self.inner.library_config.clone());
+        let (of, config) = (library.clone(), self.inner.live_library.clone());
         let checked = (self.inner.store)
             .call(move |c| Guard::new(c, of, &config))
             .await;
@@ -9168,7 +9168,7 @@ impl Engine {
         }
         let mut media_files: Vec<NewMediaFile> = Vec::new();
         let mut not_loaded = false;
-        let naming = self.inner.library_config.naming();
+        let naming = self.inner.live_library.naming();
         for (video, existing) in verified.into_iter().zip(existing) {
             let VerifiedVideo {
                 path,
@@ -9412,7 +9412,7 @@ impl Engine {
         };
         let library = self
             .inner
-            .library_config
+            .live_library
             .library()
             .ok_or_else(|| "no library in config".to_owned())?;
         let choice = bowerbird_library::media_path_choice::choose(&library, title, &placed)
@@ -9449,7 +9449,7 @@ impl Engine {
         } else {
             Vec::new()
         };
-        let library_config = self.inner.library_config.clone();
+        let live_library = self.inner.live_library.clone();
         let unplaceable_of = self.unplaceable_of();
         let hit_and_runs = self.hit_and_runs();
         let disk = self.inner.files.clone();
@@ -9486,7 +9486,7 @@ impl Engine {
                 let ClearedFiles {
                     cleared, mut kept, ..
                 } = if delete {
-                    match clear_files(&transaction, &library_config, &files, &going)? {
+                    match clear_files(&transaction, &live_library, &files, &going)? {
                         Ok(cleared) => cleared,
                         Err(refused) => return Ok(Err(refused)),
                     }
@@ -9581,19 +9581,19 @@ impl Engine {
                     .with_hint("turn storage.delete_files_of_removed_titles off, then keep again"),
             );
         }
-        let library_config = self.inner.library_config.clone();
+        let live_library = self.inner.live_library.clone();
         let reader = Arc::clone(&self.inner.plugins.container_reader);
-        let read = bowerbird_library::doctor::read_kept(reader.as_ref(), &library_config, &kept);
+        let read = bowerbird_library::doctor::read_kept(reader.as_ref(), &live_library, &kept);
         let read = read.await;
         let files = self.inner.files.clone();
         let (title_id, logged) = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let Some(library) = library_config.library() else {
+                let Some(library) = live_library.library() else {
                     return Ok(Err("no library in config".to_owned()));
                 };
                 let guard = delete
-                    .then(|| Guard::new(&transaction, library.clone(), &library_config))
+                    .then(|| Guard::new(&transaction, library.clone(), &live_library))
                     .transpose()?;
                 let kept_at = kept.clone();
                 let done = match bowerbird_library::doctor::keep(
@@ -9725,7 +9725,7 @@ impl Engine {
             .store
             .call(move |c| media_file::live_of_title(c, &id))
             .await?;
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return Ok((live, Vec::new()));
         };
         let checked = live.clone();
@@ -9749,7 +9749,7 @@ impl Engine {
         &self,
         files: impl Iterator<Item = (&'a MediaPathId, &'a str)>,
     ) -> Vec<PathBuf> {
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return Vec::new();
         };
         let mut absolute = Vec::new();
@@ -9767,7 +9767,7 @@ impl Engine {
     /// Removes every Unpack folder and trial file a crash left: only at startup, before the worker places
     /// anything.
     pub async fn remove_unpack_folders(&self) {
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return;
         };
         let mut roots = Vec::new();
@@ -9818,7 +9818,7 @@ impl Engine {
         let (job_id, library) = (job_id.clone(), library.clone());
         let (title_id, judged) = (title.id.clone(), judged.clone());
         let parts: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
-        let (path, config) = (at.path.clone(), self.inner.library_config.clone());
+        let (path, config) = (at.path.clone(), self.inner.live_library.clone());
         let checked = (self.inner.store)
             .call(move |c| {
                 let (guard, job) = (Guard::new(c, library, &config)?, job_id.as_str());
@@ -9952,17 +9952,17 @@ pub(crate) struct ClearedFile {
 /// Media path of them is not loaded.
 pub(crate) fn clear_files(
     transaction: &rusqlite::Connection,
-    library_config: &LibraryConfig,
+    live_library: &LiveLibrary,
     files: &[MediaFile],
     going: &[MediaFileId],
 ) -> Result<Result<ClearedFiles, OperationError>, StoreError> {
     let mut all = ClearedFiles::default();
-    let Some(library) = library_config.library() else {
+    let Some(library) = live_library.library() else {
         let refused = |file: &MediaFile| format!("{}: no library in config", file.path);
         all.kept = files.iter().map(refused).collect();
         return Ok(Ok(all));
     };
-    let guard = Guard::new(transaction, library.clone(), library_config)?;
+    let guard = Guard::new(transaction, library.clone(), live_library)?;
     if let Some(refused) = refuse_absent(&guard, files) {
         return Ok(Err(refused));
     }
@@ -10007,7 +10007,7 @@ fn is_same_file(a: &MediaFile, b: &MediaFile) -> bool {
 /// [`clear_files`] is.
 pub(crate) fn parts_to_clear(
     transaction: &rusqlite::Connection,
-    library_config: &LibraryConfig,
+    live_library: &LiveLibrary,
     title_id: &TitleId,
     of: impl Fn(&Part) -> bool,
 ) -> Result<Result<PartsToClear, OperationError>, StoreError> {
@@ -10029,7 +10029,7 @@ pub(crate) fn parts_to_clear(
     let shared = shared.into_iter().map(|file| file.path.clone()).collect();
     let files: Vec<MediaFile> = files.into_iter().cloned().collect();
     Ok(
-        clear_files(transaction, library_config, &files, &going)?.map(|files| PartsToClear {
+        clear_files(transaction, live_library, &files, &going)?.map(|files| PartsToClear {
             parts,
             live,
             files,

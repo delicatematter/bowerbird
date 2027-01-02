@@ -4,6 +4,7 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
+use bowerbird_config::Live;
 use bowerbird_core::id::{JobId, PartId};
 use bowerbird_core::language::Languages;
 use bowerbird_core::plugin::{
@@ -16,7 +17,6 @@ use bowerbird_core::{
 use bowerbird_library::media_file::Header;
 use bowerbird_library::{FileMatch, Joined, Overruled};
 use bowerbird_profiles::{CompiledProfile, Measured, Running, TrackerOrder};
-use bowerbird_settings::Live;
 
 use super::{
     DecideInputs, Lengths, Placing, Short, falls_short, file_compared, matching_refusal, refused,

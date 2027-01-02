@@ -14,7 +14,7 @@ use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, PartMetadata, Relea
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata};
 use bowerbird_core::{ExternalIds, Kind, PartState, Scope, WantState};
 use bowerbird_engine::Plugins;
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::World;
 
 /// The most DEBUG lines the run below may write: the pacers, the gathering, the Decide, each

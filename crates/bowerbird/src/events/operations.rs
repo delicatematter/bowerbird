@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
+use bowerbird_config::config::KindReceiver;
 use bowerbird_core::id::{ConfigItemId, EventId, JellyfinSinkId, PlexServerId, TitleId};
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
@@ -10,8 +11,7 @@ use bowerbird_core::{
 };
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::config::KindReceiver;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

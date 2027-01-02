@@ -63,7 +63,7 @@ impl Harness {
             mode,
             self.rig.settings.clone(),
             self.rig.plugins.clone(),
-            self.rig.world.library_config.clone(),
+            self.rig.world.live_library.clone(),
         );
     }
 
@@ -73,7 +73,7 @@ impl Harness {
         // A store call the killed round left running ends before the new store opens.
         let world = &mut self.rig.world;
         world.store.call(|_| Ok(())).await.unwrap();
-        world.store = bowerbird_wants::testing::store(world.dir.path());
+        world.store = bowerbird_titles::testing::store(world.dir.path());
         world.bus = EventBus::default();
         self.start(mode);
     }

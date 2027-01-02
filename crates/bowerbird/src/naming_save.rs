@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
+use bowerbird_config::SettingsSection as _;
+use bowerbird_config::config::{Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_library::NamingSettings;
-use bowerbird_settings::SettingsSection as _;
-use bowerbird_settings::config::{Joint, JointCheck, JointSave, SaveFieldError};
 use serde_json::{Map, Value};
 
 pub(crate) fn joint_check() -> JointCheck {

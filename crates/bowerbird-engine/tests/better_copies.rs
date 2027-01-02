@@ -15,7 +15,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, TitleId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadState};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, PartState, Release, Want, WantState};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{GB, Rig, now, release_gb as release};
 use serde_json::{Value, json};
 

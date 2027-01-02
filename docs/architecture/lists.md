@@ -7,7 +7,7 @@ A list is a list of films and shows kept somewhere else. What is on it becomes w
   <img src="../diagrams/lists-light.svg" alt="A run reads a list every hour, or when it is saved. When the list gives no answer, nothing changes. An entry with no id is passed over. One whose title is here already, or was removed or canceled here, gets the list noted on that title, and nothing else changes. One that Radarr or Sonarr kept off its lists is not asked for. Any other is added and wanted, with the profile and tags of the list.">
 </picture>
 
-Crate `bowerbird-lists` reads and follows lists. What a list does to a title is in `bowerbird-wants/src/listed.rs`.
+Crate `bowerbird-lists` reads and follows lists. What a list does to a title is in `bowerbird-titles/src/listed.rs`.
 
 | Kind | What it reads | What a person gives |
 |---|---|---|

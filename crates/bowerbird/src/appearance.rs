@@ -1,7 +1,7 @@
 //! How the pages look. The server only stores the choice; the pages read it and paint
 //! themselves from `ui/src/themes.json`.
 
-use bowerbird_settings::SettingsSection;
+use bowerbird_config::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

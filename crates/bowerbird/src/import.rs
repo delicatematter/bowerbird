@@ -305,7 +305,7 @@ fn miss(
         [i64::try_from(tmdb_id).unwrap()],
         |row| row.get(0),
     )?;
-    bowerbird_wants::want::film_part(connection, &title_id)?;
+    bowerbird_titles::want::film_part(connection, &title_id)?;
     connection.execute(
         "UPDATE part SET body = json_set(body, '$.state', 'missing') WHERE title_id = ?1",
         [&title_id],

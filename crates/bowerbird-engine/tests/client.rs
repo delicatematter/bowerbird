@@ -13,7 +13,7 @@ use bowerbird_core::plugin::ClientState;
 use bowerbird_core::store::event_log;
 use bowerbird_core::{ErrorKind, Event, OperationError, PartState, Warning, WarningKind};
 use bowerbird_engine::Engine;
-use bowerbird_wants::warning;
+use bowerbird_titles::warning;
 use common::{Rig, World, hd, release_from};
 use serde_json::json;
 use tokio::time::Instant;

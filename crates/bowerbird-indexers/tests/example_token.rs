@@ -325,7 +325,7 @@ impl Run {
             &EventBus::default(),
             10,
             Arc::new(|_| Box::pin(async {})),
-            bowerbird_settings::config::no_source(),
+            bowerbird_config::config::no_source(),
         )
         .unwrap();
         let context = CallContext {

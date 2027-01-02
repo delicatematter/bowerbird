@@ -187,7 +187,7 @@ Each crate registers its operations in one registry, and REST and MCP both read 
 ### `title_create` answers before the match
 **Chose:** `title_create` stores the want and answers with the title as given. The worker's match then fills the year, ids and parts: within seconds, by its [`title.lookup` task](tasks.md#a-title-not-matched-yet-has-one-titlelookup-task). `match_at` on a pending want says when that starts at the earliest.
 **Over:** looking the title up inside `title_create` when the caller gives an id.
-**Because:** the wants crate does not reach the metadata source, and a call that waits for the source fails when the source does. The pages follow `title_create` with `title_update` when they have an id.
+**Because:** `bowerbird-titles` does not reach the metadata source, and a call that waits for the source fails when the source does. The pages follow `title_create` with `title_update` when they have an id.
 **Revisit if:** agents keep reading the first answer as final.
 
 ### `title_update` to the match a title has changes nothing

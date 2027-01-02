@@ -27,9 +27,9 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{
     ErrorKind, ExternalIds, Kind, OperationError, RemoveWhen, SeedingRule, Span, WarningKind, date,
 };
-use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
-use bowerbird_wants::want;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_titles::want;
 use common::{DAY, Rig, World, levels, unsized_release};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -117,7 +117,7 @@ impl Life {
         let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
         let own_folders = OwnFolders::config(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
-        world.library_config = world.library_config.clone().with_own_folders(own_folders);
+        world.live_library = world.live_library.clone().with_own_folders(own_folders);
         let feed = FakeFeed::new(true);
         let source = Arc::new(Source::default());
         // Both choose at once.
@@ -846,7 +846,7 @@ impl Life {
         self.store
             .call(move |c| {
                 let id = bowerbird_core::id::AutomationId::new(id);
-                bowerbird_wants::testing::save_automation(c, &id, &automation)
+                bowerbird_titles::testing::save_automation(c, &id, &automation)
             })
             .await
             .unwrap();

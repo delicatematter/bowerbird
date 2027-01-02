@@ -19,7 +19,7 @@ pub fn write_settings(dir: &Path, more: &str) {
     for folder in FOLDERS {
         std::fs::create_dir_all(dir.join(folder)).unwrap();
     }
-    bowerbird_settings::testing::write_settings(
+    bowerbird_config::testing::write_settings(
         &dir.join("config"),
         &format!("server: {{mode: active{more}}}\n"),
     );

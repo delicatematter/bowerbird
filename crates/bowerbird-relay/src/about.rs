@@ -11,8 +11,8 @@ use crate::metrics::Counters;
 use crate::relay::titles::{FILMS, SHOWS, paths};
 use crate::store::Position;
 use crate::upstream::Upstream;
-use bowerbird_upstream::metadata_types::build::Version;
-use bowerbird_upstream::metadata_types::date;
+use bowerbird_metadata_api::metadata_types::build::Version;
+use bowerbird_metadata_api::metadata_types::date;
 
 #[derive(Serialize)]
 pub struct Document<'a> {
@@ -22,7 +22,7 @@ pub struct Document<'a> {
     pace: ServedPace,
     min_version: Version,
     keep_secs: u64,
-    /// This relay's own version, as `bowerbird_upstream::metadata_types::build::version()` states it.
+    /// This relay's own version, as `bowerbird_metadata_api::metadata_types::build::version()` states it.
     version: &'static str,
     /// The Relay build this binary was made from, which a deploy waits to see served.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -109,7 +109,7 @@ impl<'a> Document<'a> {
             pace: ServedPace::from(&config.pace),
             min_version: config.min_version,
             keep_secs: config.keep_secs,
-            version: bowerbird_upstream::metadata_types::build::version(),
+            version: bowerbird_metadata_api::metadata_types::build::version(),
             build: BUILD,
         }
     }

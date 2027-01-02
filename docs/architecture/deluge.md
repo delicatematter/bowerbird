@@ -1,6 +1,6 @@
 # Deluge
 
-This doc records how Bowerbird works with Deluge, and what Deluge really answers. Read it before you change how a torrent is added, polled or removed there. What holds for every client is in [downloads.md](downloads.md#what-every-client-does-alike). The answers behind each statement were seen on 2.2.0, 2.1.1 and 2.0.5 ([how](../../crates/bowerbird-indexers/tests/fixtures/deluge/README.md)).
+This doc records how Bowerbird works with Deluge, and what Deluge really answers. Read it before you change how a torrent is added, polled or removed there. What holds for every client is in [downloads.md](downloads.md#what-every-client-does-alike). The answers behind each statement were seen on 2.2.0, 2.1.1 and 2.0.5 ([how](../../crates/bowerbird-download-clients/tests/fixtures/deluge/README.md)).
 
 ## Adding a torrent
 

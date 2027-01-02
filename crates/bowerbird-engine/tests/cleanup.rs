@@ -9,7 +9,7 @@
 use bowerbird_core::id::PartId;
 use bowerbird_core::{ErrorKind, Mode, PartState, Span};
 use bowerbird_engine::CleanupSettings;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use serde_json::{Value, json};
 
 use crate::title_update::{Page, downloading};

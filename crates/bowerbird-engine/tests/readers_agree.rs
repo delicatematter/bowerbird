@@ -15,7 +15,7 @@ use bowerbird_core::id::{JobId, TitleId};
 use bowerbird_core::plugin::{IndexerProtocol, MetadataSource};
 use bowerbird_core::{ExternalIds, Language, PartState, Release, RuledOut, Tag, TagOrigin, Want};
 use bowerbird_profiles::{LANGUAGES, NAME_RULES};
-use bowerbird_wants::{tag, want};
+use bowerbird_titles::{tag, want};
 use common::{GB, Rig, Uncached, World, hd, levels, release_gb};
 use serde_json::{Value, json};
 

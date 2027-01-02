@@ -1,7 +1,7 @@
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
 use bowerbird_http::MetadataClient;
-use bowerbird_upstream::relay;
+use bowerbird_metadata_api::relay;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 

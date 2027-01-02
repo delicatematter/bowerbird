@@ -138,7 +138,7 @@ async fn a_reset_removes_its_key_from_settings_yaml_and_keeps_the_others() {
     let file = dir
         .path()
         .join("config")
-        .join(bowerbird_settings::SETTINGS_FILE);
+        .join(bowerbird_config::SETTINGS_FILE);
     let text = "qbittorrent:\n  url: http://127.0.0.1:1\n  username: admin\n";
     crate::testing::write_settings(dir.path(), text);
     let app = start(dir.path());
@@ -725,7 +725,7 @@ async fn https_cannot_be_turned_on_without_the_dns_name() {
 /// Config written by hand, as a save refuses one naming an unset Secret.
 fn hand_written(dir: &Path, file: &str, id: &str, text: &str) {
     crate::testing::new_install(dir);
-    bowerbird_settings::testing::write_item(&dir.join("config"), file, id, text);
+    bowerbird_config::testing::write_item(&dir.join("config"), file, id, text);
 }
 
 /// A Secret's value typed where its name goes, which a TMDB v3 key fits, is refused in a
@@ -1360,7 +1360,7 @@ async fn the_adapter_of_a_tracker_with_a_wrong_value_cannot_be_removed() {
     call(&app, "settings_save", json!({"config": saved})).await;
     drop(app);
     let tracker = "{name: Site, adapter: example, url: 'http://127.0.0.1:1/', pages_per_search: 0}";
-    bowerbird_settings::testing::write_item(&dir.path().join("config"), "trackers", "off", tracker);
+    bowerbird_config::testing::write_item(&dir.path().join("config"), "trackers", "off", tracker);
 
     let app = start(dir.path());
     let listed = call(&app, "tracker_list", json!({})).await;
@@ -2629,7 +2629,7 @@ async fn restart_list_matches_the_docs() {
     assert_eq!(&docs, code);
 }
 
-fn saveable_leaves(fields: &[bowerbird_settings::Field], out: &mut Vec<String>) {
+fn saveable_leaves(fields: &[bowerbird_config::Field], out: &mut Vec<String>) {
     for field in fields {
         if !field.fields.is_empty() {
             saveable_leaves(&field.fields, out);
@@ -2854,9 +2854,9 @@ async fn a_live_key_saved_restarts_nothing() {
 
 /// Each group whose type has no default but has a value in force, as a TMDB Rate limit.
 fn groups_without_a_default<'a>(
-    fields: &'a [bowerbird_settings::Field],
+    fields: &'a [bowerbird_config::Field],
     values: &Value,
-    out: &mut Vec<&'a bowerbird_settings::Field>,
+    out: &mut Vec<&'a bowerbird_config::Field>,
 ) {
     for field in fields {
         let pointer = format!("/{}", field.key.replace('.', "/"));

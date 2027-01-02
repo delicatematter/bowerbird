@@ -1,5 +1,5 @@
 //! What a player lists and says was watched, as one `watch_sync` pass read it. The events
-//! crate reads it, the wants crate matches it to Titles.
+//! crate reads it, `bowerbird-titles` matches it to Titles.
 
 use crate::title::ExternalIds;
 

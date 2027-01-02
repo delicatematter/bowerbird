@@ -14,7 +14,7 @@ use bowerbird_core::plugin::{MetadataSource, PartMetadata, TitleMetadata, TitleQ
 use bowerbird_core::{
     ErrorKind, ExternalIds, Kind, OperationError, PartState, Scope, Want, WantState, WarningKind,
 };
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::{DAY, Rig, Uncached, World, levels, now};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -455,7 +455,7 @@ async fn kept_apart() -> (TitleId, Rig, Arc<EvergreenSource>) {
     (world.store)
         .call(move |c| {
             let reason = "Evergreen Nora Quill (2017) has a request";
-            bowerbird_wants::warning::not_merged(
+            bowerbird_titles::warning::not_merged(
                 c,
                 &id,
                 &other,

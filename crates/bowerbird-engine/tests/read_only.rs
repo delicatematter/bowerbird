@@ -17,17 +17,17 @@ use bowerbird_core::fake::{FakeFeed, FakeMetadataSource, torrent_of_files};
 use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, WarningId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFigures, DownloadFile, DownloadState, Placed,
-    PlacedAs, PlacementMethod, Placer, Processed, Processor, Retire, SourcePath, StorageProbe,
+    PlacedAs, PlacementMethod, Placer, Processed, Processor, SourcePath, StorageProbe,
     UnpackLimits,
 };
 use bowerbird_core::{
     ErrorKind, Event, ExternalIds, FileFault, Kind, Mode, OperationError, PartState, Release, Want,
     WarningAnswer, WarningKind,
 };
-use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::media_path_storage;
-use bowerbird_wants::{want, warning};
+use bowerbird_library::placer::{FilePlacer, PlacementError};
+use bowerbird_titles::{want, warning};
 use common::{Rig, World, hd, levels, now, release_from};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -133,8 +133,8 @@ async fn a_want_for_a_read_only_default_is_refused_with_its_name() {
         library.media_paths[0].films = false;
         library.media_paths[1].films = true;
     }
-    world.library_config =
-        bowerbird_library::LibraryConfig::new(tokio::sync::watch::channel(Arc::new(items)).1);
+    world.live_library =
+        bowerbird_library::LiveLibrary::new(tokio::sync::watch::channel(Arc::new(items)).1);
     let rig = Rig::with(world, hd(), |_| {});
     probed(&rig, "more", true).await;
 
@@ -470,13 +470,12 @@ struct TurnsReadOnly {
 }
 
 impl Placer for TurnsReadOnly {
-    fn place_file(
+    fn write_placing(
         &self,
         _: SourcePath,
         _: DestinationPath,
         _: &JobId,
         _: &[PlacementMethod],
-        _: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         self.turned.store(true, Ordering::SeqCst);
         let error = PlacementError::Method {
@@ -636,18 +635,17 @@ impl Processor for Archives {
 }
 
 impl Placer for Filling {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let bytes = std::fs::metadata(source.as_path()).unwrap().len();
         let full = self.quota.load(Ordering::SeqCst);
         if !full && bytes < self.free.load(Ordering::SeqCst) {
-            return FilePlacer.place_file(source, destination, job, methods, retire);
+            return FilePlacer.write_placing(source, destination, job, methods);
         }
         let error = PlacementError::Method {
             method: PlacementMethod::Copy,

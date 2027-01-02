@@ -26,7 +26,7 @@ const LONG: &str = "Night Kitchen with Ada Vale";
 #[tokio::test(start_paused = true)]
 async fn a_long_name_is_found_by_its_start_and_ranked_exact() {
     let dir = tempfile::tempdir().unwrap();
-    let store = bowerbird_wants::testing::store(&dir);
+    let store = bowerbird_titles::testing::store(&dir);
     let libraries = tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1;
     let source = Arc::new(LongNameMissingSource {
         titles: FakeMetadataSource {
@@ -45,11 +45,11 @@ async fn a_long_name_is_found_by_its_start_and_ranked_exact() {
         &shared,
         &store,
         &EventBus::default(),
-        &bowerbird_library::LibraryConfig::new(libraries),
+        &bowerbird_library::LiveLibrary::new(libraries),
         &Caches::new(dir.path().join("cache")),
-        &bowerbird_wants::testing::served(),
+        &bowerbird_titles::testing::served(),
         Mode::Active,
-        &bowerbird_wants::testing::no_refresh_queue(),
+        &bowerbird_titles::testing::no_refresh_queue(),
     )
     .unwrap();
     let search = async |name: &str| {

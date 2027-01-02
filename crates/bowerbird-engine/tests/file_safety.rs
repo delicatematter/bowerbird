@@ -21,20 +21,20 @@ use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
 use bowerbird_core::id::{JobId, MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadFigures, DownloadFile,
-    DownloadState, PartMetadata, Picture, Placed, PlacementMethod, Placer, ReadFailure, Retire,
-    SourcePath, StorageProbe, TitleMetadata,
+    DownloadState, PartMetadata, Picture, Placed, PlacementMethod, Placer, ReadFailure, SourcePath,
+    StorageProbe, TitleMetadata,
 };
 use bowerbird_core::{
     ErrorKind, ExternalIds, FileFault, Kind, LibraryPath, Mode, OperationError, PartState,
     WarningKind,
 };
 use bowerbird_engine::{Engine, Job, JobState, Plugins, StepOutcome, StepResult};
-use bowerbird_files::placer::{FilePlacer, PlacementError};
-use bowerbird_files::process::Unpack;
+use bowerbird_library::Unpack;
+use bowerbird_library::placer::{FilePlacer, PlacementError};
 use bowerbird_library::{
     FileAt, LibraryScanOutput, MediaPathScan, OwnFolders, Unmatchable, in_flight,
 };
-use bowerbird_wants::want::{self, Commit};
+use bowerbird_titles::want::{self, Commit};
 use common::{Across, ChangingSource, Rig, World, levels, read, release_from};
 use futures::future::BoxFuture;
 use serde_json::json;
@@ -99,7 +99,7 @@ fn lib_reading(
     });
     let own_folders =
         OwnFolders::config(world.dir.path()).with("the cache folder", world.path("cache"));
-    world.library_config = world.library_config.clone().with_own_folders(own_folders);
+    world.live_library = world.live_library.clone().with_own_folders(own_folders);
     world.storage.delete_files_of_removed_titles = delete_removed;
     let feed = FakeFeed::finding(Vec::new());
     let placer = placer(world.dir.path());
@@ -375,24 +375,26 @@ fn set_mode(path: &Path, mode: u32) {
     std::fs::set_permissions(path, PermissionsExt::from_mode(mode)).unwrap();
 }
 
-/// The real Placer, on a disk whose folder of the placed file is read-only after it.
+/// The real Placer, on a disk whose folder of the new file is read-only once that has its name.
 struct TurnsReadOnly;
 
 impl Placer for TurnsReadOnly {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let folder = destination.as_path().parent().unwrap().to_owned();
-        let placing = FilePlacer.place_file(source, destination, job, methods, retire);
+        let named = destination.as_path().to_owned();
+        let placing = destination.placing_path(job).unwrap();
+        let writing = FilePlacer.write_placing(source, destination, job, methods);
         Box::pin(async move {
-            let placed = placing.await;
-            set_mode(&folder, 0o500);
-            placed
+            let written = writing.await;
+            // `Files` finds its own file under the name, and is done.
+            std::fs::hard_link(placing, &named).unwrap();
+            set_mode(named.parent().unwrap(), 0o500);
+            written
         })
     }
 
@@ -438,10 +440,11 @@ async fn an_old_file_the_disk_did_not_delete_ends_as_a_duplicate_file() {
 /// Job holds it, with its Release, and the newer Job's file is gone.
 #[tokio::test]
 async fn an_older_file_kept_over_its_upgrade_is_its_own_releases_again() {
-    let lib = lib_with(|_| Vec::new(), true, |_| Arc::new(TurnsReadOnly));
+    let lib = lib(|_| Vec::new(), true);
     let folder = lib.path("films/Dune (2021)");
     let (title, _, first) = lib.dune_placed().await;
-    set_mode(&folder, 0o755);
+    // A disk that does not confirm the new file, so the old one stays.
+    set_mode(&folder, 0o300);
     let (second, steps) = lib.upgrade_dune(&title).await;
     set_mode(&folder, 0o755);
     assert_eq!(second.state, JobState::Succeeded, "{steps:#?}");
@@ -561,7 +564,7 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
                 profiles: common::profiles(json!({ "up": levels(&["2160p", "1080p"]) })),
                 ..lib.world.plugins()
             };
-            let library = lib.library_config.clone();
+            let library = lib.live_library.clone();
             let engine = lib.engine_as(Mode::Shadow, lib.settings.clone(), plugins, library);
             let now = common::now();
             engine.follow(now).await;
@@ -1520,14 +1523,13 @@ async fn removing_a_title_goes_ahead_beside_an_absent_or_empty_media_path() {
 }
 
 /// The real Placer, with a person's file put at the destination after the Guard checked
-/// it: before placing, or, when a file is retired, just before the rename over it. With
-/// `rename_fails`, the rename over the retired file fails instead. Notes the Parts' states
-/// whenever it is asked to retire.
+/// it, just before the written file gets its name. With `rename_fails`, that rename fails
+/// instead. Notes the Parts' states whenever it writes.
 struct Intruding {
     db: PathBuf,
     stranger: bool,
     rename_fails: bool,
-    states_when_retiring: Mutex<Vec<String>>,
+    states_when_placing: Mutex<Vec<String>>,
 }
 
 const STRANGER: &[u8] = b"a person's file, put there a moment ago";
@@ -1538,56 +1540,45 @@ impl Intruding {
             db: dir.join("bowerbird.db"),
             stranger,
             rename_fails,
-            states_when_retiring: Mutex::new(Vec::new()),
+            states_when_placing: Mutex::new(Vec::new()),
         })
     }
 }
 
 impl Placer for Intruding {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        if retire.is_some() {
-            let connection = rusqlite::Connection::open(&self.db).unwrap();
-            let mut statement = connection
-                .prepare("SELECT json_extract(body, '$.state') FROM part")
-                .unwrap();
-            let states = statement.query_map([], |r| r.get::<_, String>(0)).unwrap();
-            self.states_when_retiring
-                .lock()
-                .unwrap()
-                .extend(states.map(Result::unwrap));
-        }
+        let connection = rusqlite::Connection::open(&self.db).unwrap();
+        let mut statement = connection
+            .prepare("SELECT json_extract(body, '$.state') FROM part")
+            .unwrap();
+        let states = statement.query_map([], |r| r.get::<_, String>(0)).unwrap();
+        self.states_when_placing
+            .lock()
+            .unwrap()
+            .extend(states.map(Result::unwrap));
         let at = destination.as_path().to_path_buf();
-        let retire = match retire {
-            // A new file in place of the old one, as a person's editor saves.
-            Some(retire) if self.stranger => {
-                let retire: Retire = Box::new(move |placing: &Path| {
-                    let saved = at.with_extension("saving");
-                    std::fs::write(&saved, STRANGER).unwrap();
-                    std::fs::rename(&saved, &at).unwrap();
-                    retire(placing)
-                });
-                Some(retire)
+        let placing = destination.placing_path(job).unwrap();
+        let writing = FilePlacer.write_placing(source, destination, job, methods);
+        Box::pin(async move {
+            let written = writing.await;
+            if self.stranger {
+                // A new file in place of the old one, as a person's editor saves.
+                let saved = at.with_extension("saving");
+                std::fs::write(&saved, STRANGER).unwrap();
+                std::fs::rename(&saved, &at).unwrap();
             }
-            // The Guard's own rename fails: there is nothing at the name it renames from.
-            Some(retire) if self.rename_fails => {
-                let retire: Retire =
-                    Box::new(move |placing: &Path| retire(&placing.with_extension("missing")));
-                Some(retire)
+            if self.rename_fails {
+                // There is nothing at the name it renames from.
+                std::fs::remove_file(placing).unwrap();
             }
-            None if self.stranger => {
-                std::fs::write(&at, STRANGER).unwrap();
-                None
-            }
-            retire => retire,
-        };
-        FilePlacer.place_file(source, destination, job, methods, retire)
+            written
+        })
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -1629,7 +1620,7 @@ async fn an_upgrade_under_the_same_name_replaces_the_old_file_in_one_rename_or_k
         assert_eq!(lib.live().await, [format!("films:{NEW_PATH}")], "{case}");
         assert_eq!(lib.state(&part).await, PartState::Available, "{case}");
         let placer = placer.lock().unwrap().clone().unwrap();
-        let states = placer.states_when_retiring.lock().unwrap().clone();
+        let states = placer.states_when_placing.lock().unwrap().clone();
         assert_eq!(states, ["available"], "{case}");
         let left = tree(&lib, "films");
         assert_eq!(left.len(), 1, "{case}: a placing file left: {left:?}");
@@ -1706,13 +1697,12 @@ async fn a_profile_that_does_not_load_places_nothing_and_then_refuses_the_releas
 struct Full;
 
 impl Placer for Full {
-    fn place_file(
+    fn write_placing(
         &self,
         _: SourcePath,
         _: DestinationPath,
         _: &JobId,
         _: &[PlacementMethod],
-        _: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let error = PlacementError::Method {
             method: PlacementMethod::Copy,
@@ -1767,22 +1757,25 @@ struct DiesPlaced {
 }
 
 impl Placer for DiesPlaced {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let placing = FilePlacer.place_file(source, destination, job, methods, retire);
+        let job = job.clone();
+        let methods = methods.to_vec();
         Box::pin(async move {
-            let placed = placing.await;
+            let written = (FilePlacer)
+                .write_placing(source, destination.clone(), &job, &methods)
+                .await;
             if !self.dead.swap(true, Ordering::SeqCst) {
+                common::name_written(&destination, &job);
                 self.placed.notify_one();
                 std::future::pending::<()>().await;
             }
-            placed
+            written
         })
     }
 
@@ -1898,15 +1891,14 @@ struct PersonWrites {
 const THEIRS: &[u8] = b"the person's own 2160p film, put there while Bowerbird placed another";
 
 impl Placer for PersonWrites {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let placing = FilePlacer.place_file(source, destination, job, methods, retire);
+        let placing = FilePlacer.write_placing(source, destination, job, methods);
         Box::pin(async move {
             std::fs::create_dir_all(self.at.parent().unwrap()).unwrap();
             std::fs::write(&self.at, THEIRS).unwrap();
@@ -2007,7 +1999,8 @@ async fn an_upgrade_keeps_a_file_it_was_not_judged_against() {
     }
 }
 
-/// The real Placer, then a whole Library scan while the file it placed is not yet recorded.
+/// The real Placer, then a whole Library scan while the file it wrote has its name and is not yet
+/// recorded.
 #[derive(Default)]
 struct ScanningAfter {
     engine: OnceLock<Engine>,
@@ -2015,21 +2008,24 @@ struct ScanningAfter {
 }
 
 impl Placer for ScanningAfter {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let placing = FilePlacer.place_file(source, destination, job, methods, retire);
+        let named = destination.as_path().to_owned();
+        let placing = destination.placing_path(job).unwrap();
+        let writing = FilePlacer.write_placing(source, destination, job, methods);
         Box::pin(async move {
-            let placed = placing.await;
+            let written = writing.await;
+            // `Files` finds its own file under the name, and is done.
+            std::fs::hard_link(placing, named).unwrap();
             let engine = self.engine.get().unwrap();
             let scanned = engine.scan_library().await.unwrap().unwrap();
             self.scans.lock().unwrap().push(scanned);
-            placed
+            written
         })
     }
 
@@ -2069,9 +2065,9 @@ async fn a_scan_while_a_file_is_placed_leaves_it_to_the_placement() {
 /// The video every RAR fixture holds, split across three volumes.
 const VIDEO: &[u8] = &[0; 2048];
 const VOLUMES: [&[u8]; 3] = [
-    include_bytes!("../../bowerbird-files/tests/fixtures/process/rar/volumes/1.rar"),
-    include_bytes!("../../bowerbird-files/tests/fixtures/process/rar/volumes/2.rar"),
-    include_bytes!("../../bowerbird-files/tests/fixtures/process/rar/volumes/3.rar"),
+    include_bytes!("../../bowerbird-library/tests/fixtures/rar/volumes/1.rar"),
+    include_bytes!("../../bowerbird-library/tests/fixtures/rar/volumes/2.rar"),
+    include_bytes!("../../bowerbird-library/tests/fixtures/rar/volumes/3.rar"),
 ];
 const NFO: &[u8] = b"Dune.2021.1080p.WEB-DL-GROUP nfo";
 
@@ -2129,13 +2125,12 @@ struct Noting {
 }
 
 impl Placer for Noting {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         use std::os::unix::fs::MetadataExt;
         if source
@@ -2146,7 +2141,7 @@ impl Placer for Noting {
             let inode = std::fs::metadata(source.as_path()).unwrap().ino();
             self.unpacked.lock().unwrap().push(inode);
         }
-        FilePlacer.place_file(source, destination, job, methods, retire)
+        FilePlacer.write_placing(source, destination, job, methods)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -2487,7 +2482,7 @@ async fn scan_confirmed(lib: &Lib) -> LibraryScanOutput {
     let scan = bowerbird_library::LibraryScan::new(
         lib.store.clone(),
         lib.bus.clone(),
-        lib.library_config.clone(),
+        lib.live_library.clone(),
         lib.plugins.container_reader.clone(),
     );
     let input = bowerbird_library::LibraryScanInput {
@@ -2616,11 +2611,11 @@ async fn say_which(lib: &Lib, title_id: &TitleId, path: &str, at: Option<(u32, u
         &mut registry,
         &lib.store,
         &lib.bus,
-        &lib.library_config,
+        &lib.live_library,
         &lib.profiles,
         lib.engine.library_scan(),
         &Default::default(),
-        &bowerbird_wants::testing::no_remove_refused(),
+        &bowerbird_titles::testing::no_remove_refused(),
         &lib.engine.facts_of(),
     )
     .unwrap();

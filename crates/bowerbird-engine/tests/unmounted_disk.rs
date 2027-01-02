@@ -19,13 +19,13 @@ use bowerbird_core::fake::{FakeContainerReader, FakeFeed};
 use bowerbird_core::id::{JobId, LibraryId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadFile, Placed,
-    PlacementMethod, Placer, ReadFailure, Retire, SourcePath, StorageProbe,
+    PlacementMethod, Placer, ReadFailure, SourcePath, StorageProbe,
 };
 use bowerbird_core::{ErrorKind, Library, OperationError, PartState, Release, WarningKind};
 use bowerbird_engine::{Job, JobState, OWN};
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_library::{LibraryConfig, LibraryScanInput, STANDS_TO_START};
-use bowerbird_wants::want;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_library::{LibraryScanInput, LiveLibrary, STANDS_TO_START};
+use bowerbird_titles::want;
 use common::{Rig, World, levels, now, release_from};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -67,10 +67,10 @@ impl Disk {
             vec![("films", dir.join("films")), ("more", dir.join("more"))]
         });
         world.storage.delete_files_of_removed_titles = true;
-        let library = world.library_config.library().unwrap();
+        let library = world.live_library.library().unwrap();
         let library = Arc::new(BTreeMap::from([(LibraryId::new(Library::ID), library)]));
         let library = watch::Sender::new(library);
-        world.library_config = LibraryConfig::new(library.subscribe());
+        world.live_library = LiveLibrary::new(library.subscribe());
         let feed = FakeFeed::new(true);
         let up = json!({ "up": levels(&["1080p", "720p"]) });
         let rig = Rig::with(world, up, |plugins| {
@@ -223,29 +223,26 @@ struct DiskGoes {
 }
 
 impl Placer for DiskGoes {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let goes = !self.gone.swap(true, Ordering::SeqCst);
         let dir = self.dir.get().unwrap().clone();
         if goes && self.before_copy {
             unmount(&dir);
         }
-        let goes = goes && !self.before_copy;
-        let retire = retire.map(|retire| -> Retire {
-            Box::new(move |placing: &Path| {
-                if goes {
-                    unmount(&dir);
-                }
-                retire(placing)
-            })
-        });
-        FilePlacer.place_file(source, destination, job, methods, retire)
+        let writing = FilePlacer.write_placing(source, destination, job, methods);
+        Box::pin(async move {
+            let written = writing.await;
+            if goes && !self.before_copy {
+                unmount(&dir);
+            }
+            written
+        })
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -287,7 +284,7 @@ async fn a_disk_that_goes_while_a_file_is_placed_gives_it_no_final_name() {
     }
 }
 
-/// Runs `then` once a file is placed, with how many were before it.
+/// Runs `then` once a file is written, with how many were before it.
 #[derive(Default)]
 struct AfterPlacing {
     then: OnceLock<Box<dyn Fn(usize) -> BoxFuture<'static, ()> + Send + Sync>>,
@@ -295,20 +292,19 @@ struct AfterPlacing {
 }
 
 impl Placer for AfterPlacing {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let placing = FilePlacer.place_file(source, destination, job, methods, retire);
+        let writing = FilePlacer.write_placing(source, destination, job, methods);
         Box::pin(async move {
-            let placed = placing.await;
+            let written = writing.await;
             let before = self.placed.fetch_add(1, Ordering::Relaxed);
             self.then.get().unwrap()(before).await;
-            placed
+            written
         })
     }
 
@@ -407,16 +403,15 @@ async fn a_removal_and_a_scan_that_end_in_the_middle_of_a_pack_do_not_stop_it() 
 struct Counting(AtomicUsize);
 
 impl Placer for Counting {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         self.0.fetch_add(1, Ordering::Relaxed);
-        FilePlacer.place_file(source, destination, job, methods, retire)
+        FilePlacer.write_placing(source, destination, job, methods)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {

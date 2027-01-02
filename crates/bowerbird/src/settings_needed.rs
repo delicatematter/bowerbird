@@ -4,10 +4,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use bowerbird_config::{Effective, SavedSettings};
 use bowerbird_core::EventBus;
 use bowerbird_core::store::Store;
-use bowerbird_settings::{Effective, SavedSettings};
-use bowerbird_wants::warning;
+use bowerbird_titles::warning;
 
 use crate::password_sign_in::{auth_in, has_public_url};
 use crate::warning_checks;

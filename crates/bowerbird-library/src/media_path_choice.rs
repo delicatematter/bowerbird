@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::{Kind, Library, MediaPath, SaveItems, Tag, Title, ValidationError};
-pub use bowerbird_wants::want::TitleMediaPaths;
+pub use bowerbird_titles::want::TitleMediaPaths;
 use schemars::JsonSchema;
 use serde::Serialize;
 

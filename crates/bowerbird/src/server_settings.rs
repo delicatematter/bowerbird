@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
+use bowerbird_config::{Need, SettingsSection};
 use bowerbird_core::{Mode, ValidationError, url_field};
-use bowerbird_settings::{Need, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

@@ -33,8 +33,8 @@ pub use metadata_source::{
 };
 pub use parser::Parser;
 pub use placer::{
-    DestinationPath, Fallback, Placed, PlacedAs, PlacementMethod, Placer, Retire, SourcePath,
-    StorageProbe, TRIAL_MARK, is_trial_name, placing_for,
+    DestinationPath, Fallback, Placed, PlacedAs, PlacementMethod, Placer, SourcePath, StorageProbe,
+    TRIAL_MARK, is_trial_name, placing_for,
 };
 pub use processor::{Processed, Processor, UnpackLimits, Unread};
 pub use rule::{Candidate, Decision, NameChecks, Verdict};

@@ -1,6 +1,6 @@
 # Wants
 
-This doc says how wants, titles, parts and warnings are stored, how a want's state is worked out, why the big list reads are built as they are, and what is deleted with age. Read it before you change `bowerbird-wants`, a want's state word, a page read that touches every title, or pruning. Without it, a page easily gets ten times slower, a stored word goes stale, or something still needed is deleted. What a want, a title and a part are is in [model.md](model.md).
+This doc says how wants, titles, parts and warnings are stored, how a want's state is worked out, why the big list reads are built as they are, and what is deleted with age. Read it before you change `bowerbird-titles`, a want's state word, a page read that touches every title, or pruning. Without it, a page easily gets ten times slower, a stored word goes stale, or something still needed is deleted. What a want, a title and a part are is in [model.md](model.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/wants-dark.svg">
@@ -14,7 +14,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ## The crate and its records
 
 ### Titles, parts, wants and warnings have their own crate
-**Chose:** `bowerbird-wants` holds their tables, reads, writes and operations, with tags, the gauges and retention. It sits above the store and below library, metadata, import and the engine. The store keeps the connection, the open checks and the event log.
+**Chose:** `bowerbird-titles` holds their tables, reads, writes and operations, with tags, the gauges and retention. It sits above the store and below library, metadata, import and the engine. The store keeps the connection, the open checks and the event log.
 **Over:** keeping them in the store crate; putting them in the engine, which acts on them most.
 **Because:** library, metadata, import and the engine all write wants, so the domain must sit below all of them. The cost: `title_create` cannot reach a metadata source or the engine, so `AskAgainOf`, `MatchAtOf` and `Served` cross in as functions.
 **Revisit if:** one area becomes the only writer of wants.
@@ -71,7 +71,7 @@ Timings are from a release build, the median of 9 runs, on stores of about 5,000
 ### No tracker, Read-only, No place and file quality are served, never logged
 **Chose:** every want read fills the facts the store holds: stuck downloads and the client warning. The reads for a page add what `want::Served` brings in from config, the probes and the engine's file judging, through `want::with_state`. Those reads are `title_list_wanted`, `title_create`, `title_list`, `title_read`, `metadata_search`, `metadata_lookup`, and `warning_list` and `warning_get` for `title_want`. Events keep the stored word.
 **Over:** filling them in `want::get`, which every event and the engine also read.
-**Because:** the wants crate cannot see trackers, media paths, probes or measured files, and only pages need these words. None of them changes a part, so a logged word would go stale when config or a probe changes. The cost: a library page of 60 held titles takes 83 ms, against 75 ms when the files are not judged. Each profile is compiled once a call (`want::JudgedOf` takes every title at once).
+**Because:** `bowerbird-titles` cannot see trackers, media paths, probes or measured files, and only pages need these words. None of them changes a part, so a logged word would go stale when config or a probe changes. The cost: a library page of 60 held titles takes 83 ms, against 75 ms when the files are not judged. Each profile is compiled once a call (`want::JudgedOf` takes every title at once).
 **Revisit if:** a reader of the log needs the word to say why nothing happens.
 
 ### A running upgrade shows in the word, not in the counts

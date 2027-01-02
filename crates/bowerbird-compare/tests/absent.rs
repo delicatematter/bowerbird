@@ -20,8 +20,8 @@ use bowerbird_core::store::Store;
 use bowerbird_core::{EventBus, ExternalIds, Kind, Library, Scope, Selection, WarningKind};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
-use bowerbird_library::LibraryConfig;
-use bowerbird_wants::{want, warning};
+use bowerbird_library::LiveLibrary;
+use bowerbird_titles::{want, warning};
 
 const KEY: &str = "hand-written";
 
@@ -102,7 +102,7 @@ impl World {
     async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path().join("library");
-        let store = bowerbird_wants::testing::store(dir.path());
+        let store = bowerbird_titles::testing::store(dir.path());
         let library: Library = serde_json::from_value(serde_json::json!({
             "media_paths": [
                 {"id": "movies", "path": root.join("movies")},
@@ -117,7 +117,7 @@ impl World {
             &store,
             &EventBus::default(),
             &bowerbird_profiles::Profiles::shipped(),
-            &LibraryConfig::new(libraries),
+            &LiveLibrary::new(libraries),
             std::sync::Arc::new(bowerbird_core::fake::FakeContainerReader),
         );
         let served = root.clone();

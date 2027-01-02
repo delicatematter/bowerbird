@@ -7,9 +7,9 @@ use crate::common;
 
 use std::io::Read as _;
 
-use bowerbird_upstream::metadata_types::metadata::TitleMetadata;
-use bowerbird_upstream::relay::{decode, decode_search};
-use bowerbird_upstream::tmdb::{Movie, SearchResponse, SearchResult};
+use bowerbird_metadata_api::metadata_types::metadata::TitleMetadata;
+use bowerbird_metadata_api::relay::{decode, decode_search};
+use bowerbird_metadata_api::tmdb::{Movie, SearchResponse, SearchResult};
 use common::{Options, Setup, clock, fixture_bytes};
 
 /// The host and size Bowerbird puts before a TMDB poster path.

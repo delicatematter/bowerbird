@@ -88,11 +88,11 @@ impl Harness {
             &rig.plugins.metadata_source,
             &rig.store,
             &rig.bus,
-            &rig.library_config,
+            &rig.live_library,
             &bowerbird_http::cache::Caches::new(rig.path("cache")),
-            &bowerbird_wants::testing::served(),
+            &bowerbird_titles::testing::served(),
             Mode::Active,
-            &bowerbird_wants::testing::no_refresh_queue(),
+            &bowerbird_titles::testing::no_refresh_queue(),
         )
         .unwrap();
         Self {

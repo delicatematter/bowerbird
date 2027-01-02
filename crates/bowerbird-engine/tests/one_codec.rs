@@ -2,9 +2,9 @@
 
 use bowerbird_core::plugin::{ContainerReader as _, Parser as _};
 use bowerbird_core::{Audio, Codec};
-use bowerbird_files::process::HeaderReader;
-use bowerbird_files::process::testing::sequence_header::Hevc;
-use bowerbird_files::process::testing::{self, Track, Video};
+use bowerbird_media_reader::HeaderReader;
+use bowerbird_media_reader::testing::sequence_header::Hevc;
+use bowerbird_media_reader::testing::{self, Track, Video};
 use bowerbird_profiles::parser::FilmParser;
 
 #[tokio::test]

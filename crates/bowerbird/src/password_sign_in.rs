@@ -9,12 +9,12 @@ use std::sync::Arc;
 
 use bowerbird::server_settings::ServerSettings;
 use bowerbird_auth::{Auth, AuthSettings, SignInProvider};
+use bowerbird_config::SettingsSection;
+use bowerbird_config::config::{Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_core::config::changed_values;
 use bowerbird_core::store::Store;
 use bowerbird_core::{Caller, EventBus};
-use bowerbird_settings::SettingsSection;
-use bowerbird_settings::config::{Joint, JointCheck, JointSave, SaveFieldError};
-use bowerbird_wants::warning;
+use bowerbird_titles::warning;
 use serde_json::{Map, Value};
 
 use crate::warning_checks;

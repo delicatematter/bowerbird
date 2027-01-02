@@ -11,12 +11,12 @@ autotests = false
 [dependencies]
 bowerbird-auth.workspace = true
 bowerbird-automations.workspace = true
+bowerbird-config.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-library.workspace = true
 bowerbird-metadata.workspace = true
 bowerbird-profiles.workspace = true
-bowerbird-settings.workspace = true
-bowerbird-wants.workspace = true
+bowerbird-titles.workspace = true
 futures.workspace = true
 metrics.workspace = true
 rusqlite.workspace = true
@@ -27,22 +27,22 @@ tokio.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-bowerbird-profiles = { workspace = true, features = ["testing"] }
 bowerbird-library = { workspace = true, features = ["testing"] }
+bowerbird-profiles = { workspace = true, features = ["testing"] }
 axum.workspace = true
+bowerbird-config = { workspace = true, features = ["testing"] }
 bowerbird-core = { workspace = true, features = ["fake"] }
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-indexers.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
-bowerbird-settings = { workspace = true, features = ["testing"] }
-bowerbird-wants = { workspace = true, features = ["testing"] }
+bowerbird-titles = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true
 zip.workspace = true
 bowerbird-compare.workspace = true
-bowerbird-files = { workspace = true, features = ["testing"] }
 bowerbird-engine = { path = ".", features = ["testing"] }
+bowerbird-media-reader = { workspace = true, features = ["testing"] }
 
 [[test]]
 name = "main"

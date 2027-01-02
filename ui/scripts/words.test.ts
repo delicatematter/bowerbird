@@ -834,7 +834,7 @@ test("subtitles read one line per format, each language once, a name its languag
 
 // The reader and the page read one file, so a word added there is dropped here.
 test("a name made of a kind's words is left out beside that kind, whatever the reader's file lists", async () => {
-  const { default: file } = await import("../../crates/bowerbird-files/src/process/track_kind_words.json", { with: { type: "json" } });
+  const { default: file } = await import("../../crates/bowerbird-media-reader/src/process/track_kind_words.json", { with: { type: "json" } });
   const { KIND_WORDS } = await import("../src/words.ts");
   assert.deepEqual(Object.keys(KIND_WORDS).sort(), Object.keys(file).sort());
   for (const [kind, phrases] of Object.entries(file) as [keyof typeof KIND_WORDS, string[][]][]) {

@@ -291,7 +291,7 @@ impl Started {
 /// The listener answering `hello`, with the custom certificate as `enabled` says and no files yet.
 async fn started(enabled: bool) -> Started {
     let dir = tempfile::tempdir().expect("temp dir");
-    const AREAS: &[Tables] = &[bowerbird_wants::TABLES];
+    const AREAS: &[Tables] = &[bowerbird_titles::TABLES];
     let store = Store::open(dir.path().join("bowerbird.db"), AREAS).expect("store");
     let settings = Live::fixed(ServerSettings {
         public_url: Some(format!("https://{HOST}")),

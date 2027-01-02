@@ -91,7 +91,7 @@ Bowerbird's own nouns are plain words: [rule 81](../design-language.md#words-hin
 | Running time | `Running`, `PartMetadata::running_minutes`, `Measured` | `running`, `running_minutes` | How long a part runs, or a held file's own length from its container. Sizes are measured per hour of it. |
 | Tolerance | `Profile::tolerance` | `tolerance` | How far from the target still counts as On target, as a share of it. |
 | Library | `Library`, `LibraryId` | `library` | The one catalog of everything Bowerbird holds, and its config item in `config/library.yaml`. |
-| Library config | `LibraryConfig` | | The library as config holds it now, with the own folders no media path may overlap. Not the library's config item. |
+| Live library | `LiveLibrary` | | The library as config holds it now, with the own folders no media path may overlap. Not the library's config item. |
 | Locked | `Title::locked`, `want::set_locked_in`, `want::locked_chosen`, `want::kept_as_is_of_titles`, `want::is_kept_as_is` (a pick or Locked) | `locked`, `locked_chosen` | A title that gets no upgrades. Only missing files are searched for. BEHAVIORS.md 2.10 is the definition. |
 | Media path | `MediaPath`, `MediaPathId`, `MediaPathTitles` | `media_paths`, `media_path_id` | A place on disk the library spans. The library lists them in order, and a title is under the one the media path choice gives it. |
 | Download folder | `MediaPath::own_download_folder` | `download_folder`, `download_folder_list` | Where the downloads for one media path are saved, as Bowerbird sees it. Each media path must have one. |
@@ -328,7 +328,7 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 | Copy check | `Placer::check_copy`, `Engine::check_copies`, `CopyChecks`, `Nudge::CopyCheck`, `WarningKind::FilesCopied` | `copies`, `files_copied` | Placing a 1 MiB file from a media path's download folder into it, to learn whether files there are hard links, share blocks or are copies. |
 | Folder check | `Engine::check_folder`, `FolderCheck`; UI `folderAsked`, `downloadsAsked`, `FOLDER_REASON` | `media_path_check`, `folder`, `overlaps` | A probe of a typed folder before it is a media path, recorded nowhere. |
 | Folder list | `FolderList`, `FolderListOutput`; UI `BrowseFolder` | `folder_list` | The names of the folders in one folder on the server, and with `files` of its files, to pick one with Browse. |
-| Files | `bowerbird_library::Files`, `Confirmed`, `FileAt`, `FileFault` | | Makes every change to a media file, and knows only the disk. Not the crate `bowerbird-files`, which has the placer and the unpacking. [file-safety.md](file-safety.md). |
+| Files | `bowerbird_library::Files`, `Confirmed`, `FileAt`, `FileFault` | | Makes every change to a media file, and knows only the disk. [file-safety.md](file-safety.md). |
 | Guard | `bowerbird_library::guard`, `Guard`, `Clearance`, `may_place` | `guard` | Answers from the records whether a media file is still needed. [file-safety.md](file-safety.md). |
 | Receipt | `guard::Receipt`, `guard::commit`, `Why` | | Lets `Files` delete one file, and says why it is not needed. A commit gives one, and for Keep this `guard::receipts_before_commit`. |
 | Own folders, overlap | `OwnFolders`, `Overlap` | `overlap` | Bowerbird's own folders, which no media path may hold or lie in. |
@@ -704,7 +704,7 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Tables | `Tables`, `TABLES` | `tables.sql` | One area's `CREATE ... IF NOT EXISTS` statements, run at every open. |
 | Document | | `body` | A table whose row is an id, a few fixed columns and `body`, its record as JSON. |
 | Record | `record::encode`, `record::decode`, `ScheduleRecord`, `UserRecord`, `RateLimitRecord`, `JobRecord`, `StepRecord`, `CollectedRecord`, `MatchAttemptRecord`, `FeedRecord`, `TitleRecord`, `PartRecord`, `WantRecord`, `WarningRecord`, `SignInHoldRecord`, `CompareRecord` | | The struct a Document's `body` holds. |
-| Config | `Config` | `config` | What a person or an agent changes through `settings_save`, in nine YAML files. Crate `bowerbird_settings::config`. |
+| Config | `Config` | `config` | What a person or an agent changes through `settings_save`, in nine YAML files. Crate `bowerbird_config::config`. |
 | Config file | `ConfigFiles`, `KindFile`, `Content` | `config/<name>.yaml`, `version`, `edited_at` | The one file of a config kind, or of the settings. |
 | Config patch | `ConfigPatch`, `Changed`, `move_key`, `PATCHES`, `Upgrade` | `update`, `from`, `to`, `notes` | What a release changes in one config file. `version` counts those applied. |
 | Update conflict | `Conflict`, `Differing`, `WarningKind::UpdateConflict`, `HeldBack` | `update_conflict`, `yours`, `ours`, `held_back` (`config.updated`) | A field that a person and a release both changed, until the person picks. `held_back` names those of one update. |

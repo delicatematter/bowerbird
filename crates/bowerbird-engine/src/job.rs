@@ -20,11 +20,11 @@ pub use bowerbird_core::{JobState, Stage};
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles};
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::{
-    Confirmed, FileAt, LibraryConfig, NewMediaFile, Why, file_warnings, in_flight,
+    Confirmed, FileAt, LiveLibrary, NewMediaFile, Why, file_warnings, in_flight,
 };
 use bowerbird_profiles::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
-use bowerbird_wants::want;
-use bowerbird_wants::warning::{self, NewWarning};
+use bowerbird_titles::want;
+use bowerbird_titles::warning::{self, NewWarning};
 use rusqlite::{Connection, OptionalExtension, params, params_from_iter};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -1391,11 +1391,11 @@ pub(crate) fn apply(
     transaction: &Connection,
     job: &Job,
     transition: Transition,
-    library_config: Option<&LibraryConfig>,
+    live_library: Option<&LiveLibrary>,
     now: i64,
 ) -> Result<Applied, StoreError> {
     let reached = Reached::by(&transition);
-    let mut applied = apply_transition(transaction, job, transition, library_config, now)?;
+    let mut applied = apply_transition(transaction, job, transition, live_library, now)?;
     applied.events.extend(reached.fire(transaction, job)?);
     Ok(applied)
 }
@@ -1404,7 +1404,7 @@ fn apply_transition(
     transaction: &Connection,
     job: &Job,
     transition: Transition,
-    library_config: Option<&LibraryConfig>,
+    live_library: Option<&LiveLibrary>,
     now: i64,
 ) -> Result<Applied, StoreError> {
     let ended = transition.state != JobState::Running;
@@ -1608,11 +1608,11 @@ fn apply_transition(
                 .all(|media_path| media_path.path == *folder)
         })
     };
-    let guard = match library_config {
-        Some(library_config) if !transition.media_files.is_empty() => library_config
+    let guard = match live_library {
+        Some(live_library) if !transition.media_files.is_empty() => live_library
             .library()
             .filter(placed_there)
-            .map(|library| Guard::new(transaction, library, library_config))
+            .map(|library| Guard::new(transaction, library, live_library))
             .transpose()?,
         _ => None,
     };
@@ -3579,7 +3579,7 @@ pub(crate) fn offered_moved(
 mod tests {
     use bowerbird_core::id::MediaPathId;
     use bowerbird_core::{DownloadLink, ExternalIds, InfoHash, LibraryPath};
-    use bowerbird_wants::testing;
+    use bowerbird_titles::testing;
 
     use super::*;
 
@@ -4224,10 +4224,10 @@ mod tests {
                     ..transition(Stage::Place)
                 };
                 apply(c, &job, ended, None, ended_at)?;
-                let trimmed = bowerbird_wants::retention::trim_jobs(c, ended_at + 1, 500)?;
+                let trimmed = bowerbird_titles::retention::trim_jobs(c, ended_at + 1, 500)?;
                 assert_eq!(trimmed, 1);
                 assert_eq!(
-                    bowerbird_wants::retention::trim_jobs(c, ended_at + 1, 500)?,
+                    bowerbird_titles::retention::trim_jobs(c, ended_at + 1, 500)?,
                     0,
                     "nothing left to trim"
                 );

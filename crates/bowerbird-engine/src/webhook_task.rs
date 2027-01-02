@@ -6,7 +6,7 @@ use std::future::Future;
 use bowerbird_core::id::{AutomationId, TaskId, WebhookId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{Span, TokenScope};
-use bowerbird_wants::automation::{self, DueWebhook, UnsentWebhook};
+use bowerbird_titles::automation::{self, DueWebhook, UnsentWebhook};
 use futures::future::BoxFuture;
 use rusqlite::Connection;
 use schemars::{JsonSchema, Schema, SchemaGenerator};

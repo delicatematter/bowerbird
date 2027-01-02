@@ -1,7 +1,7 @@
 //! A downloaded video is judged by the languages its audio tracks state, not by its
 //! Release's name. When every track states one and none is taken, the Release is refused
 //! as `wrong_language` and the next is taken. Videos are Matroska heads built by
-//! `bowerbird_files::process::testing`, read from disk by `HeaderReader`.
+//! `bowerbird_media_reader::testing`, read from disk by `HeaderReader`.
 #![allow(
     clippy::unwrap_used,
     reason = "test helpers, outside #[test] functions"
@@ -20,8 +20,8 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, TitleFacts};
 use bowerbird_core::{Language, PartState, Release, Tag, TagOrigin};
-use bowerbird_files::process::testing::{self, Track, Video};
-use bowerbird_wants::tag;
+use bowerbird_media_reader::testing::{self, Track, Video};
+use bowerbird_titles::tag;
 use common::{GB, Rig, World, levels};
 use serde_json::json;
 
@@ -99,7 +99,7 @@ fn rig(releases: Vec<Release>) -> Rig {
     let uhd = json!({ "uhd": levels(&["2160p"]) });
     Rig::with(World::new(), uhd, |plugins| {
         plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     })
 }
 

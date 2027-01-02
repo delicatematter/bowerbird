@@ -777,7 +777,7 @@ mod tests {
     use bowerbird_core::plugin::TitleMetadata;
     use bowerbird_core::store::StoreError;
     use bowerbird_core::{EventBus, Library, Scope, Selection};
-    use bowerbird_wants::want;
+    use bowerbird_titles::want;
 
     use bowerbird_core::id::{MediaPathId, ProfileId};
 
@@ -959,7 +959,7 @@ mod tests {
             .map(|one| show(one, Vec::new(), Vec::new(), Vec::new(), &Grabs::new()))
             .collect();
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let numbered = store
             .call(move |connection| {
                 let mut numbered = Vec::new();
@@ -1203,7 +1203,7 @@ mod tests {
             .await;
         items.extend(shows_with_episodes().await.into_values());
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let (first, again, wants) = store
             .call(move |connection| {
                 let (first, events) = import_all(connection, &items)?;

@@ -9,7 +9,7 @@ use bowerbird_core::store::{Kept, StoreError};
 use bowerbird_core::{Profile, Scoring, Title};
 use bowerbird_library::media_file::{self, OnDisk};
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::want::{self, StoredParts, WantedPart, WantedTitles};
+use bowerbird_titles::want::{self, StoredParts, WantedPart, WantedTitles};
 
 use crate::Engine;
 use crate::engine::{JudgedTitle, TitleFiles, judge_titles_with};

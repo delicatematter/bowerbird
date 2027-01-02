@@ -7,7 +7,7 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{HdrSeen, Title};
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::want::StoredParts;
+use bowerbird_titles::want::StoredParts;
 
 use crate::engine::{PageFiles, TitleFiles};
 

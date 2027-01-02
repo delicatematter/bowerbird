@@ -2,14 +2,14 @@
 
 use std::sync::{Arc, Mutex};
 
+use bowerbird_config::testing::save;
+use bowerbird_config::{SavedSettings, Settings};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleQuery};
 use bowerbird_core::store::Store;
 use bowerbird_core::{EventBus, Kind};
 use bowerbird_http::testing::{Answer, replay};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
-use bowerbird_settings::testing::save;
-use bowerbird_settings::{SavedSettings, Settings};
 use serde_json::json;
 
 use crate::folders::Folders;
@@ -62,8 +62,8 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
         project_relay: Some("http://127.0.0.1:9".to_owned()),
         ..Default::default()
     };
-    bowerbird_settings::testing::write_settings(&folders.config, "");
-    let files = bowerbird_settings::testing::settings_files(&folders.config);
+    bowerbird_config::testing::write_settings(&folders.config, "");
+    let files = bowerbird_config::testing::settings_files(&folders.config);
     let mut settings = Settings::load(&files);
     let http = HttpClient::new().unwrap();
     let (source, _, _) = crate::metadata_source(

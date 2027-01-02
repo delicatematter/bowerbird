@@ -12,7 +12,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::{LibraryPath, PartState, Release};
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{GB, Rig, release_gb};
 use serde_json::{Value, json};
 

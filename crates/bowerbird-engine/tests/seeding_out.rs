@@ -10,6 +10,7 @@ use crate::common;
 
 use std::sync::Arc;
 
+use bowerbird_config::Live;
 use bowerbird_core::fake::{FakeFeed, FakeProcessor};
 use bowerbird_core::id::{IndexerId, WantId};
 use bowerbird_core::plugin::{
@@ -19,8 +20,7 @@ use bowerbird_core::{
     ErrorKind, OperationError, Part, PartState, Release, RemoveWhen, SeedingRule, Span, date,
 };
 use bowerbird_engine::{DownloadSettings, Engine, SeedingRules};
-use bowerbird_settings::Live;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{DAY, GB, Rig, Saved, World, fixed, levels, managed};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
@@ -118,7 +118,7 @@ fn rig(mut world: World, setup: Setup) -> Rig {
             rig.store.clone(),
             rig.bus.clone(),
             rig.plugins.clone(),
-            rig.library_config.clone(),
+            rig.live_library.clone(),
             Default::default(),
             bowerbird_core::Mode::Active,
         );
@@ -223,7 +223,7 @@ async fn a_refused_complete_download_seeds_out_its_tracker_s_seed_time() {
     let files = vec![on_disk(&world, "heron.mkv", video)];
     let setup = Setup {
         allow_unchecked_files: false,
-        reader: Some(Arc::new(bowerbird_files::process::HeaderReader)),
+        reader: Some(Arc::new(bowerbird_media_reader::HeaderReader)),
         ..Setup::new(video.len() as u64, hours_72())
     };
     seeds_out_after(world, setup, files, "sample").await;
@@ -236,7 +236,7 @@ async fn a_refused_complete_download_seeds_out_its_tracker_s_seed_time() {
         release: release("Heron.2020.2160p.WEB-DL-GROUP", film.len() as u64),
         resolution: "2160p",
         allow_unchecked_files: false,
-        reader: Some(Arc::new(bowerbird_files::process::HeaderReader)),
+        reader: Some(Arc::new(bowerbird_media_reader::HeaderReader)),
         ..Setup::new(1, hours_72())
     };
     seeds_out_after(world, setup, files, "below_claim").await;

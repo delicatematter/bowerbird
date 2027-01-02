@@ -1,12 +1,12 @@
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use bowerbird_config::Live;
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::{
     CallContext, ErrorKind, ExternalIds, Kind, Operation, OperationError, ToolClass,
 };
 use bowerbird_http::{FeedbackError, HttpError, MetadataClient, RelayAddress, RelayConfig};
-use bowerbird_settings::Live;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use schemars::JsonSchema;

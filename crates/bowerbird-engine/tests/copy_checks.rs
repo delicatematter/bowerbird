@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{LibraryId, MediaPathId};
 use bowerbird_core::plugin::PlacedAs;
 use bowerbird_core::{Library, Mode, WarningKind};
-use bowerbird_library::LibraryConfig;
+use bowerbird_library::LiveLibrary;
 use common::{Rig, World};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -46,7 +46,7 @@ fn rig(mode: Mode) -> (Rig, Saved) {
     });
     world.mode = mode;
     let saved = watch::Sender::new(library(&world, |_| {}));
-    world.library_config = LibraryConfig::new(saved.subscribe());
+    world.live_library = LiveLibrary::new(saved.subscribe());
     (Rig::with(world, json!({}), |_| {}), saved)
 }
 

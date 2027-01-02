@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
+use bowerbird_config::{Live, SettingsSection};
 use bowerbird_core::{Language, LanguagePoints, ValidationError, language_words};
 use bowerbird_profiles::{ChainSettings, ChainSettingsOf, LanguagesOf};
-use bowerbird_settings::{Live, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -146,7 +146,7 @@ mod tests {
     fn not_english_is_no_language_a_person_lists() {
         let schema = schemars::schema_for!(EngineSettings).to_value();
         let definitions = schema["$defs"].as_object().unwrap();
-        let fields = bowerbird_settings::fields_of(&schema, definitions, "", None);
+        let fields = bowerbird_config::fields_of(&schema, definitions, "", None);
         let field = fields.iter().find(|f| f.key == "languages").unwrap();
         let item = field.item.as_ref().unwrap();
         let choices = &item

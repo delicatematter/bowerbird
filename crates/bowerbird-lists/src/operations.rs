@@ -9,7 +9,7 @@ use bowerbird_core::{
     RegistryError, ToolClass, ValidationError,
 };
 use bowerbird_secrets::{Plaintext, SecretName};
-use bowerbird_wants::recheck_profile;
+use bowerbird_titles::recheck_profile;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

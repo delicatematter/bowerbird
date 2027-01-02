@@ -121,7 +121,7 @@ async fn a_release_collected_before_its_tracker_was_switched_waits_until_it_is_b
             h.mode,
             h.settings.clone(),
             h.plugins.clone(),
-            h.library_config.clone(),
+            h.live_library.clone(),
         );
         let start = now();
         h.engine.follow(start).await;

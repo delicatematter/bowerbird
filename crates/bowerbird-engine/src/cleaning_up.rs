@@ -1,6 +1,6 @@
 //! Deleting what is approved for cleanup when room is needed (BEHAVIORS.md 5.56): the look that
 //! picks one film or season, and the Task that deletes it. What a mark is:
-//! `bowerbird_wants::cleanup`.
+//! `bowerbird_titles::cleanup`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -11,9 +11,9 @@ use bowerbird_core::plugin::Placer;
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::{CleanupReason, Event, LibraryPath, LoggedEvent, Nudge, SizePer, date};
 use bowerbird_library::media_file;
-use bowerbird_wants::cleaned_up::{self, Deletion};
-use bowerbird_wants::cleanup::{self, Approved, NotDeleted, Pending, Unit};
-use bowerbird_wants::want;
+use bowerbird_titles::cleaned_up::{self, Deletion};
+use bowerbird_titles::cleanup::{self, Approved, NotDeleted, Pending, Unit};
+use bowerbird_titles::want;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -174,7 +174,7 @@ impl Engine {
                 };
                 let of = parts_to_clear(
                     &transaction,
-                    &engine.inner.library_config,
+                    &engine.inner.live_library,
                     &one.unit.title_id,
                     |part| part.season == one.unit.season,
                 )?;
@@ -228,7 +228,7 @@ impl Engine {
     /// The Media paths of the unit's files and the folders they are in: each can be a disk.
     async fn folders_of(&self, unit: &Unit) -> Result<BTreeSet<PathBuf>, StoreError> {
         let mut folders = BTreeSet::new();
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return Ok(folders);
         };
         let approved = self.inner.store.read(|c| cleanup::approved(c)).await?;
@@ -280,7 +280,7 @@ impl Engine {
         if cleanup::is_moving(transaction, &self.unplaceable_of(), &one.unit)? {
             return Ok(Some(NotDeleted::Moving));
         }
-        let of = parts_to_clear(transaction, &self.inner.library_config, title_id, |part| {
+        let of = parts_to_clear(transaction, &self.inner.live_library, title_id, |part| {
             part.season == one.unit.season
         })?;
         let Ok(PartsToClear { files, shared, .. }) = of else {
@@ -323,7 +323,7 @@ impl Engine {
         below: u64,
     ) -> Result<(Short, BTreeSet<MediaPathId>), StoreError> {
         let mut short = Short::new();
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return Ok((short, BTreeSet::new()));
         };
         let placer = self.inner.plugins.placer.clone();

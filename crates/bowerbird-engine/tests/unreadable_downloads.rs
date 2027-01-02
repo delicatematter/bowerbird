@@ -16,7 +16,7 @@ use bowerbird_core::id::{PartId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{PartState, Release};
 use bowerbird_engine::StepResult;
-use bowerbird_files::placer::FilePlacer;
+use bowerbird_library::placer::FilePlacer;
 use common::{Rig, World, hd, release_from};
 use serde_json::json;
 
@@ -37,8 +37,8 @@ fn hunt(found: Vec<Release>) -> Hunt {
     world.storage.allow_unchecked_files = false;
     Hunt(Rig::with(world, hd(), |plugins| {
         plugins.indexers = common::indexers(vec![("fake", FakeFeed::finding(found))]);
-        plugins.processor = Some(Arc::new(bowerbird_files::process::Unpack));
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.processor = Some(Arc::new(bowerbird_library::Unpack));
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         plugins.placer = Arc::new(FilePlacer);
     }))
 }
@@ -123,7 +123,7 @@ async fn finished(files: impl FnOnce(&Hunt) -> Vec<DownloadFile>) -> Finished {
 async fn part_state(h: &Hunt, part: &PartId) -> PartState {
     let part = part.clone();
     h.store
-        .call(move |c| Ok(bowerbird_wants::want::part(c, &part)?.state))
+        .call(move |c| Ok(bowerbird_titles::want::part(c, &part)?.state))
         .await
         .unwrap()
 }

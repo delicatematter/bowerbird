@@ -22,7 +22,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{
     ErrorKind, ExternalIds, FileNumbering, Kind, OperationError, PartNumber, PartState, Scope, date,
 };
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::{ChangingSource, DAY, Rig, World, levels, now, show};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};

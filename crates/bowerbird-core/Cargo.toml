@@ -22,7 +22,7 @@ thiserror.workspace = true
 tokio.workspace = true
 tracing.workspace = true
 url.workspace = true
-bowerbird-upstream = { workspace = true, features = ["schemars"] }
+bowerbird-metadata-api = { workspace = true, features = ["schemars"] }
 
 [dev-dependencies]
 # The store and its tests need `sqlite`.

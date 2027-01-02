@@ -186,13 +186,13 @@ Query parameters go to the relay sorted by name, because its edge caches by the 
 **Revisit if:** a person needs a mixed pair of sources from the page.
 
 ### One crate asks and reads each upstream and holds the relay's format
-**Chose:** `bowerbird-upstream` writes each request to TMDB and TheTVDB, maps TMDB's and TheTVDB's JSON to `TitleMetadata`, and holds the relay's format: that type's own JSON, or a list of `SearchRow` for a search, gzipped. A direct search builds the same rows. An unknown field, show status, show type or episode order is skipped. An unknown kind is refused.
+**Chose:** `bowerbird-metadata-api` writes each request to TMDB and TheTVDB, maps TMDB's and TheTVDB's JSON to `TitleMetadata`, and holds the relay's format: that type's own JSON, or a list of `SearchRow` for a search, gzipped. A direct search builds the same rows. An unknown field, show status, show type or episode order is skipped. An unknown kind is refused.
 **Over:** protobuf; a second copy of `TitleMetadata` for the wire; every field of a search result.
 **Because:** gzip takes back most of what protobuf saves, and JSON needs no schema or build step. A search row holds what the search bar, the folder-name matcher and the ranking read; the lookup brings the rest. Skipping unknown words lets an older install read a newer relay.
 **Revisit if:** a long show's answer grows too large for one request, or a page needs another field in a search row.
 
 ### The model types live in the crate the relay links
-**Chose:** `bowerbird_upstream::metadata_types` holds `TitleMetadata`, `Kind`, `ExternalIds`, `Language`, the name helpers and `text_enum!`. `bowerbird-core` re-exports each. `bowerbird-upstream` never depends on core. `JsonSchema` sits behind its `schemars` feature.
+**Chose:** `bowerbird_metadata_api::metadata_types` holds `TitleMetadata`, `Kind`, `ExternalIds`, `Language`, the name helpers and `text_enum!`. `bowerbird-core` re-exports each. `bowerbird-metadata-api` never depends on core. `JsonSchema` sits behind its `schemars` feature.
 **Over:** a core feature that drops its runtime half; a copy of the types in the relay.
 **Because:** the relay links 20 crates this way instead of 95. Core's runtime parts run through most of its modules, so a feature would gate half the crate.
 **Revisit if:** the mapping needs a type that holds an internal id, a tag or anything else of core's.
@@ -339,7 +339,7 @@ A part is searched only once it is out. The first day (`part::out_day`) of each 
 **Revisit if:** a source needs an operation the others cannot answer.
 
 ### Tests run on made-up answers in the source's format
-**Chose:** no answer from a source is kept in the repository. `tests/format.rs` in `bowerbird-upstream` builds an answer and tries every field missing, `null`, empty and of another type. The fixtures beside `bowerbird-metadata`'s tests hold one small made-up show or film per shape the client and the matching handle. `tests/tmdb_live.rs`, run by hand, checks that TMDB still answers in that format.
+**Chose:** no answer from a source is kept in the repository. `tests/format.rs` in `bowerbird-metadata-api` builds an answer and tries every field missing, `null`, empty and of another type. The fixtures beside `bowerbird-metadata`'s tests hold one small made-up show or film per shape the client and the matching handle. `tests/tmdb_live.rs`, run by hand, checks that TMDB still answers in that format.
 **Over:** recorded answers, which were licensed data in bulk; recorded answers with the text replaced, which still held the source's dates and ids; a property-test library, as the fields and the values to try are few enough to try them all.
 **Because:** the format is what the code depends on, and it is not the source's content. The cost: an oddity of a real answer that nobody thought of shows up only in use.
 **Revisit if:** a real answer breaks the reading. Add its shape to the format tests, with made-up values.

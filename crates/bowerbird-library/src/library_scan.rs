@@ -17,8 +17,8 @@ use bowerbird_core::{
     ParsedRelease, PartState, ReplacedFile, Resolution, WarningKind,
 };
 use bowerbird_profiles::parser::ShowParser;
-use bowerbird_wants::warning::{self, NewWarning, Subject};
-use bowerbird_wants::{cleanup, want};
+use bowerbird_titles::warning::{self, NewWarning, Subject};
+use bowerbird_titles::{cleanup, want};
 use regex::Regex;
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -37,7 +37,7 @@ use crate::film_matcher::{
 use crate::found::{FoundOnDisk, StoredFound};
 use crate::gauges::{self, Scanned};
 use crate::in_flight;
-use crate::library_config::LibraryConfig;
+use crate::live_library::LiveLibrary;
 use crate::media_file::{
     self, Adopted, Adoption, FoundEpisode, FoundFilm, FoundShow, Joins, Piece,
 };
@@ -129,7 +129,7 @@ pub struct LibraryScanStarted {
 pub struct LibraryScan {
     pub(crate) store: Store,
     bus: EventBus,
-    library_config: LibraryConfig,
+    live_library: LiveLibrary,
     /// Reads what a file says about itself when its name places nothing.
     reader: Arc<dyn ContainerReader>,
     reads: ReadCount,
@@ -245,13 +245,13 @@ impl LibraryScan {
     pub fn new(
         store: Store,
         bus: EventBus,
-        library_config: LibraryConfig,
+        live_library: LiveLibrary,
         reader: Arc<dyn ContainerReader>,
     ) -> Self {
         Self {
             store,
             bus,
-            library_config,
+            live_library,
             reader,
             reads: ReadCount::default(),
             scanning: Scanning::default(),
@@ -289,7 +289,7 @@ impl LibraryScan {
     pub(crate) fn unmatched(&self, facts_of: &FactsOf) -> LibraryUnmatched {
         LibraryUnmatched {
             store: self.store.clone(),
-            library_config: self.library_config.clone(),
+            live_library: self.live_library.clone(),
             reader: Arc::clone(&self.reader),
             facts_of: Arc::clone(facts_of),
         }
@@ -300,7 +300,7 @@ impl LibraryScan {
         &self,
         media_path_id: Option<&MediaPathId>,
     ) -> Result<Vec<MediaPathId>, OperationError> {
-        let library = self.library_config.library().ok_or_else(no_library)?;
+        let library = self.live_library.library().ok_or_else(no_library)?;
         Ok(scanned(&library, media_path_id)?
             .into_iter()
             .map(|media_path| media_path.id.clone())
@@ -311,7 +311,7 @@ impl LibraryScan {
     /// listed off the Import tab: at a change of the Library, and before a scan of every Media
     /// path.
     pub async fn close_gone_media_paths(&self) {
-        let Some(library) = self.library_config.library() else {
+        let Some(library) = self.live_library.library() else {
             return;
         };
         let configured: BTreeSet<MediaPathId> = library.media_path_ids().cloned().collect();
@@ -355,7 +355,7 @@ impl LibraryScan {
         input: LibraryScanInput,
         by: Option<String>,
     ) -> Result<LibraryScanOutput, OperationError> {
-        let Some(library) = self.library_config.library() else {
+        let Some(library) = self.live_library.library() else {
             return Err(no_library());
         };
         let LibraryScanInput {
@@ -385,7 +385,7 @@ impl LibraryScan {
         }
         // Config refused this at load; a symlink changed since is caught here.
         let overlaps = {
-            let (own, library) = (self.library_config.own_folders().clone(), library.clone());
+            let (own, library) = (self.live_library.own_folders().clone(), library.clone());
             bowerbird_core::blocking(move || own.overlaps(&library)).await?
         };
         let scanning: BTreeSet<MediaPathId> = media_paths.iter().map(|m| m.id.clone()).collect();
@@ -495,11 +495,11 @@ impl LibraryScan {
     ) {
         let id = media_path_id.clone();
         let refusal = refusal.clone();
-        let (bus, library_config) = (self.bus.clone(), self.library_config.clone());
+        let (bus, live_library) = (self.bus.clone(), self.live_library.clone());
         let recorded = self
             .store
             .call(move |connection| {
-                if removed(&library_config, &id) {
+                if removed(&live_library, &id) {
                     return Ok(());
                 }
                 for event in scan_refusal::refused(connection, &id, &path, &refusal)? {
@@ -515,8 +515,8 @@ impl LibraryScan {
 }
 
 /// Whether the Library lost the Media path since.
-fn removed(library_config: &LibraryConfig, media_path_id: &MediaPathId) -> bool {
-    (library_config.library()).is_some_and(|library| library.media_path(media_path_id).is_none())
+fn removed(live_library: &LiveLibrary, media_path_id: &MediaPathId) -> bool {
+    (live_library.library()).is_some_and(|library| library.media_path(media_path_id).is_none())
 }
 
 /// Why `scan_media_path` stopped short.
@@ -656,13 +656,13 @@ impl LibraryScan {
         ) = match walked {
             Ok(walked) => walked,
             Err(absent) => {
-                (self.library_config.looks()).not_loaded(media_path_config, absent.clone());
+                (self.live_library.looks()).not_loaded(media_path_config, absent.clone());
                 let (id, bus) = (media_path_id.clone(), self.bus.clone());
-                let library_config = self.library_config.clone();
+                let live_library = self.live_library.clone();
                 let refusal = absent_refusal(&absent);
                 self.store
                     .call(move |connection| {
-                        if removed(&library_config, &id) {
+                        if removed(&live_library, &id) {
                             return Ok(());
                         }
                         for event in
@@ -716,7 +716,7 @@ impl LibraryScan {
         walked.titles = self.store.call(|connection| titles(connection)).await?;
         if missing.is_empty() && walked.none_found.is_none() {
             for chunk in walked.chunks() {
-                if removed(&self.library_config, media_path_id) {
+                if removed(&self.live_library, media_path_id) {
                     break;
                 }
                 let (id, path) = (media_path_id.clone(), media_path.clone());
@@ -734,13 +734,13 @@ impl LibraryScan {
         }
         let id = media_path_id.clone();
         let bus = self.bus.clone();
-        let library_config = self.library_config.clone();
+        let live_library = self.live_library.clone();
         let committed = self
             .store
             .call(move |connection| {
                 // Under the store's lock, so what `close_gone_media_paths` took off its list stays
                 // off.
-                if removed(&library_config, &id) {
+                if removed(&live_library, &id) {
                     let gone =
                         OperationError::new(ErrorKind::NotFound, format!("no media path {id}"));
                     return Ok(Err(Stopped::Recorded(ScanRefusal::failed(&gone))));
@@ -768,9 +768,7 @@ impl LibraryScan {
             })
             .await?;
         let (adoption, gone) = committed?;
-        self.library_config
-            .looks()
-            .scanned(media_path_config, found);
+        self.live_library.looks().scanned(media_path_config, found);
         tracing::info!(
             media_path = %media_path_id,
             adopted = adoption.adopted.len(),
@@ -837,7 +835,7 @@ impl LibraryScan {
         known: &mut HashSet<LibraryPath>,
         left_out: &mut HashSet<LibraryPath>,
     ) -> Result<(), OperationError> {
-        let Some(library) = self.library_config.library() else {
+        let Some(library) = self.live_library.library() else {
             return Ok(());
         };
         let new = (walked.sizes().map(|(path, _)| path))
@@ -1246,7 +1244,7 @@ pub struct LibraryUnmatchedOutput {
 
 pub struct LibraryUnmatched {
     pub(crate) store: Store,
-    pub(crate) library_config: LibraryConfig,
+    pub(crate) live_library: LiveLibrary,
     pub(crate) reader: Arc<dyn ContainerReader>,
     pub(crate) facts_of: FactsOf,
 }
@@ -1271,10 +1269,10 @@ impl Operation for LibraryUnmatched {
             .call(move |connection| unmatched_page(connection, &input))
             .await?;
         if let (0, Some(id)) = (output.page.total, &media_path_id) {
-            self.library_config.media_path(id)?;
+            self.live_library.media_path(id)?;
         }
         // A removed Media path's stay stored, for its folder added again (`re_added`).
-        if let Some(library) = self.library_config.library() {
+        if let Some(library) = self.live_library.library() {
             (output.ignored).retain(|id, _| library.media_path(id).is_some());
         }
         if running {
@@ -1295,14 +1293,14 @@ impl LibraryUnmatched {
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(BTreeMap::new()));
         Self {
             store: store.clone(),
-            library_config: LibraryConfig::new(receiver),
+            live_library: LiveLibrary::new(receiver),
             reader: Arc::new(tests::Pictures::default()),
             facts_of: Arc::new(|_, _, _| Ok(None)),
         }
     }
 
     async fn read_running(&self, items: &mut [MediaPathUnmatched]) {
-        let Some(library) = self.library_config.library() else {
+        let Some(library) = self.live_library.library() else {
             return;
         };
         for item in items {
@@ -1331,7 +1329,7 @@ impl LibraryUnmatched {
 
     /// Each `extra_video`'s held files and itself, read off disk now: no scan keeps its headers.
     async fn weigh_extras(&self, items: &mut [MediaPathUnmatched]) -> Result<(), StoreError> {
-        let library = self.library_config.library();
+        let library = self.live_library.library();
         for item in items.iter_mut() {
             // Stored for this read, not served.
             let held_parts = std::mem::take(&mut item.held_parts);
@@ -3129,7 +3127,7 @@ mod tests {
     };
     use bowerbird_core::{EventBus, Kind, PartNumber, PartState, Scope, Tag};
     use bowerbird_core::{ExternalIds, FileNumbering, WarningCause};
-    use bowerbird_wants::want::{self, NewWant};
+    use bowerbird_titles::want::{self, NewWant};
 
     use std::sync::Mutex;
 
@@ -3630,7 +3628,7 @@ mod tests {
         touch(&media_path, "Empty (2020)/Empty (2020).nfo", 1);
         touch(&media_path, "Bare (2004)/Sample/bare-sample.mkv", 10);
 
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let (adoption, unmatched) = scan(&store, &EventBus::default(), &media_path).await;
         assert_eq!(adoption.adopted, Vec::new());
         let unmatched: Vec<(&str, Unmatchable)> = unmatched
@@ -3719,7 +3717,7 @@ mod tests {
         touch(&media_path, "Fight Club (1999)/vts_01_2.vob", 900);
         touch(&media_path, ".DS_Store", 1);
 
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let wanted = store
             .call(|connection| {
                 let input = NewWant {
@@ -4089,7 +4087,7 @@ mod tests {
     }
 
     fn store_in(dir: &Path) -> Store {
-        bowerbird_wants::testing::store(dir)
+        bowerbird_titles::testing::store(dir)
     }
 
     async fn open_warnings(store: &Store) -> Vec<bowerbird_core::Warning> {
@@ -4345,7 +4343,7 @@ mod tests {
         for show in ["Made Up Show", "Other Show"] {
             new_episode(media_path, show, 9);
         }
-        let store = bowerbird_wants::testing::store(dir);
+        let store = bowerbird_titles::testing::store(dir);
         let media_paths = [("shows", media_path.to_owned())];
         scanner(&store, &media_paths, Tagged(BTreeMap::new()))
             .scan_taking(LibraryScanInput::default())
@@ -4520,7 +4518,7 @@ mod tests {
         imported(&store, Kind::Show, "Fargo").await;
         imported(&store, Kind::Film, "Pig").await;
 
-        unmatched::judge_again(&store, &EventBus::default(), &scanner.library_config)
+        unmatched::judge_again(&store, &EventBus::default(), &scanner.live_library)
             .await
             .unwrap();
         let page = store
@@ -4717,11 +4715,11 @@ mod tests {
     ) -> LibraryScan {
         let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
-        let library_config = LibraryConfig::new(receiver);
+        let live_library = LiveLibrary::new(receiver);
         LibraryScan::new(
             store.clone(),
             EventBus::default(),
-            library_config,
+            live_library,
             Arc::new(reader),
         )
     }
@@ -5207,7 +5205,7 @@ mod tests {
         let adopt = LibraryAdopt {
             store: store.clone(),
             bus: EventBus::default(),
-            library_config: scanner.library_config.clone(),
+            live_library: scanner.live_library.clone(),
             profiles: shipped(),
             reader: scanner.reader(),
         };
@@ -5979,9 +5977,9 @@ mod tests {
         let list = || async {
             let listed = MediaPathList {
                 store: store.clone(),
-                library_config: scan.library_config.clone(),
+                live_library: scan.live_library.clone(),
                 statting: Default::default(),
-                remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+                remove_refused_of: bowerbird_titles::testing::no_remove_refused(),
                 scanning: Default::default(),
                 copy_checks: Default::default(),
             }
@@ -6168,7 +6166,7 @@ mod tests {
         let scan = scanner(&store, &media_paths, Tagged(BTreeMap::new()));
         let own = OwnFolders::config(dir.path()).with("the cache folder", &cache);
         let scan = LibraryScan {
-            library_config: scan.library_config.clone().with_own_folders(own),
+            live_library: scan.live_library.clone().with_own_folders(own),
             ..scan
         };
         let scanned = scan.scan_taking(LibraryScanInput::default()).await.unwrap();
@@ -6193,9 +6191,9 @@ mod tests {
 
         let listed = MediaPathList {
             store: store.clone(),
-            library_config: scan.library_config.clone(),
+            live_library: scan.live_library.clone(),
             statting: Default::default(),
-            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            remove_refused_of: bowerbird_titles::testing::no_remove_refused(),
             scanning: Default::default(),
             copy_checks: Default::default(),
         }
@@ -6238,9 +6236,9 @@ mod tests {
             async move {
                 let list = MediaPathList {
                     store: store.clone(),
-                    library_config: scan.library_config.clone(),
+                    live_library: scan.live_library.clone(),
                     statting: Default::default(),
-                    remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+                    remove_refused_of: bowerbird_titles::testing::no_remove_refused(),
                     scanning: Default::default(),
                     copy_checks: Default::default(),
                 };
@@ -6248,7 +6246,7 @@ mod tests {
                     caller: Caller::User(bowerbird_core::id::UserId::generate()),
                 };
                 let listed = list.call(caller, NoInput {}).await.unwrap();
-                let library = scan.library_config.library();
+                let library = scan.live_library.library();
                 let recorder = PrometheusRecorder::default();
                 let handle = recorder.clone();
                 store
@@ -6317,9 +6315,9 @@ mod tests {
         let scan = scanner(&store, &[("restarted", films)], Tagged(BTreeMap::new()));
         let list = MediaPathList {
             store: store.clone(),
-            library_config: scan.library_config.clone(),
+            live_library: scan.live_library.clone(),
             statting: Default::default(),
-            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            remove_refused_of: bowerbird_titles::testing::no_remove_refused(),
             scanning: Default::default(),
             copy_checks: Default::default(),
         };
@@ -6437,14 +6435,14 @@ mod tests {
             })
             .await
             .unwrap();
-        let list = |library_config: LibraryConfig| {
+        let list = |live_library: LiveLibrary| {
             let store = store.clone();
             async move {
                 let listed = MediaPathList {
                     store,
-                    library_config,
+                    live_library,
                     statting: Default::default(),
-                    remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+                    remove_refused_of: bowerbird_titles::testing::no_remove_refused(),
                     scanning: Default::default(),
                     copy_checks: Default::default(),
                 }
@@ -6473,7 +6471,7 @@ mod tests {
             bytes,
         };
         assert_eq!(
-            list(scan.library_config.clone()).await,
+            list(scan.live_library.clone()).await,
             [
                 ("films".to_owned(), held(1, 0, 1, 2000)),
                 ("shows".to_owned(), held(0, 1, 2, 1800)),
@@ -6482,13 +6480,13 @@ mod tests {
             ]
         );
 
-        let mut library = scan.library_config.library().unwrap();
+        let mut library = scan.live_library.library().unwrap();
         library
             .media_paths
             .retain(|media_path| media_path.id.as_str() != "shows");
         let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
-        let without = LibraryConfig::new(receiver);
+        let without = LiveLibrary::new(receiver);
         LibraryScan::new(
             store.clone(),
             EventBus::default(),
@@ -6522,9 +6520,9 @@ mod tests {
         fs::remove_dir(&media_paths[2].1).unwrap();
         let listed = MediaPathList {
             store: store.clone(),
-            library_config: without,
+            live_library: without,
             statting: Default::default(),
-            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            remove_refused_of: bowerbird_titles::testing::no_remove_refused(),
             scanning: Default::default(),
             copy_checks: Default::default(),
         }
@@ -6559,9 +6557,9 @@ mod tests {
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(BTreeMap::new()));
         let listed = MediaPathList {
             store: store_in(dir.path()),
-            library_config: LibraryConfig::new(receiver),
+            live_library: LiveLibrary::new(receiver),
             statting: Default::default(),
-            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            remove_refused_of: bowerbird_titles::testing::no_remove_refused(),
             scanning: Default::default(),
             copy_checks: Default::default(),
         }
@@ -6601,7 +6599,7 @@ mod tests {
         let media = MediaPathId::new("media");
         let library = Library { media_paths };
         let store = store_in(dir.path());
-        let library_config = scanner_of(&store, library, Tagged(BTreeMap::new())).library_config;
+        let live_library = scanner_of(&store, library, Tagged(BTreeMap::new())).live_library;
         let wanted = store
             .call(|connection| {
                 let input = NewWant {
@@ -6627,7 +6625,7 @@ mod tests {
             .unwrap();
         let choice = TitleExplainPlacement {
             store,
-            library_config,
+            live_library,
         }
         .call(
             CallContext {
@@ -6972,7 +6970,7 @@ mod tests {
             "The Daily Show/Season 2024/The Daily Show - 2024-03-05.mkv",
             100,
         );
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let bus = EventBus::default();
         let (adoption, unmatched) = scan(&store, &bus, &media_path).await;
         assert_eq!(unmatched, []);
@@ -7289,7 +7287,7 @@ mod tests {
         let adopt = LibraryAdopt {
             store: store.clone(),
             bus: EventBus::default(),
-            library_config: scanner.library_config.clone(),
+            live_library: scanner.live_library.clone(),
             profiles: shipped(),
             reader: scanner.reader(),
         };
@@ -7350,7 +7348,7 @@ mod tests {
             let operation = LibraryIgnore {
                 store: store.clone(),
                 bus: EventBus::default(),
-                library_config: scanner.library_config.clone(),
+                live_library: scanner.live_library.clone(),
             };
             let caller = Caller::User(bowerbird_core::id::UserId::generate());
             async move { operation.call(CallContext { caller }, input).await.unwrap() }
@@ -7423,7 +7421,7 @@ mod tests {
             let operation = LibraryAdopt {
                 store: store.clone(),
                 bus: EventBus::default(),
-                library_config: scanner.library_config.clone(),
+                live_library: scanner.live_library.clone(),
                 profiles: shipped(),
                 reader: scanner.reader(),
             };
@@ -7502,7 +7500,7 @@ mod tests {
         let adopt = LibraryAdopt {
             store: store.clone(),
             bus: EventBus::default(),
-            library_config: scanner.library_config.clone(),
+            live_library: scanner.live_library.clone(),
             profiles: shipped(),
             reader: scanner.reader(),
         };
@@ -7532,7 +7530,7 @@ mod tests {
         let ignore = LibraryIgnore {
             store: store.clone(),
             bus: EventBus::default(),
-            library_config: scanner.library_config.clone(),
+            live_library: scanner.live_library.clone(),
         };
         ignore
             .call(
@@ -7577,7 +7575,7 @@ mod tests {
         let adopt = LibraryAdopt {
             store: store.clone(),
             bus: EventBus::default(),
-            library_config: scanner.library_config.clone(),
+            live_library: scanner.live_library.clone(),
             profiles: shipped(),
             reader: scanner.reader(),
         };
@@ -7650,7 +7648,7 @@ mod tests {
         let adopt = LibraryAdopt {
             store: store.clone(),
             bus: EventBus::default(),
-            library_config: scanner.library_config.clone(),
+            live_library: scanner.live_library.clone(),
             profiles: shipped(),
             reader: scanner.reader(),
         };
@@ -7721,7 +7719,7 @@ mod tests {
         let ignore = LibraryIgnore {
             store: store.clone(),
             bus: EventBus::default(),
-            library_config: scanner.library_config.clone(),
+            live_library: scanner.live_library.clone(),
         };
         let call = |path: &str, undo: bool| {
             let input = LibraryIgnoreInput {
@@ -7973,7 +7971,7 @@ mod tests {
         touch(&media_path, "Heat (1995)/Heat (1995) cd1.avi", 700);
         touch(&media_path, "Heat (1995)/Heat (1995) cd2.avi", 690);
         touch(&media_path, "Heat (1995)/Heat (1995)-trailer.avi", 50);
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let bus = EventBus::default();
 
         let (adoption, _) = scan(&store, &bus, &media_path).await;
@@ -8010,7 +8008,7 @@ mod tests {
         ];
         touch(&media_path, pieces[0], 700);
         touch(&media_path, pieces[1], 690);
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let bus = EventBus::default();
         let (taken, unmatched) = scan(&store, &bus, &media_path).await;
         let paths: Vec<&str> = taken.adopted.iter().map(|a| a.path.as_str()).collect();
@@ -8029,7 +8027,7 @@ mod tests {
         ];
         touch(&media_path, pieces[0], 700);
         touch(&media_path, pieces[1], 690);
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let bus = EventBus::default();
         scan(&store, &bus, &media_path).await;
         let aside = dir.path().join("aside");
@@ -8060,7 +8058,7 @@ mod tests {
         ];
         touch(&media_path, pieces[0], 700);
         touch(&media_path, pieces[1], 690);
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let bus = EventBus::default();
         scan(&store, &bus, &media_path).await;
         let aside = dir.path().join("aside.avi");
@@ -8085,7 +8083,7 @@ mod tests {
         let media_path = dir.path().join("films");
         touch(&media_path, "Heat (1995)/Heat (1995) cd1.avi", 700);
         touch(&media_path, "Heat (1995)/Heat (1995) cd2.avi", 690);
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let (adoption, _) = scan(&store, &EventBus::default(), &media_path).await;
         let part_id = adoption.adopted[0].part_id.clone();
 
@@ -8131,7 +8129,7 @@ mod tests {
         let two = "Deathly Hallows (2010)/Deathly Hallows (2010) Part 2.mkv";
         touch(&media_path, one, 700);
         touch(&media_path, two, 690);
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let bus = EventBus::default();
         let extra = |unmatched: &[Unmatched]| {
             unmatched
@@ -8274,9 +8272,9 @@ mod tests {
         let scan = scanner(&store, &[("media", media_path)], gated.clone());
         let list = MediaPathList {
             store: store.clone(),
-            library_config: scan.library_config.clone(),
+            live_library: scan.live_library.clone(),
             statting: Default::default(),
-            remove_refused_of: bowerbird_wants::testing::no_remove_refused(),
+            remove_refused_of: bowerbird_titles::testing::no_remove_refused(),
             scanning: scan.scanning(),
             copy_checks: scan.copy_checks().clone(),
         };
@@ -8380,7 +8378,7 @@ mod tests {
         let ignore = LibraryIgnore {
             store: store.clone(),
             bus: EventBus::default(),
-            library_config: scanner.library_config.clone(),
+            live_library: scanner.live_library.clone(),
         };
         let call = |undo: bool| {
             let input = LibraryIgnoreInput {
@@ -8455,7 +8453,7 @@ mod tests {
         let ignore = LibraryIgnore {
             store: store.clone(),
             bus: EventBus::default(),
-            library_config: scanner.library_config.clone(),
+            live_library: scanner.live_library.clone(),
         };
         let call = |path: &str, undo: bool| {
             let input = LibraryIgnoreInput {
@@ -8543,7 +8541,7 @@ mod tests {
         LibraryIgnore {
             store: store.clone(),
             bus: EventBus::default(),
-            library_config: before.library_config.clone(),
+            live_library: before.live_library.clone(),
         }
         .call(
             context(),
@@ -8651,7 +8649,7 @@ mod tests {
         let explain = |scan: &LibraryScan| {
             let explain = TitleExplainPlacement {
                 store: store.clone(),
-                library_config: scan.library_config.clone(),
+                live_library: scan.live_library.clone(),
             };
             let title_id = wanted.title.id.clone();
             async move {
@@ -8864,7 +8862,7 @@ mod tests {
             let adopt = LibraryAdopt {
                 store: store.clone(),
                 bus: EventBus::default(),
-                library_config: scanner.library_config.clone(),
+                live_library: scanner.live_library.clone(),
                 profiles: shipped(),
                 reader: scanner.reader(),
             };
@@ -9014,12 +9012,12 @@ mod tests {
         assert_eq!(unmatched_now(&after).await.ignored, BTreeMap::new());
 
         let (config, receiver) = tokio::sync::watch::channel(Arc::default());
-        config.send_replace(before.library_config.config().borrow().clone());
-        let without = after.library_config.config().borrow().clone();
+        config.send_replace(before.live_library.config().borrow().clone());
+        let without = after.live_library.config().borrow().clone();
         let running = LibraryScan::new(
             store.clone(),
             EventBus::default(),
-            LibraryConfig::new(receiver),
+            LiveLibrary::new(receiver),
             Arc::new(RemoveOnRead(config, without)),
         );
         let of_more = LibraryScanInput {

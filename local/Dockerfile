@@ -7,7 +7,7 @@ COPY ui/package.json ui/pnpm-lock.yaml ./
 RUN npm install -g --silent "$(node -p "require('./package.json').packageManager")" \
     && pnpm install --frozen-lockfile
 COPY ui ./
-COPY crates/bowerbird-files/src/process/track_kind_words.json /src/crates/bowerbird-files/src/process/track_kind_words.json
+COPY crates/bowerbird-media-reader/src/process/track_kind_words.json /src/crates/bowerbird-media-reader/src/process/track_kind_words.json
 RUN pnpm build
 
 FROM rust:alpine AS build

@@ -17,13 +17,14 @@ use std::sync::Arc;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacementMethod, Placer, Retire,
-    SourcePath, StorageProbe,
+    ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacementMethod, Placer, SourcePath,
+    StorageProbe,
 };
 use bowerbird_core::{OperationError, PartState, RemoveWhen, SeedingRule, Span};
 use bowerbird_engine::JobState;
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_files::process::{HeaderReader, Unpack};
+use bowerbird_library::Unpack;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_media_reader::HeaderReader;
 use common::{Rig, World, fixed, levels};
 use futures::future::BoxFuture;
 use serde_json::json;
@@ -33,13 +34,12 @@ use serde_json::json;
 struct Only(PlacementMethod);
 
 impl Placer for Only {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let only = [self.0];
         let methods = if self.0 == PlacementMethod::Move {
@@ -47,7 +47,7 @@ impl Placer for Only {
         } else {
             &only
         };
-        FilePlacer.place_file(source, destination, job, methods, retire)
+        FilePlacer.write_placing(source, destination, job, methods)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {

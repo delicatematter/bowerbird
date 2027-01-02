@@ -3,6 +3,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use bowerbird::events::Outlets;
+use bowerbird_config::SettingsSection as _;
+use bowerbird_config::config::{Joint, JointCheck, JointSave, KindReceiver};
 use bowerbird_core::id::IndexerId;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
@@ -13,9 +15,7 @@ use bowerbird_indexers::prowlarr::{Prowlarr, ProwlarrSettings};
 use bowerbird_indexers::{CalledWith, Tracker};
 use bowerbird_library::LibraryScanInput;
 use bowerbird_lists::{Followed, List, Lists};
-use bowerbird_settings::SettingsSection as _;
-use bowerbird_settings::config::{Joint, JointCheck, JointSave, KindReceiver};
-use bowerbird_wants::Retention;
+use bowerbird_titles::Retention;
 
 pub fn works(
     engine: Engine,
@@ -196,7 +196,7 @@ fn watch_sync(o: Outlets, s: Store) -> Work {
             let syncing = history.is_some();
             let history = history.unwrap_or_default();
             let stored = store
-                .call(move |connection| bowerbird_wants::watched::store(connection, &history))
+                .call(move |connection| bowerbird_titles::watched::store(connection, &history))
                 .await
                 .map_err(|error| error.to_string())?;
             let said = if syncing {
@@ -421,7 +421,7 @@ mod tests {
     use bowerbird_core::plugin::{PartMetadata, TitleMetadata};
     use bowerbird_core::{EventBus, ExternalIds, Kind, Scope, date};
     use bowerbird_engine::Polls;
-    use bowerbird_wants::want::{self, NewWant};
+    use bowerbird_titles::want::{self, NewWant};
     use serde_json::{Value, json};
 
     use crate::testing::call_on as call;

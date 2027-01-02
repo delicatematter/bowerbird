@@ -21,7 +21,7 @@ use bowerbird_core::plugin::ShowStatus;
 use bowerbird_core::{CallContext, Caller, PartState, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::World;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -201,12 +201,12 @@ async fn library(sync: bool, plex: bool) -> (Synced, BTreeMap<&'static str, Titl
 impl Synced {
     /// One `watch_sync` pass: what the Schedule's work does. `None`: no player syncs, and
     /// the empty history stored cleared the table.
-    async fn pass(&self) -> Option<bowerbird_wants::watched::Stored> {
+    async fn pass(&self) -> Option<bowerbird_titles::watched::Stored> {
         let history = self.outlets.watch_history().await.unwrap();
         let syncing = history.is_some();
         let history = history.unwrap_or_default();
         let stored = (self.world.store)
-            .call(move |c| bowerbird_wants::watched::store(c, &history))
+            .call(move |c| bowerbird_titles::watched::store(c, &history))
             .await
             .unwrap();
         syncing.then_some(stored)
@@ -216,7 +216,7 @@ impl Synced {
     async fn listed(&self, id: &TitleId) -> Option<bool> {
         let id = id.clone();
         let listed = (self.world.store)
-            .read(move |c| bowerbird_wants::watched::listed(c, &id))
+            .read(move |c| bowerbird_titles::watched::listed(c, &id))
             .await;
         listed.unwrap().map(|listed| listed.played)
     }

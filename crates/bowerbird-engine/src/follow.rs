@@ -4,6 +4,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use bowerbird_config::Live;
 use bowerbird_core::date;
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, ReleaseId, TitleId};
 use bowerbird_core::plugin::{Dropped, FeedPace, FeedPaces, IndexerProtocol};
@@ -16,8 +17,7 @@ use bowerbird_core::{
     Announced, Kind, Nudge, OperationError, ParsedRelease, Part, Release, Scope, Title,
 };
 use bowerbird_profiles::{CompiledProfile, Rank, TrackerOrder};
-use bowerbird_settings::Live;
-use bowerbird_wants::want::{self, Unplaceable};
+use bowerbird_titles::want::{self, Unplaceable};
 use futures::future::BoxFuture;
 
 use crate::decide::{self, Judged, Wanted};

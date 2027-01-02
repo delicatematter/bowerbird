@@ -19,7 +19,7 @@ use bowerbird_core::{
     ParsedRelease, Part, PartState, Quality, Release, Resolution, Revision, Title, date, text_enum,
 };
 use bowerbird_profiles::parser::ShowParser;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use rusqlite::{Connection, OptionalExtension, Params, Statement};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -27,8 +27,8 @@ use serde::{Deserialize, Serialize};
 use crate::film_matcher::{Identified, Unmatchable};
 use crate::found::StoredFound;
 use crate::guard::{self, Guard};
-use crate::library_config::LibraryConfig;
 use crate::library_scan::Unmatched;
+use crate::live_library::LiveLibrary;
 use crate::naming::ExistingFolder;
 use crate::unmatched;
 
@@ -744,15 +744,15 @@ impl Adoption {
 
 /// [`adopt_kept`] for a removed Title, [`unmatched::take_waiting`] for any other, over the Library
 /// as Config has it now.
-pub fn adopt_kept_of(library_config: LibraryConfig) -> want::AdoptKeptOf {
+pub fn adopt_kept_of(live_library: LiveLibrary) -> want::AdoptKeptOf {
     Arc::new(move |connection, title_id| {
-        let Some(library) = library_config.library() else {
+        let Some(library) = live_library.library() else {
             return Ok(Vec::new());
         };
         if !want::title(connection, title_id)?.removed {
             return unmatched::take_waiting(connection, &library, title_id);
         }
-        let guard = Guard::new(connection, library, &library_config)?;
+        let guard = Guard::new(connection, library, &live_library)?;
         adopt_kept(connection, &guard, title_id)?;
         Ok(Vec::new())
     })
@@ -3055,13 +3055,13 @@ pub fn split(
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_wants::testing;
+    use bowerbird_titles::testing;
 
     use super::*;
 
     #[tokio::test]
     async fn title_list_sums_each_file_once_and_reads_unknown_as_lowest() {
-        use bowerbird_wants::want::{self, TitleFilter, TitleSort};
+        use bowerbird_titles::want::{self, TitleFilter, TitleSort};
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let names = |filter: TitleFilter| {
@@ -3071,7 +3071,7 @@ mod tests {
                     .call(move |c| {
                         let page = want::titles(
                             c,
-                            &bowerbird_wants::testing::served(),
+                            &bowerbird_titles::testing::served(),
                             &TitleFilter {
                                 held: Some(true),
                                 limit: 10,
@@ -3173,7 +3173,7 @@ mod tests {
     /// arrived when the file before it did.
     #[tokio::test]
     async fn an_upgrade_at_the_same_path_keeps_the_titles_place_in_recently_added() {
-        use bowerbird_wants::want::{self, TitleFilter, TitleSort};
+        use bowerbird_titles::want::{self, TitleFilter, TitleSort};
         let dir = tempfile::tempdir().unwrap();
         let store = testing::store(&dir);
         let order = store
@@ -3327,7 +3327,7 @@ mod tests {
     async fn a_file_recorded_without_a_resolution_says_why() {
         use Unchecked::Container as NotRead;
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let (hd, uhd) = (Some(Resolution::P720), Resolution::P2160);
         for (claimed, read, resolution, why) in [
             (hd, Ok(uhd), Some(uhd), None),
@@ -3356,10 +3356,10 @@ mod tests {
     #[tokio::test]
     async fn the_database_refuses_a_second_file_at_the_same_media_path_and_part() {
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         let refused = store
             .call(|connection| {
-                let (title_id, _) = bowerbird_wants::want::title_for(
+                let (title_id, _) = bowerbird_titles::want::title_for(
                     connection,
                     Kind::Film,
                     "Dune",
@@ -3367,8 +3367,8 @@ mod tests {
                     &ExternalIds::default(),
                 )?
                 .unwrap();
-                let part_id = bowerbird_wants::want::film_part(connection, &title_id)?;
-                bowerbird_wants::want::set_part_state(connection, &part_id, PartState::Available)?;
+                let part_id = bowerbird_titles::want::film_part(connection, &title_id)?;
+                bowerbird_titles::want::set_part_state(connection, &part_id, PartState::Available)?;
                 let id = record(
                     connection,
                     &NewMediaFile::new(

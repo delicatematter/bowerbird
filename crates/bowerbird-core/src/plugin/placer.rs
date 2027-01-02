@@ -10,21 +10,18 @@ use crate::id::JobId;
 use crate::operation::{ErrorKind, OperationError};
 use crate::text_enum;
 
-/// Puts files in the Library. The destination is chosen before: naming belongs to the
-/// Library, not the Placer.
+/// Writes files into the Library, each under its placing name.
 pub trait Placer: Send + Sync {
-    /// Tries `methods` in order, from the `Storage` of the path written, into `job`'s
-    /// [`DestinationPath::placing_path`] (a file `job` left there is replaced first), then
-    /// gives it the destination's name without ever replacing a file there, except through
-    /// `retire`, given the placing file once it is written. A file at the destination
-    /// fails it with `Conflict`.
-    fn place_file(
+    /// Writes `source`, whole, beside the destination as `job`'s
+    /// [`DestinationPath::placing_path`], by the first of `methods` that works. A file `job` left
+    /// there is replaced, and a failure leaves none. Giving it the destination's name is the
+    /// caller's.
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>>;
 
     /// Writes a small file inside `dir` and removes it: whether Bowerbird can write there.
@@ -57,11 +54,6 @@ pub trait Placer: Send + Sync {
         None
     }
 }
-
-/// Given the placing file, whole: renames it over the file it replaces, in one rename, or
-/// answers `Ok(false)` when there is none and nothing was renamed. An error stops the placement,
-/// and the old file stays.
-pub type Retire = Box<dyn FnOnce(&Path) -> Result<bool, OperationError> + Send>;
 
 /// What a probe of a directory found.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

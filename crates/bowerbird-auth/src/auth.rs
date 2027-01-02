@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use axum::http::HeaderMap;
+use bowerbird_config::Live;
 use bowerbird_core::id::{SessionId, TokenId, UserId};
 use bowerbird_core::operation::ScopeRefused;
 use bowerbird_core::store::{Store, StoreError, event_log};
@@ -10,7 +11,6 @@ use bowerbird_core::{
     Caller, ErrorKind, Event, EventBus, OperationError, Span, TokenScope, duration_words,
 };
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::Live;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -715,7 +715,7 @@ mod tests {
         let store = Store::open(dir.path().join("test.db"), &[TABLES]).unwrap();
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
         let (_settings, _saved, live) =
-            bowerbird_settings::testing::started(&AuthSettings::default());
+            bowerbird_config::testing::started(&AuthSettings::default());
         Auth::new(
             live,
             None,

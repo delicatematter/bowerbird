@@ -12,6 +12,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
+use bowerbird_config::{Live, SavedSettings, Settings};
 use bowerbird_core::LibraryPath;
 use bowerbird_core::fake::{
     FakeContainerReader, FakeDownloadClient, FakeMetadataSource, FakePlacer,
@@ -22,8 +23,8 @@ use bowerbird_core::id::{
 };
 use bowerbird_core::plugin::{
     DestinationPath, DownloadClient, IndexerProtocol, MetadataSource, PartMetadata, Placed,
-    PlacementMethod, Placer, ReleaseDates, Retire, ShowStatus, SourcePath, StorageProbe,
-    TitleFacts, TitleMetadata, TitleQuery,
+    PlacementMethod, Placer, ReleaseDates, ShowStatus, SourcePath, StorageProbe, TitleFacts,
+    TitleMetadata, TitleQuery,
 };
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
@@ -34,13 +35,12 @@ use bowerbird_engine::{
     CleanupSettings, DownloadClientNow, DownloadSettings, Engine, EngineSettings, Indexers, Job,
     MatchingSettings, Plugins, ScheduleSettings, ScoringSettings, StepResult, StorageSettings,
 };
-use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_library::{LibraryConfig, media_path_storage};
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_library::{LiveLibrary, media_path_storage};
 use bowerbird_profiles::Profiles;
-use bowerbird_settings::{Live, SavedSettings, Settings};
-use bowerbird_wants::want::{self, NewWant};
-use bowerbird_wants::warning;
+use bowerbird_titles::want::{self, NewWant};
+use bowerbird_titles::warning;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use tempfile::TempDir;
@@ -57,7 +57,7 @@ pub struct World {
     /// The client chosen now, when it is no longer `client`.
     pub switched_to: Arc<Mutex<Option<Arc<FakeDownloadClient>>>>,
     pub placer: Arc<FakePlacer>,
-    pub library_config: LibraryConfig,
+    pub live_library: LiveLibrary,
     pub schedule_settings: ScheduleSettings,
     pub cleanup: CleanupSettings,
     /// Unchecked videos placed.
@@ -86,7 +86,7 @@ impl World {
         self.store
             .call(move |c| {
                 let id = bowerbird_core::id::AutomationId::new(id);
-                bowerbird_wants::testing::save_automation(c, &id, &one)
+                bowerbird_titles::testing::save_automation(c, &id, &one)
             })
             .await
             .unwrap();
@@ -99,14 +99,14 @@ impl World {
         media_paths: impl FnOnce(&Path) -> Vec<(&'static str, PathBuf)>,
     ) -> Self {
         let dir = TempDir::new().unwrap();
-        let store = bowerbird_wants::testing::store_with_automations(&dir);
+        let store = bowerbird_titles::testing::store_with_automations(&dir);
         let media_paths = media_paths(dir.path());
         for (_, path) in &media_paths {
             if !path.exists() {
                 std::fs::create_dir_all(path).unwrap();
             }
         }
-        let library_config = library_config(&media_paths);
+        let live_library = live_library(&media_paths);
         Self {
             dir,
             store,
@@ -114,7 +114,7 @@ impl World {
             client: Arc::new(FakeDownloadClient::default()),
             switched_to: Arc::default(),
             placer: Arc::new(FakePlacer::default()),
-            library_config,
+            live_library,
             schedule_settings: ScheduleSettings::default(),
             cleanup: CleanupSettings::default(),
             storage: StorageSettings {
@@ -197,7 +197,7 @@ impl World {
 
     /// A fresh Engine over the World's store: a restart, when one ran before.
     pub fn engine(&self, settings: EngineSettings, plugins: Plugins) -> Engine {
-        self.engine_in(settings, plugins, self.library_config.clone())
+        self.engine_in(settings, plugins, self.live_library.clone())
     }
 
     /// [`World::engine`] over another Library.
@@ -205,9 +205,9 @@ impl World {
         &self,
         settings: EngineSettings,
         plugins: Plugins,
-        library_config: LibraryConfig,
+        live_library: LiveLibrary,
     ) -> Engine {
-        self.engine_as(self.mode, settings, plugins, library_config)
+        self.engine_as(self.mode, settings, plugins, live_library)
     }
 
     /// [`World::engine_in`], started in `mode`.
@@ -216,9 +216,9 @@ impl World {
         mode: Mode,
         settings: EngineSettings,
         plugins: Plugins,
-        library_config: LibraryConfig,
+        live_library: LiveLibrary,
     ) -> Engine {
-        self.engine_scored(choosing_at_once(), mode, settings, plugins, library_config)
+        self.engine_scored(choosing_at_once(), mode, settings, plugins, live_library)
     }
 
     /// [`World::engine_as`] with `scoring.wait_for_better` set.
@@ -228,13 +228,13 @@ impl World {
         mode: Mode,
         settings: EngineSettings,
         plugins: Plugins,
-        library_config: LibraryConfig,
+        live_library: LiveLibrary,
     ) -> Engine {
         let scoring = Live::fixed(ScoringSettings {
             wait_for_better,
             ..ScoringSettings::default()
         });
-        self.engine_scored(scoring, mode, settings, plugins, library_config)
+        self.engine_scored(scoring, mode, settings, plugins, live_library)
     }
 
     fn engine_scored(
@@ -243,7 +243,7 @@ impl World {
         mode: Mode,
         settings: EngineSettings,
         plugins: Plugins,
-        library_config: LibraryConfig,
+        live_library: LiveLibrary,
     ) -> Engine {
         Engine::new(
             Live::fixed(settings),
@@ -257,7 +257,7 @@ impl World {
             self.store.clone(),
             self.bus.clone(),
             plugins,
-            library_config,
+            live_library,
             Default::default(),
             mode,
         )
@@ -275,7 +275,7 @@ impl World {
         plugins: impl FnOnce(&Live<ScoringSettings>) -> Plugins,
     ) -> (Engine, Saving) {
         let state = self.path("state");
-        let files = bowerbird_settings::testing::config_files(&state, []);
+        let files = bowerbird_config::testing::config_files(&state, []);
         let mut settings = Settings::load(&files);
         let engine_settings: Live<EngineSettings> = settings.section();
         let scoring: Live<ScoringSettings> = settings.section();
@@ -292,7 +292,7 @@ impl World {
             self.store.clone(),
             self.bus.clone(),
             plugins,
-            self.library_config.clone(),
+            self.live_library.clone(),
             Default::default(),
             self.mode,
         );
@@ -304,10 +304,10 @@ impl World {
     pub fn registry(&self, profiles: &Profiles) -> Registry {
         self.registry_changing(
             profiles,
-            &bowerbird_wants::testing::no_ask_again(),
-            &bowerbird_wants::testing::no_match_at(),
-            &bowerbird_wants::testing::no_search_at(),
-            &bowerbird_wants::testing::no_picks(),
+            &bowerbird_titles::testing::no_ask_again(),
+            &bowerbird_titles::testing::no_match_at(),
+            &bowerbird_titles::testing::no_search_at(),
+            &bowerbird_titles::testing::no_picks(),
             bowerbird_engine::judged_of(profiles.clone()),
         )
     }
@@ -333,7 +333,7 @@ impl World {
             pick_of,
             engine.served().judged_of,
         );
-        let config = bowerbird_settings::testing::no_config(&self.store);
+        let config = bowerbird_config::testing::no_config(&self.store);
         bowerbird_engine::register(&mut registry, engine, &self.store, &config).unwrap();
         bowerbird_profiles::register(
             &mut registry,
@@ -356,15 +356,15 @@ impl World {
         judged_of: want::JudgedOf,
     ) -> Registry {
         let mut registry = Registry::default();
-        bowerbird_wants::register(
+        bowerbird_titles::register(
             &mut registry,
             &self.store,
             &self.bus,
             profiles,
-            self.library_config.config(),
-            &bowerbird_wants::want::Served {
+            self.live_library.config(),
+            &bowerbird_titles::want::Served {
                 unplaceable_of: media_path_storage::unplaceable_of(
-                    self.library_config.clone(),
+                    self.live_library.clone(),
                     self.mode,
                 ),
                 has_indexer: Arc::new(|_| true),
@@ -373,14 +373,14 @@ impl World {
             },
             &(Arc::new(|_: &bowerbird_core::Title| bowerbird_profiles::TrackerOrder::default())
                 as want::TrackerOrderOf),
-            &bowerbird_wants::testing::default_languages(),
+            &bowerbird_titles::testing::default_languages(),
             ask_again_of,
             match_at_of,
             search_at_of,
-            &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
+            &bowerbird_library::media_file::adopt_kept_of(self.live_library.clone()),
             pick_of,
-            &bowerbird_wants::testing::no_remove_refused(),
-            &bowerbird_settings::testing::no_files(),
+            &bowerbird_titles::testing::no_remove_refused(),
+            &bowerbird_config::testing::no_files(),
         )
         .unwrap();
         registry
@@ -389,7 +389,7 @@ impl World {
     /// `job_get`'s answer for `job`, as a user reads it.
     pub async fn job_output(&self, engine: &Engine, job: &Job) -> serde_json::Value {
         let mut registry = Registry::default();
-        let config = bowerbird_settings::testing::no_config(&self.store);
+        let config = bowerbird_config::testing::no_config(&self.store);
         bowerbird_engine::register(&mut registry, engine, &self.store, &config).unwrap();
         let context = bowerbird_core::CallContext {
             caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
@@ -448,7 +448,7 @@ impl World {
     /// Every look at a Media path was made `seconds` earlier.
     pub fn age_looks(&self, seconds: u64) {
         let by = std::time::Duration::from_secs(seconds);
-        self.library_config.looks().age(by);
+        self.live_library.looks().age(by);
     }
 
     /// A Want for the film under `profile`, matched the way a metadata source leaves it:
@@ -620,11 +620,11 @@ pub fn matched_id() -> u64 {
 }
 
 /// A Library of `media_paths`, the first taking every film and show, the rest none.
-pub fn library_config(media_paths: &[(&str, PathBuf)]) -> LibraryConfig {
-    LibraryConfig::new(watch::channel(library(media_paths)).1)
+pub fn live_library(media_paths: &[(&str, PathBuf)]) -> LiveLibrary {
+    LiveLibrary::new(watch::channel(library(media_paths)).1)
 }
 
-/// The Config items of [`library_config`]'s Library. Downloads go to `downloads` beside each.
+/// The Config items of [`live_library`]'s Library. Downloads go to `downloads` beside each.
 pub fn library(media_paths: &[(&str, PathBuf)]) -> Arc<BTreeMap<LibraryId, Library>> {
     let library = Library {
         media_paths: media_paths
@@ -832,7 +832,7 @@ pub struct Saving(SavedSettings);
 impl Saving {
     /// Saves `key` as `settings_save` does, and asserts that `serve` would not restart.
     pub fn save(&self, key: &str, value: serde_json::Value) {
-        bowerbird_settings::testing::save(&self.0, serde_json::json!({ key: value }));
+        bowerbird_config::testing::save(&self.0, serde_json::json!({ key: value }));
     }
 }
 
@@ -998,6 +998,14 @@ impl World {
     }
 }
 
+/// Gives the file `job` wrote for `destination` its name, as `Files` does once it is written: for
+/// a Placer whose process dies right after.
+#[allow(clippy::disallowed_methods, reason = "the test's own file")]
+pub fn name_written(destination: &DestinationPath, job: &JobId) {
+    let placing = destination.placing_path(job).unwrap();
+    std::fs::rename(placing, destination.as_path()).unwrap();
+}
+
 /// The FilePlacer, answering that every two folders are on two filesystems. With `full`,
 /// each copy finds the disk full; with `stall`, the copy of that file (counting from 1) never
 /// ends, as in a process cut short; with `cut_after`, that file gets its name and nobody learns
@@ -1017,13 +1025,12 @@ pub struct Across {
 }
 
 impl Placer for Across {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let job = job.clone();
         let methods = methods.to_vec();
@@ -1059,9 +1066,10 @@ impl Placer for Across {
                 return Err(OperationError::file(fault, &at, &id, None));
             }
             let placed = FilePlacer
-                .place_file(source, destination, &job, &methods, retire)
+                .write_placing(source, destination.clone(), &job, &methods)
                 .await;
             if self.cut_after == Some(n) {
+                name_written(&destination, &job);
                 self.stalled.notify_one();
                 return futures::future::pending().await;
             }

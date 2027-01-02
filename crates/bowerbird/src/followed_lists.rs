@@ -700,7 +700,7 @@ async fn a_title_is_not_on_another_list_that_takes_an_id() {
     let on = async || {
         let titles = titles(&app).await;
         let had = (app.store)
-            .call(|connection| bowerbird_wants::listed::HadByIds::read(connection))
+            .call(|connection| bowerbird_titles::listed::HadByIds::read(connection))
             .await
             .unwrap();
         let on = |item: &Value| {

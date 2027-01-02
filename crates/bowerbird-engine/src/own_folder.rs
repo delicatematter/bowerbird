@@ -62,7 +62,7 @@ impl Engine {
     /// saved: its folder is looked for in every download folder set now. A hybrid torrent's is
     /// not found in qBittorrent, whose id for it is not the v1 hash that names the folder.
     pub(crate) async fn left_by_hand(&self, id: &ClientDownloadId) {
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return;
         };
         for media_path in &library.media_paths {

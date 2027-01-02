@@ -12,7 +12,7 @@ use bowerbird_core::Kind;
 use bowerbird_core::plugin::{TitleFacts, TitleMetadata};
 use bowerbird_core::title::comparable;
 use bowerbird_http::cache::{CacheError, Caches, MemoryCache};
-use bowerbird_wants::want::KnownTitle;
+use bowerbird_titles::want::KnownTitle;
 
 use crate::operations::{Found, Known};
 

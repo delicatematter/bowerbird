@@ -18,7 +18,7 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, PartMetadata, TitleMetadata, TitleQuery};
 use bowerbird_core::title::{comparable, split_qualifier};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Title, WarningKind};
-use bowerbird_wants::{want, warning};
+use bowerbird_titles::{want, warning};
 use common::{Rig, World, now};
 use futures::future::{self, BoxFuture, FutureExt};
 use serde_json::json;

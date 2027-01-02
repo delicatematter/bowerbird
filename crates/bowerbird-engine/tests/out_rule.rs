@@ -15,7 +15,7 @@ use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
 use bowerbird_core::{ExternalIds, Kind, PartState, Registry, date};
 use bowerbird_library::media_path_storage;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{Rig, World, hd};
 use serde_json::{Value, json};
 
@@ -67,10 +67,7 @@ impl Harness {
         });
         let mut registry = rig.registry();
         let served = want::Served {
-            unplaceable_of: media_path_storage::unplaceable_of(
-                rig.library_config.clone(),
-                rig.mode,
-            ),
+            unplaceable_of: media_path_storage::unplaceable_of(rig.live_library.clone(), rig.mode),
             has_indexer: Arc::new(|_| true),
             is_searched: Arc::new(|_| true),
             judged_of: bowerbird_engine::judged_of(rig.profiles.clone()),
@@ -80,11 +77,11 @@ impl Harness {
             &(metadata_source as Arc<dyn bowerbird_core::plugin::MetadataSource>),
             &rig.store,
             &rig.bus,
-            &rig.library_config,
+            &rig.live_library,
             &bowerbird_http::cache::Caches::new(rig.path("cache")),
             &served,
             rig.mode,
-            &bowerbird_wants::testing::no_refresh_queue(),
+            &bowerbird_titles::testing::no_refresh_queue(),
         )
         .unwrap();
         Self { rig, registry }

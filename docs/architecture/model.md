@@ -32,7 +32,7 @@ A name is unique only on one tracker, so the tracker is in the hash. The same up
 **Revisit if:** a site changes the id of the same torrent.
 
 ### Model types live in core
-**Chose:** `Want`, `Title`, `Part`, `Kind`, `Scope`, the states and `Event` in `bowerbird-core`. The store sits there too, behind the `sqlite` feature. `bowerbird-wants` maps them to rows.
+**Chose:** `Want`, `Title`, `Part`, `Kind`, `Scope`, the states and `Event` in `bowerbird-core`. The store sits there too, behind the `sqlite` feature. `bowerbird-titles` maps them to rows.
 **Over:** a separate `bowerbird-model` crate; the types inside the store crate.
 **Because:** nearly every crate needs them, and every crate already depends on core. The feature keeps a crate that only parses or matches from compiling SQLite by itself.
 **Revisit if:** core grows past ids, the registry and plain model data.

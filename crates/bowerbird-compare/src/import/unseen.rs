@@ -10,7 +10,7 @@ use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{ErrorKind, Library, LibraryPath, OperationError};
 use bowerbird_library::media_file;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
