@@ -3,6 +3,7 @@
 //! [`Config::kind`] and gets a receiver that sees every save. A release brings its changes to a
 //! file as its [`ConfigPatch`]es.
 //!
+//! [`ConfigPatch`]: bowerbird_core::config_patch::ConfigPatch
 //! [`ConfigKind`]: bowerbird_core::ConfigKind
 
 mod file;
@@ -32,4 +33,4 @@ pub use operations::{
     SaveFieldError, SaveNote, register, register_save,
 };
 pub use secret_operations::{SecretEntry, SecretListOutput};
-pub use upgrade::{Changed, ConfigPatch, Conflict, Items, Migrate, move_key};
+pub use upgrade::{Conflict, Items};

@@ -1,7 +1,9 @@
 use std::collections::BTreeMap;
 
 use bowerbird_core::id::{AdapterId, IndexerId};
-use bowerbird_core::{ConfigKind, Kind, Percent, Title, ValidationError, text_enum, url_field};
+use bowerbird_core::{
+    ConfigKind, InSave, Kind, Percent, SaveItems, Title, ValidationError, text_enum, url_field,
+};
 use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
@@ -9,6 +11,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::json;
 
 use bowerbird_core::{SeedingRule, UsedForRule};
+
+use crate::adapter::Adapters;
+use crate::adapter_config::Adapter;
 
 /// A tracker, defined in `config/trackers.yaml`. Its own keys are flat; the page groups them.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -289,6 +294,30 @@ pub fn check_saved_tracker(tracker: &Tracker, was: Option<&Tracker>) -> Vec<Vali
         was.and_then(|was| was.rate_limit),
     ));
     errors
+}
+
+/// For `Config::kind_checked`: a Tracker names an Adapter that exists, saved or in the same
+/// save, and gives the variables it needs.
+pub fn validate_indexer(
+    adapters: Adapters,
+) -> impl Fn(&Tracker, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
+    move |indexer, save_items| {
+        let adapter_id = &indexer.adapter;
+        let adapter = match save_items.get::<Adapter>(adapter_id) {
+            Some(InSave::Saved(adapter)) => Some(adapter),
+            Some(InSave::Deleted) => {
+                let message = format!("uses {adapter_id}, which this save removes");
+                return vec![ValidationError::new("adapter", message)];
+            }
+            Some(InSave::Refused) => return Vec::new(),
+            None => adapters.get(adapter_id),
+        };
+        let Some(adapter) = adapter else {
+            // Not the id: what was typed may be a secret (invariant 6).
+            return vec![ValidationError::new("adapter", "no such adapter")];
+        };
+        adapter.tracker_errors(indexer)
+    }
 }
 
 /// Refuses a share no download can be at or past, and 0%, which every one is.

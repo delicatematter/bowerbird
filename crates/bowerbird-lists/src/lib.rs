@@ -3,13 +3,14 @@
 
 mod barred;
 mod follow;
-mod list;
+mod list_config;
+pub mod list_config_patches;
 mod operations;
 mod read;
 
 pub use barred::bar;
 pub use follow::{Followed, Handles, Lists};
-pub use list::{List, ListSource, validate_list};
+pub use list_config::{List, ListSource, validate_list};
 pub use operations::register;
 pub use read::{Addresses, ReadError, Readers};
 

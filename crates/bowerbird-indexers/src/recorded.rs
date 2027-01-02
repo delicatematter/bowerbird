@@ -13,7 +13,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::adapter::Adapter;
+use crate::adapter_config::Adapter;
 use crate::host_functions::FAILURES;
 use crate::listing::{Contract, Hosts, Listing, ListingPage, ListingReport};
 use crate::protocol_input::{FeedInput, ParseInput, SearchInput};

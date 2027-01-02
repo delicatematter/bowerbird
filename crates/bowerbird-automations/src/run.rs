@@ -10,7 +10,7 @@ use rhai::{Array, Dynamic, Map};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::automation::{Automation, Trigger};
+use crate::automation_config::{Automation, Trigger};
 use crate::event::AutomationEvent;
 use crate::webhook::{WebhookRequest, refused_in_code};
 

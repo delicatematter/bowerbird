@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use bowerbird_core::id::IndexerId;
 
-use crate::adapter::Adapter;
+use crate::adapter_config::Adapter;
 use crate::variable::Variables;
 
 const KEPT_FOR: Duration = Duration::from_secs(24 * 60 * 60);

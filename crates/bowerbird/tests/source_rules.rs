@@ -997,7 +997,7 @@ const NOT_SECRET: &[(&str, &str, &str)] = &[
         "what a Token is called",
     ),
     (
-        "crates/bowerbird-indexers/src/adapter.rs",
+        "crates/bowerbird-indexers/src/adapter_config.rs",
         "session_cookie: Option<String>",
         "a cookie's name",
     ),

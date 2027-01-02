@@ -12,10 +12,12 @@ use bowerbird_secrets::Secrets;
 use bowerbird_settings::config::KindReceiver;
 use tokio::task::AbortHandle;
 
-use crate::events::jellyfin_sink::{Jellyfin, JellyfinSink};
+use crate::events::jellyfin_sink::Jellyfin;
+use crate::events::jellyfin_sink_config::JellyfinSink;
 use crate::events::live::Live;
 use crate::events::media_server::{self, SinkPace};
-use crate::events::plex::{Plex, PlexServer};
+use crate::events::plex::Plex;
+use crate::events::plex_server_config::PlexServer;
 use crate::events::sink::SinkName;
 use crate::events::sink_runner;
 

@@ -11,15 +11,16 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::adapter::{Adapter, FUNCTIONS, SHIPPED, read_schema, shipped};
+use crate::adapter::{FUNCTIONS, SHIPPED, read_schema, shipped};
 use crate::adapter_check::{AdapterProblem, ListedCheck};
+use crate::adapter_config::Adapter;
 use crate::adapter_fixture::FixtureName;
 use crate::host_functions::{
     FAILURES, HOST_FUNCTIONS, REGEX_BYTES, REGEX_TEXT_BYTES, UNTYPED_ERROR,
 };
 use crate::indexers::Indexers;
 use crate::sign_in::{SIGN_IN_STEPS, SIGN_INS_PER_DAY};
-use crate::tracker::{MAX_PAGES, default_pages_per_search};
+use crate::tracker_config::{MAX_PAGES, default_pages_per_search};
 
 /// How to add an Adapter, as this build ships it.
 const GUIDE: &str = include_str!("../../../docs/adapters.md");

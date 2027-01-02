@@ -12,7 +12,6 @@ base64.workspace = true
 bowerbird-core.workspace = true
 bowerbird-script.workspace = true
 bowerbird-secrets.workspace = true
-bowerbird-settings.workspace = true
 rhai.workspace = true
 schemars.workspace = true
 serde.workspace = true

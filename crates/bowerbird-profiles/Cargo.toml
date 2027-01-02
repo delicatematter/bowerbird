@@ -10,7 +10,6 @@ autotests = false
 
 [dependencies]
 bowerbird-core.workspace = true
-bowerbird-settings.workspace = true
 schemars.workspace = true
 serde.workspace = true
 serde-saphyr.workspace = true
