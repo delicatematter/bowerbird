@@ -1085,8 +1085,13 @@ pub fn match_title_in(
     cleanup::unmark_all(transaction, &title.id)?;
     take_details(transaction, &mut title, metadata, by.is_some())?;
     let (merged_titles, moved) = merge_holders(transaction, &mut title, &before)?;
-    // Before its Parts get their states: what it has on disk is not looked for.
-    let waiting = adopt_kept_of(transaction, &want.title.id)?;
+    // Before its Parts get their states: what it has on disk is not looked for. What an Import
+    // leaves waiting, that Import asks for or ignores itself.
+    let waiting = if read_want(transaction, id)?.from_disk {
+        Vec::new()
+    } else {
+        adopt_kept_of(transaction, &want.title.id)?
+    };
     // Read before the match gives their Parts a season.
     let loose = seasonless_files(transaction, &want.title.id)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's

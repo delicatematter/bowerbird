@@ -246,7 +246,7 @@ fn label(numbering: &FileNumbering) -> String {
 /// in order, a word left out allowed, beginning with the first word or the one after a
 /// leading article. `tbbt` is The Big Bang Theory, `ncisla` NCIS: Los Angeles, `tou`
 /// and `officeus` The Office US; `angeles` is not NCIS: Los Angeles.
-fn abbreviates(name: &str, found: &str) -> bool {
+pub(crate) fn abbreviates(name: &str, found: &str) -> bool {
     let words: Vec<Vec<char>> = name
         .split(|c: char| !c.is_alphanumeric() && c != '&')
         .map(|word| comparable(word).chars().collect())

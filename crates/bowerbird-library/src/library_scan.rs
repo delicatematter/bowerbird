@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, btree_map};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque, btree_map};
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -10,6 +10,7 @@ use bowerbird_core::confined;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure, placing_for};
 use bowerbird_core::store::{Store, StoreError, event_log, record};
+use bowerbird_core::title::comparable;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, ExternalIds, Library, LibraryPath, Limit,
     LoggedEvent, MediaPath, Nudge, Numbering, Offset, Operation, OperationError, Page,
@@ -30,7 +31,8 @@ use crate::file_warnings;
 use crate::files::FileAt;
 use crate::files_name::{self, FilesName};
 use crate::film_matcher::{
-    self, Clues, Unmatchable, is_disc_file, is_disc_folder, is_main_video, named_folder, regex,
+    self, Clues, Unmatchable, is_disc_file, is_disc_folder, is_extras_folder, is_main_video,
+    named_folder, regex,
 };
 use crate::found::{FoundOnDisk, StoredFound};
 use crate::gauges::{self, Scanned};
@@ -2327,9 +2329,8 @@ pub(crate) fn season_folder(name: &str) -> Option<u32> {
 }
 
 /// One level of film or show folders under the media path, from its `top`, plus films loose there. A
-/// folder holding a season folder or a file named like an episode is a show's. A film
-/// folder's subfolders hold extras, as do a show folder's other than its season folders,
-/// so they are not entered.
+/// folder holding a season folder or a file named like an episode is a show's, and so is one
+/// [`only_seasons_of`] finds. A film folder's subfolders hold extras, so they are not entered.
 fn walk(media_path: &Path, top: Vec<Entry>, reads: &ReadCount, progress: Progress) -> Walked {
     let mut walked = Walked {
         empty: top.is_empty(),
@@ -2359,7 +2360,10 @@ fn walk(media_path: &Path, top: Vec<Entry>, reads: &ReadCount, progress: Progres
                 continue;
             };
             if looks_like_show(&inside) {
-                show_folder(media_path, name, inside, &mut walked, reads);
+                let folders = folders_of_show(media_path, name, &inside, reads);
+                show_folder(name, inside, folders, &mut walked);
+            } else if let Some(folders) = only_seasons_of(media_path, name, &inside, reads) {
+                show_folder(name, inside, folders, &mut walked);
             } else {
                 film_folder(media_path, name, inside, &mut walked, reads);
             }
@@ -2698,58 +2702,239 @@ struct EpisodeFile {
     parsed: ParsedRelease,
 }
 
-/// The folder names the show, as Sonarr chose it: `Show (Year)` or `Show`. Episodes sit
-/// in season folders or loose in the show's.
-fn show_folder(
+impl EpisodeFile {
+    /// Its own name says which episode it is, whatever folder it lies in.
+    fn names_episode(&self) -> bool {
+        episode_matcher::identify(Numbering::Seasons, None, &self.parsed).is_ok()
+    }
+}
+
+/// A folder of a show folder, read to the last one below it.
+#[derive(Default)]
+struct ShowSubfolder {
+    path: String,
+    season: Option<u32>,
+    files: Vec<EpisodeFile>,
+    unmatched: Vec<(String, Unmatchable)>,
+    placing: Vec<PlacingFile>,
+}
+
+/// The show folder's own folders but those of extras, its season folders first. Each real folder
+/// is read once: a symlink may lead back up.
+fn folders_of_show(
     media_path: &Path,
     name: &str,
-    inside: Vec<Entry>,
-    walked: &mut Walked,
+    inside: &[Entry],
+    reads: &ReadCount,
+) -> Vec<ShowSubfolder> {
+    let mut folders = Vec::new();
+    for entry in inside.iter().filter(|entry| entry.is_dir) {
+        let path = format!("{name}/{}", entry.name.to_string_lossy());
+        let mut folder = ShowSubfolder {
+            path,
+            ..ShowSubfolder::default()
+        };
+        match entry.name.to_str() {
+            None => {
+                let row = (folder.path.clone(), Unmatchable::NotUtf8);
+                folder.unmatched.push(row);
+            }
+            Some(name) if is_extras_folder(name) => continue,
+            Some(_) if entry.leads_outside => {
+                let row = (folder.path.clone(), Unmatchable::LeadsOutside);
+                folder.unmatched.push(row);
+            }
+            Some(name) if is_disc_folder(name) => {
+                let row = (folder.path.clone(), Unmatchable::DiscFolder);
+                folder.unmatched.push(row);
+            }
+            Some(name) => folder.season = season_folder(name),
+        }
+        folders.push(folder);
+    }
+    folders.sort_by_key(|folder| folder.season.is_none());
+    let mut read = fs::canonicalize(media_path.join(name))
+        .into_iter()
+        .collect();
+    for folder in folders.iter_mut().filter(|f| f.unmatched.is_empty()) {
+        read_show_subfolder(media_path, folder, &mut read, reads);
+    }
+    folders
+}
+
+/// A file takes the season of the nearest season folder over it. Outside one a bare number says
+/// nothing, since each folder may count from 1 again.
+fn read_show_subfolder(
+    media_path: &Path,
+    into: &mut ShowSubfolder,
+    read: &mut HashSet<PathBuf>,
     reads: &ReadCount,
 ) {
-    let mut files = Vec::new();
-    let mut add = |folder: &str, entry: Entry, season, walked: &mut Walked| {
-        let Some(file) = entry.name.to_str() else {
-            let path = format!("{folder}/{}", entry.name.to_string_lossy());
-            walked.unmatched(path, Unmatchable::NotUtf8);
-            return;
+    let mut left = VecDeque::from([(into.path.clone(), into.season)]);
+    while let Some((folder, season)) = left.pop_front() {
+        let at = media_path.join(&folder);
+        if fs::canonicalize(&at).is_ok_and(|real| !read.insert(real)) {
+            continue;
+        }
+        let Ok(inside) = entries(media_path, &at, reads, &mut into.placing) else {
+            into.unmatched.push((folder, Unmatchable::Unreadable));
+            continue;
         };
-        if entry.is_dir || !is_main_video(Path::new(file)) {
-            return;
+        if holds_disc(&inside) {
+            into.unmatched
+                .push((folder.clone(), Unmatchable::DiscFolder));
+        }
+        for entry in inside {
+            let path = format!("{folder}/{}", entry.name.to_string_lossy());
+            let Some(name) = entry.name.to_str() else {
+                into.unmatched.push((path, Unmatchable::NotUtf8));
+                continue;
+            };
+            let passed = if entry.is_dir {
+                is_extras_folder(name) || is_disc_folder(name)
+            } else {
+                !is_main_video(Path::new(name)) || is_disc_file(name)
+            };
+            if passed {
+                continue;
+            }
+            if entry.leads_outside {
+                into.unmatched.push((path, Unmatchable::LeadsOutside));
+            } else if entry.is_dir {
+                left.push_back((path, season_folder(name).or(season)));
+            } else {
+                let mut parsed = ShowParser.parse_file(name);
+                if season.is_none() {
+                    parsed.absolute_numbers.clear();
+                }
+                into.files.push(EpisodeFile {
+                    path,
+                    bytes: entry.bytes,
+                    season,
+                    parsed,
+                });
+            }
+        }
+    }
+}
+
+/// The names `folder` gives its show, [`comparable`]: as written, and read as a Release's.
+fn names_of_folder(folder: &str) -> HashSet<String> {
+    let (named, _) = folder_id::read(folder);
+    let written = named_folder(&named).map_or_else(|| named.clone(), |(name, _)| name);
+    let read = ShowParser.parse(folder);
+    (std::iter::once(written.as_str()).chain(read.title()))
+        .map(comparable)
+        .filter(|name| !name.is_empty())
+        .collect()
+}
+
+/// The folders of a show whose folder has neither a season folder nor a video of its own:
+/// `Dark (2017)/Staffel 1`. The files must name episodes, and the folder must name their show or
+/// read `Title (Year)`; a folder of many shows does neither.
+fn only_seasons_of(
+    media_path: &Path,
+    name: &str,
+    inside: &[Entry],
+    reads: &ReadCount,
+) -> Option<Vec<ShowSubfolder>> {
+    let video = |entry: &Entry| !entry.is_dir && is_main_video(Path::new(&entry.name));
+    if inside.iter().any(video) || holds_disc(inside) {
+        return None;
+    }
+    let folders = folders_of_show(media_path, name, inside, reads);
+    let mut episodes = (folders.iter())
+        .flat_map(|folder| &folder.files)
+        .filter(|file| file.names_episode())
+        .peekable();
+    episodes.peek()?;
+    let (named, ids) = folder_id::read(name);
+    let titled = ids.is_some() || named_folder(&named).is_some();
+    let own = names_of_folder(name);
+    let is_show = match files_name::of_parsed(episodes.map(|file| &file.parsed)) {
+        FilesName::One { name, .. } => titled || own.contains(&comparable(&name)),
+        FilesName::Several(names) => names.iter().any(|name| own.contains(&comparable(name))),
+        FilesName::Nothing => titled,
+    };
+    is_show.then_some(folders)
+}
+
+/// Lists each of `folders` but the season folders that holds another show than the one `show`
+/// names: the episodes in it all say so, and its own name does not say otherwise.
+fn leave_out_other_shows(
+    show: &str,
+    loose: &[EpisodeFile],
+    folders: &mut Vec<ShowSubfolder>,
+    walked: &mut Walked,
+) {
+    let named = |files: &[EpisodeFile]| -> Vec<String> {
+        (files.iter())
+            .filter(|file| file.names_episode())
+            .filter_map(|file| file.parsed.title().map(comparable))
+            .filter(|name| !name.is_empty())
+            .collect()
+    };
+    let every: HashSet<String> = (folders.iter())
+        .flat_map(|folder| named(&folder.files))
+        .chain(named(loose))
+        .collect();
+    if every.len() < 2 {
+        return;
+    }
+    let mut own = names_of_folder(show);
+    own.extend(named(loose));
+    for folder in folders.iter().filter(|folder| folder.season.is_some()) {
+        own.extend(named(&folder.files));
+    }
+    folders.retain(|folder| {
+        let names = named(&folder.files);
+        let last = folder.path.rsplit('/').next().unwrap_or_default();
+        let another = folder.season.is_none()
+            && !names.is_empty()
+            && !(names.iter()).any(|n| own.contains(n) || episode_matcher::abbreviates(show, n))
+            && names_of_folder(last).is_disjoint(&own);
+        if another {
+            walked.unmatched(folder.path.clone(), Unmatchable::TitlesBelow);
+        }
+        !another
+    });
+}
+
+/// The folder names the show, as Sonarr chose it: `Show (Year)` or `Show`. Episodes sit
+/// in `folders`, its own, or loose beside them.
+fn show_folder(
+    name: &str,
+    inside: Vec<Entry>,
+    mut folders: Vec<ShowSubfolder>,
+    walked: &mut Walked,
+) {
+    let mut files = Vec::new();
+    for entry in inside.into_iter().filter(|entry| !entry.is_dir) {
+        let Some(file) = entry.name.to_str() else {
+            let path = format!("{name}/{}", entry.name.to_string_lossy());
+            walked.unmatched(path, Unmatchable::NotUtf8);
+            continue;
+        };
+        if !is_main_video(Path::new(file)) {
+            continue;
         }
         if entry.leads_outside {
-            walked.unmatched(format!("{folder}/{file}"), Unmatchable::LeadsOutside);
-            return;
+            walked.unmatched(format!("{name}/{file}"), Unmatchable::LeadsOutside);
+            continue;
         }
         files.push(EpisodeFile {
-            path: format!("{folder}/{file}"),
+            path: format!("{name}/{file}"),
             bytes: entry.bytes,
-            season,
+            season: None,
             parsed: ShowParser.parse_file(file),
         });
-    };
-    for entry in inside {
-        let season = entry
-            .is_dir
-            .then(|| entry.name.to_str().and_then(season_folder))
-            .flatten();
-        let Some(season) = season else {
-            add(name, entry, None, walked);
-            continue;
-        };
-        let folder = format!("{name}/{}", entry.name.to_string_lossy());
-        if entry.leads_outside {
-            walked.unmatched(folder, Unmatchable::LeadsOutside);
-            continue;
-        }
-        let season_folder = media_path.join(&folder);
-        let Ok(season_files) = entries(media_path, &season_folder, reads, &mut walked.placing)
-        else {
-            walked.unmatched(folder, Unmatchable::Unreadable);
-            continue;
-        };
-        for file in season_files {
-            add(&folder, file, Some(season), walked);
+    }
+    leave_out_other_shows(name, &files, &mut folders, walked);
+    for folder in folders {
+        files.extend(folder.files);
+        walked.placing.extend(folder.placing);
+        for (path, reason) in folder.unmatched {
+            walked.unmatched(path, reason);
         }
     }
     if files.is_empty() {
@@ -6466,6 +6651,102 @@ mod tests {
         FileNumbering::Numbered(PartNumber { season, number })
     }
 
+    /// A file in any folder of a show counts when it says which episode it is; any other is
+    /// listed, and only extras are passed in silence.
+    #[test]
+    fn reads_every_folder_of_a_show() {
+        use Unmatchable::{DiscFolder, NoEpisode, TitlesBelow};
+        type Read = Option<Result<(&'static str, u32, u32), (&'static str, Unmatchable)>>;
+        let cases: &[(&str, Read)] = &[
+            ("Andor/Season 1/Andor.S01E01.mkv", Some(Ok(("Andor", 1, 1)))),
+            (
+                "Andor/Season 2 (2025)/S02E01.mkv",
+                Some(Ok(("Andor", 2, 1))),
+            ),
+            (
+                "Andor/Andor.S03.1080p.WEB.h264-GLHF/and.s03e01-glhf.mkv",
+                Some(Ok(("Andor", 3, 1))),
+            ),
+            (
+                "Andor/Season 1/Andor.S01E02.1080p.WEB-GLHF/Andor.S01E02.mkv",
+                Some(Ok(("Andor", 1, 2))),
+            ),
+            (
+                "Andor/Complete/Season 4/Andor - 4x01.mkv",
+                Some(Ok(("Andor", 4, 1))),
+            ),
+            (
+                "Andor/Staffel 5/Andor - 01.mkv",
+                Some(Err(("Andor/Staffel 5/Andor - 01.mkv", NoEpisode))),
+            ),
+            (
+                "Andor/Season 6 Disc 1/BDMV/STREAM/00001.m2ts",
+                Some(Err(("Andor/Season 6 Disc 1", DiscFolder))),
+            ),
+            (
+                "Andor/Star Wars Rebels/Star.Wars.Rebels.S01E07.mkv",
+                Some(Err(("Andor/Star Wars Rebels", TitlesBelow))),
+            ),
+            ("Andor/Extras/Andor - S00E01 - Making of.mkv", None),
+            ("Andor/Season 1/Sample/Andor.S01E01.mkv", None),
+            ("Andor/Behind the Scenes of Andor/Andor.S01E03.mkv", None),
+            (
+                "Andor/Andor.S02.EXTRAS.1080p.WEB-GRP/Andor.S02E09.mkv",
+                None,
+            ),
+            // With no season folder Bowerbird writes, the files name the show.
+            (
+                "Dark (2017)/Staffel 1/Dark.S01E01.German.1080p.WEB-GRP.mkv",
+                Some(Ok(("Dark", 1, 1))),
+            ),
+            (
+                "Borgen/Borgen Season 2/Borgen.S02E01.mkv",
+                Some(Ok(("Borgen", 2, 1))),
+            ),
+            (
+                "series/Lupin/Lupin.S01E01.mkv",
+                Some(Err(("series", TitlesBelow))),
+            ),
+            (
+                "Alien (1979)/Behind the Scenes/Alien.S01E01.mkv",
+                Some(Err(("Alien (1979)", TitlesBelow))),
+            ),
+        ];
+        let dir = tempfile::tempdir().unwrap();
+        for (path, _) in cases {
+            touch(dir.path(), path, 100);
+        }
+        // Leads back up: read once.
+        std::os::unix::fs::symlink(
+            dir.path().join("Andor"),
+            dir.path().join("Andor/Season 1/again"),
+        )
+        .unwrap();
+        let walked = walk_all(dir.path());
+        let mut read: Vec<(&str, u32, u32)> = Vec::new();
+        for show in &walked.shows {
+            for episode in &show.episodes {
+                let [FileNumbering::Numbered(at)] = episode.parts.as_slice() else {
+                    panic!("{episode:?}");
+                };
+                read.push((&show.name, at.season, at.number));
+            }
+        }
+        let mut listed: Vec<(&str, Unmatchable)> = (walked.unmatched.iter())
+            .map(|row| (row.path.as_str(), row.reason))
+            .collect();
+        let expected = cases.iter().filter_map(|(_, read)| *read);
+        let (held, rest): (Vec<_>, Vec<_>) = expected.partition(Result::is_ok);
+        let mut held: Vec<_> = held.into_iter().flatten().collect();
+        let mut rest: Vec<_> = rest.into_iter().filter_map(Result::err).collect();
+        read.sort_unstable();
+        held.sort_unstable();
+        listed.sort_unstable();
+        rest.sort_unstable();
+        assert_eq!((read, listed), (held, rest));
+        assert!((walked.shows.iter()).all(|show| show.numbering == Numbering::Seasons));
+    }
+
     /// Paths as a Sonarr Library holds them, in a Library of every Kind.
     #[test]
     fn reads_show_folders() {
@@ -7188,7 +7469,9 @@ mod tests {
         assert_eq!(imported.adopted.len(), 1);
         adopt(other, "1080p-compressed").await.unwrap();
         assert_eq!(listed().await, [(copy, Unmatchable::ExtraVideo, None)]);
-        adopt(show, "1080p-compressed").await.unwrap_err();
+        // The folder holds what joined: importing it again is no error.
+        let again = adopt(show, "1080p-compressed").await.unwrap();
+        assert_eq!(again.adopted.len(), 2);
     }
 
     /// A file a person adopted and a folder they ignored are settled: neither is listed by

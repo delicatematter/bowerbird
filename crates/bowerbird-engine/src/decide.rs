@@ -68,6 +68,8 @@ pub(crate) struct Judged {
     /// Every row's, ruled out or not; one that meets no Level gets no `on_target` or HDR
     /// rows (the Tuner shows it).
     pub score: Score,
+    /// A season pack.
+    pub full_season: bool,
     /// A pack of more than one season, the last choice (4.5).
     pub several_seasons: bool,
     /// Passed over as such a pack while it would bring episodes of a season whose own
@@ -373,6 +375,7 @@ pub(crate) fn decide(
         .enumerate()
         .filter(|(_, candidate)| candidate.outcome == StepOutcome::Accepted)
         .filter(|(_, candidate)| !served_by_a_needed_pack(candidate, &judged))
+        .filter(|(_, candidate)| !served_by_a_needed_double(candidate, &judged, wanted))
         .filter_map(|(index, candidate)| Some((index, candidate.fit?, candidate)))
         .max_by_key(|(_, _, candidate)| candidate.rank())
         .map(|(index, fit, _)| (index, fit));
@@ -452,6 +455,31 @@ fn served_by_a_needed_pack(candidate: &Judged, judged: &[Judged]) -> bool {
                 && pack.outcome == StepOutcome::Accepted
                 && pack.fit.is_some_and(|fit| fit.level <= level)
                 && candidate.held.iter().all(|id| pack.held.contains(id))
+        })
+}
+
+/// Whether an accepted file of several episodes at `candidate`'s Level or above holds every episode
+/// `candidate` would bring and another of the Job's own that nothing else would bring beside
+/// `candidate`: the double is then the only way to have both (4.5).
+fn served_by_a_needed_double(candidate: &Judged, judged: &[Judged], wanted: &Wanted<'_>) -> bool {
+    let Some(level) = candidate.fit.map(|fit| fit.level) else {
+        return false;
+    };
+    let accepted = || judged.iter().filter(|j| j.outcome == StepOutcome::Accepted);
+    let beside = |id: &PartId| {
+        accepted().any(|other| {
+            other.held.contains(id) && !other.held.iter().any(|part| candidate.held.contains(part))
+        })
+    };
+    !candidate.full_season
+        && !candidate.held.is_empty()
+        && accepted().any(|double| {
+            !double.full_season
+                && double.fit.is_some_and(|fit| fit.level <= level)
+                && candidate.held.iter().all(|id| double.held.contains(id))
+                && (double.held.iter())
+                    .filter(|id| !candidate.held.contains(id) && wanted.job_parts.contains(id))
+                    .any(|id| !beside(id))
         })
 }
 
@@ -757,6 +785,7 @@ pub(crate) fn judge_offered(
             measured,
             compared: Vec::new(),
             score: score_of(&quality, profile.fit(&quality, measured), measured),
+            full_season,
             several_seasons,
             waits: false,
             same: SameParts::default(),
@@ -880,6 +909,7 @@ pub(crate) fn judge_offered(
         measured,
         compared: Vec::new(),
         score: score.clone(),
+        full_season,
         several_seasons,
         waits: false,
         same: same.clone(),
@@ -2794,6 +2824,30 @@ mod tests {
         let (judged, best) = run_tinker_comet(&[5], &missing, &found);
         assert_eq!(name_of(&judged, best), Some(SEASON_FIVE), "{judged:?}");
         assert_eq!(judged[0].ruled_out, Some(RuledOut::Narrower));
+    }
+
+    /// A file of two episodes is taken over a single of one of them only when nothing else brings
+    /// the other, and never from a lower Level.
+    #[test]
+    fn a_double_episode_is_taken_when_only_it_holds_the_other_one() {
+        const SINGLE: &str = "Show.S04E01.PROPER.1080p.WEB-DL.H.264-A";
+        const DOUBLE: &str = "Show.S04E01E02.1080p.WEB-DL.H.264-B";
+        for (names, best) in [
+            (&[SINGLE, DOUBLE][..], DOUBLE),
+            (
+                &[SINGLE, DOUBLE, "Show.S04E02.1080p.WEB-DL.H.264-C"],
+                SINGLE,
+            ),
+            (
+                &[SINGLE, DOUBLE, "Show.S04E02E03.1080p.WEB-DL.H.264-C"],
+                SINGLE,
+            ),
+            (&[SINGLE, "Show.S04E01E02.720p.WEB-DL.H.264-B"], SINGLE),
+        ] {
+            let none = HashMap::new();
+            let (judged, found) = run_season(&by_resolution(), 3, &none, &HashMap::new(), names);
+            assert_eq!(name_of(&judged, found), Some(best), "{names:?}");
+        }
     }
 
     /// The ten-season pack outranks the season 5 pack on size alone, and is still

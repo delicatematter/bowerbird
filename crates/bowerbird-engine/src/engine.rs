@@ -4255,6 +4255,10 @@ impl Engine {
                     Some(_) if running.fed() => Judging::Choose,
                     _ => Judging::Search,
                 };
+                let begun = self.searches().contains_key(&job.id);
+                if !begun && self.took_waiting(&title.id).await? {
+                    return Ok(Advanced::Moved);
+                }
                 let asks = judging == Judging::Search && running.offered.is_empty();
                 let apart = if asks {
                     self.search_apart(running, &title, &held, &parts, now, in_line)
@@ -4447,6 +4451,29 @@ impl Engine {
         } else {
             Ok(Advanced::TookFrom(applied.took_from))
         }
+    }
+
+    /// Gives the Title what the last scans found of it and no Import took: a folder of a show left
+    /// on the Import tab may hold what a Job is about to download. True when its files changed.
+    async fn took_waiting(&self, title_id: &TitleId) -> Result<bool, StoreError> {
+        let take = media_file::adopt_kept_of(self.inner.library_config.clone());
+        let title_id = title_id.clone();
+        let (took, logged) = (self.inner.store)
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                let held =
+                    |c: &_| Ok::<_, StoreError>(media_file::live_of_title(c, &title_id)?.len());
+                let before = held(&transaction)?;
+                let logged = take(&transaction, &title_id)?;
+                let took = held(&transaction)? != before;
+                transaction.commit()?;
+                Ok((took, logged))
+            })
+            .await?;
+        for event in logged {
+            self.inner.bus.publish(event);
+        }
+        Ok(took)
     }
 
     /// A Job's search off the round: started here, or its outcome once it ended. With
