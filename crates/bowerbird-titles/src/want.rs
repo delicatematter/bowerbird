@@ -6501,7 +6501,7 @@ pub const MOVING: &str = "its download is moving into the library";
 pub struct Moving {
     pub job_id: JobId,
     picked: bool,
-    pub(crate) part_ids: Vec<PartId>,
+    pub part_ids: Vec<PartId>,
 }
 
 /// The Title's Jobs nothing may cancel (BEHAVIORS.md 5.15). None while no Media path takes the
@@ -6575,9 +6575,10 @@ pub fn refuse_to_stop_moving(
     let title = title(connection, title_id)?;
     let canceled = title.removed || is_canceled(connection, title_id)?;
     let parts = parts(connection, title_id)?;
+    let kept = kept_as_is_of_titles(connection, &[title_id])?;
     for job in moving {
         let held = parts.iter().filter(|part| job.part_ids.contains(&part.id));
-        if canceled || wants_none(&title, job.picked, held) {
+        if canceled || wants_none(&kept, job.picked, held) {
             return Err(StoreError::Conflict(MOVING.into()));
         }
     }
@@ -6585,14 +6586,15 @@ pub fn refuse_to_stop_moving(
 }
 
 /// Whether none of a Job's Parts is wanted any more. A Re-scope leaving a Part out leaves it
-/// `skipped`, held or not (BEHAVIORS.md 1.28). A Locked Title wants no better file, unless a
-/// person `picked` one.
+/// `skipped`, held or not (BEHAVIORS.md 1.28). A file `kept` as it is
+/// ([`kept_as_is_of_titles`]) wants no better one, unless a person `picked` the Job's Release.
 pub fn wants_none<'a>(
-    title: &Title,
+    kept: &HashSet<PartId>,
     picked: bool,
     mut held: impl Iterator<Item = &'a Part>,
 ) -> bool {
-    let kept = |part: &Part| title.locked && !picked && part.state == PartState::Available;
+    let kept =
+        |part: &Part| !picked && part.state == PartState::Available && kept.contains(&part.id);
     held.all(|part| part.state == PartState::Skipped || kept(part))
 }
 
@@ -8161,8 +8163,9 @@ pub(crate) struct PartRecord {
         skip_serializing_if = "Option::is_none"
     )]
     pub found_missing_at: Option<i64>,
-    /// A person picked the Release for it (Choose): its file is their choice, so no
-    /// better Release replaces it until the person asks again: Search now, another pick, or a Profile change.
+    /// A person picked the Release for it (Choose), or its file (`file.keep`): its file is their
+    /// choice, so no better Release replaces it until the person asks again: Search now, another
+    /// pick, or a Profile change.
     pub picked: bool,
 }
 

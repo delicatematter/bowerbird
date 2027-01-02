@@ -83,7 +83,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Starts from:** a `file.keep` task. With `storage.delete_files_of_removed_titles` off, the dropped file stays and its path is ignored.
 - **Can touch:** the dropped files, which are the other files of the same film or episode.
 - **Held by:**
-  - refused in shadow while deleting;
+  - refused in shadow while deleting, and while a download of the same film or episode is moving in;
   - the task is queued only with its plan's `deletes_files`, and fails, changing nothing, when deleting changed since;
   - the kept file must be on disk, not empty, and not one of the dropped files by device and inode;
   - every dropped held file must be at the kept file's film or episode, of its title or a known duplicate title;

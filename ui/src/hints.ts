@@ -320,7 +320,7 @@ export const HINTS: Record<string, string> = {
   "organizer.delete": "Removes the title and deletes its files.",
   "organizer.target": "The size the level's target gives this running time.",
   "copies.score": "What this file ranks by against a release. Higher wins.",
-  "copies.keep": "The other file is deleted, or dismissed if deleting is off.",
+  "copies.keep": "Picks it, ends its download, deletes or dismisses the other.",
   "organizer.size": "The size on disk, and how far it is from the target.",
 
   // Column heads
