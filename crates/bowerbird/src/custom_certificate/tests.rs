@@ -382,6 +382,8 @@ async fn the_files_are_served_and_a_bad_pair_leaves_the_last_good_one() {
         assert_eq!((word, open), (Failed, failed()), "{case}");
         assert!(reason.is_some(), "{case}");
         assert_eq!(s.effect().await.as_deref(), Some(LAST_GOOD), "{case}");
+        let ended = s.custom.state().await.expect("read").ended;
+        assert_eq!(ended, case == "run out", "{case}");
         (fetch_tls(s.address, &renewed.0).await).unwrap_or_else(|error| panic!("{case}: {error}"));
     }
 
@@ -398,6 +400,7 @@ async fn the_files_are_served_and_a_bad_pair_leaves_the_last_good_one() {
     let (word, reason, open) = s.read_at(end).await;
     assert_eq!((word, open), (Failed, failed()));
     assert_eq!(reason.as_deref(), Some("ended on 1 Jan 2029"));
+    assert!(s.custom.state().await.expect("read").ended);
     assert_eq!(s.effect().await.as_deref(), Some(OUT_OF_TIME));
     assert_eq!(s.custom.ends(), Some(end), "run out, it is still served");
     let plain = fetch_plain(s.address).await;

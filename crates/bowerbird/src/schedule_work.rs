@@ -7,7 +7,7 @@ use bowerbird_core::id::IndexerId;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, ErrorKind};
-use bowerbird_engine::schedules::{Outcome, Run, Schedules, Work, work};
+use bowerbird_engine::schedules::{Idle, Outcome, Run, Schedules, Work, work};
 use bowerbird_engine::{Engine, OWN, Polls};
 use bowerbird_indexers::prowlarr::{Prowlarr, ProwlarrSettings};
 use bowerbird_indexers::{CalledWith, Tracker};
@@ -326,7 +326,7 @@ fn stuck_downloads(e: Engine) -> Work {
                 Some(n) => {
                     Outcome::nothing_if(n == 0, format!("{} canceled", count(n, "download")))
                 }
-                None => Outcome::nothing_if(true, "no download client answered"),
+                None => Outcome::idle(Idle::NoClient),
             })
         }
     })
@@ -404,7 +404,7 @@ fn polled(polls: Polls) -> Result<Outcome, String> {
         quota_resets_at,
     } = polls;
     if feeds == 0 {
-        return Ok(Outcome::nothing_if(true, "no feed"));
+        return Ok(Outcome::idle(Idle::NoFeed));
     }
     // "2 Feeds read, 1 failed, 1 waiting": only the first says what is counted.
     let mut said = String::new();
@@ -425,6 +425,7 @@ fn polled(polls: Polls) -> Result<Outcome, String> {
         said,
         // A match starts a Job, which logs its own Events.
         nothing: failed == 0,
+        idle: None,
         quota_resets_at,
         waits_until: None,
     })
@@ -515,6 +516,12 @@ mod tests {
             let run = crate::ended(&app, &started).await;
             assert_eq!(run["failed"], false, "{run}");
             let name = schedule["name"].as_str().unwrap().to_owned();
+            let idle = match name.as_str() {
+                "new_releases" => json!("no_feed"),
+                "stuck_downloads" => json!("no_client"),
+                _ => Value::Null,
+            };
+            assert_eq!(run["idle"], idle, "{run}");
             outcomes.push((name, run["outcome"].as_str().unwrap().to_owned()));
         }
         let outcome = |name: &str| {
@@ -612,6 +619,7 @@ mod tests {
         let started = call(&app.registry, "schedule_run", input).await;
         let asked = crate::ended(&app, &started).await;
         assert_eq!(asked["outcome"], waiting, "{name}: Run now");
+        assert_eq!(asked["waits_until"], ends, "{name}");
         every("1d").await;
         let next = &listed().await["next_run_at"];
         assert_eq!(*next, ends, "{name}: runs when it says, saved since or not");

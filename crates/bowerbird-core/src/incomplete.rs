@@ -5,6 +5,7 @@ use std::time::Duration;
 use crate::plugin::Unchecked;
 use crate::size::Size;
 use crate::title::Kind;
+use crate::warning::WarningCause;
 
 /// Too short, with no doubt in it: the container says more bytes should be there, or a film
 /// runs under half of what the Metadata source lists. Cuts, editions and intros left out
@@ -66,6 +67,17 @@ impl Incomplete {
     /// change, not a broken file: it only warns.
     pub fn holds_nothing(self) -> bool {
         self != Self::CannotOpen
+    }
+
+    pub fn cause(self) -> WarningCause {
+        match self {
+            Self::UnderHalf { .. } => WarningCause::Shorter,
+            Self::CutShort { .. } => WarningCause::CutShort,
+            Self::Empty => WarningCause::Empty,
+            Self::UnpackFailed => WarningCause::UnpackFailed,
+            Self::Unreadable => WarningCause::Unreadable,
+            Self::CannotOpen => WarningCause::CannotOpen,
+        }
     }
 
     /// What was expected and what was found: "42 min listed, 9 min found".

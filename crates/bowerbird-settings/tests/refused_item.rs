@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex};
 
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::store::{Store, event_log};
-use bowerbird_core::{ConfigKind, EventBus, SaveItems, ValidationError};
+use bowerbird_core::{ConfigKind, EventBus, FieldCause, SaveItems, ValidationError};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_settings::config::{Config, ConfigFiles, Item, KindFile};
 use schemars::JsonSchema;
@@ -196,7 +196,7 @@ async fn a_refused_items_secret_field_is_not_answered() {
     );
     assert_eq!(
         items["unknown"].errors,
-        [ValidationError::new("password", "unknown key")]
+        [ValidationError::new("password", "unknown key").because(FieldCause::UnknownKey)]
     );
     assert_eq!(
         items["variant"].errors,

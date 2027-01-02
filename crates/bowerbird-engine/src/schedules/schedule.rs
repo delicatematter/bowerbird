@@ -9,7 +9,7 @@ use bowerbird_core::config::ChangedValue;
 use bowerbird_core::id::{IndexerId, ScheduleId, ScheduleRunId};
 use bowerbird_core::schedule::{self, RunCause, ScheduleName};
 use bowerbird_core::store::{Store, StoreError, event_log, record};
-use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date};
+use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date, text_enum};
 use bowerbird_settings::{Live, SaveError, SavedSettings, SettingsSection as _};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
@@ -38,12 +38,32 @@ pub struct Run {
     pub cause: Option<RunCause>,
 }
 
+text_enum! {
+    /// Why a run had nothing to do.
+    pub enum Idle ("idle reason") {
+        /// No tracker is read for new releases.
+        NoFeed = "no_feed",
+        /// No download client is set up, or it did not answer.
+        NoClient = "no_client",
+    }
+}
+
+impl Idle {
+    fn words(self) -> &'static str {
+        match self {
+            Self::NoFeed => "no feed",
+            Self::NoClient => "no download client answered",
+        }
+    }
+}
+
 /// What a run did, in a few words.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Outcome {
     pub said: String,
     /// Log no `schedule.ran`, only the `schedule_run` row.
     pub nothing: bool,
+    pub idle: Option<Idle>,
     /// Unix seconds: when the first spent daily quota the run met resets.
     pub quota_resets_at: Option<i64>,
     /// Unix seconds: it did nothing before this, so the Schedule's next run is then.
@@ -55,8 +75,16 @@ impl Outcome {
         Self {
             said: said.into(),
             nothing,
+            idle: None,
             quota_resets_at: None,
             waits_until: None,
+        }
+    }
+
+    pub fn idle(why: Idle) -> Self {
+        Self {
+            idle: Some(why),
+            ..Self::nothing_if(true, why.words())
         }
     }
 
@@ -163,6 +191,12 @@ pub struct ScheduleRun {
     /// RFC 3339, UTC: when the first tracker's spent daily quota that kept it waiting resets;
     /// absent when none did. Waiting is no failure.
     pub quota_resets_at: Option<String>,
+    /// Why it had nothing to do; `outcome` holds its words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub idle: Option<Idle>,
+    /// RFC 3339, UTC: it did nothing before this, and runs then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waits_until: Option<String>,
 }
 
 /// A Schedule as stored, with its timing; [`Schedule`] adds its description and runs.
@@ -436,6 +470,8 @@ impl Schedules {
             by,
             cause,
             quota_resets_at: None,
+            idle: None,
+            waits_until: None,
         };
         let started = run.clone();
         let (name, schedule_id) = (schedule.name, schedule.id.clone());
@@ -513,15 +549,17 @@ impl Schedules {
         } = started;
         let name = claim.name;
         let finished_at = date::now_seconds();
-        let (failed, outcome, nothing, quota_resets_at, waits_until) = match result {
-            Ok(Outcome {
-                said,
-                nothing,
-                quota_resets_at,
-                waits_until,
-            }) => (false, said, nothing, quota_resets_at, waits_until),
-            Err(why) => (true, why, false, None, None),
+        let (failed, ended) = match result {
+            Ok(outcome) => (false, outcome),
+            Err(why) => (true, Outcome::nothing_if(false, why)),
         };
+        let Outcome {
+            said: outcome,
+            nothing,
+            idle,
+            quota_resets_at,
+            waits_until,
+        } = ended;
         if failed {
             tracing::warn!(schedule = %name, %outcome, "a schedule's run failed");
         } else {
@@ -537,6 +575,8 @@ impl Schedules {
             by: by.clone(),
             cause,
             quota_resets_at: quota_resets_at.map(date::timestamp),
+            idle,
+            waits_until: waits_until.map(date::timestamp),
         };
         let event = (!nothing).then(|| Event::ScheduleRan {
             schedule_id: schedule_id.clone(),
@@ -1106,6 +1146,8 @@ mod tests {
             by: None,
             cause: None,
             quota_resets_at: None,
+            idle: None,
+            waits_until: None,
         };
         let finish = schedules.finish(claim, started, ok);
         let mut finish = std::pin::pin!(finish);

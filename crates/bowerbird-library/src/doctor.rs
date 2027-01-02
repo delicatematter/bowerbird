@@ -12,7 +12,7 @@ use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure, Un
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     Facts, HdrSeen, Incomplete, Language, Library, LibraryPath, LoggedEvent, MediaPath, PartState,
-    Resolution, text_enum,
+    Resolution, WarningCause, text_enum,
 };
 use bowerbird_profiles::parser::{FilmParser, ShowParser};
 use bowerbird_wants::{cleanup, want, warning};
@@ -48,6 +48,9 @@ text_enum! {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct Finding {
     pub kind: FindingKind,
+    /// What the file's `file_incomplete` warning gives as its `cause`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<WarningCause>,
     /// The file's first row: what `file.replace` and `file.ignore` name.
     pub media_file_id: MediaFileId,
     pub media_path_id: MediaPathId,
@@ -145,30 +148,32 @@ pub fn findings(
     }
     let ignored = ignored_of(connection, &files)?;
     let mut found: Vec<(TitleId, Finding)> = Vec::new();
-    let mut add = |file: &MediaFile, kind, minutes: Option<(u32, u32)>, reason, other, files| {
-        let Some(title_id) = title_of.get(&file.part_id) else {
-            return;
+    let mut add =
+        |file: &MediaFile, (kind, cause), minutes: Option<(u32, u32)>, reason, other, files| {
+            let Some(title_id) = title_of.get(&file.part_id) else {
+                return;
+            };
+            let first = first
+                .get(&(&file.media_path_id, &file.path))
+                .copied()
+                .unwrap_or(file);
+            found.push((
+                title_id.clone(),
+                Finding {
+                    kind,
+                    cause,
+                    media_file_id: first.id.clone(),
+                    media_path_id: file.media_path_id.clone(),
+                    path: file.path.clone(),
+                    found_minutes: minutes.map(|(found, _)| found),
+                    listed_minutes: minutes.map(|(_, listed)| listed),
+                    reason,
+                    other,
+                    files,
+                    ignored: ignored.contains(&(&file.media_path_id, &file.path)),
+                },
+            ));
         };
-        let first = first
-            .get(&(&file.media_path_id, &file.path))
-            .copied()
-            .unwrap_or(file);
-        found.push((
-            title_id.clone(),
-            Finding {
-                kind,
-                media_file_id: first.id.clone(),
-                media_path_id: file.media_path_id.clone(),
-                path: file.path.clone(),
-                found_minutes: minutes.map(|(found, _)| found),
-                listed_minutes: minutes.map(|(_, listed)| listed),
-                reason,
-                other,
-                files,
-                ignored: ignored.contains(&(&file.media_path_id, &file.path)),
-            },
-        ));
-    };
     // The judged files of each Media path, as a scan judges them.
     let mut by_media_path: BTreeMap<&MediaPathId, Vec<&MediaFile>> = BTreeMap::new();
     for file in files.iter().copied() {
@@ -190,7 +195,7 @@ pub fn findings(
                     found,
                 } => add(
                     file,
-                    FindingKind::Short,
+                    (FindingKind::Short, Some(judged.why.cause())),
                     Some((minutes(found.as_secs()), listed_minutes)),
                     None,
                     None,
@@ -199,7 +204,7 @@ pub fn findings(
                 Incomplete::CannotOpen => {}
                 why => add(
                     file,
-                    FindingKind::Unreadable,
+                    (FindingKind::Unreadable, Some(why.cause())),
                     None,
                     Some(why.words()),
                     None,
@@ -211,7 +216,14 @@ pub fn findings(
             if let Some(file) = row(&judged.path) {
                 let found = minutes(judged.why.found.as_secs());
                 let minutes = Some((found, judged.why.listed_minutes));
-                add(file, FindingKind::Long, minutes, None, None, Vec::new());
+                add(
+                    file,
+                    (FindingKind::Long, None),
+                    minutes,
+                    None,
+                    None,
+                    Vec::new(),
+                );
             }
         }
     }
@@ -219,7 +231,7 @@ pub fn findings(
         if let Some(why) = file.tracks.as_ref().and_then(|tracks| tracks.no_audio()) {
             add(
                 file,
-                FindingKind::NoAudio,
+                (FindingKind::NoAudio, None),
                 None,
                 Some(why),
                 None,
@@ -271,7 +283,7 @@ pub fn findings(
             }
             add(
                 file,
-                FindingKind::Duplicate,
+                (FindingKind::Duplicate, None),
                 None,
                 None,
                 Some(named.clone()),

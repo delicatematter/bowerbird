@@ -69,6 +69,13 @@ pub struct Warning {
     /// A `not_merged`'s reason constant; `reason` holds its words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub kept_apart: Option<KeptApart>,
+    /// What a `scan_refused` or a `file_incomplete` found, where the kind says too little;
+    /// `reason` holds its words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<WarningCause>,
+    /// The Bowerbird a `newer_file` is from, where that is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub written_by: Option<String>,
 }
 
 impl Warning {
@@ -114,6 +121,23 @@ pub struct Dismissal {
     pub by: String,
     /// RFC 3339, UTC.
     pub at: String,
+}
+
+text_enum! {
+    /// What was found in a media path or a file.
+    pub enum WarningCause ("warning cause") {
+        /// The media path's disk may not be mounted.
+        NotLoaded = "not_loaded",
+        /// A film under half its listed time.
+        Shorter = "shorter",
+        /// The container says more bytes should be there.
+        CutShort = "cut_short",
+        Empty = "empty",
+        UnpackFailed = "unpack_failed",
+        /// Its headers do not read as video.
+        Unreadable = "unreadable",
+        CannotOpen = "cannot_open",
+    }
 }
 
 text_enum! {

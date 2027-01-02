@@ -759,8 +759,11 @@ mod tests {
                     crate::warning::automation_failed(c, kind, &id, "Tell", "why").unwrap();
                 }
                 crate::warning::automation_fixed(c, WebhookFailed, &id, None).unwrap();
-                let open = |kind| crate::warning::open_of_kinds(c, &[kind]).unwrap().len();
-                assert_eq!([open(AutomationFailed), open(WebhookFailed)], [1, 0]);
+                let open = |kind| crate::warning::open_of_kinds(c, &[kind]).unwrap();
+                let failed = open(AutomationFailed);
+                assert_eq!([failed.len(), open(WebhookFailed).len()], [1, 0]);
+                let item = failed[0].item.as_ref().unwrap();
+                assert_eq!((item.id.as_str(), item.name.as_str()), ("one", "Tell"));
                 Ok(())
             })
             .unwrap();

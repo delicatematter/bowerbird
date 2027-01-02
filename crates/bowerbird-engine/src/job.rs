@@ -11,11 +11,12 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadClientKind, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
-    Comparison, ErrorKind, Event, Facts, Kind, Languages, LoggedEvent, Missed, OperationError,
-    PartState, Quality, Release, ReplacedFile, Score, SearchFailure, Title, TitleFlag, date,
-    text_enum,
+    Comparison, ErrorKind, Event, Facts, INDEXER_STEP, JobStep, Kind, Languages, LoggedEvent,
+    Missed, OperationError, PartState, Quality, Release, ReplacedFile, Score, SearchFailure,
+    StepName, Title, TitleFlag, date, text_enum,
 };
 use bowerbird_core::{DecidedBy, FileComparison, Library};
+pub use bowerbird_core::{JobState, Stage};
 use bowerbird_library::LibraryConfig;
 use bowerbird_library::NewMediaFile;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles};
@@ -41,29 +42,6 @@ pub const TABLES: Tables = Tables {
     area: "engine",
     sql: include_str!("../tables.sql"),
 };
-
-text_enum! {
-    pub enum Stage ("stage") {
-        Search = "search",
-        Decide = "decide",
-        Fetch = "fetch",
-        Process = "process",
-        Place = "place",
-    }
-}
-
-text_enum! {
-    pub enum JobState ("job state") {
-        /// Not done; the worker picks it up, also after a restart.
-        Running = "running",
-        /// Every Part it holds that is still wanted is in the Library.
-        Succeeded = "succeeded",
-        /// Ended without some of its Parts; the last step result says why.
-        Failed = "failed",
-        /// Its Parts are no longer wanted, or another Job took them.
-        Canceled = "canceled",
-    }
-}
 
 text_enum! {
     pub enum StepOutcome ("step outcome") {
@@ -341,7 +319,12 @@ pub(crate) fn drop_shadow_upgrades(
         if held.is_empty() {
             continue;
         }
-        let step = NewStepResult::new(Stage::Fetch, SHADOW_STEP, StepOutcome::Ok, SHADOW_DROPPED);
+        let step = NewStepResult::new(
+            Stage::Fetch,
+            JobStep::Shadow,
+            StepOutcome::Ok,
+            SHADOW_DROPPED,
+        );
         record_step(transaction, &job_id, &step)?;
         if held.len() < part_ids.len() {
             for part_id in held {
@@ -397,7 +380,7 @@ pub(crate) fn give_to_pick(
         let label = decide::label(&want::part(connection, part_id)?);
         let mut step = NewStepResult::new(
             Stage::Fetch,
-            STEP_ASIDE_STEP,
+            JobStep::StepAside,
             StepOutcome::Ok,
             format!("a pick takes {label}"),
         );
@@ -664,11 +647,11 @@ pub enum StepDetail {
     },
     /// On a `placer` or `processor` step the disk failed: the system's own words, behind the reason.
     NotPlaced { error: String },
-    /// On a [`CROSS_SEED_STEP`]: the other tracker.
+    /// On a [`JobStep::CrossSeed`]: the other tracker.
     CrossSeeded { indexer_id: IndexerId },
-    /// On a [`QUOTA_STEP`]: when the first of its trackers' spent quotas resets, RFC 3339, UTC.
+    /// On a [`JobStep::Quota`]: when the first of its trackers' spent quotas resets, RFC 3339, UTC.
     QuotaSpent { resets_at: String },
-    /// On a [`RATE_LIMIT_STEP`]: when the first of its trackers takes a search again, RFC 3339, UTC.
+    /// On a [`JobStep::RateLimit`]: when the first of its trackers takes a search again, RFC 3339, UTC.
     RateLimited { until: String },
 }
 
@@ -704,6 +687,7 @@ impl StepDetail {
 #[derive(Debug, Clone)]
 pub(crate) struct NewStepResult {
     pub stage: Stage,
+    /// A [`StepName`], as stored.
     pub step: String,
     pub outcome: StepOutcome,
     pub reason: String,
@@ -718,13 +702,13 @@ pub(crate) struct NewStepResult {
 impl NewStepResult {
     pub fn new(
         stage: Stage,
-        step: impl Into<String>,
+        step: impl Into<StepName>,
         outcome: StepOutcome,
         reason: impl Into<String>,
     ) -> Self {
         Self {
             stage,
-            step: step.into(),
+            step: step.into().to_string(),
             outcome,
             reason: reason.into(),
             error_kind: None,
@@ -735,7 +719,7 @@ impl NewStepResult {
     }
 
     /// A Step that failed on a plugin's error: its message is the reason, its kind apart.
-    pub fn failed(stage: Stage, step: impl Into<String>, error: OperationError) -> Self {
+    pub fn failed(stage: Stage, step: impl Into<StepName>, error: OperationError) -> Self {
         Self {
             error_kind: Some(error.kind),
             ..Self::new(stage, step, StepOutcome::Failed, error.message)
@@ -959,43 +943,12 @@ pub(crate) struct Starts {
 /// spare cover those refused meanwhile.
 pub(crate) const ALTERNATIVES_KEPT: usize = 20;
 
-/// The Step that names a refusal of the Guard (`bowerbird_library::guard`).
-pub(crate) const GUARD_STEP: &str = "guard";
-
-/// The Step of a Job that waits for its Title's other seasons' searches.
-pub(crate) const WAIT_FOR_SEASONS_STEP: &str = "wait for seasons";
-
-/// The Step that refuses the Job's Release (a Refusal).
-pub(crate) const REFUSE_STEP: &str = "refuse";
-
-/// The Step that replaces a running Download with another Release.
-pub(crate) const REPLACE_STEP: &str = "replace";
-
-/// The Step of a Download that must finish though another Release would replace it.
-pub(crate) const FINISH_FIRST_STEP: &str = "finish first";
-
-/// The Step that records a Shadow choice, or drops one in Active.
-pub(crate) const SHADOW_STEP: &str = "shadow";
-
-/// The Step of a Job that ended asking no Tracker, every one used for it out of its daily quota.
-pub(crate) const QUOTA_STEP: &str = "quota";
-
-/// As [`QUOTA_STEP`], the first of its Trackers to take a search again kept back by its pace or
-/// a pause the site asked for.
-pub(crate) const RATE_LIMIT_STEP: &str = "rate limit";
-
-/// The [`SHADOW_STEP`] reason of a Shadow choice dropped as Shadow is left. Stored
+/// The [`JobStep::Shadow`] reason of a Shadow choice dropped as Shadow is left. Stored
 /// step words, which keep "pick".
 pub(crate) const SHADOW_DROPPED: &str = "Shadow pick dropped";
 
-/// The [`SHADOW_STEP`] reason of a Shadow choice that, judged again, is no longer taken.
+/// The [`JobStep::Shadow`] reason of a Shadow choice that, judged again, is no longer taken.
 pub const JUDGED_NOT_TAKEN: &str = "judged again: not taken";
-
-/// What came of a cross-seed.
-pub(crate) const CROSS_SEED_STEP: &str = "cross-seed";
-
-/// The Step that records a Part another Job took for its Release.
-pub(crate) const STEP_ASIDE_STEP: &str = "step aside";
 
 /// What `apply` wrote that the engine acts on after the commit.
 #[derive(Debug, Default)]
@@ -1768,7 +1721,7 @@ fn apply_transition(
     for (_, reason) in &refused {
         let step = NewStepResult::new(
             transition.stage,
-            GUARD_STEP,
+            JobStep::Guard,
             StepOutcome::Failed,
             format!("the old file was kept: {reason}"),
         );
@@ -1890,7 +1843,7 @@ fn take_from(
     let label = decide::label(&want::part(transaction, part_id)?);
     let mut step = NewStepResult::new(
         record.stage,
-        STEP_ASIDE_STEP,
+        JobStep::StepAside,
         StepOutcome::Ok,
         taken_over_reason(by.picked_by.is_some(), &label),
     );
@@ -2880,7 +2833,7 @@ pub(crate) fn refusals(connection: &Connection, id: &JobId) -> Result<Vec<JobRef
              AND lower(json_extract(body, '$.release_name')) = lower(?2))",
     )?;
     let mut refusals = Vec::new();
-    for step in steps_of(connection, id, Some(REFUSE_STEP))? {
+    for step in steps_of(connection, id, Some(JobStep::Refuse))? {
         let release_name = step.release_name.unwrap_or_default();
         let kept: bool = statement.query_row((id, &release_name), |row| row.get(0))?;
         refusals.push(JobRefusal {
@@ -2931,21 +2884,13 @@ pub(crate) fn replaced_after(
     Ok(found)
 }
 
-/// The newest step result but those about a cross-seed, which come after the Job ended.
+/// [`want::newest_step`], read.
 pub(crate) fn last_step(
     connection: &Connection,
     id: &JobId,
 ) -> Result<Option<StepResult>, StoreError> {
-    let found: Option<(String, String)> = connection
-        .query_row(
-            "SELECT id, body FROM step_result
-             WHERE job_id = ?1 AND json_extract(body, '$.step') != ?2
-             ORDER BY id DESC LIMIT 1",
-            (id, CROSS_SEED_STEP),
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .optional()?;
-    Ok(found.and_then(|(id, body): (String, String)| decode_step(&id, &body)))
+    let newest = want::newest_step(connection, id)?;
+    Ok(newest.and_then(|(id, body)| decode_step(&id, &body)))
 }
 
 /// What the Job's newest `rule chain` step about `release_name` judged.
@@ -2963,7 +2908,7 @@ pub(crate) fn latest_judged(
     id: &JobId,
     release_name: &str,
 ) -> Result<Option<StepResult>, StoreError> {
-    Ok(steps_of(connection, id, Some("rule chain"))?
+    Ok(steps_of(connection, id, Some(JobStep::RuleChain))?
         .into_iter()
         .rev()
         .find(|step| step.release_name.as_deref() == Some(release_name)))
@@ -2994,14 +2939,15 @@ pub(crate) fn season_asked(
              AND json_extract(step_result.body, '$.detail.feed') = 0
              AND EXISTS (SELECT 1 FROM job_part JOIN part ON part.id = job_part.part_id
                  WHERE job_part.job_id = job.id AND json_extract(part.body, '$.season') = ?2)
-             AND (json_extract(step_result.body, '$.step') = 'indexer ' || indexer || ' (' || ?4 || ')'
-                 OR (json_extract(step_result.body, '$.step') = 'indexer ' || indexer
+             AND (json_extract(step_result.body, '$.step') = ?5 || indexer || ' (' || ?4 || ')'
+                 OR (json_extract(step_result.body, '$.step') = ?5 || indexer
                      AND (SELECT count(*) FROM job_part WHERE job_part.job_id = job.id) > 1))",
     )?;
     let asked = statement
-        .query_map((title_id, season, since, SEASON_LABEL), |row| {
-            row.get::<_, String>(0)
-        })?
+        .query_map(
+            (title_id, season, since, SEASON_LABEL, INDEXER_STEP),
+            |row| row.get::<_, String>(0),
+        )?
         .map(|id| id.map(IndexerId::new))
         .collect::<Result<_, _>>()?;
     Ok(asked)
@@ -3038,14 +2984,14 @@ pub(crate) fn steps(connection: &Connection, id: &JobId) -> Result<Vec<StepResul
 fn steps_of(
     connection: &Connection,
     id: &JobId,
-    step: Option<&str>,
+    step: Option<JobStep>,
 ) -> Result<Vec<StepResult>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT id, body FROM step_result
          WHERE job_id = ?1 AND (?2 IS NULL OR json_extract(body, '$.step') = ?2) ORDER BY id",
     )?;
     let found = statement
-        .query_map((id, step), |row| {
+        .query_map((id, step.map(JobStep::as_str)), |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })?
         .collect::<Result<Vec<_>, _>>()?;
@@ -4046,8 +3992,12 @@ mod tests {
             .call(move |c| {
                 let (id, _) = started(c)?;
                 let job = get(c, &id)?.job;
-                let mut search =
-                    NewStepResult::new(Stage::Search, "indexer tracker", StepOutcome::Ok, "1");
+                let mut search = NewStepResult::new(
+                    Stage::Search,
+                    StepName::Indexer(IndexerId::new("tracker"), None),
+                    StepOutcome::Ok,
+                    "1",
+                );
                 search.detail = Some(Box::new(StepDetail::Searched {
                     indexer_ids: vec![IndexerId::new("tracker")],
                     releases: 1,
@@ -4055,11 +4005,15 @@ mod tests {
                     terms: None,
                     failed: None,
                 }));
-                let mut choose =
-                    NewStepResult::new(Stage::Decide, "choose", StepOutcome::Accepted, "best");
+                let mut choose = NewStepResult::new(
+                    Stage::Decide,
+                    JobStep::Choose,
+                    StepOutcome::Accepted,
+                    "best",
+                );
                 choose.release_name = Some(chosen.name.clone());
                 let error = OperationError::new(ErrorKind::Unavailable, "connection refused");
-                let failed = NewStepResult::failed(Stage::Fetch, "client", error);
+                let failed = NewStepResult::failed(Stage::Fetch, JobStep::DownloadClient, error);
                 let fetching = Transition {
                     release: Some(chosen),
                     client_download_id: Some(ClientDownloadId::new("abc")),
@@ -4088,7 +4042,7 @@ mod tests {
         assert_eq!(after.updated_at, "2026-06-12T09:55:15Z");
         assert_eq!(steps_after, steps_written);
         let names: Vec<&str> = steps_after.iter().map(|step| step.step.as_str()).collect();
-        assert_eq!(names, ["indexer tracker", "choose", "client"]);
+        assert_eq!(names, ["indexer tracker", "choose", "download client"]);
         assert_eq!(steps_after[2].error_kind, Some(ErrorKind::Unavailable));
     }
 
@@ -4101,8 +4055,12 @@ mod tests {
             .call(move |c| {
                 let (id, _) = started(c)?;
                 let job = get(c, &id)?.job;
-                let search =
-                    NewStepResult::new(Stage::Search, "indexer tracker", StepOutcome::Ok, "2");
+                let search = NewStepResult::new(
+                    Stage::Search,
+                    StepName::Indexer(IndexerId::new("tracker"), None),
+                    StepOutcome::Ok,
+                    "2",
+                );
                 let (profile_id, profile) = bowerbird_profiles::shipped_profiles()
                     .into_iter()
                     .next()
@@ -4143,10 +4101,15 @@ mod tests {
                     };
                     crate::engine::judged_step(&judged, &profile)
                 };
-                let mut choose =
-                    NewStepResult::new(Stage::Decide, "choose", StepOutcome::Ok, "best of 2");
+                let mut choose = NewStepResult::new(
+                    Stage::Decide,
+                    JobStep::Choose,
+                    StepOutcome::Ok,
+                    "best of 2",
+                );
                 choose.release_name = Some("Dune.Chosen".into());
-                let placed = NewStepResult::new(Stage::Place, "placer", StepOutcome::Ok, "placed");
+                let placed =
+                    NewStepResult::new(Stage::Place, JobStep::Placer, StepOutcome::Ok, "placed");
                 let ended = Transition {
                     state: JobState::Succeeded,
                     steps: vec![

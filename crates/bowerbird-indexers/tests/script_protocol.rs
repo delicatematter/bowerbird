@@ -2352,6 +2352,7 @@ async fn an_unsaved_indexer_is_sent_only_the_values_given_with_it() {
             json!({
                 "field": "tracker.api_key",
                 "message": "saved secret tracker.draft.key not sent: only a saved tracker's secrets are sent. Give its value in `secrets`, or save first",
+                "cause": { "code": "secret_not_sent" },
             }),
         ),
         (

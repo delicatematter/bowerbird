@@ -426,6 +426,8 @@ mod tests {
             dismissed: None,
             titles: Vec::new(),
             kept_apart: None,
+            cause: None,
+            written_by: None,
             item: None,
         };
         [

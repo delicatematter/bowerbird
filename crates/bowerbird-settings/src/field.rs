@@ -2,7 +2,9 @@ use std::time::Duration;
 
 use bowerbird_core::config::entry_field;
 use bowerbird_core::span::duration_words;
-use bowerbird_core::{Frequency, Percent, Rate, Size, SizePer, Span, ValidationError, free_text};
+use bowerbird_core::{
+    FieldCause, Frequency, Percent, Rate, Size, SizePer, Span, ValidationError, free_text,
+};
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -355,6 +357,10 @@ impl UnknownKey {
             Some(like) => format!("unknown key, did you mean `{like}`?"),
             None => "unknown key".to_owned(),
         }
+    }
+
+    pub(crate) fn error(&self) -> ValidationError {
+        ValidationError::new(&self.key, self.message()).because(FieldCause::UnknownKey)
     }
 }
 

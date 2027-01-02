@@ -509,12 +509,12 @@ export function Https() {
   const address = access.read("server.public_url").value;
   const secure = typeof address === "string" && URL.canParse(address) && new URL(address).protocol === "https:";
   const lock = on || secure ? undefined : tipText("server.custom_certificate_needs_name");
-  const { state, expires_at, reason, effect } = info.value.certificate;
+  const { state, expires_at, reason, ended, effect } = info.value.certificate;
   const saved = on && original === true;
   // One in use shows only when it ends.
   const failed = state === "failed";
   // Ended says it already; the last good one, still in use, does not.
-  const told = reason?.startsWith("ended on ") && !!expires_at && Date.parse(expires_at) <= Date.now();
+  const told = ended && !!expires_at && Date.parse(expires_at) <= Date.now();
   return (
     <SettingsGroup title="HTTPS" add={<TailscaleSetup info={info.value} publicUrl={access.read("server.public_url").value} />} widest={CERTIFICATE_PATH}>
       <FeatureSwitch field={field} access={access} lock={lock} />
@@ -1673,8 +1673,7 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
   const switchKind = (kind: RuleKind, to: boolean) => write(kindSwitched(value ?? {}, kind, to));
   // Every refusal no field here draws, named by its key. Another Media path's path naming this one is the other half
   // of an overlap already under its path, so it is not read twice.
-  const naming = new RegExp(`Media path ${id.replace(/[.*+?^$(){}|[\]\\]/g, "\\$&")}(?![a-z0-9-])`);
-  const half = (error: SaveFieldError) => id !== "" && /^media_paths\.[^.]+\.path$/.test(error.field) && naming.test(error.message);
+  const half = (error: SaveFieldError) => error.cause?.code === "overlaps" && error.cause.media_path_id === id;
   const elsewhere = errors.filter(
     (error) => !error.field.startsWith(`${own}.`) && !half(error),
   );

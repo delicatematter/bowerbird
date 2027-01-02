@@ -1,5 +1,5 @@
-// What a search came to at each Tracker, from its single searches. Type-only imports, so the tests run it alone.
-import type { SearchFailure, SearchTerms, StepResult } from "./types";
+// What a search came to at each Tracker, from its single searches.
+import { INDEXER_STEP, type SearchFailure, type SearchTerms, type StepResult } from "./types.ts";
 
 export type TrackerAnswer = {
   tracker: string;
@@ -41,7 +41,7 @@ export function trackerLine(asking: string[], terms: SearchTerms[], unsearched: 
 /** The searches among a Job's steps; not a Feed's Releases, nor those another Job found. */
 export const searchesOf = (steps: StepResult[]): SearchTerms[] =>
   steps.flatMap(({ step, outcome, detail }) =>
-    detail?.name === "searched" && step.startsWith("indexer ")
+    detail?.name === "searched" && step.startsWith(INDEXER_STEP)
       ? [{ indexer_id: detail.indexer_ids[0], terms: detail.terms ?? null, releases: detail.releases, failed: outcome === "ok" ? null : (detail.failed ?? "failed") }]
       : [],
   );

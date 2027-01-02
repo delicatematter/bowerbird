@@ -10,7 +10,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
-use bowerbird_core::{Registry, ToolClass};
+use bowerbird_core::{INDEXER_STEP, Registry, ToolClass};
 use schemars::JsonSchema;
 use schemars::generate::SchemaSettings;
 use serde_json::{Map, Value};
@@ -33,6 +33,8 @@ fn served() -> Vec<Value> {
         served_schema::<bowerbird_auth::Agent>(),
         served_schema::<bowerbird_auth::Consented>(),
         served_schema::<bowerbird_core::Nudge>(),
+        served_schema::<bowerbird_core::JobStep>(),
+        served_schema::<bowerbird_http::NoAnswer>(),
         served_schema::<bowerbird_core::OperationError>(),
         served_schema::<bowerbird_metadata::MetadataSettings>(),
         served_schema::<bowerbird_metadata::tvdb::TvdbSettings>(),
@@ -115,6 +117,10 @@ fn render(registry: &Registry) -> String {
         out,
         "\n/** The operations that change nothing. */\nexport const READ_OPERATIONS: readonly string[] = [\n{}];\n",
         reads.concat()
+    );
+    let _ = write!(
+        out,
+        "\n/** How the name of each search of a tracker starts. */\nexport const INDEXER_STEP = {INDEXER_STEP:?};\n"
     );
     out
 }

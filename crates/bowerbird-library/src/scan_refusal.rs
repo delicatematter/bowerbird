@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, WarningKind};
+use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, WarningCause, WarningKind};
 use bowerbird_wants::warning::{self, NewWarning, Subject};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -162,17 +162,18 @@ pub(crate) fn refused(
     for open in open {
         logged.push(warning::close(&transaction, &open.id)?);
     }
-    let about = match refusal.cause {
+    let (about, cause) = match refusal.cause {
         ScanRefusalCause::NoneFound { .. }
         | ScanRefusalCause::Missing
-        | ScanRefusalCause::Unreadable => NOT_LOADED,
-        ScanRefusalCause::Overlap | ScanRefusalCause::Failed => media_path_id.as_str(),
+        | ScanRefusalCause::Unreadable => (NOT_LOADED, Some(WarningCause::NotLoaded)),
+        ScanRefusalCause::Overlap | ScanRefusalCause::Failed => (media_path_id.as_str(), None),
     };
     let message = format!("{about}: {}", says(refusal));
     logged.push(warning::raise(
         &transaction,
         &NewWarning {
             reason: Some(refusal.reason.clone()),
+            cause,
             ..NewWarning::new(WarningKind::ScanRefused, subject, message)
         },
     )?);

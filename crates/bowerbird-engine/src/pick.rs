@@ -16,9 +16,9 @@ use bowerbird_core::reading::{Named, Orders, Reading};
 use bowerbird_core::store::Store;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    Announced, Caller, ChosenWhy, Comparison, ErrorKind, ExternalIds, Facts, Kind, Languages,
-    Nudge, OperationError, Part, PartNumber, PartState, Quality, Release, SearchTerms, Size, Tag,
-    Title, blocking, date, languages_words,
+    Announced, Caller, ChosenWhy, Comparison, ErrorKind, ExternalIds, Facts, JobStep, Kind,
+    Languages, Nudge, OperationError, Part, PartNumber, PartState, Quality, Release, SearchTerms,
+    Size, Tag, Title, blocking, date, languages_words,
 };
 use bowerbird_library::{media_file, media_path_storage};
 use bowerbird_profiles::{
@@ -1540,7 +1540,7 @@ impl Engine {
             Some(words) => format!("picked, overruling: {words}"),
             None => "picked".to_owned(),
         };
-        let mut step = NewStepResult::new(Stage::Decide, "pick", StepOutcome::Ok, reason);
+        let mut step = NewStepResult::new(Stage::Decide, JobStep::Pick, StepOutcome::Ok, reason);
         step.release_name = Some(chosen.release.name.clone());
         steps.push(step);
         Ok(ChosenPick {
