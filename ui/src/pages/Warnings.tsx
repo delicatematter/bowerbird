@@ -288,7 +288,7 @@ function Found({ warning }: { warning: WarningDetail }) {
   if (warning.kind === "files_copied")
     return (
       <>
-        Copied, not hard linked
+        {FILES_COPIED}
         <Help tip="storage.copies" about={FILES_COPIED} />
       </>
     );

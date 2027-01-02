@@ -1975,7 +1975,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   no_match: NO_MATCH_LABEL,
   file_longer: LENGTH_LABEL.longer,
   media_path_full: "Full",
-  files_copied: FILES_COPIED,
+  files_copied: "Copied",
   automation_failed: "Failed",
   webhook_failed: "Webhook failed",
   update_conflict: "Yours and ours differ",

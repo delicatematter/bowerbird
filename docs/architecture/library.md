@@ -247,10 +247,16 @@ A `container` file, one in a format Bowerbird does not read, is opened once Bowe
 **Revisit if:** replacements of the same size turn up, or a page needs a file's history at one path.
 
 ### A path only replaced rows hold is not known
-**Chose:** an upgrade's replaced row keeps its path but does not make the path known. A file found there is new: followed by a moved record, listed as Duplicate file while its part holds another, else adopted under a new id. One of the same size as the replaced row is the same file, and its new row keeps what the old one knew, its release included. So an old file the disk did not delete is listed too. A replaced row of another part stays; one of the same part is deleted, because the table holds one row per path and part. A path that was known when the scan started and was replaced during it is left out.
+**Chose:** an upgrade's replaced row keeps its path but does not make the path known. A file found there is new: followed by a moved record, listed as Duplicate file while its part holds another, else adopted under a new id. So an old file the disk did not delete is listed too. A replaced row of another part stays; one of the same part is deleted, because the table holds one row per path and part. A path that was known when the scan started and was replaced during it is left out.
 **Over:** bringing back the replaced row under its old id; a table with two rows per path and part, which needs a migration.
 **Because:** Sonarr, Radarr or a person can put a file back where an upgrade deleted one. If it counted as known, no scan would list or adopt it. A new id keeps job ids such as `shadowed_over` from taking the new file for the old one. With another size little is lost: the upgrading job's `replaced_files` and `title.placed` keep the file as it was.
 **Revisit if:** something besides `job::replaced_after` reads replaced rows as history.
+
+### A file as large as an earlier one of its part is that file
+**Chose:** a file recorded with the size of a gone or replaced file of its part keeps what that row knew: its release, quality and arrival date. Path and media path do not count. A live file of that size does not count either: the new one is then a second copy.
+**Over:** the same path only, which misses an old file that Move to left on another disk.
+**Because:** Keep this can put back a file that an upgrade replaced or that Move to copied. Two files of one film or episode with the same number of bytes are the same file.
+**Revisit if:** two different files of one part have the same size.
 
 ### A job holds the file that names its release
 **Chose:** `job::placed_by` finds the job of a held file: the newest that placed the release the file names. `job_list` reads a job as held while a part holds its file.

@@ -135,6 +135,22 @@ impl Lib {
         Ok(queued)
     }
 
+    /// Moves the files to `archive`, which does not confirm the copies: the old files stay.
+    async fn move_unconfirmed(&self) {
+        use std::os::unix::fs::PermissionsExt;
+        let plan = self.plan("archive").await;
+        let input =
+            json!({"title_id": self.title, "media_path_id": "archive", "files": plan["files"]});
+        self.call("title_move", input).await;
+        let folder = self.path(format!("archive/{FOLDER}"));
+        std::fs::create_dir(&folder).unwrap();
+        let mode =
+            |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
+        mode(0o300);
+        self.engine.run_tasks().await;
+        mode(0o755);
+    }
+
     /// How many files the Title says a move left: not moved, and copied but not deleted.
     async fn left(&self) -> [usize; 2] {
         let got = self
@@ -736,17 +752,8 @@ async fn a_queued_move_runs_after_its_disk_got_another_device_number() {
 /// does not confirm.
 #[tokio::test]
 async fn a_copy_the_disk_does_not_confirm_keeps_the_old_file() {
-    use std::os::unix::fs::PermissionsExt;
     let lib = lib(Arc::new(Across::default())).await;
-    let plan = lib.plan("archive").await;
-    let input = json!({"title_id": lib.title, "media_path_id": "archive", "files": plan["files"]});
-    lib.call("title_move", input).await;
-    let folder = lib.path(format!("archive/{FOLDER}"));
-    std::fs::create_dir(&folder).unwrap();
-    let mode = |mode| std::fs::set_permissions(&folder, PermissionsExt::from_mode(mode)).unwrap();
-    mode(0o300);
-    lib.engine.run_tasks().await;
-    mode(0o755);
+    lib.move_unconfirmed().await;
 
     for (path, bytes) in [(FILM, VIDEO), (SUBTITLE, TEXT)] {
         assert_eq!(read(&lib.path(format!("films/{path}"))), bytes, "kept");
@@ -765,6 +772,39 @@ async fn a_copy_the_disk_does_not_confirm_keeps_the_old_file() {
     std::fs::remove_file(lib.path(format!("films/{FILM}"))).unwrap();
     assert_eq!(lib.left().await, [0, 1], "one was deleted by hand");
     assert_eq!(lib.files().await, [format!("archive:{FILM}")]);
+}
+
+/// Keep this on the old file of a move: it is the same file, with all that was known of it.
+#[tokio::test]
+async fn an_old_file_kept_over_its_moved_copy_is_the_same_file() {
+    let lib = lib(Arc::new(Across::default())).await;
+    lib.store
+        .call(|c| {
+            let known = "UPDATE media_file SET body = json_set(body,
+                 '$.release_name', 'Copper.Harbor.2019', '$.arrived_at', '2020-01-02T03:04:05Z')";
+            Ok(c.execute(known, [])?)
+        })
+        .await
+        .unwrap();
+    let known = || async {
+        let read = lib.call("title_read", json!({"title_id": lib.title})).await;
+        let file = &read["media_files"][0];
+        ["media_path_id", "release_name", "added_at", "quality"].map(|key| file[key].clone())
+    };
+    let [_, before @ ..] = known().await;
+    assert!(before.iter().all(|fact| !fact.is_null()), "{before:?}");
+
+    lib.move_unconfirmed().await;
+    lib.engine.scan_library().await.unwrap().unwrap();
+    let at = |media_path: &str| json!({"media_path_id": media_path, "path": FILM});
+    let keep = json!({"kind": "file.keep", "keep": at("films"), "drop": [at("archive")], "deletes_files": true});
+    lib.call("task_add", json!({"changes": [keep]})).await;
+    lib.engine.run_tasks().await;
+
+    assert!(!lib.path(format!("archive/{FILM}")).exists());
+    let [media_path, after @ ..] = known().await;
+    assert_eq!(media_path, "films");
+    assert_eq!(after, before);
 }
 
 /// A folder of the Title's name with other files in it takes the Title's beside them.

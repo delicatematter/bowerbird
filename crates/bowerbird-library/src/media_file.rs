@@ -1793,22 +1793,35 @@ pub fn is_known(
     Ok(statement.exists((media_path_id.as_str(), path.as_str()))?)
 }
 
-/// Deletes the Part's replaced row at `path` and returns it, for a file recorded there now: the
-/// table holds one row per path and Part. The upgrading Job keeps the replaced file as it was.
+/// Deletes the Part's replaced row at `path`, for a file recorded there now: the table holds
+/// one row per path and Part. The upgrading Job keeps the replaced file as it was.
 fn make_room(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
     part_id: &PartId,
-) -> Result<Option<MediaFile>, StoreError> {
-    let replaced = read(
-        connection,
+) -> Result<(), StoreError> {
+    connection.execute(
         "DELETE FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3
-             AND json_extract(body, '$.replaced_by') IS NOT NULL
-         RETURNING id, body",
+             AND json_extract(body, '$.replaced_by') IS NOT NULL",
         (media_path_id.as_str(), path.as_str(), part_id),
     )?;
-    Ok(replaced.into_iter().next())
+    Ok(())
+}
+
+/// The newest of the Part's gone and replaced files as large as `file`: the same file, wherever
+/// it was. A live one of that size is a second copy.
+fn earlier(connection: &Connection, file: &NewMediaFile) -> Result<Option<MediaFile>, StoreError> {
+    let same = read(
+        connection,
+        "SELECT id, body FROM media_file
+         WHERE part_id = ?1 AND json_extract(body, '$.bytes') = ?2
+             AND (json_extract(body, '$.gone_at') IS NOT NULL
+                 OR json_extract(body, '$.replaced_by') IS NOT NULL)
+         ORDER BY id DESC LIMIT 1",
+        (&file.part_id, i64::try_from(file.bytes).unwrap_or(i64::MAX)),
+    )?;
+    Ok(same.into_iter().next())
 }
 
 /// A file just put in a Library.
@@ -2287,7 +2300,8 @@ fn record_with(
 ) -> Result<MediaFileId, StoreError> {
     let placed_from = origin.map(|origin| origin.release);
     let kept = arrival_kept_by(connection, file)?;
-    let replaced = make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
+    let earlier = earlier(connection, file)?;
+    make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
     let taken_over: Option<MediaFileId> = connection
         .query_row(
             "SELECT id FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3",
@@ -2346,11 +2360,11 @@ fn record_with(
     };
     recorded.set_resolution(file.resolution);
     // The same file again, such as an old one kept after all: what was known of it still holds.
-    if let Some(old) = replaced.filter(|old| {
-        placed_from.is_none() && old.bytes == file.bytes && old.from_release().is_some()
-    }) {
+    if let Some(old) = earlier.filter(|_| placed_from.is_none()) {
         recorded = MediaFile {
             id: recorded.id,
+            media_path_id: recorded.media_path_id,
+            path: recorded.path,
             added_at: recorded.added_at,
             arrived_at: (recorded.arrived_at).or_else(|| Some(old.arrived().to_owned())),
             arrival_kept: recorded.arrival_kept,

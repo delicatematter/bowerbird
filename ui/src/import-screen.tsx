@@ -523,10 +523,7 @@ function LeftRow({ row, busy, dismissing, refused, open, onOpen, onDismiss }: { 
         <td />
         <td />
         <td />
-        <td data-label="Match">
-          {title_id ? <Link to={`/titles/${title_id}`}>{reason}</Link> : <span className="tone-attention">{reason}</span>}
-          {copies && <Help tip="import.duplicate" about={reason} />}
-        </td>
+        <td data-label="Match">{title_id ? <Link to={`/titles/${title_id}`}>{reason}</Link> : <span className="tone-attention">{reason}</span>}</td>
         <td className="row-actions">
           <Dismiss path={path} busy={busy} onDismiss={onDismiss} />
         </td>
