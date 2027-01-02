@@ -8,9 +8,11 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::title::name_and_year;
-use bowerbird_core::{Caller, ConfigKind, Kind, OperationError, Profile, Scoring, date};
-use bowerbird_engine::{Engine, EngineSettings, RankedRelease, ScoringSettings, Tuning};
-use bowerbird_indexers::{Indexers, Tracker};
+use bowerbird_core::{Caller, ConfigKind, Kind, OperationError, Profile, Scoring, Title, date};
+use bowerbird_engine::{
+    Engine, EngineSettings, RankedRelease, ScoringSettings, SearchedFor, Tuning,
+};
+use bowerbird_indexers::{Adapter, Indexers, Tracker};
 use bowerbird_settings::SettingsSection;
 use bowerbird_settings::config::{
     ItemNote, Joint, JointCheck, JointSave, LikelyReplacement, ReplacementFile, SaveFieldError,
@@ -31,6 +33,8 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
             let mut changed = numbers_changed(&save.before, &save.after);
             tuning.numbers = !changed.is_empty();
             let mut rule_out = BTreeSet::new();
+            let missing = (engine.first_read_searches(feeds_on(&save, &indexers))).await?;
+            joint.missing_searches = u32::try_from(missing).unwrap_or(u32::MAX);
             for change in &save.changes {
                 if change.kind == Tracker::KEY {
                     let id = IndexerId::from(change.id.clone());
@@ -118,6 +122,28 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
             Ok::<_, OperationError>(joint)
         })
     })
+}
+
+/// The Trackers the save leaves on with their Feed, each with the Titles it is searched for.
+fn feeds_on(save: &JointSave, indexers: &Indexers) -> Vec<(IndexerId, SearchedFor)> {
+    let mut on: Vec<(IndexerId, SearchedFor)> = Vec::new();
+    for change in save.changes.iter().filter(|c| c.kind == Tracker::KEY) {
+        let item = change.item.clone();
+        let Some(Ok(tracker)) = item.map(serde_json::from_value::<Tracker>) else {
+            continue;
+        };
+        let brought = (save.changes.iter())
+            .filter(|c| c.kind == Adapter::KEY && c.id.as_str() == tracker.adapter.as_str())
+            .find_map(|c| serde_json::from_value::<Adapter>(c.item.clone()?).ok());
+        let Some(adapter) = brought.or_else(|| indexers.adapters().get(&tracker.adapter)) else {
+            continue;
+        };
+        if tracker.enabled && tracker.check_new_releases {
+            let searched = move |title: &Title| tracker.searched_for(title, &adapter.search);
+            on.push((IndexerId::from(change.id.clone()), Box::new(searched)));
+        }
+    }
+    on
 }
 
 fn side(release: RankedRelease) -> ReplacementFile {
@@ -252,6 +278,37 @@ mod tests {
         lock(&app, &locked).await;
         film(&app, "Other Film", "hd").await;
         app
+    }
+
+    /// A Tracker saved with its Feed on tells, in the plan and in the save, how many searches its
+    /// first read starts: Amber Field, Birch Lane and Other Film, which an import found missing.
+    #[tokio::test]
+    async fn a_saved_tracker_tells_how_many_missing_searches_it_starts() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let app = films(dir.path()).await;
+        let found = (app.store).call(|c| {
+            let missing: Vec<PartId> = (c.prepare("SELECT id FROM part")?)
+                .query_map([], |row| row.get(0))?
+                .collect::<Result<_, _>>()?;
+            want::found_missing(c, &missing)
+        });
+        found.await.expect("found missing");
+        for (case, feed, enabled, starts) in [
+            ("feed off", false, true, None),
+            ("tracker off", true, false, None),
+            ("turned on", true, true, Some(3)),
+        ] {
+            let mut item = tracker(1);
+            item["item"]["check_new_releases"] = json!(feed);
+            item["item"]["enabled"] = json!(enabled);
+            for plan in [true, false] {
+                let save = json!({"config": [item.clone()], "plan": plan});
+                let answer = call(&app, "settings_save", save).await;
+                assert_eq!(answer["errors"], json!([]), "{case}: {answer}");
+                let told = answer["missing_searches"].as_u64();
+                assert_eq!(told, starts, "{case}, plan: {plan}");
+            }
+        }
     }
 
     async fn lock(app: &crate::App, title_id: &TitleId) {

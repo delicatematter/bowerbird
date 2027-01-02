@@ -696,7 +696,13 @@ async fn a_pick_replaces_the_running_download() {
     assert_eq!(same.kind, ErrorKind::Conflict, "{same:?}");
 
     let input = json!({ "title_id": added["title"]["id"], "release_name": LOW });
-    h.call("title_set_pick", input).await;
+    let answer = h.call("title_set_pick", input).await;
+    let job = &answer["jobs"][0];
+    assert_eq!(
+        (&job["release_name"], &job["picked"]),
+        (&json!(LOW), &json!(true)),
+        "the job as the pick leaves it: {answer:#}"
+    );
     h.minutes(start, 1..=3).await;
     assert_eq!(h.client.removed(), [ClientDownloadId::new("fake-1")]);
     assert_eq!(h.taken(), [BEST, LOW], "the pick, not the next best");

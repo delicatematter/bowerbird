@@ -1,9 +1,11 @@
 use std::sync::Arc;
 
-use bowerbird_core::{KindReceiver, Library};
+use bowerbird_core::id::MediaPathId;
+use bowerbird_core::{KindReceiver, Library, MediaPath, OperationError};
 use bowerbird_settings::Live;
 
 use crate::absent::Looks;
+use crate::library_scan::{no_library, no_media_path};
 use crate::naming_settings::NamingSettings;
 use crate::own_folders::OwnFolders;
 
@@ -70,6 +72,12 @@ impl LibraryConfig {
     /// The one Library, as Config holds it now.
     pub fn library(&self) -> Option<Library> {
         Library::of(&self.libraries.borrow()).cloned()
+    }
+
+    /// The Library's Media path `id`; the refusal of one it lacks names those it has.
+    pub fn media_path(&self, id: &MediaPathId) -> Result<MediaPath, OperationError> {
+        let library = self.library().ok_or_else(no_library)?;
+        (library.media_path(id).cloned()).ok_or_else(|| no_media_path(&library, id))
     }
 
     /// How many Media paths the Library has; `None` when its file does not load, so nobody

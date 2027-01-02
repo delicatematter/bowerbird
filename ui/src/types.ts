@@ -1372,6 +1372,10 @@ export type ExplainedRelease = {
    * would refuse it.
    */
   upgrade?: Comparison | null;
+  /**
+   * `release_explain`'s is final: `reject` also when every rule accepts the release but it
+   * meets no level or does not better the file it would replace.
+   */
   verdict: Verdict;
   /** Why it won, or why it lost. */
   why: string;
@@ -7137,6 +7141,11 @@ export type SettingsSaveOutput = {
    * another address. Each is queued again in the chosen one.
    */
   left_behind?: ClientLeft[];
+  /**
+   * Searches for what is missing that start once the feed of a tracker it saves is read for the
+   * first time, one a minute.
+   */
+  missing_searches?: number;
   /** It was a plan, so nothing was written; absent for a save. */
   plan?: boolean;
   /**

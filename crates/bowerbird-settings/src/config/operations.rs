@@ -71,6 +71,8 @@ pub struct Joint {
     pub notes: Vec<ItemNote>,
     /// [`SettingsSaveOutput::searches`].
     pub searches: u32,
+    /// [`SettingsSaveOutput::missing_searches`].
+    pub missing_searches: u32,
     /// For a plan: [`SettingsSaveOutput::replacements`].
     pub replacements: Vec<LikelyReplacement>,
     /// For a plan: [`SettingsSaveOutput::unknown`].
@@ -362,6 +364,10 @@ pub struct SettingsSaveOutput {
     /// Titles the save judges anew: with `search` each is searched, else `library_search` may.
     #[serde(skip_serializing_if = "is_zero")]
     pub searches: u32,
+    /// Searches for what is missing that start once the feed of a tracker it saves is read for the
+    /// first time, one a minute.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub missing_searches: u32,
     /// With `plan`, an estimate from each title's last search, however old: the held files a
     /// release of it would now replace. No tracker is asked.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -583,7 +589,7 @@ impl Operation for SettingsSave {
             }));
         }
         let (mut notes, mut then) = (Vec::<ItemNote>::new(), Vec::new());
-        let (mut searches, mut unknown) = (0_u32, 0_u32);
+        let (mut searches, mut missing_searches, mut unknown) = (0_u32, 0_u32, 0_u32);
         let mut replacements = Vec::new();
         let (mut client, mut left_behind) = (None, Vec::new());
         if prepared.is_some()
@@ -608,6 +614,7 @@ impl Operation for SettingsSave {
                     refused,
                     notes: said,
                     searches: queues,
+                    missing_searches: missing,
                     replacements: replaces,
                     unknown: unsearched,
                     client: tested,
@@ -615,6 +622,7 @@ impl Operation for SettingsSave {
                     then: after,
                 } = joint(save.clone()).await?;
                 searches = searches.saturating_add(queues);
+                missing_searches = missing_searches.saturating_add(missing);
                 replacements.extend(replaces);
                 unknown = unknown.saturating_add(unsearched);
                 then.extend(after);
@@ -683,6 +691,7 @@ impl Operation for SettingsSave {
             secrets: saved.secrets,
             secrets_removed: saved.secrets_removed,
             searches: if counted { searches } else { 0 },
+            missing_searches: if counted { missing_searches } else { 0 },
             replacements,
             unknown,
             ruled_out: if counted { ruled_out } else { 0 },

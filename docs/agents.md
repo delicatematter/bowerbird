@@ -234,6 +234,7 @@ A download that was added in active finishes in shadow and is placed. A switch t
 - A list takes `offset` and `limit`, 1 to 500, 100 by default. It answers `items`, `total` and `next_offset`. On the last page `next_offset` is null.
 - A failure has `isError: true` and `{kind, message, hint}`, and `lacks` when a scope is missing. The kinds are `invalid_input`, `not_found`, `unauthenticated`, `forbidden`, `conflict`, `unavailable` and `internal`.
 - An unknown input field is refused by name.
+- So is an id, profile, media path, tag or event name that Bowerbird does not know. An empty list means that nothing fits, not that the name was wrong.
 - An input field you leave out is false, empty or null, unless its schema or description says otherwise.
 - `change` in an answer says what the call did. It is null when nothing changed, and for most plans.
 - `not_searched` in an answer says why no search ran, such as `no_tracker` or `not_loaded`. The change itself was still saved.
@@ -354,7 +355,7 @@ A new tracker with its feed on starts one search of everything missing. A stored
 | What you save | What follows |
 |---|---|
 | `server.mode: active` | A restart. Then downloads for everything missing. |
-| A new tracker with its feed on, or a feed turned on for the first time | One search for everything missing, a title a minute |
+| A new tracker with its feed on, or a feed turned on for the first time | One search for everything missing, a title a minute. The plan and the save answer how many in `missing_searches`. |
 | A list that is on | It is read at once. Each film and show that is new on it becomes wanted. Call `list_preview` first. |
 | An automation | It runs from then on when its trigger fires. No title changes at the save. Call `automation_check` first. |
 | A media path taken out of the library item | Its files stay on disk and in the library, but are no longer scanned |

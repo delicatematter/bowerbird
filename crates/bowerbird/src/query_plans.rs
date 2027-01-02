@@ -11,8 +11,10 @@ use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, TokenId, UserId
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     CallContext, Caller, Event, EventBus, ExternalIds, Kind, LibraryPath, Quality, Revision, Scope,
+    Tag, TagOrigin,
 };
 use bowerbird_library::media_file;
+use bowerbird_wants::tag;
 use bowerbird_wants::want::{self, NewWant};
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
@@ -59,6 +61,8 @@ const TASKS: &[Walk] = &[walk_of(
 /// which counts as it walks. Library Doctor's duplicates walk the open Warnings once a page:
 /// open ones only, few, and either Title of a `not_merged` may be on the page.
 const LIBRARY: &[Walk] = &[
+    // Which Tags there are: only for a filter by one.
+    walk_of("title", "SELECT DISTINCT tag.key FROM title"),
     walk_of("title", "media_file.id DESC LIMIT 1) FROM title WHERE"),
     walk_of("title", "SELECT title.id, count(*) OVER () FROM title"),
     walk_of(
@@ -183,7 +187,7 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
         name,
         run: Run::Operation(
             "title_list",
-            json!({"kinds": ["film"], "name": "a", "held": null, "tags": ["x"], "media_path_id": "movies",
+            json!({"kinds": ["film"], "name": "a", "held": null, "tags": ["x"], "media_path_id": "media",
                 "min_resolution": "1080p", "below_resolution": "1080p",
                 "resolution_unknown": true, "wants_better": true, "unwatched": true, "sort": sort}),
         ),
@@ -198,7 +202,7 @@ fn screens(title_id: &str, want_id: &str, event_id: &str) -> Vec<Screen> {
         Screen {
             name: "Library",
             run: Run::Operation("title_list", json!({"held": null})),
-            walks: LIBRARY,
+            walks: &LIBRARY[1..],
         },
         Screen {
             name: "Wants",
@@ -548,6 +552,8 @@ async fn every_page_finds_its_rows_through_an_index() {
             let ada = UserId::generate();
             let want = want::add(connection, &EventBus::default(), dune, ada.as_str())?;
             let (title_id, want_id) = (want.title.id, want.id);
+            let tag = Tag::new("x").expect("a tag");
+            tag::set(connection, &title_id, &tag, TagOrigin::Added)?;
             bowerbird_core::store::event_log::append(
                 connection,
                 &Event::TokenRemoved {

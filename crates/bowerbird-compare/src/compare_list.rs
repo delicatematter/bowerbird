@@ -8,7 +8,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 use crate::import::ImportSource;
 use bowerbird_core::comparison::{episode_runs, episode_span};
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
-use bowerbird_core::plugin::Verdict;
 use bowerbird_core::store::feed_reject::{self, FeedReject};
 use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::title::comparable;
@@ -2236,7 +2235,8 @@ impl Unscored {
                 // weigh, such as the Releases it lost to, and a winner's words must not read as a
                 // loss.
                 (Ask::Reason, Some(BowerbirdNothing::RuledOut { reason, .. })) => {
-                    let out = theirs.level.is_none() || theirs.decision.verdict == Verdict::Reject;
+                    let out =
+                        theirs.level.is_none() || theirs.decision.rejections().next().is_some();
                     *reason = out.then(|| theirs.why.clone());
                     if !out && (theirs.upgrade.as_ref()).is_some_and(|upgrade| !upgrade.better) {
                         self.row.bowerbird.nothing =

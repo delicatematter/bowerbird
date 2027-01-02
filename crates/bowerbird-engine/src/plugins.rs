@@ -6,7 +6,7 @@ use bowerbird_core::plugin::{
     ContainerReader, DownloadClient, DownloadClientKind, IndexerProtocol, MetadataSource, Placer,
     Processor,
 };
-use bowerbird_core::{Percent, SeedingRule};
+use bowerbird_core::{Percent, SeedingRule, Title};
 use bowerbird_profiles::Profiles;
 
 /// The plugins a Job runs over. Built once in `main.rs`. A missing download client fails
@@ -71,6 +71,9 @@ pub type FormerClient =
 /// The Indexers in Config, built for their protocol. Asked at every Search, so an applied
 /// Indexer change reaches the next Job without a restart.
 pub type Indexers = dyn Fn() -> BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> + Send + Sync;
+
+/// Whether a Tracker, saved or about to be, is searched for a Title.
+pub type SearchedFor = Box<dyn Fn(&Title) -> bool + Send + Sync>;
 
 /// Whether some Tracker in Config is used for the Title, for the store's Want reads.
 pub fn has_indexer(indexers: Arc<Indexers>) -> bowerbird_wants::want::HasIndexer {

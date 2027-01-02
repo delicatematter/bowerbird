@@ -78,7 +78,7 @@ use crate::own_folder;
 use crate::pacing::{self, Asks, Pacer, SearchClock};
 use crate::partial::Leaving;
 use crate::placing;
-use crate::plugins::Plugins;
+use crate::plugins::{Plugins, SearchedFor};
 use crate::refusal::{self, NewRefusal, Refused};
 use crate::same_file::{self, ByList, FileLists, PlacedFrom};
 use crate::schedule_settings::ScheduleSettings;
@@ -1741,11 +1741,43 @@ impl Engine {
         let Some(indexer) = (self.inner.plugins.indexers)().remove(tracker) else {
             return Ok(Vec::new());
         };
+        self.missing_where(|title| indexer.searched_for(title))
+            .await
+    }
+
+    /// How many searches the first good read of these Trackers' Feeds starts, each Tracker with
+    /// the Titles it is searched for. One whose Feed was read before starts none, and those
+    /// asked together share each search.
+    pub async fn first_read_searches(
+        &self,
+        trackers: Vec<(IndexerId, SearchedFor)>,
+    ) -> Result<usize, StoreError> {
+        let unread = (self.inner.store)
+            .read(move |c| {
+                let mut unread = Vec::new();
+                for (id, searched_for) in trackers {
+                    if feed::get(c, &id)?.row.succeeded_at.is_none() {
+                        unread.push(searched_for);
+                    }
+                }
+                Ok(unread)
+            })
+            .await?;
+        if unread.is_empty() {
+            return Ok(0);
+        }
+        let missing = self.missing_where(|title| unread.iter().any(|searches| searches(title)));
+        Ok(missing.await?.len())
+    }
+
+    /// [`Engine::missing_searches`] of the Titles `searched_for` takes.
+    async fn missing_where(
+        &self,
+        searched_for: impl Fn(&Title) -> bool + Sync,
+    ) -> Result<Vec<(TitleId, Vec<PartId>)>, StoreError> {
         let library = self.judged_library().await?;
         let clock = self.search_clock(&library).await?;
-        let used = |id: &TitleId| {
-            (library.titles.titles.get(id)).is_some_and(|title| indexer.searched_for(title))
-        };
+        let used = |id: &TitleId| (library.titles.titles.get(id)).is_some_and(&searched_for);
         let mut missing: Vec<WantedPart> = (library.missing.iter())
             .filter(|w| used(&w.part.title_id) && !clock.due(&w.part.id))
             .cloned()
@@ -6849,7 +6881,7 @@ impl Engine {
         // With the choice no longer taken, anything would hold all it holds.
         if judged.chosen.outcome != StepOutcome::Accepted {
             // Only a Download already found ruled out ([`Engine::replace_ruled_out`]).
-            if must_finish.is_some() || !self.is_flagged(job).await {
+            if must_finish.is_some() || !self.found_ruled_out(job, release).await {
                 return None;
             }
             let out = format!("{PROFILE_CHANGED}: {}", judged.chosen.reason);
@@ -7168,12 +7200,14 @@ impl Engine {
         } else {
             format!("others hold {holding} of {}", wanted.len())
         };
-        steps.push(NewStepResult::new(
+        let mut kept = NewStepResult::new(
             Stage::Fetch,
             job::REPLACE_STEP,
             StepOutcome::Failed,
             format!("{out}: {nothing}"),
-        ));
+        );
+        kept.release_name = Some(release.name.clone());
+        steps.push(kept);
         Some(Transition {
             alternatives: Alternatives::Set(alternatives(&accepted, None)),
             ..ended(
@@ -7215,14 +7249,12 @@ impl Engine {
             .await))
     }
 
-    /// Whether one of the Job's Parts is flagged so.
-    async fn is_flagged(&self, job: &Job) -> bool {
-        let (title_id, parts) = (job.title_id.clone(), job.part_ids.clone());
-        let flag = TitleFlag::SearchAgain;
-        let flagged =
-            (self.inner.store).call(move |c| want::is_flagged(c, &title_id, flag, &parts));
-        flagged.await.unwrap_or_else(|error| {
-            tracing::warn!(job_id = %job.id, %error, "reading a title's flags");
+    /// [`job::found_ruled_out`]; false when that cannot be read.
+    async fn found_ruled_out(&self, job: &Job, release: &Release) -> bool {
+        let (job_id, name) = (job.id.clone(), release.name.clone());
+        let found = (self.inner.store).call(move |c| job::found_ruled_out(c, &job_id, &name));
+        found.await.unwrap_or_else(|error| {
+            tracing::warn!(job_id = %job.id, %error, "reading whether a download is ruled out");
             false
         })
     }
