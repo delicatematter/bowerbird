@@ -634,7 +634,7 @@ async fn a_film_with_no_want_is_never_searched_before_or_after_its_file_goes() {
     let higher = || vec![release(HIGHER, 20)];
     h.fetches_nothing(start, higher(), "no profile").await;
 
-    // title_set_profile refuses a Profile with no Want; set one under it so `available` alone
+    // title_update refuses a Profile with no Want; set one under it so `available` alone
     // keeps the film from a search.
     let change = want::TitleChange {
         profile_id: Some(ProfileId::new("two")),

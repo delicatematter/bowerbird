@@ -19,9 +19,9 @@ Bowerbird is made for a home network where the people trust each other. It is no
 - The registry's handler checks before the operation runs, so REST, MCP and every page share one check. A session goes through it too, and always carries all five. The routes with no operation behind them check for themselves: the operation list and the live stream need `read`, `/metrics` needs `metrics`.
 - `Operation::also_needs` names a second scope for some inputs, such as `delete` for `title_update` with `seasons_deleted`. A plan is checked as the change is.
 - A refusal is `forbidden`. It names every missing scope, also in `lacks`, and one of an operation is logged as `token.refused`. The pages open one dialog, Unauthorized, on an answer with `lacks`. Another service's `forbidden`, as for a wrong key, has none and shows where it was asked.
-- `tools/list` answers every tool to every token, so an agent can name the scope it needs.
+- `tools/list` leaves out each tool a token's scopes do not cover, and those that need a person. The server's instructions and the guide name what each scope is for, so an agent can still name the one it needs. A call to a tool left out is refused like any other.
 
-**Over:** scopes for people; permissions per operation; levels, where `manage` brings `request`; hiding the tools a token may not call.
+**Over:** scopes for people; permissions per operation; levels, where `manage` brings `request`; listing every tool to every token, which is twice the bytes for one with only `read`.
 **Because:** BEHAVIORS.md 9.3. An agent can be fooled by text from a site, such as a release name, and then does only what its token allows. People in one household trust each other, so the pages hide and disable nothing by scope.
 **Given up:** `request` is enough to swap a held file for a worse release of the same title.
 **Revisit if:** a person should only ask for titles.

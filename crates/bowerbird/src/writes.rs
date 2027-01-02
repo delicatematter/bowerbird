@@ -4,7 +4,6 @@
 const WRITES: &[&str] = &[
     "title_create",
     "new_want_profile_set",
-    "title_set_profile",
     "title_set_pick",
     "title_cancel",
     "title_search",

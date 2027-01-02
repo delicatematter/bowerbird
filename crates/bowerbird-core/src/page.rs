@@ -18,6 +18,9 @@ impl Limit {
     /// The schema's description: how a test tells the shared `limit` from a copy.
     pub const DESCRIPTION: &'static str = "The page's size.";
 
+    /// For a list whose items are long.
+    pub const SHORT: Self = Self(20);
+
     pub fn get(self) -> u32 {
         self.0
     }

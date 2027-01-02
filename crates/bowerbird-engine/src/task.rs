@@ -2803,7 +2803,7 @@ pub struct TaskAdd {
 impl Operation for TaskAdd {
     const NAME: &'static str = "task_add";
     const DESCRIPTION: &'static str = "Queue changes to titles as tasks, run in order: \
-        title.set_profile (as title_set_profile), title.set_locked, file.move (title_move; a task per file), \
+        title.set_profile and title.set_locked (as title_update), file.move (title_move; a task per file), \
         title.remove (title_delete), file.replace, file.ignore, file.keep, or title.search (a person only). Each is refused now as its \
         operation would.";
     type Input = TaskAddInput;

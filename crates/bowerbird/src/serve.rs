@@ -834,6 +834,40 @@ pub(crate) mod tests {
         }
     }
 
+    #[tokio::test]
+    async fn a_token_lists_only_the_tools_it_can_call() {
+        let dir = tempfile::tempdir().unwrap();
+        let (router, _) = router(&dir);
+        let session = session_of(&router, "ada@example.com").await;
+        let of = async |scopes: &[TokenScope]| -> Vec<bool> {
+            let token = token_with(&router, &session, scopes).await;
+            let (_, list) = mcp_answer(&router, &token, "tools/list", None, json!({})).await;
+            let tools = list["result"]["tools"].as_array().unwrap();
+            [
+                "title_read",
+                "title_create",
+                "settings_save",
+                "title_delete",
+                "token_add",
+            ]
+            .iter()
+            .map(|name| tools.iter().any(|tool| tool["name"] == *name))
+            .collect()
+        };
+        use TokenScope::{Delete, Manage, Metrics, Read, Request};
+        assert_eq!(of(&[Read]).await, [true, false, false, false, false]);
+        assert_eq!(
+            of(&[Read, Request]).await,
+            [true, true, false, false, false]
+        );
+        assert_eq!(
+            of(&[Manage, Delete]).await,
+            [false, false, true, true, false]
+        );
+        assert_eq!(of(&[Metrics]).await, [false; 5]);
+        assert_eq!(of(TokenScope::ALL).await, [true, true, true, true, false]);
+    }
+
     /// An agent loads `tools/list` before anything else, so it stays small: names,
     /// descriptions and input schemas, no output schemas. An answer is its JSON
     /// once, as text, not again as `structuredContent`.

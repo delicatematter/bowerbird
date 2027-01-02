@@ -164,7 +164,7 @@ impl Operation for TitleCreate {
     const DESCRIPTION: &'static str = "Ask for a title. One already known (adopted, removed, or \
         wanted before) is reused; one with a want answers that want with `existed` true: `scope` \
         widens it, reopening a done or canceled one, and `profile_id` changes its profile as \
-        title_set_profile does. Refused while the media path its kind and tags pick is \
+        title_update does. Refused while the media path its kind and tags pick is \
         read-only. It answers at once: the worker then looks it up (`match_at`) \
         for its year, ids and parts; title_refresh matches one now. With release_name it is \
         matched at once and takes that release as title_set_pick does; with nothing to pick it \

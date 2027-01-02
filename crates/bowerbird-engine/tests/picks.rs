@@ -737,7 +737,7 @@ async fn search_now_and_a_profile_change_keep_a_running_pick() {
     assert_eq!(h.taken(), [LOW], "Search now replaced nothing");
 
     let input = json!({ "title_id": got["want"]["title"]["id"], "profile_id": "any" });
-    h.call("title_set_profile", input).await;
+    h.call("title_update", input).await;
     let after = h.want(&added["id"]).await["want"]["picked"].clone();
     assert_eq!(after, picked, "the profile change");
     let change = h.last_change().await;

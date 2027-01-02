@@ -279,7 +279,7 @@ pub(crate) const SET_PROFILE_QUIT: &str = "the profile change and its search did
 /// How often a Profile change reads whether its search has ended.
 const SEARCH_CHECK_EVERY: Duration = Duration::from_secs(1);
 
-/// Gives a Title another Profile, as `title_set_profile` does.
+/// Gives a Title another Profile, as `title_update` does.
 pub(crate) struct TitleSetProfile;
 
 #[derive(Deserialize, JsonSchema)]
@@ -377,7 +377,7 @@ async fn searched(engine: &Engine, title_id: TitleId) -> Result<Option<String>, 
     }
 }
 
-/// The Title a change names, refused when removed, as `title_set_profile` refuses it.
+/// The Title a change names, refused when removed, as `title_update` refuses it.
 async fn listed_title(engine: &Engine, title_id: &TitleId) -> Result<Title, OperationError> {
     let id = title_id.clone();
     let title = (engine.inner.store)

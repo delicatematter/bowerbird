@@ -375,7 +375,7 @@ impl Harness {
             .unwrap()
     }
 
-    /// `title_set_profile` to `profile_id`, as the Title page does; the Title it answers.
+    /// `title_update` to `profile_id`, as the Title page does; the Title it answers.
     async fn set_profile(&self, profile_id: &str) -> Title {
         let mut registry = bowerbird_core::Registry::default();
         let config = bowerbird_settings::testing::no_config(&self.store);
@@ -384,10 +384,7 @@ impl Harness {
             caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
         };
         let input = json!({ "title_id": self.title_id, "profile_id": profile_id });
-        let output = registry
-            .call(context, "title_set_profile", input)
-            .await
-            .unwrap();
+        let output = registry.call(context, "title_update", input).await.unwrap();
         serde_json::from_value(output["title"].clone()).unwrap()
     }
 
@@ -433,10 +430,10 @@ impl Harness {
         registry.call(context, name, input).await
     }
 
-    /// `title_set_profile` to `profile_id`, as the Title page does; its answer.
+    /// `title_update` to `profile_id`, as the Title page does; its answer.
     async fn set_title_profile(&self, profile_id: &str) -> Value {
         let input = json!({ "title_id": self.title_id, "profile_id": profile_id });
-        self.call("title_set_profile", input).await.unwrap()
+        self.call("title_update", input).await.unwrap()
     }
 
     /// How many `name` Events are logged.
@@ -981,7 +978,7 @@ async fn a_profile_change_while_choosing_takes_the_best_at_once() {
         }
 
         let input = json!({ "title_id": h.title_id, "profile_id": to });
-        let answer = h.call("title_set_profile", input).await.unwrap();
+        let answer = h.call("title_update", input).await.unwrap();
         assert_eq!(answer["title"]["profile_id"], to, "{case}");
         if let Some(group) = taken {
             let name = format!("Dune.S01E01.2160p.BluRay.x265-{group}");
@@ -1602,7 +1599,7 @@ async fn locking_twice_logs_once() {
 
 /// With an open Want, a new Profile is the Want's and it searches at once.
 #[tokio::test]
-async fn title_set_profile_searches_a_wanted_title() {
+async fn a_new_profile_searches_a_wanted_title() {
     let hd = json!([{"resolution": "1080p", "min": "2.5GB/h", "max": "10GB/h",
                      "target": "5GB/h"}]);
     let profiles = json!({ "p": profile(json!([uhd()])), "q": profile(hd) });

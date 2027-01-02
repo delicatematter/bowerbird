@@ -42,7 +42,10 @@ const UNPAGED: &[(&str, &str)] = &[
     ),
     ("list_test", "Config, written by a person"),
     ("list_preview", "the fields of one list that would not save"),
-    ("job_get", "one job"),
+    (
+        "job_get",
+        "one job; its judged releases are paged in their place among its steps",
+    ),
     ("profile_check", "one profile"),
     ("profile_list", "Config, written by a person"),
     ("title_list_refusals", "one title"),
@@ -128,9 +131,10 @@ fn every_list_is_paged_or_says_why() {
         let output = Value::Object((*spec.output_schema).clone());
         let is_paged = paged(&input, &output);
         let has_list = spec.read_only && !lists(&output).is_empty();
-        if input.pointer("/properties/limit").is_some() && !is_paged {
+        let says_why = listed.contains_key(spec.name);
+        if input.pointer("/properties/limit").is_some() && !is_paged && !says_why {
             unpaged.push(format!("{}: its own limit", spec.name));
-        } else if has_list && !is_paged && !listed.contains_key(spec.name) {
+        } else if has_list && !is_paged && !says_why {
             unpaged.push(format!("{}: {:?}", spec.name, lists(&output)));
         }
         if listed.contains_key(spec.name) && (is_paged || !has_list) {

@@ -4,7 +4,9 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, OperationSpec, Registry};
+use bowerbird_core::{
+    CallContext, Caller, ErrorKind, OperationError, OperationSpec, Registry, ToolClass,
+};
 use rmcp::model::{
     CallToolRequestParams, CallToolResponse, CallToolResult, ContentBlock, ErrorCode,
     Implementation, ListToolsResult, PaginatedRequestParams, ProtocolVersion, ServerCapabilities,
@@ -82,6 +84,17 @@ fn tool(spec: &OperationSpec, pointers: &ConfigPointers) -> Tool {
     Tool::new(spec.name, spec.description, Arc::new(input)).with_annotations(hints)
 }
 
+fn caller(context: &RequestContext<RoleServer>) -> Option<Caller> {
+    let parts = context.extensions.get::<http::request::Parts>()?;
+    parts.extensions.get::<Caller>().cloned()
+}
+
+/// Whether some call of it passes: an input can still need one more scope
+/// ([`bowerbird_core::Operation::also_needs`]).
+fn can_call(caller: &Caller, spec: &OperationSpec) -> bool {
+    spec.class != ToolClass::Person && spec.scope.is_some_and(|scope| caller.has(scope))
+}
+
 /// The answer once, as JSON text: what clients hand the model. `structuredContent` would
 /// repeat it, and without an output schema MCP does not ask for it.
 fn answer(value: &Value, is_error: bool) -> CallToolResult {
@@ -105,8 +118,10 @@ const INSTRUCTIONS: &str = "Every tool answers JSON text. GET /api/v1/operations
      3. Whatever is wanted is downloaded, now or later. A better file replaces the held one.\n\
      4. Deleted and replaced files cannot be brought back. Ask the person before you delete \
      files, remove a title, answer a warning or switch to `active`.\n\
-     5. A call can be refused for a scope your token lacks. Tell the person which one: they \
-     add it in Bowerbird. system_info answers your `scopes`.\n\
+     5. You are listed only the tools your token's scopes cover: `read` looks, `request` asks \
+     for titles and searches, `manage` changes settings and moves files, `delete` deletes \
+     library files. For a job with no tool, or a call refused for a scope, tell the person \
+     which one: they add it in Bowerbird. system_info answers your `scopes`.\n\
      6. Read https://github.com/DelicateMatter/bowerbird/blob/main/docs/agents.md before your \
      first change: it lists every tool's effect and undo.";
 
@@ -139,9 +154,15 @@ impl ServerHandler for McpServer {
     async fn list_tools(
         &self,
         _request: Option<PaginatedRequestParams>,
-        _context: RequestContext<RoleServer>,
+        context: RequestContext<RoleServer>,
     ) -> Result<ListToolsResult, ErrorData> {
-        Ok(ListToolsResult::with_all_items(self.tools.to_vec()))
+        let caller = caller(&context);
+        let usable = |tool: &&Tool| {
+            (caller.as_ref().zip(self.registry.get(&tool.name)))
+                .is_some_and(|(caller, spec)| can_call(caller, spec))
+        };
+        let tools = self.tools.iter().filter(usable).cloned().collect();
+        Ok(ListToolsResult::with_all_items(tools))
     }
 
     // The HTTP transport validates `Mcp-Name`/`Mcp-Param-*` headers against this.
@@ -161,12 +182,8 @@ impl ServerHandler for McpServer {
                 None,
             ));
         }
-        let caller = context
-            .extensions
-            .get::<http::request::Parts>()
-            .and_then(|parts| parts.extensions.get::<Caller>());
         // No auth layer ran: a wiring bug, so fail closed as REST does.
-        let Some(caller) = caller.cloned() else {
+        let Some(caller) = caller(&context) else {
             let error = OperationError::new(
                 ErrorKind::Unauthenticated,
                 "no caller resolved for this request",

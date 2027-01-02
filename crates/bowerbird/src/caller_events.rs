@@ -37,7 +37,7 @@ async fn writes(app: &crate::App, caller: &Caller, show: &str) -> (Vec<(String, 
     call(
         app,
         caller,
-        "title_set_profile",
+        "title_update",
         json!({"title_id": title_id, "profile_id": "any"}),
     )
     .await;
@@ -45,7 +45,7 @@ async fn writes(app: &crate::App, caller: &Caller, show: &str) -> (Vec<(String, 
     call(
         app,
         caller,
-        "title_set_profile",
+        "title_update",
         json!({"title_id": title_id, "profile_id": "1080p-compressed"}),
     )
     .await;

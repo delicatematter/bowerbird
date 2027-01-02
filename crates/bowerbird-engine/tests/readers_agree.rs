@@ -581,8 +581,8 @@ async fn release_explain_matches_a_release_to_a_title_as_decide_does() {
             .unwrap();
 
         let steps = search(&rig, &title_id).await;
-        let decided = title_match(&judged(&steps, name)["detail"]["rules"]);
-        assert_eq!(decided["verdict"], "accept", "{name}: Decide: {steps:#}");
+        let failed = &judged(&steps, name)["detail"]["rules"];
+        assert_eq!(*failed, json!([]), "{name}: Decide: {steps:#}");
 
         let explained = |ids: ExternalIds| {
             let input = json!({
@@ -592,7 +592,8 @@ async fn release_explain_matches_a_release_to_a_title_as_decide_does() {
             explain(&rig, input)
         };
         let given = explained(ids).await;
-        assert_eq!(title_match(&given["rules"]), decided, "{name}: {given:#}");
+        let matched = title_match(&given["rules"]);
+        assert_eq!(matched["verdict"], "accept", "{name}: {given:#}");
         assert_eq!(given["verdict"], "accept", "{name}: {given:#}");
         for ids in others {
             let other = explained(ids.clone()).await;

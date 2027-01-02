@@ -36,8 +36,8 @@ use serde::{Deserialize, Serialize};
 use crate::cleanup::{CleanupApprove, CleanupList};
 use crate::cross_seed::{self, CrossSeed};
 use crate::engine::{
-    Changed, Engine, FolderCheck, JudgedThrough, Looking, PageFiles, SeasonAsk, TitleFiles,
-    judge_held, measured_over, stops_now,
+    Engine, FolderCheck, JudgedThrough, Looking, PageFiles, SeasonAsk, TitleFiles, judge_held,
+    measured_over, stops_now,
 };
 use crate::feed::Feed;
 use crate::held_rate::held_rates;
@@ -66,9 +66,6 @@ pub fn register(
             engine: engine.clone(),
         })?
         .register(ReleaseRank {
-            engine: engine.clone(),
-        })?
-        .register(TitleSetProfile {
             engine: engine.clone(),
         })?
         .register(crate::title_update::TitleUpdate {
@@ -1220,57 +1217,6 @@ impl Operation for WarningAnswerOp {
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
-pub struct TitleSetProfileInput {
-    pub title_id: TitleId,
-    pub profile_id: ProfileId,
-}
-
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct TitleSetProfileOutput {
-    pub title: Title,
-    #[serde(flatten)]
-    pub changed: Changed,
-    /// The want a profile gave a title that had none, over the parts it holds.
-    pub want_added: Option<WantId>,
-}
-
-pub struct TitleSetProfile {
-    engine: Engine,
-}
-
-impl Operation for TitleSetProfile {
-    const NAME: &'static str = "title_set_profile";
-    const DESCRIPTION: &'static str = "Change a title's profile, in effect at once: a choice \
-        being collected for is judged again, and missing parts and better files for what is held \
-        are searched for now, in every season. A running download the new profile rules out is \
-        replaced once another is found. Answers the title with `change` (null when the profile \
-        was already that), the jobs it judged again or started, and `not_searched` when it \
-        searched nothing. title_update with plan: true says first what it would do.";
-    type Input = TitleSetProfileInput;
-    type Output = TitleSetProfileOutput;
-
-    async fn call(
-        &self,
-        context: CallContext,
-        input: TitleSetProfileInput,
-    ) -> Result<TitleSetProfileOutput, OperationError> {
-        let by = context.caller.to_string();
-        let change = want::TitleChange {
-            profile_id: Some(input.profile_id),
-            ..want::TitleChange::default()
-        };
-        let (title, changed, want_added) =
-            self.engine.set_title(input.title_id, change, by).await?;
-        Ok(TitleSetProfileOutput {
-            title,
-            changed,
-            want_added,
-        })
-    }
-}
-
-#[derive(Debug, Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
 pub struct TitleListInput {
     /// Default: both.
     #[serde(default)]
@@ -2279,6 +2225,16 @@ impl Operation for JobList {
 #[serde(deny_unknown_fields)]
 pub struct JobGetInput {
     pub job_id: JobId,
+    /// The previous page's `next_offset`: it counts judged releases.
+    #[serde(default)]
+    pub offset: Offset,
+    #[serde(default = "releases_default")]
+    pub limit: Limit,
+}
+
+/// A search finds dozens, each about 700 bytes.
+fn releases_default() -> Limit {
+    Limit::SHORT
 }
 
 #[derive(Debug, Serialize, JsonSchema)]
@@ -2286,8 +2242,13 @@ pub struct JobGetOutput {
     pub job: Job,
     /// What a failed job came to; null for any other.
     pub outcome: Option<JobOutcome>,
-    /// Every step, in order: what each plugin did and why.
+    /// What each plugin did and why, in order: of the `judged` ones this page's, and every other
+    /// one on each page.
     pub steps: Vec<StepResult>,
+    /// Releases judged, across every page.
+    pub total: u32,
+    /// The `offset` of the next page; null on the last.
+    pub next_offset: Option<u32>,
     /// Its refusals, oldest first, forgotten ones too.
     pub refusals: Vec<job::JobRefusal>,
     /// The releases its parts' files on disk came from, where known.
@@ -2300,8 +2261,9 @@ pub struct JobGet {
 
 impl Operation for JobGet {
     const NAME: &'static str = "job_get";
-    const DESCRIPTION: &'static str = "One job with what each step did and why. A judged release \
-        ruled out says why in `ruled_out_words`; a missed choice in its `lead` and `words`.";
+    const DESCRIPTION: &'static str = "One job with what each step did and why, its judged \
+        releases in pages. One ruled out says why in `ruled_out_words`; a missed choice in its \
+        `lead` and `words`.";
     const READ_ONLY: bool = true;
     type Input = JobGetInput;
     type Output = JobGetOutput;
@@ -2316,6 +2278,7 @@ impl Operation for JobGet {
             .read(move |connection| {
                 let job = job::get(connection, &input.job_id)?.job;
                 let steps = job::steps(connection, &input.job_id)?;
+                let (steps, total, next_offset) = judged_page(steps, input.offset, input.limit);
                 let refusals = job::refusals(connection, &input.job_id)?;
                 let mut held = Vec::new();
                 for part_id in &job.part_ids {
@@ -2328,12 +2291,35 @@ impl Operation for JobGet {
                     outcome: outcome(connection, &job)?,
                     job,
                     steps,
+                    total,
+                    next_offset,
                     refusals,
                 })
             })
             .await?;
         Ok(output)
     }
+}
+
+/// `steps` with only the page's judged ones, how many were judged, and the next page's offset.
+fn judged_page(
+    steps: Vec<StepResult>,
+    offset: Offset,
+    limit: Limit,
+) -> (Vec<StepResult>, u32, Option<u32>) {
+    let (from, to) = (offset.get(), offset.get().saturating_add(limit.get()));
+    let mut total = 0;
+    let steps = (steps.into_iter())
+        .filter(|step| {
+            if !matches!(step.detail, Some(job::StepDetail::Judged { .. })) {
+                return true;
+            }
+            let at = total;
+            total += 1;
+            (from..to).contains(&at)
+        })
+        .collect();
+    (steps, total, (to < total).then_some(to))
 }
 
 /// Where Parts sit in a show, in order; empty for a film.

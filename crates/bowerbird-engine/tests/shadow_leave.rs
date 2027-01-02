@@ -187,7 +187,7 @@ async fn the_plan_lists_each_title_with_files_its_profile_would_replace() {
     assert_eq!(one["unmet"], json!([row]), "one title reads as in the list");
     for (profile, bytes) in [("large", 12 * GB), ("p", 6 * GB)] {
         let set = json!({ "title_id": small, "profile_id": profile });
-        library.call("title_set_profile", set).await;
+        library.call("title_update", set).await;
         let one = library.call("shadow_plan", of(&small)).await;
         assert_eq!(one["unmet"][0]["target_bytes"], bytes, "{profile}: {one}");
     }

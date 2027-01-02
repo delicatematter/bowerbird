@@ -229,7 +229,7 @@ Once the cause is gone, the next search takes the same release. The client answe
 **Revisit if:** people cancel to stop a download for now, and miss the release later.
 
 ### Nothing cancels a complete download on its way into the library
-**Chose:** these could stop a download: `title_cancel_download`, `title_cancel`, `title_update`, `title_set_profile`, `title_delete`, and a pick over it. Each makes its change, then asks `want::refuse_to_stop_moving` in the same transaction, and is refused with `want::MOVING`. `title_cancel_download` reads the client first, so the refusal starts at the last byte and not at the next round. The worker drops a cancel whose download completed after it was asked.
+**Chose:** these could stop a download: `title_cancel_download`, `title_cancel`, `title_update`, `title_delete`, and a pick over it. Each makes its change, then asks `want::refuse_to_stop_moving` in the same transaction, and is refused with `want::MOVING`. `title_cancel_download` reads the client first, so the refusal starts at the last byte and not at the next round. The worker drops a cancel whose download completed after it was asked.
 **Over:** a list of what each operation may do while a job is in `process` or `place`.
 **Because:** the whole download is already here, so stopping it only wastes it. Asking after the change uses the worker's own rule (`want::wants_none`), so an operation and the worker never disagree.
 **Except:** no media path takes the title. The download then moves nowhere until a person adds one, so it reads No place and can be canceled.

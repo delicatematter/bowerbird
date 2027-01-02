@@ -533,6 +533,16 @@ pub struct StepResult {
     pub happened_at: String,
 }
 
+impl StepResult {
+    /// As a reader gets it: a judged release without the rules it passed.
+    fn served(mut self) -> Self {
+        if let Some(StepDetail::Judged { rules, .. }) = &mut self.detail {
+            rules.retain(|rule| rule.decision.verdict == Verdict::Reject);
+        }
+        self
+    }
+}
+
 /// A step result as stored: [`StepResult`] with its ids.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct StepRecord {
@@ -584,7 +594,8 @@ pub enum StepDetail {
         size: Option<u64>,
         /// Absent when accepted.
         ruled_out: Option<RuledOut>,
-        /// Every rule's decision, rejects included.
+        /// The rules that ruled it out, each with why.
+        // Every rule's decision is stored; [`StepResult::served`] drops the passed ones.
         rules: Vec<RuleDecision>,
         /// Against each held file it would replace, parts that share a verdict as one.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -2898,7 +2909,9 @@ pub(crate) fn last_step(
     id: &JobId,
 ) -> Result<Option<StepResult>, StoreError> {
     let newest = want::newest_step(connection, id)?;
-    Ok(newest.and_then(|(id, body)| decode_step(&id, &body)))
+    Ok(newest
+        .and_then(|(id, body)| decode_step(&id, &body))
+        .map(StepResult::served))
 }
 
 /// What the Job's newest `rule chain` step about `release_name` judged.
@@ -2999,7 +3012,8 @@ pub(crate) fn answered_since(
 
 /// In the order they were recorded.
 pub(crate) fn steps(connection: &Connection, id: &JobId) -> Result<Vec<StepResult>, StoreError> {
-    steps_of(connection, id, None)
+    let steps = steps_of(connection, id, None)?;
+    Ok(steps.into_iter().map(StepResult::served).collect())
 }
 
 /// In the order they were recorded; only those of `step` when given.
@@ -3023,7 +3037,7 @@ fn steps_of(
         .collect())
 }
 
-/// A stored step as served: its words written. One that cannot be read is left out.
+/// A stored step with its words written. One that cannot be read is left out.
 fn decode_step(id: &str, body: &str) -> Option<StepResult> {
     let mut step: StepRecord = record::decode_listed("step_result", id, body)?;
     if let Some(detail) = &mut step.step.detail {

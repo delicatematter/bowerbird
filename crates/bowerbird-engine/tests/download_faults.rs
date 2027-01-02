@@ -1952,10 +1952,10 @@ fn cut() -> Value {
 }
 
 impl Offered {
-    /// `title_set_profile` gives the Title `profile_id`.
+    /// `title_update` gives the Title `profile_id`.
     async fn set_profile(&self, profile_id: &str) {
         let input = json!({ "title_id": self.title_id, "profile_id": profile_id });
-        self.call("title_set_profile", input).await;
+        self.call("title_update", input).await;
     }
 
     /// Profile `id` with `levels` and `description`, the rest as saved.

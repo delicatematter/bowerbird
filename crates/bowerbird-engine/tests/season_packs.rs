@@ -455,7 +455,7 @@ async fn a_search_for_better_takes_the_pack_once() {
         match case {
             "a new profile" => {
                 let set = json!({ "title_id": run.title_id, "profile_id": "uhd" });
-                run.call("title_set_profile", set).await;
+                run.call("title_update", set).await;
             }
             "a done want asked again" => {
                 let state = run.library().await.state;

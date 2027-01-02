@@ -99,7 +99,7 @@ Tables `task_counts` and `task_title_counts` hold the counts of each run and tit
 ## Changes that search
 
 ### A queued profile change ends when its search has
-**Chose:** `title.set_profile` runs `set_title`, then waits until no job of its title is yet to search (`job::searching`), read every second. A search already running counts. So after a restart it starts no second search and waits for the first. The running task serves `searching` meanwhile. `title_set_profile` itself does not wait.
+**Chose:** `title.set_profile` runs `set_title`, then waits until no job of its title is yet to search (`job::searching`), read every second. A search already running counts. So after a restart it starts no second search and waits for the first. The running task serves `searching` meanwhile. `title_update` does not wait.
 
 `task_add` with `plan` queues nothing and answers how many searches each profile change starts (`Engine::profile_searches`), and the organizer's Apply list shows the sum. It runs `search_now` in a transaction that is rolled back. A change `set_title` would refuse counts none, and its task fails when it runs.
 **Over:** the task ending once its search jobs exist; a search queue of its own.

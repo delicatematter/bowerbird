@@ -156,7 +156,7 @@ async fn a_kept_alternative_replaces_a_ruled_out_download_only_while_its_tracker
     assert_eq!(h.taken(), [BEST]);
     let set_profile = async |profile_id: &str| {
         let input = json!({ "title_id": h.title, "profile_id": profile_id });
-        h.call("title_set_profile", input).await;
+        h.call("title_update", input).await;
         h.engine.tick().await.unwrap();
     };
 

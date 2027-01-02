@@ -94,7 +94,6 @@ pub const OPERATIONS: &[(TokenScope, &[&str])] = &[
             "title_refresh",
             "title_search",
             "title_set_pick",
-            "title_set_profile",
             "title_update",
             "warning_answer",
             "warning_dismiss",

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use bowerbird_core::{
-    CallContext, ErrorKind, NoInput, Operation, OperationError, Registry, RegistryError,
-};
+use bowerbird_core::{CallContext, ErrorKind, Operation, OperationError, Registry, RegistryError};
+use schemars::JsonSchema;
+use serde::Deserialize;
 
 use crate::saved::{SaveError, SavedSettings, SettingsView};
 
@@ -25,20 +25,53 @@ impl From<SaveError> for OperationError {
     }
 }
 
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SettingsGetInput {
+    /// The first word of its keys, such as `downloads`. Omit for every section.
+    #[serde(default)]
+    pub section: Option<String>,
+}
+
 pub struct SettingsGet(pub Arc<SavedSettings>);
 
 impl Operation for SettingsGet {
     const NAME: &'static str = "settings_get";
     const AS_WRITTEN: bool = true;
-    const DESCRIPTION: &'static str = "Every setting: `fields` (each key's YAML path, shape, \
+    const DESCRIPTION: &'static str = "The settings of one `section`, or every one, which is \
+        long: `fields` (each key's YAML path, shape, \
         default, choices or range, description, and `restarts` with why a save that changes \
         it restarts `serve`), `values` as the next start reads them, and whether `serve` is \
         restarting to apply a save. Change one with settings_save.";
     const READ_ONLY: bool = true;
-    type Input = NoInput;
+    type Input = SettingsGetInput;
     type Output = SettingsView;
 
-    async fn call(&self, _: CallContext, _: NoInput) -> Result<SettingsView, OperationError> {
-        Ok(self.0.view()?)
+    async fn call(
+        &self,
+        _: CallContext,
+        input: SettingsGetInput,
+    ) -> Result<SettingsView, OperationError> {
+        let view = self.0.view()?;
+        match input.section {
+            Some(section) => of_section(view, &section),
+            None => Ok(view),
+        }
     }
+}
+
+fn of_section(mut view: SettingsView, section: &str) -> Result<SettingsView, OperationError> {
+    if !view.fields.iter().any(|field| field.key == section) {
+        let known: Vec<&str> = view.fields.iter().map(|field| field.key.as_str()).collect();
+        return Err(OperationError::new(
+            ErrorKind::NotFound,
+            format!(
+                "no section `{section}`; the sections are {}",
+                known.join(", ")
+            ),
+        ));
+    }
+    view.fields.retain(|field| field.key == section);
+    view.values.retain(|key, _| key == section);
+    Ok(view)
 }
