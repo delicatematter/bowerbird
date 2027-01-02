@@ -20,9 +20,9 @@ test("a tracker failed only when none of its searches was answered", () => {
 });
 
 test("a failed tracker with no search of its own still has its answer", () => {
-  assert.deepEqual(read([search("fern", 0), search("bay", 0, "quota_spent")], ["bay", "elm"]), [
+  assert.deepEqual(read([search("fern", 0), search("bay", 0, "rate_limited")], ["bay", "elm"]), [
     ["fern", 0, null, 1],
-    ["bay", 0, "quota_spent", 1],
+    ["bay", 0, "rate_limited", 1],
     ["elm", 0, "failed", 0],
   ]);
 });

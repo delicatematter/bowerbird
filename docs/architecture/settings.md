@@ -126,10 +126,10 @@ No key names its unit; the value does. Each form refuses a bare number, and its 
 **Over:** keeping the parts as written, as a span does; binary units; a number of bytes.
 **Because:** people and pages count in powers of 1,000. Whole bytes, not a float of GB, keep a rate exact, and writing it in the largest unit leaves one form per value.
 
-### A count per time is a frequency, and a quota counts a day
-**Chose:** a `Frequency` is a whole count, `/` and a span, without the `1` of a one-unit span: `6/m`, `1000/d`, `1/2h`. A rate limit's `daily` takes only a day (`1000/d`).
-**Over:** a quota over any span; `daily: 1000` with the day implied; keys like `calls_per_minute`.
-**Because:** the stored rate limit counts a UTC day (`quota_day`), and a quota over another span would need a new stored window. Writing the day keeps one form for every count per time.
+### A count per time is a frequency
+**Chose:** a `Frequency` is a whole count, `/` and a span, without the `1` of a one-unit span: `6/m`, `100/h`. A rate limit's `calls` takes only a minute or an hour.
+**Over:** a rate limit over any span; keys like `calls_per_minute`.
+**Because:** one form serves every count per time. Sites state their limits by the minute or by the hour.
 
 ### A measured size is a `Size` to three significant digits
 **Chose:** a measured size is a `Size` rounded half up to three significant digits: 1,374,191,851 bytes is `1.37GB`. A measured rate rounds the same way, unless an end of its level has more places. Text already stored in events and jobs keeps its old form (`65.8 GB`).

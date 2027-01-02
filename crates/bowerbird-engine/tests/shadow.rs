@@ -401,7 +401,7 @@ async fn a_better_release_replaces_a_pick_in_shadow_only_once_asked_for() {
 }
 
 /// BEHAVIORS.md 5.10: Search now asks the Trackers while a choice waits, picked or not. Only a
-/// better answer takes the choice's place, which waits until then, a spent quota included.
+/// better answer takes the choice's place, which waits until then, a pause included.
 #[tokio::test(start_paused = true)]
 async fn search_now_asks_the_trackers_while_a_shadow_choice_waits() {
     const WORSE: &str = "Dune.2021.720p.WEB-DL-GROUP";
@@ -421,11 +421,11 @@ async fn search_now_asks_the_trackers_while_a_shadow_choice_waits() {
             h.feed(&[HD], start + MINUTE).await;
         }
         let find = |name: &str| h.tracker.find(vec![release_from("tracker", name)]);
-        let ask = async |spent: Option<i64>| {
-            *h.tracker.quota_spent_until.lock().unwrap() = spent;
+        let ask = async |paused: Option<i64>| {
+            *h.tracker.paused_until.lock().unwrap() = paused;
             let before = h.tracker.searches();
             let search = json!({ "title_id": want.title.id });
-            if spent.is_none() {
+            if paused.is_none() {
                 let plan = json!({ "title_id": want.title.id, "plan": true });
                 let plan = h.call("title_search", plan).await;
                 let asked = h.call("title_search", search).await;
@@ -452,14 +452,14 @@ async fn search_now_asks_the_trackers_while_a_shadow_choice_waits() {
         assert_eq!(job["job"]["state"], "running", "{job}");
 
         find(CHOSEN);
-        assert_eq!(ask(Some(now() + HOUR)).await, 0, "a spent quota");
+        assert_eq!(ask(Some(now() + HOUR)).await, 0, "a pause");
         assert_eq!(chosen().await, [HD], "picked {picked}: still waits");
-        *h.tracker.quota_spent_until.lock().unwrap() = None;
+        *h.tracker.paused_until.lock().unwrap() = None;
         h.work(2 * 3600).await;
         assert_eq!(
             h.tracker.searches(),
             3 + usize::from(picked),
-            "asked once it resets"
+            "asked once it ends"
         );
         assert_eq!(
             chosen().await,

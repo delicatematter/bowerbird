@@ -55,10 +55,8 @@ text_enum! {
         Placer = "placer",
         Processor = "processor",
         Profile = "profile",
-        /// The Job asked no Tracker: every one used for it is out of its daily quota.
-        Quota = "quota",
-        /// As `quota`, the first of its Trackers to take a search again kept back by its pace or
-        /// a pause the site asked for.
+        /// The Job asked no Tracker: each one used for it is held back by its pace or a pause
+        /// the site asked for.
         RateLimit = "rate limit",
         /// Refuses the Job's Release (a Refusal).
         Refuse = "refuse",

@@ -3,7 +3,7 @@
 import { Th } from "../columns";
 import { call } from "../api";
 import { PageHead } from "../page-head";
-import { When, Why, Empty, ErrorBox, ItemTrouble, Joined, Loading, QuotaSpent, failedRead, useLoad } from "../common";
+import { When, Why, Empty, ErrorBox, ItemTrouble, Joined, Loading, failedRead, useLoad } from "../common";
 import { ButtonPrimary, ButtonSecondary, type Asked } from "../button";
 import { HINTS } from "../hints";
 import { configApplied } from "../live";
@@ -216,9 +216,7 @@ export function StateWord({ file, listed, feed, held, brief }: { file: Pick<Item
   const why = hold ? hold.message : state === "failing" ? feed?.failing : state === "down" ? feed?.error : null;
   const word = <span className={pillClass(TONE[state])}>{TRACKER_STATE_WORDS[state]}</span>;
   const paused =
-    state !== "paused" || !listed?.refused_until ? null : listed.quota?.left === 0 ? (
-      <QuotaSpent resetsAt={listed.quota.resets_at} />
-    ) : (
+    state !== "paused" || !listed?.refused_until ? null : (
       <Joined parts={["The site asked Bowerbird to wait", <>back <When at={listed.refused_until} due /></>]} />
     );
   // On one line, so the head's buttons stay level with its heading.

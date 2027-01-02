@@ -35,9 +35,6 @@ pub(crate) struct FeedRow {
     /// When the last poll that read the Feed did, if it could not page back to its Cursor.
     #[serde(with = "date::stored_option")]
     pub gap_opened_at: Option<i64>,
-    /// While the last poll was refused for a spent daily quota, when that resets.
-    #[serde(with = "date::stored_option")]
-    pub quota_resets_at: Option<i64>,
     /// While the last poll was held back by a pause the site asked for, or by the Tracker's
     /// pace, when that ends.
     #[serde(with = "date::stored_option")]
@@ -122,9 +119,6 @@ pub struct Feed {
     pub polled_at: Option<String>,
     /// Why the last poll failed; null once a later call worked.
     pub error: Option<String>,
-    /// RFC 3339, UTC: when the daily quota that refused the last poll resets; null when none
-    /// did. The feed waits for it, which is no failure.
-    pub quota_resets_at: Option<String>,
     /// RFC 3339, UTC: when the pause or pace that held back the last poll ends; null when none
     /// did. The feed waits for it, which is no failure.
     pub waits_until: Option<String>,

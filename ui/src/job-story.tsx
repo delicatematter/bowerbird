@@ -1,7 +1,7 @@
 // A Job's step results as tables: each Release seen with why it was ruled out, the chosen one, then the steps after.
 // Ids and Step names stay in `job_get` for agents.
 import { Th } from "./columns";
-import { Empty, QuotaSpent, ReleaseName, sameRelease, Waiting, When, Why } from "./common";
+import { Empty, ReleaseName, sameRelease, Waiting, When, Why } from "./common";
 import { ChoosingTable } from "./choosing";
 import { foundCount } from "./found-count";
 import { Comparisons, FileCompared } from "./comparison";
@@ -268,7 +268,6 @@ function Steps({ steps }: { steps: StepResult[] }) {
 
 function Outcome({ step }: { step: StepResult }) {
   if (step.detail?.name === "missed") return <MissedWords missed={step.detail.missed} leadSaid={step.detail.missed.outcome === "nothing_found"} />;
-  if (step.detail?.name === "quota_spent") return <QuotaSpent resetsAt={step.detail.resets_at} />;
   if (step.detail?.name === "rate_limited") return <Waiting until={step.detail.until} />;
   if (step.detail?.name === "not_placed") {
     return (

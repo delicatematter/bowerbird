@@ -54,7 +54,7 @@ A locked title gets no upgrade (BEHAVIORS.md 2.10). An upgrade running when Lock
 **Chose:** a want that the Compare poller's import makes counts as asked for (`want::ask_imported`), once setup has ended and an earlier import read the source whole. Its missing parts are marked `asked`, or its match marks them (`WantRecord::import_asked`). An import by hand, the first import of a source and a want that an import widens search nothing.
 **Over:** waiting for a feed; a search for every import in shadow.
 **Because:** the source searches a new title at once. Bowerbird's choice came hours later from a feed, and Compare showed it as late. The first import still brings in a whole library, so it stays silent. The cost: a source that gained many titles while Bowerbird was off has them all searched, as fast as each tracker's limits let.
-**Revisit if:** such a catch-up takes too much of a tracker's quota.
+**Revisit if:** such a catch-up takes too many of a tracker's calls.
 
 ### A change of many titles asks before it searches
 **Chose:** `task_add` and a tuner's `settings_save` take `search`, off when left out. The organizer and the tuner send their preview's switch, on when it opens. Off, a task is stored `unsearched`: it makes its change and starts nothing, and a Replace leaves its part to the feeds. A plan counts the searches either way. A call by a token with `search` is refused. A call on one title (`title_update`, `title_search`) still searches by itself.
@@ -135,7 +135,7 @@ A search that a tracker's limits hold back [waits as a task](trackers.md#a-searc
 ### An anime season is searched as the whole show
 **Chose:** a season job of a show tagged `anime` asks with no season: by id where the tracker takes one, else by name. Decide and the matcher match its releases and files to parts by absolute number.
 **Over:** asking for `S01`, as other shows do; searching each episode by its absolute number.
-**Because:** anime batches are named like `(01-12)`, so an `S01` search misses them. One search per episode costs a season's worth of quota and still misses the batch.
+**Because:** anime batches are named like `(01-12)`, so an `S01` search misses them. One search per episode costs a season's worth of calls and still misses the batch.
 **Revisit if:** a long show's search returns so many releases that the season's fall past the pages read.
 
 ### An anime not found is asked once more by its other name
@@ -147,7 +147,7 @@ A search that a tracker's limits hold back [waits as a task](trackers.md#a-searc
 ### One anime episode: absolute number first, `SxxEyy` only if needed
 **Chose:** a job for one episode of a show tagged `anime` asks each tracker by its absolute number. It asks that tracker again as `SxxEyy` only when no release found holds the episode (`decide::held`).
 **Over:** always asking both ways; asking again only when the first search found nothing at all.
-**Because:** a tracker names an episode one way or the other, so always asking both doubles the quota spent. Finding something is not finding the episode: a substring search for `05` also matches `S01E05`, and full-text search drops words shorter than its minimum (MySQL's `ft_min_word_len` is 4).
+**Because:** a tracker names an episode one way or the other, so always asking both doubles the calls. Finding something is not finding the episode: a substring search for `05` also matches `S01E05`, and full-text search drops words shorter than its minimum (MySQL's `ft_min_word_len` is 4).
 **Revisit if:** a tracker's first answer holds the episode only as a pack that loses to a single.
 
 ### An episode no tracker names is asked as its season

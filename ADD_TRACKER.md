@@ -305,7 +305,7 @@ In `parse`, a page for strangers must throw `signed_out(...)`. Bowerbird then si
 
 **A refused sign-in is held.** Bowerbird then sends no other for this id, and each try answers the same error again. `sign_in_hold_clear` ends the hold, but only for a saved tracker. A changed user name or password ends it too. So before the first live sign-in, check `login` on the saved form page with `adapter_check` ([step 3](#check-on-saved-pages-first)), and look closely at the names of the fields. If your script was wrong and the password was right, fix the script, save the tracker switched off ([step 4](#step-4-save-it)), then clear the hold.
 
-Bowerbird also signs in only [a few times a day](docs/adapters.md#what-bowerbird-holds-every-adapter-to). One sign-in serves all your tests, as long as the same id, address and password are used.
+After a failed sign-in Bowerbird [waits before the next](docs/adapters.md#what-bowerbird-holds-every-adapter-to). One sign-in serves all your tests, as long as the same id, address and password are used.
 
 ### A site where only a person can sign in
 

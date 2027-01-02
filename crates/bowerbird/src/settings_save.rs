@@ -2256,7 +2256,7 @@ async fn no_setting_or_config_key_ends_in_a_unit() {
     );
     assert!(all.iter().any(|key| key == "profile: max"), "{all:?}");
     assert!(
-        all.iter().any(|key| key == "tracker: rate_limit.daily"),
+        all.iter().any(|key| key == "tracker: rate_limit.at_once"),
         "{all:?}"
     );
     let units = [
@@ -2692,7 +2692,6 @@ async fn a_live_key_saved_restarts_nothing() {
         ("tmdb.api_key", json!("tmdb.api_key")),
         ("tmdb.rate_limit.calls", json!("60/m")),
         ("tmdb.rate_limit.at_once", json!(10)),
-        ("tmdb.rate_limit.daily", json!("1000/d")),
         ("tvdb.api_key", json!("tvdb.api_key")),
         ("tvdb.pin", json!("tvdb.pin")),
         ("server.log_level", json!("debug")),

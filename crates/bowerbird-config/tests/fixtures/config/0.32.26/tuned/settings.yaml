@@ -1,0 +1,8 @@
+# Bowerbird rewrites this file on every settings save and keeps no comments.
+version: 2
+edited_at: 2027-01-01T12:00:00Z
+scoring:
+  hdr: 50
+  level: 900
+server:
+  mode: active

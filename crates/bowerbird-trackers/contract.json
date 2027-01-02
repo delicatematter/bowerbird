@@ -911,17 +911,6 @@
               "calls": {
                 "pattern": "^[0-9]+/([wdhms]|(?=.)([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?)$",
                 "type": "string"
-              },
-              "daily": {
-                "anyOf": [
-                  {
-                    "pattern": "^[0-9]+/([wdhms]|(?=.)([0-9]+w)?([0-9]+d)?([0-9]+h)?([0-9]+m)?([0-9]+s)?)$",
-                    "type": "string"
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
               }
             },
             "required": [
@@ -931,8 +920,7 @@
             "type": "object",
             "x-order": [
               "calls",
-              "at_once",
-              "daily"
+              "at_once"
             ]
           },
           {

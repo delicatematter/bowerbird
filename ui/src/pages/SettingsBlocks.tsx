@@ -611,7 +611,6 @@ export function MetadataSources({ children }: { children?: ReactNode }) {
             {show("tmdb.api_key", missing("tmdb.api_key") ? { required: true, nullable: false } : undefined)}
             {show("tmdb.rate_limit.calls")}
             {show("tmdb.rate_limit.at_once")}
-            {show("tmdb.rate_limit.daily", { example: null })}
           </SettingsGroup>
           <SettingsGroup title="TheTVDB">
             {show("tvdb.api_key", access.read("metadata.shows").value === "tvdb" && missing("tvdb.api_key") ? { required: true, nullable: false } : undefined)}

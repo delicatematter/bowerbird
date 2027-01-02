@@ -138,8 +138,7 @@ async fn a_tracker_with_a_proxy_signs_in_polls_searches_and_fetches_through_it()
     );
 }
 
-/// One more search than the day's sign-ins, each failing on the proxy: none counted, none
-/// held, and the site never reached.
+/// Two searches that fail on the proxy: nothing held, and the site never reached.
 async fn through_a_proxy_that_fails(proxy: &str, hint: &str) {
     let (trackers, _dir) = trackers(&[(
         "form",
@@ -149,7 +148,7 @@ async fn through_a_proxy_that_fails(proxy: &str, hint: &str) {
     let adapter = trackers.adapter_tracker(&id, &trackers.get(&id).unwrap());
     let adapter = adapter.unwrap();
     let address = proxy.trim_start_matches("http://");
-    for _ in 0..=bowerbird_trackers::SIGN_INS_PER_DAY {
+    for _ in 0..2 {
         let error: OperationError = adapter.search_releases(&film(), false).await.unwrap_err();
         assert_eq!(error.kind, ErrorKind::Unavailable, "{error:?}");
         assert_eq!(error.tracker_failing, None, "{error:?}");
@@ -160,49 +159,15 @@ async fn through_a_proxy_that_fails(proxy: &str, hint: &str) {
 }
 
 #[tokio::test]
-async fn a_proxy_that_is_down_reads_as_not_answering_and_costs_no_sign_in() {
+async fn a_proxy_that_is_down_reads_as_not_answering() {
     let address = bowerbird_http::testing::REFUSING;
     let down = format!("http://{address}");
     through_a_proxy_that_fails(&down, "nothing listens").await;
 }
 
 #[tokio::test]
-async fn a_proxy_that_refuses_the_host_reads_as_not_answering_and_costs_no_sign_in() {
+async fn a_proxy_that_refuses_the_host_reads_as_not_answering_and_is_asked_once() {
     let refusing = StandInProxy::start(None).await.unwrap();
     through_a_proxy_that_fails(&refusing.url, "would not reach").await;
-    let asked = refusing.asked();
-    assert_eq!(
-        asked.len(),
-        bowerbird_trackers::SIGN_INS_PER_DAY as usize + 1
-    );
-    assert!(
-        asked
-            .iter()
-            .all(|line| line == "CONNECT tracker.invalid:443")
-    );
-}
-
-/// A proxy that stays down is tried once per Feed poll's worth: four sign-ins an hour, then
-/// none until the first is an hour old. Each reads as the site not answering.
-#[tokio::test]
-async fn a_proxy_that_refuses_is_tried_four_times_an_hour() {
-    let refusing = StandInProxy::start(None).await.unwrap();
-    let (trackers, _dir) = trackers(&[(
-        "form",
-        json!({"url": "https://tracker.invalid/", "proxy": refusing.url}),
-    )]);
-    let id = TrackerId::new("form");
-    let adapter = trackers.adapter_tracker(&id, &trackers.get(&id).unwrap());
-    let adapter = adapter.unwrap();
-    let cap = bowerbird_trackers::UNANSWERED_SIGN_INS_PER_HOUR;
-    for call in 0..cap + 2 {
-        let error = adapter.search_releases(&film(), false).await.unwrap_err();
-        assert!(error.unanswered(), "{error:?}");
-        assert_eq!(error.tracker_failing, None, "{error:?}");
-        let capped = error
-            .message
-            .contains("sign-ins unanswered within the hour");
-        assert_eq!(capped, call >= cap, "{error:?}");
-    }
-    assert_eq!(refusing.asked().len(), cap);
+    assert_eq!(refusing.asked(), ["CONNECT tracker.invalid:443"]);
 }

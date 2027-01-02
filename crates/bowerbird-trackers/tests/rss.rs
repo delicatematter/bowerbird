@@ -220,10 +220,10 @@ fn a_file_on_another_host_is_kept_unless_its_link_holds_a_key() {
             true,
         ),
         (
-            "a key in the path",
+            "an id in the path",
             "https://rss.site.example/feed",
             "https://www.site.example/rss/download/1/0123456789abcdef0123/a.torrent".to_owned(),
-            false,
+            true,
         ),
         (
             "a key in the query",

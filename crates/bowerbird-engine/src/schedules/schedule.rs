@@ -64,8 +64,6 @@ pub struct Outcome {
     /// Log no `schedule.ran`, only the `schedule_run` row.
     pub nothing: bool,
     pub idle: Option<Idle>,
-    /// Unix seconds: when the first spent daily quota the run met resets.
-    pub quota_resets_at: Option<i64>,
     /// Unix seconds: it did nothing before this, so the Schedule's next run is then.
     pub waits_until: Option<i64>,
 }
@@ -76,7 +74,6 @@ impl Outcome {
             said: said.into(),
             nothing,
             idle: None,
-            quota_resets_at: None,
             waits_until: None,
         }
     }
@@ -188,9 +185,6 @@ pub struct ScheduleRun {
     pub by: Option<String>,
     /// What started it, when neither its time nor a caller did.
     pub cause: Option<RunCause>,
-    /// RFC 3339, UTC: when the first tracker's spent daily quota that kept it waiting resets;
-    /// absent when none did. Waiting is no failure.
-    pub quota_resets_at: Option<String>,
     /// Why it had nothing to do; `outcome` holds its words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub idle: Option<Idle>,
@@ -493,7 +487,6 @@ impl Schedules {
             outcome: None,
             by,
             cause,
-            quota_resets_at: None,
             idle: None,
             waits_until: None,
         };
@@ -581,7 +574,6 @@ impl Schedules {
             said: outcome,
             nothing,
             idle,
-            quota_resets_at,
             waits_until,
         } = ended;
         if failed {
@@ -598,7 +590,6 @@ impl Schedules {
             outcome: Some(outcome.clone()),
             by: by.clone(),
             cause,
-            quota_resets_at: quota_resets_at.map(date::timestamp),
             idle,
             waits_until: waits_until.map(date::timestamp),
         };
@@ -1173,7 +1164,6 @@ mod tests {
             outcome: None,
             by: None,
             cause: None,
-            quota_resets_at: None,
             idle: None,
             waits_until: None,
         };

@@ -20,10 +20,10 @@ export function withLimit(limit: unknown, original: unknown, key: string, value:
 
 /**
  * A row's Field. With no limit set nothing is required, and the empty field shows `inForce`, the limit that applies
- * instead. An empty quota reads unset: the served example would read as a limit.
+ * instead.
  */
 export function limitField(field: Field, set: boolean, inForce?: object | null): Field {
-  if (set) return field.nullable ? { ...field, example: null } : field;
+  if (set) return field;
   const applied = (inForce as Limit | null | undefined)?.[lastKey(field.key)];
   return { ...field, nullable: true, example: applied == null ? null : String(applied) };
 }

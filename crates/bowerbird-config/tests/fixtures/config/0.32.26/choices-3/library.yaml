@@ -1,0 +1,6 @@
+version: 1
+library:
+  media_paths:
+  - films: true
+    id: films
+    path: /media/films

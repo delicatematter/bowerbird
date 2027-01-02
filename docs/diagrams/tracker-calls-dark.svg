@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="Before a call to a site, Bowerbird checks that the tracker is on, that no sign-in hold stops it, that its daily quota has calls left and that its rate limit gives it a turn. If not, no call goes out. The site&#x27;s answer then decides. A good page clears every failure of polls and searches. No answer is tried again and raises a warning after an hour. A 429 or 503 pauses the tracker and raises a warning after a day. A refused key or sign-in, or a page the adapter cannot read, makes the tracker failing with a warning at once.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 560" width="880" height="560" role="img" aria-label="Before a call to a site, Bowerbird checks that the tracker is on, that no sign-in hold stops it and that its rate limit gives it a turn. If not, no call goes out. The site&#x27;s answer then decides. A good page clears every failure of polls and searches. No answer is tried again and raises a warning after an hour. A 429 or 503 pauses the tracker and raises a warning after a day. A refused key or sign-in, or a page the adapter cannot read, makes the tracker failing with a warning at once.">
 <style>
 .b{fill:none;stroke:#e6edf3;stroke-width:1}
 .z{fill:none;stroke:#8b949e;stroke-width:1}
@@ -20,21 +20,17 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <path d="M340,66L340,97" class="l" marker-end="url(#a)"/>
 <rect x="20" y="100" width="640" height="96" rx="2" class="z"/>
 <text x="32" y="119" class="n">Before the call</text>
-<rect x="34" y="132" width="144" height="48" rx="2" class="b"/>
-<text x="106" y="151.5" class="n" text-anchor="middle">switched on</text>
-<text x="106" y="167.5" class="t" text-anchor="middle">in config</text>
-<rect x="190" y="132" width="144" height="48" rx="2" class="b"/>
-<text x="262" y="151.5" class="n" text-anchor="middle">signed in</text>
-<text x="262" y="167.5" class="t" text-anchor="middle">no hold</text>
-<rect x="346" y="132" width="144" height="48" rx="2" class="b"/>
-<text x="418" y="151.5" class="n" text-anchor="middle">quota left</text>
-<text x="418" y="167.5" class="t" text-anchor="middle">for the day</text>
-<rect x="502" y="132" width="144" height="48" rx="2" class="b"/>
-<text x="574" y="151.5" class="n" text-anchor="middle">its turn</text>
-<text x="574" y="167.5" class="t" text-anchor="middle">Rate limit</text>
-<path d="M178,156L190,156" class="l"/>
-<path d="M334,156L346,156" class="l"/>
-<path d="M490,156L502,156" class="l"/>
+<rect x="34" y="132" width="196" height="48" rx="2" class="b"/>
+<text x="132" y="151.5" class="n" text-anchor="middle">switched on</text>
+<text x="132" y="167.5" class="t" text-anchor="middle">in config</text>
+<rect x="242" y="132" width="196" height="48" rx="2" class="b"/>
+<text x="340" y="151.5" class="n" text-anchor="middle">signed in</text>
+<text x="340" y="167.5" class="t" text-anchor="middle">no hold</text>
+<rect x="450" y="132" width="196" height="48" rx="2" class="b"/>
+<text x="548" y="151.5" class="n" text-anchor="middle">its turn</text>
+<text x="548" y="167.5" class="t" text-anchor="middle">Rate limit</text>
+<path d="M230,156L242,156" class="l"/>
+<path d="M438,156L450,156" class="l"/>
 <rect x="720" y="112" width="140" height="72" rx="2" class="b"/>
 <text x="790" y="136.5" class="n" text-anchor="middle">no call</text>
 <text x="790" y="152.5" class="t" text-anchor="middle">it waits, or fails</text>
@@ -66,7 +62,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="440" y="320.5" class="t" text-anchor="middle">429, 503</text>
 <rect x="362" y="410" width="156" height="84" rx="2" class="b"/>
 <text x="440" y="440.5" class="n" text-anchor="middle">paused</text>
-<text x="440" y="456.5" class="t" text-anchor="middle">1 min to 1 hour</text>
+<text x="440" y="456.5" class="t" text-anchor="middle">10 min to 6 hours</text>
 <text x="440" y="470.5" class="t" text-anchor="middle">Warning in 1 day</text>
 <path d="M440,350L440,407" class="l" marker-end="url(#a)"/>
 <rect x="528" y="284" width="156" height="50" rx="2" class="b"/>

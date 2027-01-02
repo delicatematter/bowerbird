@@ -551,7 +551,7 @@ mod tests {
     struct Limit {
         per_minute: u32,
         burst: u32,
-        /// Unset when the file leaves it out, as a Rate limit's `daily` is.
+        /// Unset when the file leaves it out.
         #[serde(default)]
         daily: Option<u32>,
     }

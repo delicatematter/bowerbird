@@ -104,15 +104,14 @@ async fn small_run() -> Run {
     };
 
     // A Tracker on a port nothing listens on: its one request fails without leaving the
-    // machine. No Feed: its first poll runs beside the scrape and holds a call of the quota
-    // until it fails.
+    // machine. No Feed: its first poll runs beside the scrape.
     let library = json!({"kind": "library", "id": "library", "item": {
         "media_paths": [{"id": "films", "path": media, "download_folder": "/dev", "films": true}],
     }});
     let tracker = json!({"kind": "tracker", "id": "alpha", "item": {
         "name": "Alpha", "adapter": "example-key", "variables": {"key_header": "X-Api-Key"},
         "url": "http://127.0.0.1:1/", "api_key": "tracker.alpha.api_key",
-        "rate_limit": {"calls": "60/m", "at_once": 5, "daily": "100/d"},
+        "rate_limit": {"calls": "60/m", "at_once": 5},
         "check_new_releases": false,
     }});
     let secrets = json!({"tracker.alpha.api_key": "dummy"});
@@ -216,18 +215,6 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
         r#"bowerbird_tracker_requests_total{tracker="alpha",purpose="search",outcome="failed"}"#,
     );
     assert!(failed >= 1.0, "{scrape}");
-    assert_eq!(
-        value(
-            &scrape,
-            r#"bowerbird_tracker_quota_remaining{tracker="alpha"}"#
-        ),
-        100.0,
-        "a call that never connects spends no quota"
-    );
-    assert_eq!(
-        value(&scrape, r#"bowerbird_tracker_quota_limit{tracker="alpha"}"#),
-        100.0
-    );
     assert_eq!(
         value(&scrape, r#"bowerbird_rate_limit_paused{service="alpha"}"#),
         0.0

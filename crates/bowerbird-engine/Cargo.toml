@@ -17,7 +17,6 @@ bowerbird-library.workspace = true
 bowerbird-metadata.workspace = true
 bowerbird-profiles.workspace = true
 bowerbird-titles.workspace = true
-bowerbird-trackers.workspace = true
 futures.workspace = true
 metrics.workspace = true
 rusqlite.workspace = true
@@ -36,6 +35,7 @@ bowerbird-core = { workspace = true, features = ["fake"] }
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-titles = { workspace = true, features = ["testing"] }
+bowerbird-trackers.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 tracing-subscriber.workspace = true

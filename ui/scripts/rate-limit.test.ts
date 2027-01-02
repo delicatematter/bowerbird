@@ -6,7 +6,7 @@ import { mustGive } from "../src/field-marks.ts";
 import { isSet, limitField, withLimit } from "../src/rate-limit.ts";
 import type { Field } from "../src/types.ts";
 
-const own = { calls: "1/m", at_once: 1, daily: null };
+const own = { calls: "1/m", at_once: 1 };
 const calls = { key: "rate_limit.calls", shape: "frequency", required: true, nullable: false, default: null, example: "10/m" } as unknown as Field;
 
 test("the limit goes with its last value; one left keeps it set", () => {
@@ -16,7 +16,7 @@ test("the limit goes with its last value; one left keeps it set", () => {
   assert.equal(withLimit(noCalls, own, "at_once", null), undefined);
 });
 
-test("a limit back at what is saved is no change, a null quota included; so is one typed and emptied again", () => {
+test("a limit back at what is saved is no change; so is one typed and emptied again", () => {
   assert.equal(withLimit({ at_once: 1 }, own, "calls", "1/m"), own);
   assert.equal(withLimit(withLimit(undefined, undefined, "at_once", 3), undefined, "at_once", null), undefined);
 });
@@ -26,6 +26,4 @@ test("calls is required only while a limit is set; empty, it shows the limit tha
   const empty = limitField(calls, false, { calls: "150/h", at_once: 5 });
   assert.equal(mustGive(empty), false);
   assert.equal(empty.example, "150/h");
-  const quota = { ...calls, key: "rate_limit.daily", required: false, nullable: true };
-  assert.equal(limitField(quota, true).example, null, "an example would read as a quota");
 });

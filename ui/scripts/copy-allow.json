@@ -246,11 +246,6 @@
   },
   {
     "file": "src/words.ts",
-    "text": "'s daily search limit is used up",
-    "reason": "The words of the agreed library search design."
-  },
-  {
-    "file": "src/words.ts",
     "text": "x until x",
     "reason": "The words of the agreed library search design."
   },

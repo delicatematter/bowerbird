@@ -141,17 +141,13 @@ pub struct ListedTracker {
     pub name: String,
     /// Its own, else its adapter's, else 10 a minute, 5 at once.
     pub rate_limit: RateLimit,
-    /// Only with a `rate_limit.daily`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub quota: Option<QuotaToday>,
     /// Made with its access as it is now: a form sign-in's site session or hold, else the
     /// site's last answer to its key.
     pub standing: Standing,
     /// No form sign-in is tried until `sign_in_hold_clear` or its access changes.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub sign_in_hold: Option<SignInHold>,
-    /// Its rate limit refuses every call until then: a pause after a 429 or a 503's
-    /// Retry-After, or the day's quota spent.
+    /// The site asked Bowerbird to wait (a 429 or a 503): no call goes to it until then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub refused_until: Option<String>,
     /// The rule Bowerbird follows: its own, else unmanaged.
@@ -162,32 +158,14 @@ pub struct ListedTracker {
     pub direct: Option<DirectSite>,
 }
 
-/// A daily quota as it stands today.
-#[derive(Debug, Serialize, JsonSchema)]
-pub struct QuotaToday {
-    /// Calls made today.
-    pub used: u32,
-    /// Calls charged ahead at the last write before a crash and not known to be made;
-    /// they count against today's quota.
-    pub reserved: u32,
-    /// The rate limit's `daily` less `used` and `reserved`.
-    pub left: u32,
-    /// Those of `left` that only its feed's polls may still take today; searches wait.
-    pub kept_for_feed: u32,
-    /// The next 00:00 UTC.
-    pub resets_at: String,
-}
-
 pub struct TrackerList {
     trackers: Arc<Trackers>,
 }
 
 impl Operation for TrackerList {
     const NAME: &'static str = "tracker_list";
-    const DESCRIPTION: &'static str = "Every tracker in config with its rate limit and daily \
-        quota (calls used, lost to a crash, left and kept for its feed's polls, reset at 00:00 \
-        UTC), its `standing` and sign-in hold, and until when its rate limit refuses calls. \
-        Calls no site. `adapter_list` lists what a new tracker can use.";
+    const DESCRIPTION: &'static str = "Every tracker in config with its rate limit, its \
+        `standing` and sign-in hold, and until when the site asked for no calls. Calls no site. `adapter_list` lists what a new tracker can use.";
     const READ_ONLY: bool = true;
     type Input = NoInput;
     type Output = TrackerListOutput;
@@ -202,18 +180,6 @@ impl Operation for TrackerList {
         let mut trackers = Vec::new();
         for (id, item) in items.iter() {
             let key = RateLimitKey::Tracker(id.clone());
-            let kept_for_feed = if item.check_new_releases {
-                http.kept_for_feed(&key).await
-            } else {
-                0
-            };
-            let quota = http.quota(&key).await.map(|quota| QuotaToday {
-                kept_for_feed,
-                used: quota.used,
-                reserved: quota.reserved,
-                left: quota.left(),
-                resets_at: date::timestamp(quota.resets_at),
-            });
             let detail = self.trackers.standing(id, item).await;
             let sign_in_hold = match &detail {
                 StandingDetail::Held(hold) => Some(hold.served()),
@@ -223,8 +189,7 @@ impl Operation for TrackerList {
                 id: id.clone(),
                 name: self.trackers.name(id, item),
                 rate_limit: http.rate_limit(&key),
-                refused_until: http.refused_until(&key).await.map(date::timestamp),
-                quota,
+                refused_until: http.paused_until(&key).map(date::timestamp),
                 standing: Standing::from(&detail),
                 sign_in_hold,
                 remove_seeded: item.seeding_rule(),
@@ -353,7 +318,7 @@ impl Operation for TrackerTest {
     const DESCRIPTION: &'static str = "Call a tracker's site live, saving nothing: with \
         `tracker_id` and `query` (a search) or `feed: true`, answer the releases found and each \
         listing, with why the contract check dropped any; with `look`, only get a page. It \
-        counts against the tracker's rate limit, quota and sign-ins; tracker_response then shows \
+        counts against the tracker's rate limit; tracker_response then shows \
         the request and response. To try one before saving, give `adapter`, `tracker` or both; \
         an unsaved tracker reads one page, reaches only its adapter's `hosts` and its `url`, and \
         names only secrets under `tracker.<tracker_id>.`. A saved secret goes only where its \
@@ -411,6 +376,9 @@ impl Operation for TrackerTest {
             adapter = Some(Adapter::for_a_look());
         }
         let is_unsaved = unsaved.is_some() || adapter.is_some();
+        if !is_unsaved && secrets.is_empty() {
+            self.trackers.sessions().sign_in_now(&tracker_id).await;
+        }
         // A look is parsed by nothing, so it proves nothing of the Tracker.
         let proves =
             (!is_unsaved && secrets.is_empty() && look.is_none()).then(|| tracker_id.clone());

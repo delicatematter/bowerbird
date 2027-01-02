@@ -869,7 +869,7 @@ impl Engine {
         if !links.has(&key, &()) && self.turning_down_links(tracker_id).await {
             return Look::Skipped;
         }
-        // Before the torrent file, which counts toward the Tracker's quota.
+        // Before the torrent file, which costs the Tracker a call.
         let own = client.files(&next.own).await;
         self.client_said(&own).await;
         let own = match own {

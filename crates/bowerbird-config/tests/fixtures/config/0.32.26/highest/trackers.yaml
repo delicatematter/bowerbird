@@ -1,0 +1,7 @@
+version: 2
+edited_at: 2027-01-01T12:00:00Z
+trackers:
+  mine:
+    adapter: mine
+    url: https://tracker.example/
+    pages_per_search: 100

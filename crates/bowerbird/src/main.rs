@@ -193,14 +193,7 @@ fn app(
         download_client::chosen(&mut settings, download_settings.clone(), &http, &secrets)?;
     let bus = EventBus::default();
     let store = Store::open(database, AREAS)?;
-    http.keep_rate_limits(Arc::new(bowerbird_trackers::StoredRateLimits::new(
-        store.clone(),
-    )));
     let schedule_settings = settings.section::<bowerbird_engine::ScheduleSettings>();
-    http.follow_feed_paces(Arc::new(bowerbird_engine::StoredFeedPaces::new(
-        store.clone(),
-        schedule_settings.clone(),
-    )));
     let install = install_id::kept(&folders.config)?;
     let list_addresses = sources.lists.take().unwrap_or_default();
     let (metadata_source, relay, routing) = metadata_source(

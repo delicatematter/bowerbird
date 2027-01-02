@@ -160,7 +160,7 @@ An adapter only converts. It turns a question into a site request, and a site re
 **Chose:** a search query's `kind` is `film` or `show`, and a header's `search` lists those two. A show tagged `daily` or `anime` says so through `air_date` or `absolute`. An adapter reads those, and `episode_tag` does it for them.
 **Over:** a header field for the numberings a site can search by; kinds for daily shows and anime.
 **Because:** every shipped adapter already turns `air_date` and `absolute` into words, and a site that cannot use them still finds the name.
-**Revisit if:** a site answers a search by air date or absolute number with junk that costs its quota.
+**Revisit if:** a site answers a search by air date or absolute number with junk that costs it calls.
 
 ### An adapter names its search terms
 **Chose:** `search_request` may set `terms`, the words it asks the site. They are never sent. Before each search the engine calls `TrackerProtocol::search_terms`, which asks the adapter for the same first page. It keeps the terms on the search step.
@@ -250,7 +250,7 @@ Activity reads the hosts a save added from the `values` of `config.updated`.
 **Revisit if:** keeping a failing fixture should itself be refused, or a tracker on over a failing adapter should refuse every edit until it is off.
 
 ### `tracker_test` runs an unsaved tracker under its id's limits
-**Chose:** an unsaved `tracker` or `adapter` runs under `tracker_id`'s rate limit, quota and sign-in hold. One whose adapter or secrets are not the saved tracker's has site sessions and link access of its own. It names only secrets under `tracker.<tracker_id>.`.
+**Chose:** an unsaved `tracker` or `adapter` runs under `tracker_id`'s rate limit and sign-in hold. One whose adapter or secrets are not the saved tracker's has site sessions and link access of its own. It names only secrets under `tracker.<tracker_id>.`.
 
 - A saved secret is used only while the call reaches no address, and over http no proxy, that its saved tracker does not reach. Otherwise the call takes the values in its own `secrets`, or answers `errors` and sends nothing.
 - With no saved tracker of that id, the call's `rate_limit`, else the adapter's, stays set on the id.

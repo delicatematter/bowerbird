@@ -924,6 +924,11 @@ const SECRETS_EXPOSED: &[(&str, usize, &str)] = &[
         "an Adapter's Access, a link's host and hashes",
     ),
     (
+        "crates/bowerbird-trackers/src/stored_session.rs",
+        1,
+        "the cookies of a stored site session",
+    ),
+    (
         "crates/bowerbird-download-clients/src/transmission/client.rs",
         3,
         "requests to Transmission, a magnet link's hash",

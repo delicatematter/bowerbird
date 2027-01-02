@@ -5577,8 +5577,7 @@ impl Engine {
     }
 
     /// The Tracker asked a Feed poll or search at `now` to wait, with `error`: raises its
-    /// `tracker_unavailable` once it has asked every call to for [`REFUSED_FOR`]. A spent
-    /// daily quota is not this.
+    /// `tracker_unavailable` once it has asked every call to for [`REFUSED_FOR`].
     pub(crate) async fn tracker_refused(&self, tracker_id: &TrackerId, error: &str, now: i64) {
         self.tracker_silent(tracker_id, error, move |c, id| {
             feed::refused(c, id, now, REFUSED_FOR)
@@ -10313,11 +10312,8 @@ pub(crate) fn failing_cause(error: &OperationError) -> Option<FailingCause> {
 
 /// Why a search failed, as a page says it; `wait` when a limit held it back.
 fn search_failure(error: &OperationError, wait: Option<&SearchWait>) -> SearchFailure {
-    if let Some(wait) = wait {
-        return match wait.why {
-            NotSearched::QuotaSpent => SearchFailure::QuotaSpent,
-            _ => SearchFailure::RateLimited,
-        };
+    if wait.is_some() {
+        return SearchFailure::RateLimited;
     }
     match failing_cause(error) {
         Some(FailingCause::LinkRefused | FailingCause::Refused) => SearchFailure::Refused,
@@ -10785,7 +10781,7 @@ async fn any_held(
     .await;
     checked.unwrap_or_else(|error| {
         tracing::error!(%error, "checking which releases hold the part");
-        // Held skips the second search: no quota spent on a guess.
+        // Held skips the second search: no call spent on a guess.
         true
     })
 }
@@ -12128,13 +12124,11 @@ fn waits(mut steps: Vec<NewStepResult>, owed: Owed) -> Transition {
             step.detail = None;
         }
     }
-    let until = date::timestamp(wait.until);
-    let (step, detail) = match wait.why {
-        NotSearched::QuotaSpent => (JobStep::Quota, StepDetail::QuotaSpent { resets_at: until }),
-        _ => (JobStep::RateLimit, StepDetail::RateLimited { until }),
-    };
-    let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, wait.why.words());
-    step.detail = Some(Box::new(detail));
+    let why = wait.why.words();
+    let mut step = NewStepResult::new(Stage::Search, JobStep::RateLimit, StepOutcome::Ok, why);
+    step.detail = Some(Box::new(StepDetail::RateLimited {
+        until: date::timestamp(wait.until),
+    }));
     steps.push(step);
     Transition {
         owed: Some(owed),
@@ -12671,14 +12665,9 @@ mod tests {
             (down(), None, SearchFailure::Unanswered),
             (error(ErrorKind::Internal), None, SearchFailure::Failed),
             (
-                asked_to_wait.clone(),
+                asked_to_wait,
                 held(NotSearched::RateLimited),
                 SearchFailure::RateLimited,
-            ),
-            (
-                asked_to_wait,
-                held(NotSearched::QuotaSpent),
-                SearchFailure::QuotaSpent,
             ),
         ] {
             assert_eq!(search_failure(&error, wait.as_ref()), reason, "{error:?}");

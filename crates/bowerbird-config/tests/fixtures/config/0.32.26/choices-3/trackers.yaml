@@ -1,0 +1,5 @@
+version: 2
+trackers:
+  mine:
+    adapter: mine
+    url: https://tracker.example/

@@ -171,7 +171,7 @@ text_enum! {
 }
 
 text_enum! {
-    /// Why no job searches for a title, named as the [`WantState`] it shows as; Quota spent
+    /// Why no job searches for a title, named as the [`WantState`] it shows as; Rate limited
     /// shows beside its state.
     pub enum NotSearched ("not searched") {
         NoTracker = "no_tracker",
@@ -185,8 +185,6 @@ text_enum! {
         NoPlace = "no_place",
         /// Its Want is canceled: no Part is wanted, a held one included.
         Canceled = "canceled",
-        /// Every Tracker used for it spent its daily quota: its `search_at` is the first reset.
-        QuotaSpent = "quota_spent",
         /// Every Tracker used for it asked for a pause or has no free turn soon: its
         /// `search_at` is when the first takes a search again.
         RateLimited = "rate_limited",
@@ -210,10 +208,7 @@ impl NotSearched {
 
     /// Whether the search waits for its Trackers and goes on by itself.
     pub const fn waits(self) -> bool {
-        matches!(
-            self,
-            Self::QuotaSpent | Self::RateLimited | Self::Unanswered
-        )
+        matches!(self, Self::RateLimited | Self::Unanswered)
     }
 
     /// As an Event's `change` says it.
@@ -225,7 +220,6 @@ impl NotSearched {
             Self::NotLoaded => "not loaded",
             Self::NoPlace => "no place",
             Self::Canceled => "canceled",
-            Self::QuotaSpent => "quota spent",
             Self::RateLimited => "rate limited",
             Self::Unanswered => "not answering",
         }

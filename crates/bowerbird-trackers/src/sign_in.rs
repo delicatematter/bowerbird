@@ -1,11 +1,11 @@
-//! Site sessions: the cookies a form sign-in got, kept per Tracker in memory alone,
-//! and its day's sign-ins and Sign-in hold, stored.
+//! Site sessions: the cookies a form sign-in got and its Sign-in hold, kept per Tracker in
+//! memory and in the Store.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use bowerbird_core::id::{AdapterId, TrackerId};
+use bowerbird_core::id::TrackerId;
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{Access, Caller, ErrorKind, Event, LoggedEvent, OperationError};
 use bowerbird_secrets::Secrets;
@@ -13,19 +13,15 @@ use reqwest::header::{HeaderMap, SET_COOKIE};
 use serde::{Deserialize, Serialize};
 
 use crate::capabilities::Capabilities;
-use crate::days_sign_ins::{self, DaysSignIns};
 use crate::link_access::LinkAccess;
 use crate::sign_in_hold::{self, Hold, SignInHold, SignInHoldRecord};
+use crate::stored_session::{self, StoredSession};
+use crate::trackers::CalledWith;
 
-/// Form sign-ins a Tracker may make in a UTC day, besides the one after each start.
-/// Each is a few Site requests counted against the daily quota, and sites lock
-/// accounts that sign in too often.
-pub const SIGN_INS_PER_DAY: u32 = 3;
-
-/// Sign-ins the site gave no answer to that a Tracker may make in an hour: one per
-/// 15-minute Feed poll, so a search adds none while the site or its proxy is down. None
-/// counts against the day's, and none is held.
-pub const UNANSWERED_SIGN_INS_PER_HOUR: usize = 4;
+/// Seconds until a failed form sign-in is tried again; each further failure in a row doubles
+/// them, up to [`LONGEST_WAIT`].
+const FIRST_WAIT: i64 = 5 * 60;
+const LONGEST_WAIT: i64 = 24 * 60 * 60;
 
 /// Requests one sign-in may take: a form token, the form, a redirect or two.
 /// `login` runs once more to read the last request's answer.
@@ -45,7 +41,7 @@ pub struct SiteSessions {
     stopping: Arc<AtomicBool>,
     store: Store,
     secrets: Secrets,
-    /// Holds and the day's sign-ins go in the Store.
+    /// Sessions and holds go in the Store.
     stored: bool,
 }
 
@@ -89,20 +85,19 @@ impl SiteSessions {
         self.stopping.load(Ordering::Relaxed)
     }
 
-    /// The Tracker's Site session as made with `access` and `adapter`. One a sign-in under
-    /// way holds is none.
+    /// The Tracker's Site session as made `with` what it calls its site with now. One a sign-in
+    /// under way holds is none.
     pub(crate) async fn standing(
         &self,
         tracker_id: &TrackerId,
-        access: &Access,
-        adapter: &AdapterId,
+        with: &CalledWith,
     ) -> StandingDetail {
         let session = self.of(tracker_id);
         let Ok(mut session) = session.try_lock() else {
             return StandingDetail::None;
         };
-        if let Err(error) = self.settle(tracker_id, &mut session, access, adapter).await {
-            tracing::warn!(tracker_id = %tracker_id, %error, "reading a sign-in hold failed");
+        if let Err(error) = self.settle(tracker_id, &mut session, with).await {
+            tracing::warn!(tracker_id = %tracker_id, %error, "reading a site session failed");
             return StandingDetail::None;
         }
         if !session.cookies.is_empty() {
@@ -133,131 +128,107 @@ impl SiteSessions {
         }
     }
 
-    /// Makes `session` the one for `access`. On its first use since start, or once the
-    /// Access changed, it starts with no cookies and with the stored hold and day's sign-ins
-    /// made with this Access; either made with another is deleted. Once the Tracker switched
-    /// Adapter, its cookies end, and its hold and day's sign-ins stay.
+    /// Makes `session` the one for `with`. On its first use since start, or once any of that
+    /// changed, it is the stored one: its cookies if they were got with this Access and Adapter,
+    /// its hold if it was made with this Access. One made with others is deleted. A person who
+    /// changed anything ends the wait for the next sign-in too.
     pub(crate) async fn settle(
         &self,
         tracker_id: &TrackerId,
         session: &mut SiteSession,
-        access: &Access,
-        adapter: &AdapterId,
+        with: &CalledWith,
     ) -> Result<(), OperationError> {
-        if session.access.as_ref() == Some(access) {
-            if session.adapter.as_ref() != Some(adapter) {
-                session.adapter = Some(adapter.clone());
-                session.cookies = Jar::default();
-            }
+        if session.with.as_ref() == Some(with) {
             return Ok(());
         }
-        let id = tracker_id.clone();
-        let keeps = self.stored;
-        let (stored, days) = (self.store)
-            .call(move |c| {
-                if !keeps {
-                    return Ok((None, None));
+        let mut settled = SiteSession {
+            with: Some(with.clone()),
+            ..SiteSession::default()
+        };
+        if self.stored {
+            let id = tracker_id.clone();
+            let (hold, stored) = (self.store)
+                .call(move |c| {
+                    // One that cannot be read costs a sign-in, not every call.
+                    let stored = stored_session::read(c, &id).unwrap_or_else(|error| {
+                        tracing::warn!(tracker_id = %id, %error, "a site session cannot be read");
+                        None
+                    });
+                    Ok((sign_in_hold::read(c, &id)?, stored))
+                })
+                .await?;
+            match hold {
+                Some(hold) if hold.made_with(&with.access).await? => {
+                    settled.held = Some(hold.hold());
                 }
-                // One that cannot be read is dropped, not every call failing; its day's count restarts at zero.
-                let days = days_sign_ins::read(c, &id).unwrap_or_else(|error| {
-                    tracing::warn!(tracker_id = %id, %error, "the day's sign-ins cannot be read");
-                    None
-                });
-                Ok((sign_in_hold::read(c, &id)?, days))
-            })
-            .await?;
-        let held = match stored {
-            Some(stored) if stored.made_with(access).await? => Some(stored.hold()),
-            Some(_) => {
-                let id = tracker_id.clone();
-                (self.store)
-                    .call(move |c| sign_in_hold::delete(c, &id))
-                    .await?;
-                None
+                Some(_) => {
+                    let id = tracker_id.clone();
+                    (self.store)
+                        .call(move |c| sign_in_hold::delete(c, &id))
+                        .await?;
+                }
+                None => {}
             }
-            None => None,
-        };
-        // A count made with another Access goes: a person acted.
-        let sign_ins = match days {
-            Some(days) if days.made_with(&self.secrets, access) => days.sign_ins(),
-            Some(_) => {
-                let id = tracker_id.clone();
-                (self.store)
-                    .call(move |c| days_sign_ins::delete(c, &id))
-                    .await?;
-                SignIns::default()
+            match stored.map(|stored| stored.open(&self.secrets, with)) {
+                Some(Some(cookies)) => {
+                    settled.cookies = cookies;
+                    settled.worked = true;
+                }
+                Some(None) => self.delete(tracker_id).await,
+                None => {}
             }
-            None => SignIns::default(),
-        };
-        *session = SiteSession {
-            access: Some(access.clone()),
-            adapter: Some(adapter.clone()),
-            cookies: Jar::default(),
-            sign_ins,
-            held,
-            start_signed_in: session.start_signed_in,
-            unanswered: std::mem::take(&mut session.unanswered),
-        };
+        }
+        *session = settled;
         Ok(())
     }
 
-    /// Counts a sign-in against `day` (days since the epoch, UTC), or `None` when the
-    /// day's are spent. The first since start is free, unless the day's are spent.
-    /// Stored before the site is asked, so a restart cannot grant more: one that cannot be
-    /// stored fails, and stays spent in memory.
-    pub(crate) async fn count_sign_in(
+    /// Takes the cookies a sign-in got, or those the site renewed since.
+    pub(crate) async fn keep(
         &self,
         tracker_id: &TrackerId,
         session: &mut SiteSession,
-        day: i64,
-    ) -> Result<Option<SignInKind>, OperationError> {
-        let kind = if !session.start_signed_in && !session.sign_ins.spent(day) {
-            session.start_signed_in = true;
-            SignInKind::Free
-        } else if session.sign_ins.count(day) {
-            SignInKind::Counted
-        } else {
-            return Ok(None);
-        };
-        self.write(tracker_id, session).await?;
-        Ok(Some(kind))
-    }
-
-    /// Gives back a sign-in that never reached the site's answer.
-    pub(crate) async fn uncount_sign_in(
-        &self,
-        tracker_id: &TrackerId,
-        session: &mut SiteSession,
-        kind: SignInKind,
+        cookies: Jar,
     ) {
-        match kind {
-            SignInKind::Free => session.start_signed_in = false,
-            SignInKind::Counted => session.sign_ins.uncount(),
-        }
-        if let Err(error) = self.write(tracker_id, session).await {
-            tracing::warn!(tracker_id = %tracker_id, %error, "storing the day's sign-ins failed");
-        }
-    }
-
-    async fn write(
-        &self,
-        tracker_id: &TrackerId,
-        session: &SiteSession,
-    ) -> Result<(), OperationError> {
-        let Some(access) = session.access.as_ref().filter(|_| self.stored) else {
-            return Ok(());
+        session.cookies = cookies;
+        let Some(with) = session.with.as_ref().filter(|_| self.stored) else {
+            return;
         };
-        let days = DaysSignIns::seal(&self.secrets, tracker_id, access, session.sign_ins)
-            .ok_or_else(|| {
-                OperationError::new(ErrorKind::Internal, "sealing the day's sign-ins failed")
-            })?;
-        (self.store)
-            .call(move |c| days_sign_ins::write(c, &days))
-            .await?;
-        Ok(())
+        let Some(stored) = StoredSession::seal(&self.secrets, tracker_id, with, &session.cookies)
+        else {
+            tracing::warn!(tracker_id = %tracker_id, "sealing a site session failed: a restart signs in again");
+            return;
+        };
+        let written = (self.store)
+            .call(move |c| stored_session::write(c, &stored))
+            .await;
+        if let Err(error) = written {
+            tracing::warn!(tracker_id = %tracker_id, %error, "storing a site session failed: a restart signs in again");
+        }
     }
 
-    /// Drops the Site session of every Tracker but `ids`, and its stored day's sign-ins.
+    /// The site refused the session, so it goes.
+    pub(crate) async fn end(&self, tracker_id: &TrackerId, session: &mut SiteSession) {
+        session.cookies = Jar::default();
+        if self.stored {
+            self.delete(tracker_id).await;
+        }
+    }
+
+    async fn delete(&self, tracker_id: &TrackerId) {
+        let id = tracker_id.clone();
+        let deleted = self.store.call(move |c| stored_session::delete(c, &id));
+        if let Err(error) = deleted.await {
+            tracing::warn!(tracker_id = %tracker_id, %error, "deleting a site session failed");
+        }
+    }
+
+    /// Ends the wait for the Tracker's next sign-in: a person asks for one now.
+    pub(crate) async fn sign_in_now(&self, tracker_id: &TrackerId) {
+        let session = self.of(tracker_id);
+        session.lock().await.failed = FailedSignIns::default();
+    }
+
+    /// Drops the Site session of every Tracker but `ids`, the stored one too.
     pub(crate) async fn forget_all_but(&self, ids: BTreeSet<TrackerId>) {
         (self.sessions.lock().unwrap_or_else(PoisonError::into_inner))
             .retain(|id, _| ids.contains(id));
@@ -265,7 +236,7 @@ impl SiteSessions {
             return;
         }
         let deleted = (self.store)
-            .call(move |c| days_sign_ins::delete_all_but(c, &ids))
+            .call(move |c| stored_session::delete_all_but(c, &ids))
             .await;
         if let Err(error) = deleted {
             tracing::warn!(%error, "deleting the site sessions of removed trackers failed");
@@ -399,88 +370,37 @@ pub(crate) enum KeyAnswer {
 
 #[derive(Default)]
 pub(crate) struct SiteSession {
-    /// The Access it was made with: once that changes, a person acted.
-    access: Option<Access>,
-    /// The Adapter its cookies were made under. In memory alone, so a
-    /// session is kept across a switch made while Bowerbird is stopped.
-    adapter: Option<AdapterId>,
+    /// What it was made with: once that changes, a person acted.
+    with: Option<CalledWith>,
     pub(crate) cookies: Jar,
-    sign_ins: SignIns,
+    /// A page came with its cookies, or a start found it stored. One the site refuses before
+    /// that is a failed sign-in.
+    pub(crate) worked: bool,
     /// Trying again would only count against the account.
     pub(crate) held: Option<Hold>,
-    /// The free sign-in after start is made. In memory alone, kept across an Access change.
-    start_signed_in: bool,
-    /// In memory alone: a start makes its free sign-in anyway.
-    pub(crate) unanswered: Unanswered,
+    /// In memory alone: a start tries at once.
+    pub(crate) failed: FailedSignIns,
 }
 
-/// The last hour's sign-ins the site gave no answer to, at most
-/// [`UNANSWERED_SIGN_INS_PER_HOUR`].
+/// Sign-ins that failed in a row with no refusal of the password.
 #[derive(Default)]
-pub(crate) struct Unanswered {
-    at: VecDeque<i64>,
-    last: Option<OperationError>,
+pub(crate) struct FailedSignIns {
+    in_a_row: u32,
+    /// When the next may be tried, Unix seconds, and the last one's error.
+    next: Option<(i64, OperationError)>,
 }
 
-impl Unanswered {
-    /// The error a sign-in at `now` fails with untried, while the hour's are spent.
-    pub(crate) fn spent(&mut self, now: i64) -> Option<OperationError> {
-        while self.at.front().is_some_and(|at| now - at >= 3600) {
-            self.at.pop_front();
-        }
-        if self.at.len() < UNANSWERED_SIGN_INS_PER_HOUR {
-            return None;
-        }
-        let last = self.last.as_ref()?;
-        let mut error = last.clone();
-        error.message = format!(
-            "{UNANSWERED_SIGN_INS_PER_HOUR} sign-ins unanswered within the hour: {}",
-            last.message
-        );
-        Some(error)
+impl FailedSignIns {
+    /// The error a sign-in at `now` fails with untried.
+    pub(crate) fn waiting(&self, now: i64) -> Option<OperationError> {
+        let (at, error) = self.next.as_ref()?;
+        (now < *at).then(|| error.clone())
     }
 
     pub(crate) fn note(&mut self, now: i64, error: &OperationError) {
-        self.at.push_back(now);
-        self.last = Some(error.clone());
-    }
-}
-
-/// A sign-in [`SiteSessions::count_sign_in`] granted.
-#[derive(Clone, Copy)]
-pub(crate) enum SignInKind {
-    /// The first since start, outside the day's count.
-    Free,
-    Counted,
-}
-
-/// A UTC day's form sign-ins, at most [`SIGN_INS_PER_DAY`].
-#[derive(Clone, Copy, Default, Serialize, Deserialize)]
-pub(crate) struct SignIns {
-    /// Days since the epoch.
-    #[serde(with = "bowerbird_core::date::stored_day")]
-    day: i64,
-    count: u32,
-}
-
-impl SignIns {
-    fn spent(&self, day: i64) -> bool {
-        self.day == day && self.count >= SIGN_INS_PER_DAY
-    }
-
-    fn count(&mut self, day: i64) -> bool {
-        if self.day != day {
-            *self = Self { day, count: 0 };
-        }
-        if self.spent(day) {
-            return false;
-        }
-        self.count += 1;
-        true
-    }
-
-    fn uncount(&mut self) {
-        self.count = self.count.saturating_sub(1);
+        let wait = (0..self.in_a_row).fold(FIRST_WAIT, |wait, _| (wait * 2).min(LONGEST_WAIT));
+        self.in_a_row = self.in_a_row.saturating_add(1);
+        self.next = Some((now.saturating_add(wait), error.clone()));
     }
 }
 
@@ -651,99 +571,17 @@ mod tests {
     }
 
     #[test]
-    fn sign_ins_are_counted_per_day() {
-        let mut sign_ins = SignIns::default();
-        for _ in 0..SIGN_INS_PER_DAY {
-            assert!(sign_ins.count(10));
+    fn a_failed_sign_in_waits_twice_as_long_each_time_up_to_a_day() {
+        let mut failed = FailedSignIns::default();
+        let error = OperationError::new(ErrorKind::Unavailable, "timed_out · tracker.example");
+        let mut now = 0;
+        let waits = [5, 10, 20, 40, 80, 160, 320, 640, 1280, 1440, 1440];
+        for minutes in waits {
+            assert!(failed.waiting(now).is_none(), "{minutes}");
+            failed.note(now, &error);
+            now += minutes * 60;
+            let waiting = failed.waiting(now - 1).unwrap();
+            assert_eq!(waiting.message, error.message, "{minutes}");
         }
-        assert!(!sign_ins.count(10), "spent");
-        assert!(sign_ins.count(11), "a new day");
-    }
-
-    #[tokio::test]
-    async fn a_new_access_starts_afresh() {
-        let dir = tempfile::tempdir().unwrap();
-        let sessions = SiteSessions::new(
-            Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap(),
-            bowerbird_secrets::testing::secrets().1,
-        );
-        let id = TrackerId::new("site");
-        let access = Access::default().with("password", "one");
-        let adapter = AdapterId::new("form");
-        let mut session = SiteSession::default();
-        sessions
-            .settle(&id, &mut session, &access, &adapter)
-            .await
-            .unwrap();
-        session.cookies = Jar::from_header("sid=x");
-        sessions
-            .settle(&id, &mut session, &access, &adapter)
-            .await
-            .unwrap();
-        assert!(!session.cookies.is_empty(), "the same access keeps it");
-        let two = Access::default().with("password", "two");
-        sessions
-            .settle(&id, &mut session, &two, &adapter)
-            .await
-            .unwrap();
-        assert!(session.cookies.is_empty());
-        sessions
-            .settle(&id, &mut session, &access, &adapter)
-            .await
-            .unwrap();
-        assert!(session.cookies.is_empty(), "the row was deleted");
-    }
-
-    /// Else a start whose first sign-in never left loses its free one.
-    #[tokio::test]
-    async fn a_starts_sign_in_that_never_reached_the_site_is_given_back() {
-        let dir = tempfile::tempdir().unwrap();
-        let sessions = SiteSessions::new(
-            Store::open(dir.path().join("bowerbird.db"), &[crate::TABLES]).unwrap(),
-            bowerbird_secrets::testing::secrets().1,
-        );
-        let id = TrackerId::new("site");
-        let access = Access::default().with("password", "one");
-        let mut session = SiteSession::default();
-        sessions
-            .settle(&id, &mut session, &access, &AdapterId::new("form"))
-            .await
-            .unwrap();
-        let start = sessions.count_sign_in(&id, &mut session, 10).await.unwrap();
-        assert!(matches!(start, Some(SignInKind::Free)));
-        sessions
-            .uncount_sign_in(&id, &mut session, SignInKind::Free)
-            .await;
-        let again = sessions.count_sign_in(&id, &mut session, 10).await.unwrap();
-        assert!(matches!(again, Some(SignInKind::Free)), "given back");
-    }
-
-    #[test]
-    fn unanswered_sign_ins_are_capped_per_hour() {
-        let mut unanswered = Unanswered::default();
-        let error =
-            OperationError::new(ErrorKind::Unavailable, "tracker.example: connection closed");
-        for minute in 0..UNANSWERED_SIGN_INS_PER_HOUR as i64 {
-            assert!(unanswered.spent(minute * 60).is_none());
-            unanswered.note(minute * 60, &error);
-        }
-        let spent = unanswered.spent(59 * 60).unwrap();
-        assert_eq!(spent.kind, ErrorKind::Unavailable);
-        assert_eq!(spent.tracker_failing, None);
-        assert_eq!(
-            spent.message,
-            "4 sign-ins unanswered within the hour: tracker.example: connection closed"
-        );
-        assert!(unanswered.spent(3600).is_none(), "the first is an hour old");
-    }
-
-    #[test]
-    fn a_sign_in_that_never_reached_the_site_is_given_back() {
-        let mut sign_ins = SignIns::default();
-        for _ in 0..SIGN_INS_PER_DAY {
-            assert!(sign_ins.count(10));
-            sign_ins.uncount();
-        }
-        assert!(sign_ins.count(10), "the site is back");
     }
 }

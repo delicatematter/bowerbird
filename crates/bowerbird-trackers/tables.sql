@@ -1,5 +1,5 @@
--- Each Tracker's Rate limit, written a burst ahead: a restart starts from here. `body` is
--- its `RateLimitRecord`.
+-- Nothing reads or writes it: the Rate limit is kept in memory. It stays because a store that
+-- holds a table no file defines refuses to open.
 CREATE TABLE IF NOT EXISTS tracker_rate_limit (
     tracker_id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
@@ -12,8 +12,8 @@ CREATE TABLE IF NOT EXISTS tracker_sign_in_hold (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- Each Tracker's day's sign-ins, so a restart keeps them. `body` is its
--- `DaysSignIns`. The Site session itself is never stored.
+-- Each Tracker's Site session, sealed, so a restart goes on with it. `body` is its
+-- `StoredSession`.
 CREATE TABLE IF NOT EXISTS tracker_site_session (
     tracker_id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))

@@ -137,7 +137,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `onboarding_skip` | Settings | `manage` | Ends setup, or passes one step. | No | `onboarding_get` |
 | `secret_remove` | Settings | `manage` | Deletes a secret. Refused while something uses it. | No. A person must give it again. | `secret_list` |
 | `task_cancel` | Settings | `request` | Cancels queued tasks. `all: true` cancels every one but the `background` ones. | Queue them again | `task_list` |
-| `tracker_test` | Settings | `manage` | Calls a tracker live. Saves no settings. Uses its rate limit, quota and sign-ins. | No | `adapter_check`, which calls no site |
+| `tracker_test` | Settings | `manage` | Calls a tracker live. Saves no settings. Uses its rate limit and can sign in. | No | `adapter_check`, which calls no site |
 | `user_set` | Settings | `manage` | Changes a user. A token can change only the display name. | Set the old name | `user_list` |
 | `warning_dismiss` | Settings | `request` | Sets a warning aside. It stays open. An `update_conflict` is answered with `yours`. | `undo: true` | `warning_get` |
 | `webhook_key_rotate` | Settings | `manage` | Signs webhooks with a new key from now on. Every receiver must take the new public key. The old key is lost. | No | `webhook_key_get` |
@@ -164,8 +164,8 @@ These have nothing to undo, and need no check first:
 | `list_test` | Live read | `read` | Reads each list that is on, and counts its titles. |
 | `prowlarr_test` | Live read | `manage` | Tests Prowlarr. |
 | `relay_about` | Live read | `read` | Fetches the relay's credits. |
-| `release_rank` | Live read | `read` | Ranks the last search under settings to try. `search: true` searches every tracker and uses quota. |
-| `title_list_releases` | Live read | `request` | Searches every tracker now and uses quota. Starts no download. |
+| `release_rank` | Live read | `read` | Ranks the last search under settings to try. `search: true` searches every tracker. |
+| `title_list_releases` | Live read | `request` | Searches every tracker now. Starts no download. |
 | `adapter_check` | Read | `read` | Checks an adapter. Calls no site. |
 | `adapter_contract` | Read | `read` | How to write an adapter. |
 | `adapter_fixture_list` | Read | `read` | Stored test responses of an adapter. |
@@ -208,7 +208,7 @@ These have nothing to undo, and need no check first:
 | `title_list_wanted` | Read | `read` | Wants, those that need a person first. |
 | `title_read` | Read | `read` | One title: want, files, jobs, downloads, warnings. |
 | `token_list` | Read | `read` | Tokens, never their secret. |
-| `tracker_list` | Read | `read` | Trackers with quota, rate limit and sign-in state. |
+| `tracker_list` | Read | `read` | Trackers with rate limit and sign-in state. |
 | `tracker_response` | Read | `read` | A tracker's last responses. Secrets show as markers. |
 | `user_list` | Read | `read` | Users. |
 | `warning_get` | Read | `read` | One open warning. |
@@ -219,7 +219,7 @@ These have nothing to undo, and need no check first:
 
 | | Active | Shadow |
 |---|---|---|
-| Searches | Ask trackers, use quota | The same |
+| Searches | Ask trackers | The same |
 | A chosen release | Downloaded | Recorded only, a pick too |
 | Moves and deletes | Done | Refused when files would change |
 | Settings, wants, secrets, warnings | Saved | The same |

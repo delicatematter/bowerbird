@@ -8,7 +8,6 @@ pub mod adapter_config_patches;
 mod adapter_contract;
 mod adapter_fixture;
 mod capabilities;
-mod days_sign_ins;
 mod direct_site;
 mod gauges;
 mod host_functions;
@@ -26,7 +25,7 @@ mod script_protocol;
 mod sign_in;
 mod sign_in_hold;
 mod site_request;
-mod stored_rate_limits;
+mod stored_session;
 mod tracker_config;
 pub mod tracker_config_patches;
 mod trackers;
@@ -57,7 +56,7 @@ pub use listing::{
     SiteText,
 };
 pub use operations::{
-    AdapterList, AdapterListOutput, ListedAdapter, ListedTracker, QuotaToday, SignInHoldClear,
+    AdapterList, AdapterListOutput, ListedAdapter, ListedTracker, SignInHoldClear,
     SignInHoldClearInput, TrackerList, TrackerListOutput, TrackerResponse, TrackerResponseInput,
     TrackerResponseOutput, TrackerTest, TrackerTestInput, TrackerTestOutput, TrackerWorkedOf,
     register,
@@ -68,10 +67,14 @@ pub use recorded::{
 };
 pub use same_site::{Site, read_by};
 pub use script_protocol::AdapterTracker;
-pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions, Standing, UNANSWERED_SIGN_INS_PER_HOUR};
-pub use sign_in_hold::{HoldWhy, SignInHold};
+pub use sign_in::{SiteSessions, Standing};
+pub use sign_in_hold::SignInHold;
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
-pub use stored_rate_limits::{StoredRateLimits, TABLES};
 pub use tracker_config::{CrossSeedMatch, Tracker, check_saved_tracker, validate_tracker};
 pub use trackers::{CalledWith, Trackers, TrackersOnDisk};
 pub use variable::Variable;
+
+pub const TABLES: bowerbird_core::store::Tables = bowerbird_core::store::Tables {
+    area: "trackers",
+    sql: include_str!("../tables.sql"),
+};
