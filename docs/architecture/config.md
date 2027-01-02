@@ -9,7 +9,7 @@ Keys that exist once per install are settings ([settings.md](settings.md)). How 
   <img src="../diagrams/config-light.svg" alt="How an item reaches the code that uses it. At start, every file is read and brought through its patches. An error of a start check refuses the start and writes nothing. An item that fails its own check is left out, with a warning. A save checks the changed items and those that name them; an error writes nothing. Items that pass go to their receivers, in the order the kinds were claimed.">
 </picture>
 
-A crate describes a kind, and the binary claims it. From then on the crate holds a receiver with the items that passed their checks. A start and a save run the same checks. They differ in what an error does: a start leaves the item out and goes on, unless [a start check](#a-list-of-checks-refuses-a-start) needs it, and a save writes nothing.
+A crate describes a kind in [two files](#each-kind-has-two-files-its-description-and-its-patches), and the binary claims it. From then on the crate holds a receiver with the items that passed their checks. A start and a save run the same checks. They differ in what an error does: a start leaves the item out and goes on, unless [a start check](#a-list-of-checks-refuses-a-start) needs it, and a save writes nothing.
 
 ## Files
 
@@ -67,7 +67,7 @@ A shipped profile, adapter or automation is in its file whole, since a person ca
 ## Updates
 
 ### A release changes a file by a patch
-**Chose:** each file has its own list of `ConfigPatch`, in the crate of its kind; the settings' is in `start.rs`. A file at version 6 whose list has 7 entries lacks the last one. A new install writes the shipped files at the newest version. No patch reads another file.
+**Chose:** each file has its own list of `ConfigPatch`, in [the patches file of its kind](#each-kind-has-two-files-its-description-and-its-patches). A file at version 6 whose list has 7 entries lacks the last one. A new install writes the shipped files at the newest version. No patch reads another file.
 
 ```rust
 ConfigPatch {
@@ -162,12 +162,18 @@ A secret stays in its section: a settings secret's name starts with the key of i
 ### Change what ships, step by step
 To change a field of a shipped item:
 
-1. Edit the item in its crate: a profile in `bowerbird-profiles/profiles/`, an adapter in `bowerbird-indexers/adapters/`, an automation in `bowerbird-automations/shipped/`.
-2. Add a `ConfigPatch` at the end of `PATCHES` beside it. `from` is the value before your edit, and `to` the value after it.
+1. Edit the item:
 
+   | Item | Its file | Its patches |
+   |---|---|---|
+   | a profile | in `bowerbird-profiles/profiles/` | `profile_config_patches.rs` |
+   | an adapter | in `bowerbird-indexers/adapters/` | `adapter_config_patches.rs` |
+   | an automation | in `bowerbird-automations/shipped/` | `automation_config_patches.rs` |
+
+2. Add a `ConfigPatch` at the end of `PATCHES` in its patches file. `from` is the value before your edit, and `to` the value after it.
 3. Add or renew the folder `new-install` under the version of the release that comes ([Samples](#patches-are-tested-on-whole-config-folders)): start this Bowerbird on an empty config folder and copy the nine YAML files it writes there.
 
-To add an item, add its file and a patch with `Changed::NewItem`. To stop shipping one, delete its file, with no patch.
+To add an item, add its file, its line in the crate's `SHIPPED` and a patch with `Changed::NewItem`. To stop shipping one, delete its file and its line, with no patch.
 
 A shipped automation has more rules, since a person's `conditions` and `enabled` decide what it does to their library:
 
@@ -180,16 +186,16 @@ Ship another automation instead, for something else.
 
 To rename or remove a key, or to give its value a new form:
 
-1. Change the struct. Give the key a new name.
+1. Change the struct in `<kind>_config.rs`, or the section of a setting. Give the key a new name.
 2. Change the shipped items to the new format.
-3. Add a `ConfigPatch` with a `migrate`, with `move_key` where that is enough.
+3. Add a `ConfigPatch` with a `migrate` at the end of `PATCHES` in `<kind>_config_patches.rs`, with `move_key` where that is enough.
 4. Add a whole folder of samples in the new format, under the version of the release that comes.
 
 To drop a choice or tighten a limit, add a `migrate` that gives an item with the old value a new one. Without it, an install that has the value does not start, or its item is off.
 
-To add a config file, add its kind to `kind_files` in `start.rs`. An older install gets it at its next start, as any missing file.
+To add a config file, add the [two files](#each-kind-has-two-files-its-description-and-its-patches) of its kind, and the kind to `kind_files` in `start.rs`. An older install gets it at its next start, as any missing file.
 
-To add a key, give it a default. To change the default of a setting, add a patch with only a `note`.
+To add a key, give it a default. To change the default of a setting, add a patch with only a `note` to `settings_config_patches.rs`.
 
 A released patch is never edited, moved or removed, and neither is a sample of a released version. A new patch goes after the released ones, also when git merges two branches.
 
@@ -285,10 +291,32 @@ A file that cannot be written ends the start too, with the system's error.
 
 ## Kinds and their checks
 
+### Each kind has two files: its description and its patches
+**Chose:** `<kind>_config.rs` describes the kind, and `<kind>_config_patches.rs` beside it holds its `PATCHES`. `<kind>` is the kind's `KEY`. A kind with no patch yet has an empty list.
+
+| File | Kind | Both are in |
+|---|---|---|
+| `settings.yaml` | `settings` | `bowerbird/src/` |
+| `library.yaml` | `library` | `bowerbird-core/src/` |
+| `profiles.yaml` | `profile` | `bowerbird-core/src/` |
+| `adapters.yaml` | `adapter` | `bowerbird-indexers/src/` |
+| `trackers.yaml` | `tracker` | `bowerbird-indexers/src/` |
+| `lists.yaml` | `list` | `bowerbird-lists/src/` |
+| `automations.yaml` | `automation` | `bowerbird-automations/src/` |
+| `plex_servers.yaml` | `plex_server` | `bowerbird/src/events/` |
+| `jellyfin_sinks.yaml` | `jellyfin_sink` | `bowerbird/src/events/` |
+
+The description is the structs of an item with their methods, defaults and checks. It includes the checks [added at claim time](#crates-add-checks-to-a-kind-at-claim-time), except the library's: those look at the disk, and are in `bowerbird-library`. What is done with an item, such as a call to a Plex server, is in other files, and so is the list of what ships (`SHIPPED`).
+
+Each settings section is described in the crate that uses it (`SettingsSection`). `settings_config.rs` holds what a new install has.
+
+**Over:** the library's and the profiles' patches in `bowerbird-library` and `bowerbird-profiles`; a plain `config.rs` in a crate with one kind.
+**Because:** many crates use `Library` and `Profile`, so the structs are in core, and a patch belongs beside the struct it changes. One naming finds every pair.
+
 ### The kind contract lives in core
-**Chose:** `ConfigKind` (and `Library`) are in `bowerbird-core`, the files and the save in `bowerbird_settings::config`. The binary claims each kind with `config.kind::<K>()`.
-**Over:** the trait in `bowerbird_settings::config`, as `SettingsSection` is in `bowerbird-settings`.
-**Because:** profiles, trackers and the library belong to crates that should not depend on the store and config code just to describe a file. The orphan rule would forbid the binary from joining the two.
+**Chose:** `ConfigKind` and `ConfigPatch` are in `bowerbird-core`, the files, the save and what runs the patches in `bowerbird_settings::config`. The binary claims each kind with `config.kind::<K>()`.
+**Over:** both in `bowerbird_settings::config`, as `SettingsSection` is in `bowerbird-settings`.
+**Because:** profiles, trackers and the library belong to crates that should not depend on the store and config code just to describe a file and its patches. The orphan rule would forbid the binary from joining the two.
 
 ### Crates add checks to a kind at claim time
 **Chose:** a crate can add a check when its kind is claimed (`kind_validated`).

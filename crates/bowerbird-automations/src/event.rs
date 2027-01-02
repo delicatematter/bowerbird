@@ -3,7 +3,7 @@ use bowerbird_core::condition::{SeasonValues, TitleValues, gigabytes};
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::automation::Trigger;
+use crate::automation_config::Trigger;
 
 /// What `run` is given. `release` is there from `title.matched` on.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]

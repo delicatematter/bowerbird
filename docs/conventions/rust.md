@@ -84,7 +84,7 @@ A table or column that `tables.sql` no longer defines, or defines otherwise, ref
 
 ## Config and settings
 
-A file in `config/` is changed by [a patch](../architecture/config.md#a-release-changes-a-file-by-a-patch).
+A file in `config/` is changed by [a patch](../architecture/config.md#a-release-changes-a-file-by-a-patch). Its kind is described in `<kind>_config.rs`, with its patches beside it in [`<kind>_config_patches.rs`](../architecture/config.md#each-kind-has-two-files-its-description-and-its-patches).
 
 [Step by step](../architecture/config.md#change-what-ships-step-by-step): a shipped item, a key, a default. Rename a key only when a feature needs it.
 

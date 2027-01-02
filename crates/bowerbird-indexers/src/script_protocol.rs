@@ -27,7 +27,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use url::Url;
 
-use crate::adapter::Adapter;
+use crate::adapter_config::Adapter;
 use crate::host_functions;
 use crate::listing::{Checked, Contract, Hosts, Listing, ListingIds, ListingPage};
 use crate::protocol_input::{FeedInput, LoginInput, ParseInput, SearchInput};
@@ -35,7 +35,7 @@ use crate::recent_responses::{BLANKED_COOKIE, RecentResponses};
 use crate::sign_in::{Jar, KeyAnswer, SIGN_IN_STEPS, SIGN_INS_PER_DAY, SiteSessions, Unanswered};
 use crate::sign_in_hold::{Hold, HoldWhy};
 use crate::site_request::{SiteMethod, SiteRequest, SiteResponse};
-use crate::tracker::Tracker;
+use crate::tracker_config::Tracker;
 use crate::variable::{self, Variables};
 
 /// The longest message or hint of a failed call: it is stored and logged at each poll, and a

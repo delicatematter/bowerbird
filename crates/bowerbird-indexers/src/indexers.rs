@@ -12,12 +12,13 @@ use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use url::Url;
 
-use crate::adapter::{Adapter, Adapters, check_source};
+use crate::adapter::{Adapters, check_source};
+use crate::adapter_config::Adapter;
 use crate::listing::Hosts;
 use crate::recent_responses::{RecentResponse, RecentResponses};
 use crate::script_protocol::{AdapterIndexer, WithAccess, config_access};
 use crate::sign_in::{SiteSessions, StandingDetail};
-use crate::tracker::Tracker;
+use crate::tracker_config::Tracker;
 
 type Built = BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>;
 

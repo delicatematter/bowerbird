@@ -13,7 +13,8 @@ use bowerbird_core::{
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::adapter::{Adapter, missing_functions};
+use crate::adapter::missing_functions;
+use crate::adapter_config::Adapter;
 use crate::adapter_fixture::{AdapterFixture, FixtureExpect, FixtureName, fixtures_of};
 use crate::indexers::Indexers;
 use crate::listing::{ListingDrop, mostly_dropped};
@@ -21,7 +22,7 @@ use crate::recorded::{
     RecordedResponse, RequestAsked, RequestFunction, TestedResponse, Yield, run_recorded,
     run_request,
 };
-use crate::tracker::Tracker;
+use crate::tracker_config::Tracker;
 
 /// The most problems an answer lists; `total` counts them all.
 const LISTED: usize = 20;

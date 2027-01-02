@@ -14,7 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::follow::{Counts, Lists};
-use crate::list::List;
+use crate::list_config::List;
 
 pub fn register(registry: &mut Registry, lists: &Lists) -> Result<(), RegistryError> {
     registry

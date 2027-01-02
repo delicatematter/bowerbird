@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use bowerbird_core::config_patch::ConfigPatch;
 use bowerbird_core::{ConfigKind, confined, disk};
 use serde_json::{Map, Value};
 
-use crate::config::upgrade::{ConfigPatch, Conflict, Items, read_field, upgrade};
+use crate::config::upgrade::{Conflict, Items, read_field, upgrade};
 
 /// The settings' file, `settings.yaml`: its sections are one item under this id.
 pub(crate) const SETTINGS: &str = "settings";

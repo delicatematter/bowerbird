@@ -15,9 +15,11 @@ use bowerbird_wants::want;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::events::jellyfin_sink::{Jellyfin, JellyfinSink};
+use crate::events::jellyfin_sink::Jellyfin;
+use crate::events::jellyfin_sink_config::JellyfinSink;
 use crate::events::outlets::Outlets;
-use crate::events::plex::{Plex, PlexServer};
+use crate::events::plex::Plex;
+use crate::events::plex_server_config::PlexServer;
 use crate::events::sink::SinkName;
 use crate::events::sink_runner;
 

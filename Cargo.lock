@@ -375,7 +375,6 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-script",
  "bowerbird-secrets",
- "bowerbird-settings",
  "rhai",
  "schemars",
  "serde",
@@ -627,7 +626,6 @@ version = "0.32.0"
 dependencies = [
  "bowerbird-core",
  "bowerbird-profiles",
- "bowerbird-settings",
  "regex",
  "schemars",
  "serde",

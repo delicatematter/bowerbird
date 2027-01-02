@@ -14,7 +14,7 @@ use schemars::JsonSchema;
 use serde::Serialize;
 
 use crate::barred::Barred;
-use crate::list::{List, ListSource};
+use crate::list_config::{List, ListSource};
 use crate::read::{Entries, Entry, ReadError, Readers};
 
 /// Titles read back in one transaction.

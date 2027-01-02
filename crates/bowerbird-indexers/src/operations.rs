@@ -17,8 +17,9 @@ use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::adapter::{Adapter, SignIn, shipped};
+use crate::adapter::shipped;
 use crate::adapter_check::{AdapterCheck, ListedCheck};
+use crate::adapter_config::{Adapter, SignIn};
 use crate::adapter_contract::{AdapterContract, ShippedAdapter, shipped_adapters};
 use crate::adapter_fixture::{
     AdapterFixtureKeep, AdapterFixtureList, AdapterFixtureRemove, shipped_fixtures,
@@ -30,7 +31,7 @@ use crate::prowlarr::{self, SiteNotUsed};
 use crate::recent_responses::RecentResponse;
 use crate::sign_in::{Standing, StandingDetail};
 use crate::sign_in_hold::SignInHold;
-use crate::tracker::{Tracker, kinds_used_for};
+use crate::tracker_config::{Tracker, kinds_used_for};
 use crate::variable::Variable;
 
 /// Records that the saved Tracker's site answered a feed read or search, as the engine does for

@@ -3,7 +3,7 @@
 use bowerbird_core::Tag;
 use bowerbird_core::condition::{Condition, RuleFact, RuleMatch, RuleTest};
 
-use crate::automation::{Actions, Automation};
+use crate::automation_config::{Actions, Automation};
 
 /// Its `code` is not read.
 pub fn generate(automation: &Automation) -> String {

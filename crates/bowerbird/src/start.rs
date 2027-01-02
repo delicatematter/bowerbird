@@ -5,22 +5,26 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::path::Path;
 
-use bowerbird_automations::Automation;
+use bowerbird::events::{
+    JellyfinSink, PlexServer, jellyfin_sink_config_patches, plex_server_config_patches,
+};
+use bowerbird_automations::{Automation, automation_config_patches};
 use bowerbird_core::id::{AdapterId, IndexerId, ProfileId};
 use bowerbird_core::store::{Store, StoreError, event_log};
-use bowerbird_core::{Library, Profile, WarningItem};
-use bowerbird_indexers::{Adapter, Tracker};
-use bowerbird_lists::List;
+use bowerbird_core::{
+    Library, Profile, WarningItem, library_config_patches, profile_config_patches,
+};
+use bowerbird_indexers::{Adapter, Tracker, adapter_config_patches, tracker_config_patches};
+use bowerbird_lists::{List, list_config_patches};
 use bowerbird_settings::config::{
     Config, ConfigFiles, FailedItem, FileError, FileProblem, KindFile, REQUIRED, Upgrade,
 };
 use bowerbird_settings::{Field, Settings, SettingsError};
 use bowerbird_wants::warning::{self, AboutItem};
 use rusqlite::Connection;
-use serde_json::json;
 
-use crate::config_warnings;
 use crate::folders::Folders;
+use crate::{config_warnings, settings_config, settings_config_patches};
 
 pub(crate) const DATABASE: &str = "bowerbird.db";
 
@@ -30,20 +34,22 @@ pub(crate) fn config_files(config: &Path) -> ConfigFiles {
 }
 
 fn kind_files() -> Vec<KindFile> {
-    let new = json!({"server": {"mode": "shadow"}});
     vec![
-        KindFile::settings(&[], new),
-        KindFile::of::<Library>(&[], &[]),
-        KindFile::of::<Profile>(bowerbird_profiles::PATCHES, bowerbird_profiles::SHIPPED),
-        KindFile::of::<Adapter>(bowerbird_indexers::PATCHES, bowerbird_indexers::SHIPPED),
+        KindFile::settings(
+            settings_config_patches::PATCHES,
+            settings_config::new_install(),
+        ),
+        KindFile::of::<Library>(library_config_patches::PATCHES, &[]),
+        KindFile::of::<Profile>(profile_config_patches::PATCHES, bowerbird_profiles::SHIPPED),
+        KindFile::of::<Adapter>(adapter_config_patches::PATCHES, bowerbird_indexers::SHIPPED),
         KindFile::of::<Automation>(
-            bowerbird_automations::PATCHES,
+            automation_config_patches::PATCHES,
             bowerbird_automations::SHIPPED,
         ),
-        KindFile::of::<Tracker>(&[], &[]),
-        KindFile::of::<List>(&[], &[]),
-        KindFile::of::<bowerbird::events::PlexServer>(&[], &[]),
-        KindFile::of::<bowerbird::events::JellyfinSink>(&[], &[]),
+        KindFile::of::<Tracker>(tracker_config_patches::PATCHES, &[]),
+        KindFile::of::<List>(list_config_patches::PATCHES, &[]),
+        KindFile::of::<PlexServer>(plex_server_config_patches::PATCHES, &[]),
+        KindFile::of::<JellyfinSink>(jellyfin_sink_config_patches::PATCHES, &[]),
     ]
 }
 
@@ -285,9 +291,9 @@ mod tests {
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt as _;
 
+    use bowerbird_core::config_patch::{Changed, ConfigPatch, Migrate, move_key};
     use bowerbird_core::id::UserId;
     use bowerbird_core::{CallContext, Caller, Percent, Size, Span};
-    use bowerbird_settings::config::{Changed, ConfigPatch, Migrate, move_key};
     use bowerbird_settings::testing::{
         read_item, remove_item, sample, sample_releases, write_item,
     };

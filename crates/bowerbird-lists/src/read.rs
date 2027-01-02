@@ -28,7 +28,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{Map, Value};
 use url::Url;
 
-use crate::list::{List, ListSource};
+use crate::list_config::{List, ListSource};
 
 /// Far past any list a person keeps: past it something answers without end.
 const MAX_PAGES: usize = 200;

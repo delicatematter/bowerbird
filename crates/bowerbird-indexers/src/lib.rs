@@ -3,6 +3,8 @@
 
 mod adapter;
 mod adapter_check;
+mod adapter_config;
+pub mod adapter_config_patches;
 mod adapter_contract;
 mod adapter_fixture;
 mod capabilities;
@@ -34,18 +36,17 @@ mod sign_in;
 mod sign_in_hold;
 mod site_request;
 mod stored_rate_limits;
-mod tracker;
+mod tracker_config;
+pub mod tracker_config_patches;
 pub mod transmission;
 mod variable;
 
-pub use adapter::{
-    Adapter, Adapters, PATCHES, SHIPPED, SignIn, check_saved_adapter, check_source, shipped,
-    validate_adapter,
-};
+pub use adapter::{Adapters, SHIPPED, check_source, shipped};
 pub use adapter_check::{
     AdapterCheck, AdapterCheckInput, AdapterCheckOutput, AdapterProblem, AdapterProblemKind,
     ListedCheck, SaveChecked,
 };
+pub use adapter_config::{Adapter, SignIn, check_saved_adapter, validate_adapter};
 pub use adapter_contract::{
     AdapterContract, AdapterContractAdapter, AdapterContractBody, AdapterContractFailure,
     AdapterContractFunction, AdapterContractHostFunction, AdapterContractInput,
@@ -84,31 +85,5 @@ pub use sign_in::{SIGN_INS_PER_DAY, SiteSessions, Standing, UNANSWERED_SIGN_INS_
 pub use sign_in_hold::{HoldWhy, SignInHold};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{StoredRateLimits, TABLES};
-pub use tracker::{CrossSeedMatch, Tracker, check_saved_tracker};
+pub use tracker_config::{CrossSeedMatch, Tracker, check_saved_tracker, validate_indexer};
 pub use variable::Variable;
-
-use bowerbird_core::{InSave, SaveItems, ValidationError};
-
-/// For `Config::kind_validated`: a Tracker names an Adapter that exists, saved or in the same
-/// save, and gives the variables it needs.
-pub fn validate_indexer(
-    adapters: Adapters,
-) -> impl Fn(&Tracker, &SaveItems) -> Vec<ValidationError> + Send + Sync + 'static {
-    move |indexer, save_items| {
-        let adapter_id = &indexer.adapter;
-        let adapter = match save_items.get::<Adapter>(adapter_id) {
-            Some(InSave::Saved(adapter)) => Some(adapter),
-            Some(InSave::Deleted) => {
-                let message = format!("uses {adapter_id}, which this save removes");
-                return vec![ValidationError::new("adapter", message)];
-            }
-            Some(InSave::Refused) => return Vec::new(),
-            None => adapters.get(adapter_id),
-        };
-        let Some(adapter) = adapter else {
-            // Not the id: what was typed may be a secret (invariant 6).
-            return vec![ValidationError::new("adapter", "no such adapter")];
-        };
-        adapter.tracker_errors(indexer)
-    }
-}

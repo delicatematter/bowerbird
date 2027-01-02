@@ -6,7 +6,7 @@ use bowerbird_core::{SecretMarker, ValidationError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::tracker::{OWN_KEYS, Tracker};
+use crate::tracker_config::{OWN_KEYS, Tracker};
 
 /// A value each tracker using the adapter fills in.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]

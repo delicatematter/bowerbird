@@ -2,7 +2,6 @@ use std::collections::BTreeMap;
 
 use bowerbird_core::Profile;
 use bowerbird_core::id::ProfileId;
-use bowerbird_settings::config::ConfigPatch;
 
 /// What a new install has in `profiles.yaml` (docs/architecture/rules.md). The first Level is the
 /// Profile's own, and those under it are of the resolution below.
@@ -25,10 +24,6 @@ pub const SHIPPED: &[(&str, &str)] = &[
     ),
     ("any", include_str!("../profiles/any.yaml")),
 ];
-
-/// How `profiles.yaml` changed since version 1. To change a shipped Profile, edit its file and add
-/// a patch with the `from` and `to` of each field.
-pub const PATCHES: &[ConfigPatch] = &[];
 
 /// The New Want Profile of a user with none, or whose was deleted, and of a caller with no
 /// user ([`crate::Profiles::default_profile`]).

@@ -66,6 +66,8 @@ mod secret_command;
 #[cfg(test)]
 mod secret_values;
 mod serve;
+mod settings_config;
+mod settings_config_patches;
 #[cfg(test)]
 mod settings_homes;
 mod settings_needed;

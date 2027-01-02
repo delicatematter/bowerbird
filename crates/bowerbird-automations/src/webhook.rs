@@ -10,7 +10,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use url::Url;
 
-use crate::automation::Trigger;
+use crate::automation_config::Trigger;
 use crate::event::{AutomationEvent, ReleaseValues};
 use crate::webhook_key::SIGNATURE_HEADER;
 

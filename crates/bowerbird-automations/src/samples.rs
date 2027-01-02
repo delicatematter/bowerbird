@@ -9,7 +9,7 @@ use bowerbird_script::ScriptError;
 use schemars::JsonSchema;
 use serde::Serialize;
 
-use crate::automation::{Automation, Trigger};
+use crate::automation_config::{Automation, Trigger};
 use crate::event::{AutomationEvent, ReleaseValues};
 use crate::run::{Action, compile, done_to, run};
 

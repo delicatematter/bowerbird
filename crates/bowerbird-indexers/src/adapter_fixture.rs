@@ -18,7 +18,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 
-use crate::adapter::Adapter;
+use crate::adapter_config::Adapter;
 use crate::host_functions::FAILURES;
 use crate::indexers::Indexers;
 use crate::recent_responses::BLANKED_COOKIE;
