@@ -4,8 +4,6 @@ use bowerbird_core::{Percent, Span, ValidationError};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::stall::Limits;
-
 /// Bowerbird only ever removes a download it added, in its own client category.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
 #[serde(default, deny_unknown_fields)]
@@ -50,14 +48,5 @@ impl SettingsSection for DownloadSettings {
             ));
         }
         errors
-    }
-}
-
-impl DownloadSettings {
-    pub(crate) fn stuck(&self) -> Limits {
-        Limits {
-            after: self.stuck_after.to_std(),
-            least: self.least_daily_progress,
-        }
     }
 }

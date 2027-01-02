@@ -126,20 +126,22 @@ async fn stuck_after_and_least_progress_apply_at_the_next_check() {
             };
             (world.client).set_status(&id, DownloadState::Downloading, 0.0, figures);
             engine.tick_at(now()).await.unwrap();
+            engine.give_up_stuck().await.unwrap()
         };
         tokio::time::pause();
         poll(0).await;
         for day in 1..=before {
             tokio::time::advance(Duration::from_secs(86_400)).await;
-            poll(day).await;
+            assert_eq!(poll(day).await, Some(0), "{setting}");
         }
-        assert_eq!(engine.give_up_stuck().await.unwrap(), Some(0), "{setting}");
         saving.save(&format!("downloads.{setting}"), json!(saved));
+        let mut canceled = poll(before).await;
         for day in before + 1..=before + after {
+            assert_eq!(canceled, Some(0), "{setting}");
             tokio::time::advance(Duration::from_secs(86_400)).await;
-            poll(day).await;
+            canceled = poll(day).await;
         }
-        assert_eq!(engine.give_up_stuck().await.unwrap(), Some(1), "{setting}");
+        assert_eq!(canceled, Some(1), "{setting}");
         tokio::time::resume();
     }
 }

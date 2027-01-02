@@ -770,11 +770,6 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
         "in shadow the header says so and shows Compare in place of Activity, /compare is a page, setup's last step explains it, and \
          Settings leaves it only through Switch to active",
     ),
-    (
-        "ui/src/client-switch.tsx",
-        1,
-        "the question before another download client is chosen says that nothing is queued again in shadow",
-    ),
 ];
 
 /// How often `code` asks the mode, in Rust or, for `ui/`, as the word `"shadow"`.

@@ -804,12 +804,11 @@ async fn a_job_waiting_on_another_titles_stuck_download_gives_it_up_too() {
         assert_eq!(h.client.removed(), removed, "{what}: the 1984 job's");
         let mut refused = h.refusals().await;
         refused.sort();
-        let stuck =
-            |name: &str, waited: &str| (name.to_owned(), format!("did not start in {waited}"));
+        let stuck = |name: &str| (name.to_owned(), "did not start in 7 days".to_owned());
         let both = if kept {
-            vec![stuck(NEW, "7 days")]
+            vec![stuck(NEW)]
         } else {
-            vec![stuck(OLD, "7 days 1 hr"), stuck(NEW, "7 days")]
+            vec![stuck(OLD), stuck(NEW)]
         };
         assert_eq!(refused, both, "{what}");
         if moves_on {

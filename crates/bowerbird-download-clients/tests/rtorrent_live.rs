@@ -164,7 +164,8 @@ async fn the_client_reads_a_real_rtorrent() {
     other.remove(&twin, RemoveFiles::Keep).await.unwrap();
 
     let unreadable = add(&client, b"d4:infod6:pieces0:ee", &folder).await;
-    assert_eq!(unreadable, Err(ErrorKind::InvalidInput));
+    let unreadable = client.downloads(&[unreadable.unwrap()]).await.unwrap();
+    assert_eq!(unreadable, [], "never listed");
 
     let listed = client.list().await.unwrap();
     for wanted in [&id, &absent_id, &hybrid_id] {

@@ -113,10 +113,8 @@ impl Engine {
                     if (stored.as_ref()).is_some_and(|stored| stored.state == download.state) {
                         continue;
                     }
-                    let mut progress =
-                        progress(&job.part_ids, download, &reported_at, &HashMap::new());
-                    // The round's watch measures both, and a stall fires its Automations there.
-                    progress.slow = stored.and_then(|stored| stored.slow);
+                    // The round's watch measures a stall, and fires its Automations.
+                    let progress = progress(&job.part_ids, download, &reported_at, &HashMap::new());
                     if want::set_download(c, &progress)?.changed {
                         kept.push(progress);
                     }

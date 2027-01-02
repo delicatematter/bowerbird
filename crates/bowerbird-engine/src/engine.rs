@@ -58,7 +58,6 @@ use tokio::time::Instant as TokioInstant;
 use crate::automated;
 use crate::beside::Beside;
 use crate::cleanup_settings::CleanupSettings;
-use crate::client_switch::has_nothing;
 use crate::cross_seed::CrossSeed;
 use crate::decide::{self, Held, Holder, Judged, Wanted};
 use crate::download_settings::DownloadSettings;
@@ -84,7 +83,7 @@ use crate::schedule_settings::ScheduleSettings;
 use crate::scoring_settings::ScoringSettings;
 use crate::security_settings::{self, SecuritySettings};
 use crate::seeding;
-use crate::stall::{self, At, StuckFor, Watch};
+use crate::stall::{self, Watch};
 use crate::storage_settings::StorageSettings;
 use crate::task::{self, OWN, Owed, OwedSearch, TaskRecord};
 use crate::task_handlers::{MEDIA_PATH_SCAN, TITLE_LOOKUP, TITLE_REFRESH, not_deleted};
@@ -226,9 +225,6 @@ pub(crate) struct Inner {
     /// The Downloads the last [`Engine::give_up_stuck`] found past their limit, and why. Not
     /// stored: the next run finds them again.
     given_up: Mutex<HashMap<ClientDownloadId, (RefusalCause, String)>>,
-    /// A client chosen before that did not answer, and when: not asked again for each Download
-    /// left in it.
-    pub(crate) former_silent: Mutex<Option<(DownloadClientKind, Option<String>, TokioInstant)>>,
     /// The round's list, which answers fine, must not close this Warning while a Job
     /// still waits to add.
     adds_turned_down: Mutex<Option<AddsTurnedDown>>,
@@ -628,15 +624,6 @@ struct LetGo {
     seed_out: Option<NewSeedingOut>,
 }
 
-/// The Refusal of a Download given up on as stuck.
-fn stuck_refusal(stuck: &StuckFor) -> (RefusalCause, String) {
-    let cause = match stuck.kind {
-        StuckKind::NotStarted => RefusalCause::NotStarted,
-        StuckKind::Stalled => RefusalCause::Stalled,
-    };
-    (cause, stall::reason(stuck.kind, stuck.waited))
-}
-
 /// A running Download no person picked, and its Title.
 pub(crate) struct DownloadingUnder {
     pub(crate) row: JobRow,
@@ -880,7 +867,6 @@ impl Engine {
                 left_shadow: Mutex::default(),
                 stuck: Mutex::default(),
                 given_up: Mutex::default(),
-                former_silent: Mutex::default(),
                 adds_turned_down: Mutex::default(),
                 folder_refused: Mutex::default(),
                 left_folders: Mutex::default(),
@@ -1984,6 +1970,7 @@ impl Engine {
                 tracing::warn!(job_id = %work.job_id, "files placed for an ended job are unrecorded");
             }
         }
+        let left_clients = self.leave_clients(&running).await;
         let polled = self.poll(&running).await;
         let scanning_first = self.scans_first(&running).await;
         // Jobs another took Parts from this round: their rows above are stale.
@@ -2002,8 +1989,15 @@ impl Engine {
             }
             loop {
                 let id = job.job.id.clone();
+                let switched = self.client_switched(&job);
+                // Since this round began: its client is left at the next.
+                if switched && !left_clients.contains(&id) {
+                    break;
+                }
                 match self.advance(&job, &polled, now, in_line).await {
                     Ok(Advanced::Waiting) => break,
+                    // The client it left may still delete the files: added again a round later.
+                    Ok(Advanced::Moved) if switched => break,
                     Ok(Advanced::Moved) => {}
                     Ok(Advanced::TookFrom(ids)) => took_from.extend(ids),
                     Err(error) => {
@@ -6311,12 +6305,8 @@ impl Engine {
                 let ids = own_folder::ids_of(&client, release, &fetched).await;
                 let own = ids.as_ref().ok().and_then(|ids| ids.first());
                 let folder = self.own_folder(own, folder).await;
-                let cleared = match ids {
-                    Ok(ids) => self.clear_given_up(client.as_ref(), ids).await,
-                    Err(error) => Err(error),
-                };
-                let added = match cleared {
-                    Ok(()) => client.add(release, fetched, &folder).await,
+                let added = match ids {
+                    Ok(_) => client.add(release, fetched, &folder).await,
                     Err(error) => Err(error),
                 };
                 if added.is_err() {
@@ -6370,6 +6360,8 @@ impl Engine {
                         return None;
                     }
                 }
+                // The same torrent from another Tracker starts anew.
+                self.inner.given_up.lock().await.remove(&id);
                 let mut step = NewStepResult::new(
                     Stage::Fetch,
                     JobStep::DownloadClient,
@@ -6687,15 +6679,11 @@ impl Engine {
                 fetching.remove(id).is_some()
             }
         });
-        let mut stuck = None;
         if running_now {
-            let at = At::now(now);
-            let limits = self.inner.downloads.get().stuck();
-            let watch = self.observe(job, &status, &limits, at).await;
-            stuck = stall::waiting(&watch, &limits, at);
+            let at = self.now();
+            let stuck = stall::shown(&self.observe(job, &status, at).await, at);
             let why = polled.why_stuck.get(id).cloned();
-            self.keep_progress(job, &status, &watch, stuck, why, at)
-                .await;
+            self.keep_progress(job, &status, stuck, why, now).await;
         }
         let reason = match status.state {
             DownloadState::Completed => {
@@ -6772,12 +6760,12 @@ impl Engine {
                 {
                     return Some(let_go);
                 }
+                let given_up = self.inner.given_up.lock().await.get(id).cloned();
                 if must_finish.is_none()
-                    && let Some(stuck) = stuck.filter(|stuck| stuck.up)
-                    && self.inner.given_up.lock().await.contains_key(id)
+                    && status.state == DownloadState::Downloading
+                    && let Some(refused) = given_up
                 {
                     self.inner.stuck.lock().await.remove(id);
-                    let refused = stuck_refusal(&stuck);
                     return self
                         .refuse_all(job, title, held, release, Stage::Fetch, refused)
                         .await;
@@ -7086,20 +7074,19 @@ impl Engine {
         &self,
         job: &Job,
         status: &ClientDownload,
-        watch: &Watch,
-        stuck: Option<StuckFor>,
+        stuck: Option<Stuck>,
         why: Option<Option<String>>,
-        at: At,
+        now: i64,
     ) {
         let id = &status.client_download_id;
         let mut progress =
-            DownloadProgress::new(job.part_ids.clone(), status, date::timestamp(at.wall));
-        progress.slow = stall::slow(watch, status);
+            DownloadProgress::new(job.part_ids.clone(), status, date::timestamp(now));
         {
             let mut shown = self.inner.stuck.lock().await;
-            progress.stuck = stuck.filter(StuckFor::shown).map(|stuck| {
+            progress.stuck = stuck.map(|stuck| {
                 let kept = shown.get(id).and_then(|kept| kept.reason.clone());
-                stuck.served(why.unwrap_or(kept))
+                let reason = why.unwrap_or(kept);
+                Stuck { reason, ..stuck }
             });
             match &progress.stuck {
                 Some(stuck) => {
@@ -7143,48 +7130,36 @@ impl Engine {
         }
     }
 
-    /// What this poll saw of the Download, remembered. The first poll after a restart picks up
-    /// the stored progress, so its time keeps counting.
-    async fn observe(
-        &self,
-        job: &Job,
-        status: &ClientDownload,
-        limits: &stall::Limits,
-        at: At,
-    ) -> Watch {
+    /// What this poll saw of the Download, remembered.
+    async fn observe(&self, job: &Job, status: &ClientDownload, now: i64) -> Watch {
         let last = self.inner.watches.lock().await.get(&job.id).copied();
         let last = match last {
             Some(last) => Some(last),
             None => {
                 let parts = job.part_ids.clone();
-                let stored = self
-                    .inner
-                    .store
+                let stored = (self.inner.store)
                     .call(move |c| want::download_of(c, &parts))
                     .await;
                 (stored.ok().flatten())
                     .filter(|stored| stored.client_download_id == status.client_download_id)
-                    .and_then(|stored| stall::resumed(&stored, stall::done(status), at))
+                    .and_then(|stored| stall::resumed(&stored, stall::done(status)))
             }
         };
-        let watch = stall::observe(last, status, limits, at);
-        self.inner
-            .watches
-            .lock()
-            .await
-            .insert(job.id.clone(), watch);
+        let watch = stall::observe(last, status, now);
+        (self.inner.watches.lock().await).insert(job.id.clone(), watch);
         watch
     }
 
-    /// What the `stuck_downloads` Schedule runs: finds each Download stuck past its limit, for
-    /// the worker to give up on at its next look. One its Tracker makes finish is kept, though
-    /// another Title's Job waiting on it moves on. Answers how many it gives up on; `None`
-    /// while the client does not answer, as nothing is known of a Download then.
+    /// What the `stuck_downloads` Schedule runs every hour: counts each Download's slow days, and
+    /// finds those past `downloads.stuck_after`, for the worker to give up on at its next look.
+    /// One its Tracker makes finish is kept, though another Title's Job waiting on it moves on.
+    /// Answers how many it gives up on; `None` while the client does not answer, as nothing is
+    /// known of a Download then.
     pub async fn give_up_stuck(&self) -> Result<Option<usize>, StoreError> {
         let running = self.inner.store.call(|c| job::running(c)).await?;
-        let fetching: Vec<(JobId, ClientDownloadId, Release)> = (running.into_iter())
-            .filter(|row| row.job.stage == Stage::Fetch)
-            .filter_map(|row| Some((row.job.id, row.job.client_download_id?, row.release?)))
+        let fetching: Vec<(Vec<PartId>, ClientDownloadId, Release)> = (running.into_iter())
+            .filter(|row| row.job.stage == Stage::Fetch && !self.client_switched(row))
+            .filter_map(|row| Some((row.job.part_ids, row.job.client_download_id?, row.release?)))
             .collect();
         let ids: Vec<ClientDownloadId> = fetching.iter().map(|(_, id, _)| id.clone()).collect();
         let Some(client) = (self.inner.plugins.download_client)() else {
@@ -7197,25 +7172,40 @@ impl Engine {
                 return Ok(None);
             }
         };
-        let (limits, now) = (self.inner.downloads.get().stuck(), At::now(self.now()));
-        let mut given_up = HashMap::new();
-        let mut canceled = 0;
-        {
-            let watches = self.inner.watches.lock().await;
-            for (job_id, id, release) in fetching {
-                let (Some(watch), Some(status)) = (watches.get(&job_id), listed.get(&id)) else {
-                    continue;
-                };
-                let stuck = stall::waiting(watch, &limits, now).filter(|stuck| stuck.up);
-                let Some(stuck) = stuck.filter(|_| status.state == DownloadState::Downloading)
-                else {
-                    continue;
-                };
-                canceled += usize::from(self.must_finish(&release, &status.figures).is_none());
-                given_up.insert(id, stuck_refusal(&stuck));
-            }
-        }
-        *self.inner.given_up.lock().await = given_up;
+        let (settings, now) = (self.inner.downloads.get(), self.now());
+        let (least, after) = (settings.least_daily_progress, settings.stuck_after.to_std());
+        let stuck = (self.inner.store)
+            .call(move |c| {
+                let transaction = c.transaction()?;
+                let mut stuck = Vec::new();
+                for (parts, id, release) in fetching {
+                    let stored = want::download_of(&transaction, &parts)?
+                        .filter(|stored| stored.client_download_id == id);
+                    let (Some(stored), Some(status)) = (stored, listed.get(&id)) else {
+                        continue;
+                    };
+                    let slow = stall::checked(stored.slow_days.as_ref(), status, least, now);
+                    want::set_slow_days(&transaction, &parts, &id, slow.as_ref())?;
+                    if let Some((kind, reason)) =
+                        slow.and_then(|slow| stall::given_up(&slow, status, after))
+                    {
+                        let cause = match kind {
+                            StuckKind::NotStarted => RefusalCause::NotStarted,
+                            StuckKind::Stalled => RefusalCause::Stalled,
+                        };
+                        stuck.push((id, release, status.figures.clone(), (cause, reason)));
+                    }
+                }
+                transaction.commit()?;
+                Ok(stuck)
+            })
+            .await?;
+        let canceled = (stuck.iter())
+            .filter(|(_, release, figures, _)| self.must_finish(release, figures).is_none())
+            .count();
+        *self.inner.given_up.lock().await = (stuck.into_iter())
+            .map(|(id, _, _, refused)| (id, refused))
+            .collect();
         self.inner.wake.notify_one();
         Ok(Some(canceled))
     }
@@ -7697,7 +7687,7 @@ impl Engine {
     /// grace; remembers when it was first missed.
     async fn still_unlisted(&self, job: &JobId) -> bool {
         let mut watches = self.inner.watches.lock().await;
-        let Some(waiting) = stall::unlisted(watches.get(job).copied(), TokioInstant::now()) else {
+        let Some(waiting) = stall::unlisted(watches.get(job).copied(), self.now()) else {
             return false;
         };
         watches.insert(job.clone(), waiting);
@@ -8243,7 +8233,9 @@ impl Engine {
         self.client_said(&there).await;
         match there {
             Ok(there) => Ok((there.first()).is_some_and(|download| {
-                has_nothing(download) && download.message.as_deref() != Some(CHECKING)
+                download.progress <= 0.0
+                    && download.figures.bytes_done.unwrap_or(0) == 0
+                    && download.message.as_deref() != Some(CHECKING)
             })),
             Err(error) if error.kind == ErrorKind::Unavailable => Err(error),
             Err(_) => Ok(false),
@@ -8513,13 +8505,6 @@ impl Engine {
         }
     }
 
-    /// Another client is chosen than the one the Job's Download is in, or it has another
-    /// address.
-    fn client_switched(&self, running: &JobRow) -> bool {
-        (self.inner.plugins.download_client)()
-            .is_some_and(|client| !running.is_in(client.kind(), &client.address()))
-    }
-
     fn of_this_client(&self, running: &JobRow) -> Result<(), Lost> {
         match self.client_switched(running) {
             true => Err(Lost::Gone("the download client changed".to_owned())),
@@ -8528,8 +8513,7 @@ impl Engine {
     }
 
     /// A Download the client lost stops the Job, or refuses its Release when it is gone. One
-    /// in the client chosen before refuses nothing: one in progress is removed there, and its
-    /// Release is fetched again.
+    /// in the client chosen before refuses nothing: its Release is fetched again.
     async fn lost(
         &self,
         running: &JobRow,
@@ -8541,15 +8525,10 @@ impl Engine {
     ) -> Option<Transition> {
         let job = &running.job;
         match lost {
-            Lost::Gone(_) if self.client_switched(running) => {
+            Lost::Gone(reason) if self.client_switched(running) => {
                 self.inner.watches.lock().await.remove(&job.id);
-                let left = self.leave_client(running).await;
-                let mut step = NewStepResult::new(
-                    stage,
-                    JobStep::DownloadClient,
-                    left.outcome(),
-                    left.words(running.client),
-                );
+                let mut step =
+                    NewStepResult::new(stage, JobStep::DownloadClient, StepOutcome::Ok, reason);
                 step.release_name = Some(release.name.clone());
                 Some(Transition {
                     let_go: true,

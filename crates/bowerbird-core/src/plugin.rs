@@ -18,9 +18,9 @@ pub use container_reader::{
     SubtitleTrack, TRACKS_KEPT, Tracks, Unchecked, VideoTrack, language_tag, track_name, unchecked,
 };
 pub use download_client::{
-    CHECKING, ClientDownload, ClientDownloadId, ClientLeft, ClientState, DownloadClient,
-    DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress,
-    DownloadState, RemoveFiles, Slow, Stuck, StuckKind,
+    CHECKING, ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadClientKind,
+    DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress, DownloadState, RemoveFiles,
+    SlowDays, Stuck, StuckKind,
 };
 pub use metadata_source::{
     EpisodeOrder, EpisodeOrderName, MetadataSource, MetadataSourceName, OrderedEpisode,

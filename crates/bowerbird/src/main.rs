@@ -638,7 +638,7 @@ fn app(
             schedule_work::prowlarr_saved(schedules.clone()),
             schedule_work::list_saved(lists, schedules.clone()),
             client_test::joint_check(http.clone(), secrets.clone()),
-            client_switch::joint_check(engine.clone(), http.clone(), secrets.clone()),
+            client_switch::joint_check(engine.clone()),
         ],
         prowlarr.secret_source(),
     )?;

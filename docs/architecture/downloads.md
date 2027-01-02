@@ -102,15 +102,10 @@ The warning for turned-down adds stays open through those tries. It closes when 
 **Because:** each fetch is a call to the tracker for a file the client cannot take yet. Only an add tells whether adds work again. `error` means one torrent the client stopped, and that must not hold back every other job. A warning that closes between tries makes one fault look like many.
 **Revisit if:** a client turns down adds one torrent at a time, so that one must not hold back every job.
 
-### A download in progress is removed from the client left for another
-**Chose:** the job removes its download from the client it was added to, with its files, before it fetches the release again (`Engine::leave_client`). It reaches that client by the kind and address stored on the job and the sign-in in its settings. A finished download stays. So does one the client does not answer for, one outside Bowerbird's category, and one whose files Bowerbird may not delete. When another torrent there uses its files, or the client does not say, only the download goes and the files stay. The release is fetched again 250 ms after the files are gone from the disk, or after 5 seconds: a client in a container on a Mac sees a deleted folder a moment longer, and Deluge then ends in error.
-**Over:** leaving every download there; removing them inside the save.
-**Because:** both clients save to the same folder, and two programs writing one file spoil it. A job's step survives a restart and also covers a save by an agent. Deluge answers a removal up to 22 ms before it deletes the files. Given the release by then, rTorrent counted on the old file and ended in error.
-
-### A download no job holds is added anew
-**Chose:** before an add, a download of the same torrent in Bowerbird's category that no job holds is removed with its files kept, then added again (`Engine::clear_given_up`).
-**Over:** taking it over as it stands.
-**Because:** the client calls it finished from what it once wrote. Another client can have written over those files since. A fresh add makes the client check them, and keeps what is good.
+### A switch of the client loses the downloads in progress
+**Chose:** a round asks each client its jobs left once (`Engine::leave_clients`) and removes its own unfinished downloads there, with their files unless [the guard](file-safety.md) or another torrent keeps them. It reaches that client by the kind and address stored on the job and the sign-in in its settings. Each job lets go of its download, and the next round adds the same release to the new client. A finished download stays, and so does one whose files the client checks, since it can be a finished one. When the client does not answer, all stay. The save counts what is lost from the store (`Engine::lost_downloads`).
+**Over:** leaving every download there; removing them inside the save; waiting until the files are gone from the disk; asking the client before the save what it can remove; asking a client before every add for a download no job holds.
+**Because:** both clients save to the same folder, and two programs writing one file spoil it. A round also covers a save by an agent, and a restart. A person who switches needs one fact: what is in progress is lost. The cost: an old torrent can stay for a person to remove, and a new client can meet files that take longer than a round to delete. A torrent of Bowerbird's own that is still in a client chosen again is taken as it stands.
 
 ## Progress
 
@@ -119,11 +114,11 @@ The warning for turned-down adds stays open through those tries. It closes when 
 **Over:** a status call per download, with its files, every round.
 **Because:** each request waits on the per-host gap, so two per download made a round of 50 downloads take 50 s.
 
-A download missing from the answer is gone. The exception is one just added that the client has never listed, which gets 60 seconds. An error in the answer applies to every job it covers.
+A download missing from the answer is gone. The exception is one just added that the client has never listed, which gets 60 seconds (`UNLISTED_GRACE`). No add waits for the torrent to be listed. An error in the answer applies to every job it covers.
 **Revisit if:** a client cannot read many downloads in one call.
 
 ### Open pages read running downloads every 2 s, apart from the round
-**Chose:** while a live stream is open, a task of its own reads every download in `fetch` with one `downloads` call every 2 s, and sends one `downloads` nudge for all of them. It logs no event and stores a read only when its state is new (next entry). The round keeps the stall clock and makes every move. The task gets its ids from memory the round fills. It waits on the stream count and that map, and polls neither.
+**Chose:** while a live stream is open, a task of its own reads every download in `fetch` with one `downloads` call every 2 s, and sends one `downloads` nudge for all of them. It logs no event and stores a read only when its state is new (next entry). The round measures stalls and makes every move. The task gets its ids from memory the round fills. It waits on the stream count and that map, and polls neither.
 **Over:** a shorter round; a nudge per download.
 **Because:** a page wants figures as fresh as the client has them, about every 1.5 s, but only while someone watches. A shorter round would write the parts and run every job each time. A stream queues 32 messages and drops nudges past that, so 50 nudges for 50 downloads would lose most.
 **Revisit if:** another client charges per request, or an open stream stops meaning that someone is watching. A hidden tab holds one open too.
@@ -152,17 +147,17 @@ A download missing from the answer is gone. The exception is one just added that
 
 ## Stuck or ruled out
 
-### Stall clocks live in memory, their start in the stored progress
-**Chose:** the worker keeps each running download's last progress, and when it last moved, in memory. The clock runs only while the client says `downloading`. After 10 minutes without a byte, its kind and start go into the stored `DownloadProgress.stuck`. The day it is measured over, and since when it gains too little, go into `DownloadProgress.slow`. A restart resumes both clocks from there.
-**Over:** a column per download; starting the clock again at each start.
-**Because:** a limit counted in days would never be reached on a server restarted weekly. A download queued or paused in the client waits on the client, not on its peers. The 10 minutes keep the word off a download that pauses between pieces.
+### Stalled is a clock in memory
+**Chose:** the worker keeps each running download's last progress, and when it last moved, in memory. The clock runs only while the client says `downloading`. After 10 minutes without a byte, its kind and start go into the stored `DownloadProgress.stuck`. A restart goes on from a stored start, so `title.download_stalled` fires once.
+**Over:** storing every clock.
+**Because:** a download queued or paused in the client waits on the client, not on its peers. The 10 minutes keep the word off a download that pauses between pieces. A download that got no byte for less than 10 minutes before a restart waits the 10 minutes again.
 **Revisit if:** a client reports `downloading` for a torrent it is not trying to fetch.
 
 ### A stuck download is canceled by a schedule
-**Chose:** BEHAVIORS.md 5.2 has the rule. Each day is measured on its own, and the day not over yet by its pace so far. The `stuck_downloads` schedule marks each stuck one in memory (`Engine::give_up_stuck`). At its next look the worker removes it and refuses its release with `blocked_by: bowerbird`. Past the tracker's `hit_and_run_threshold` it goes on and reads Stalled. There is no cap on refusals.
-**Over:** keeping it until another release is found; a limit for each kind of stuck; two checks in a row before a cancel; canceling at any poll of the worker.
-**Because:** a week under the least is not a slow torrent but a dead one, and one rule for every download is easy to say. A trickle of bytes would reset a clock that waits for no byte at all.
-**Revisit if:** outages of the network, with the client up, cancel healthy downloads.
+**Chose:** BEHAVIORS.md 5.2 has the rule. The hourly `stuck_downloads` schedule (`Engine::give_up_stuck`) keeps three values per download in `DownloadProgress.slow_days`: when the day began, how far the download was then, and how many days in a row it gained too little. It marks each stuck one in memory. At its next look the worker removes it and refuses its release with `blocked_by: bowerbird`. Past the tracker's `hit_and_run_threshold` it goes on. There is no cap on refusals.
+**Over:** keeping it until another release is found; a limit for each kind of stuck; measuring at every round, with the pace of the day not over yet; canceling at any poll of the worker.
+**Because:** a week under the least is not a slow torrent but a dead one, and one rule for every download is easy to say. A trickle of bytes would reset a clock that waits for no byte at all. A cancel some hours late costs nothing. A day is over at the first check 24 hours after it began, so an outage of a week is one slow day and cancels no healthy download.
+**Revisit if:** a limit shorter than a day is needed.
 
 ### A download the profile rules out is searched for once
 **Chose:** a download that no longer fits its profile is replaced by another fitting one, and its release is not refused. A profile change, or a saved edit to its levels, marks the job (`profile_check`). The worker's next look judges the release, then looks at the job's alternatives, then searches once. With nothing found the download goes on and its parts are flagged `search_again`, like one that must finish. A feed's release can still replace it. A season pack is replaced only by releases that cover every part it still owes. A save counts what its edit rules out with the same `decide`, before the write.
@@ -185,7 +180,7 @@ A download missing from the answer is gone. The exception is one just added that
 | **The release.** Its file list holds a program or no video. The client cannot read it, or holds it outside the category. It vanished. It came out under a quarter of its listed size. It held no video for a part, or one named for another episode or show. A processor or `verify` refused the file. It was stuck. | The release is refused and the next is tried. |
 | **The title or the disk.** A naming, placer, guard or processor error. | The job ends and nothing is refused. The part is `missing` again, or keeps its file, and waits for a feed or an ask. |
 | **The client.** No answer, a refused login, an add it would not take though it read the file, or a download it stopped on its own error: a full disk, a save path it cannot write, files gone. | The job waits, the client's warning says why, and work goes on once the client does. Nothing is refused. |
-| **Another client is chosen, or it has another address.** The download is still in the one before. | The job removes it there if it is in progress, lets go of it and fetches the same release again. Nothing is refused. With no client set, it waits for one. A plan of the save says what is removed, what stays and what is finished but not placed (`left_behind` of `settings_save`), and the page asks. |
+| **Another client is chosen, or it has another address.** The download is still in the one before. | It is removed there if it is in progress. The job lets go of it and fetches the same release again a round later. Nothing is refused. With no client set, it waits for one. A plan of the save counts those in progress (`lost_downloads` of `settings_save`), and the page asks. |
 
 A release placed for only some parts ends the job, and the rest waits for a feed or an ask.
 **Over:** refusing on every failure after `fetch`.
@@ -295,7 +290,7 @@ One that stays is listed in the job's `seeding_out`, and the sweep treats it as 
 ### A check that ends short is made once more
 **Chose:** the client checks a second time (`DownloadClient::check_again`) before the cross-seed is removed. One that ends in an error is removed without it.
 **Over:** removing it at once.
-**Because:** Bowerbird has read every byte, so a short check mostly says that the client was restarted in it. qBittorrent then stays stopped at 99%, with the files renamed when it marks incomplete ones. A second check gives them their names back. After an error, qBittorrent can say `checkingDL` until it is restarted.
+**Because:** Bowerbird has read every byte, so a short check mostly says that the client was restarted in it, or got the call for it before it listed the torrent. qBittorrent then stays stopped at 99%, with the files renamed when it marks incomplete ones. A second check gives them their names back. After an error, qBittorrent can say `checkingDL` until it is restarted.
 **Revisit if:** a client goes on with a check after a restart.
 
 ### Releases come from what was already found

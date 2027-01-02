@@ -176,16 +176,20 @@ async fn a_stuck_download_from_active_has_its_next_try_recorded_in_shadow() {
     let mut h = Harness::downloading(unmanaged).await;
     h.downloading_at(0);
     h.rounds(1).await;
-    h.after(2 * HOUR).await;
+    let check = async |h: &Harness| h.engine.give_up_stuck().await.unwrap();
+    assert_eq!(check(&h).await, Some(0));
+    h.after(DAY).await;
+    assert_eq!(check(&h).await, Some(0), "1 day");
 
-    // How long it has been stuck survives the restart.
+    // The days counted survive the restart; its clock starts at the wall clock, which stood still.
     h.restart(Mode::Shadow);
-    h.after(7 * DAY - 3 * HOUR).await;
-    let canceled = h.engine.give_up_stuck().await.unwrap();
-    assert_eq!(canceled, Some(0), "an hour short of 7 days");
-    h.after(HOUR).await;
-    let canceled = h.engine.give_up_stuck().await.unwrap();
-    assert_eq!(canceled, Some(1), "counting the 2 h before the restart");
+    h.after(DAY + HOUR).await;
+    for day in 2..7 {
+        h.after(DAY).await;
+        assert_eq!(check(&h).await, Some(0), "{day} days");
+    }
+    h.after(DAY).await;
+    assert_eq!(check(&h).await, Some(1), "7 days");
     h.rounds(3).await;
     assert_eq!(h.logged("title.refused", "release_name").await, [FIRST]);
     assert_eq!(h.world.client.removed(), [fake(1)], "the stuck one goes");

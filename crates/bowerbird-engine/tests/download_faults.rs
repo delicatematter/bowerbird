@@ -23,7 +23,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{
     CallContext, Caller, ErrorKind, Event, ExternalIds, InfoHash, Kind, OperationError, Part,
     PartState, Profile, RefusalCause, Release, Scope, Scoring, TitleFlag, TorrentHashes,
-    WarningKind, confined,
+    WarningKind,
 };
 use bowerbird_engine::Plugins;
 use bowerbird_profiles::Profiles;
@@ -295,26 +295,32 @@ impl Offered {
     /// One round, then the `stuck_downloads` check, then the rounds that carry it out.
     /// What the check answers.
     async fn check_stuck(&self) -> Option<usize> {
-        self.check_stuck_after(Duration::ZERO).await
-    }
-
-    /// [`Self::check_stuck`] with the wall clock `time` on, which a restart counts by.
-    async fn check_stuck_after(&self, time: Duration) -> Option<usize> {
-        self.round_after(time.as_secs().try_into().unwrap()).await;
+        self.round().await;
         let canceled = self.engine.give_up_stuck().await.unwrap();
         self.round().await;
         self.round().await;
         canceled
     }
 
-    /// The first Release added, with no byte for `time` on the clock this pauses.
-    async fn stuck_for(&self, time: Duration) {
+    /// `days` go by on the paused clock, each with a check that gives nothing up.
+    async fn days_go_by(&self, days: u32) {
+        for day in 1..=days {
+            tokio::time::advance(DAY).await;
+            assert_eq!(self.check_stuck().await, Some(0), "day {day}");
+        }
+    }
+
+    /// The first Release added, with no byte for `days` on the clock this pauses.
+    async fn stuck_for(&self, days: u32) {
         tokio::time::pause();
         self.round().await;
         self.status(DownloadState::Downloading, 0);
-        self.round().await;
-        tokio::time::advance(time).await;
-        self.round().await;
+        assert_eq!(
+            self.check_stuck().await,
+            Some(0),
+            "given up at its first check"
+        );
+        self.days_go_by(days).await;
     }
 
     /// A Feed, read before, brings `name`.
@@ -388,8 +394,7 @@ fn refused(events: Vec<Event>) -> Vec<(String, RefusalCause, String)> {
 
 const BOTH: [Of; 2] = [Of::Film, Of::Episode];
 const HOUR: Duration = Duration::from_secs(3_600);
-/// `downloads.stuck_after` by default.
-const LIMIT: Duration = Duration::from_secs(7 * 24 * 3_600);
+const DAY: Duration = Duration::from_secs(24 * 3_600);
 const VANISHED: &str = "the download is gone from the client";
 
 /// How the first Release fails.
@@ -510,24 +515,24 @@ enum LeftAs {
 
 /// Another client chosen, or its address changed: the client left keeps every Download but
 /// Bowerbird's own in progress. In each case nothing is refused and the new client gets the same
-/// Release. A picked one stays picked.
+/// Release a round later. A picked one stays picked.
 #[tokio::test]
 async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again_in_the_new_one() {
-    // What is removed there, whether its files are kept, and what the save says first:
-    // removed, staying and finished.
+    // Whether it is removed there, whether its files are kept, and how many the save says are
+    // lost, from the store alone.
     let cases = [
-        (LeftAs::InProgress, true, false, (1, 0, 0)),
-        (LeftAs::NotBegun, true, true, (1, 0, 0)),
-        (LeftAs::Shared, true, true, (1, 0, 0)),
-        (LeftAs::MaybeShared, true, true, (1, 0, 0)),
-        (LeftAs::Finished, false, false, (0, 0, 1)),
-        (LeftAs::InError, true, false, (1, 0, 0)),
-        (LeftAs::Placing, false, false, (0, 0, 1)),
-        (LeftAs::Checking, false, false, (0, 1, 0)),
-        (LeftAs::NotOurs, false, false, (0, 1, 0)),
-        (LeftAs::InLibrary, false, false, (0, 1, 0)),
-        (LeftAs::ClientDown, false, false, (0, 1, 0)),
-        (LeftAs::GoneThere, false, false, (0, 0, 0)),
+        (LeftAs::InProgress, true, false, 1),
+        (LeftAs::NotBegun, true, true, 1),
+        (LeftAs::Shared, true, true, 1),
+        (LeftAs::MaybeShared, true, true, 1),
+        (LeftAs::Finished, false, false, 1),
+        (LeftAs::InError, true, false, 1),
+        (LeftAs::Placing, false, false, 0),
+        (LeftAs::Checking, false, false, 1),
+        (LeftAs::NotOurs, false, false, 1),
+        (LeftAs::InLibrary, true, true, 1),
+        (LeftAs::ClientDown, false, false, 1),
+        (LeftAs::GoneThere, false, false, 1),
     ];
     let ways = [Some(DownloadClientKind::Transmission), None];
     for (of, kind) in BOTH.into_iter().flat_map(|of| ways.map(|kind| (of, kind))) {
@@ -588,19 +593,17 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
                 Some(kind) => new.become_kind(kind),
                 None => new.move_to("http://other"),
             }
-            let former = offered.world.plugins().former_client;
             let engine = offered.engine.clone();
-            let left = async || {
+            let lost = async || {
                 let address = new.address();
-                let left = engine.left_behind(new.kind(), &address, former.as_ref());
-                let left = left.await.unwrap();
-                assert!(left.len() <= 1, "{case}: {left:?}");
-                (left.first()).map_or((0, 0, 0), |left| (left.removed, left.stays, left.finished))
+                engine.lost_downloads(new.kind(), &address).await.unwrap()
             };
-            assert_eq!(left().await, says, "{case}: said");
+            assert_eq!(lost().await, says, "{case}: said");
             assert_eq!(old.removed(), [], "{case}: said only");
             *offered.world.switched_to.lock().unwrap() = Some(new.clone());
-            for _ in 0..3 {
+            offered.round().await;
+            assert_eq!(new.added().len(), 0, "{case}: a round later");
+            for _ in 0..2 {
                 offered.round().await;
             }
             let ids = |is: bool| if is { vec![id(1)] } else { vec![] };
@@ -612,7 +615,7 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
             assert_eq!(added, [first], "{case}");
             assert_eq!(new.removed(), [], "{case}");
             assert_eq!(offered.client_warning().await, None, "{case}");
-            assert_eq!(left().await, (0, 0, 0), "{case}");
+            assert_eq!(lost().await, 0, "{case}");
             let state = offered.part_state().await;
             assert_eq!(state, PartState::Downloading, "{case}");
             let mark: Option<bool> = offered
@@ -633,67 +636,6 @@ async fn a_download_in_progress_is_removed_from_the_client_left_and_queued_again
             assert_eq!(offered.refused(), refused, "{case}");
         }
     }
-}
-
-/// A client answers a removal and deletes the files after. A file on its way out is not left for
-/// the new client to start on, whether it has its own name or an unfinished one's.
-#[tokio::test]
-async fn the_new_client_gets_the_release_once_the_old_ones_files_are_deleted() {
-    for unfinished in ["", ".part", ".!qB"] {
-        let offered = offered(Of::Film, World::new(), None).await;
-        offered.round().await;
-        offered.status(DownloadState::Downloading, GB);
-        let path = offered.world.path("part.mkv");
-        let there = offered.world.path(format!("part.mkv{unfinished}"));
-        std::fs::write(&there, b"part").unwrap();
-        let old = offered.client.clone();
-        old.set_files(
-            &id(1),
-            vec![DownloadFile {
-                path,
-                bytes: 4 * GB,
-            }],
-        );
-        let new = Arc::new(FakeDownloadClient::default());
-        new.become_kind(DownloadClientKind::Transmission);
-        *offered.world.switched_to.lock().unwrap() = Some(new.clone());
-
-        tokio::time::pause();
-        let deletes = async {
-            let mut tick = tokio::time::interval(Duration::from_millis(1));
-            while old.removed().is_empty() {
-                tick.tick().await;
-            }
-            tokio::time::advance(Duration::from_secs(1)).await;
-            let added = new.added().len();
-            confined::remove_file(offered.world.dir.path(), &there).unwrap();
-            added
-        };
-        let (added, _) = tokio::join!(deletes, async {
-            offered.round().await;
-            offered.round().await;
-        });
-        assert_eq!(added, 0, "{unfinished:?}: not before");
-        assert_eq!(new.added().len(), 1, "{unfinished:?}");
-        tokio::time::resume();
-    }
-}
-
-/// The files are gone here at once, and the new client can still see them for a moment.
-#[tokio::test]
-async fn the_new_client_gets_the_release_a_moment_after_the_files_are_gone() {
-    let offered = offered(Of::Film, World::new(), None).await;
-    offered.round().await;
-    offered.status(DownloadState::Downloading, GB);
-    let new = Arc::new(FakeDownloadClient::default());
-    new.become_kind(DownloadClientKind::Transmission);
-    *offered.world.switched_to.lock().unwrap() = Some(new.clone());
-
-    let switched = std::time::Instant::now();
-    offered.round().await;
-    offered.round().await;
-    assert_eq!(new.added().len(), 1);
-    assert!(switched.elapsed() >= Duration::from_millis(250));
 }
 
 /// The same client gets another address while two Jobs share one Download: the first removes it and
@@ -718,51 +660,6 @@ async fn a_shared_download_is_removed_once_when_its_client_gets_another_address(
     assert_eq!(offered.refused(), []);
     let states = offered.client.downloads(&[id(1)]).await.unwrap();
     assert_eq!(states.len(), 1, "there again");
-}
-
-/// A Download the client still has though no Job holds it, such as one that finished there
-/// before another client was chosen, is not taken as the Release's: its files can be another
-/// client's by now. It is added anew, its files kept for the client to check. One of another
-/// program is not touched.
-#[tokio::test]
-async fn a_download_no_job_holds_is_added_anew_not_taken_as_finished() {
-    for of in BOTH {
-        for ours in [true, false] {
-            let case = format!("{of:?}, ours: {ours}");
-            let offered = offered(of, World::new(), None).await;
-            offered.round().await;
-            let old = offered.client.clone();
-            offered.complete(1, 4 * GB);
-            if !ours {
-                old.take_label(&id(1));
-            }
-            let new = Arc::new(FakeDownloadClient::default());
-            new.become_kind(DownloadClientKind::Deluge);
-            let chosen = offered.world.switched_to.clone();
-            *chosen.lock().unwrap() = Some(new.clone());
-            for _ in 0..3 {
-                offered.round().await;
-            }
-            assert_eq!(old.removed(), [], "{case}: finished, so left");
-
-            // Back while it is in progress in the other one.
-            *chosen.lock().unwrap() = None;
-            offered.round().await;
-            let kept = if ours { vec![id(1)] } else { vec![] };
-            assert_eq!(old.kept_files(), kept, "{case}");
-            assert_eq!(old.removed(), kept, "{case}");
-            if ours {
-                let state = offered.part_state().await;
-                assert_eq!(
-                    state,
-                    PartState::Downloading,
-                    "{case}: not taken as finished"
-                );
-                let now = old.downloads(&[id(1)]).await.unwrap();
-                assert_eq!(now[0].state, DownloadState::Queued, "{case}: to be checked");
-            }
-        }
-    }
 }
 
 /// BEHAVIORS.md 7.4: a client that does not answer is shown as a problem, and the chosen Release
@@ -821,7 +718,7 @@ async fn a_release_waits_out_a_client_that_does_not_answer() {
 
 /// BEHAVIORS.md 5.2: a Download with no byte or stopped part way for 7 days is canceled and
 /// Blocked at the next check, and the next Release tried. Time queued or paused in the client
-/// does not count; a restart keeps how long it has been stuck.
+/// does not count; a restart keeps the days counted.
 #[tokio::test]
 async fn a_stuck_download_is_canceled_at_its_limit_and_the_next_tried() {
     let part_way = [GB, 16 * GB / 10];
@@ -851,31 +748,26 @@ async fn a_stuck_download_is_canceled_at_its_limit_and_the_next_tried() {
             let [first, second] = offered.names;
             tokio::time::pause();
             offered.round().await;
-            // Polled through two days paused and two queued.
+            // Checked through two days paused and two queued.
             for state in [DownloadState::Paused, DownloadState::Queued] {
                 offered.status(state, got[0]);
-                offered.round().await;
-                tokio::time::advance(48 * HOUR).await;
-                offered.round().await;
+                offered.days_go_by(2).await;
             }
             for bytes in got {
                 offered.status(DownloadState::Downloading, *bytes);
-                offered.round().await;
+                assert_eq!(offered.check_stuck().await, Some(0), "{case}");
             }
-            tokio::time::advance(LIMIT - HOUR).await;
-            assert_eq!(
-                offered.check_stuck().await,
-                Some(0),
-                "{case}: an hour short"
-            );
-            assert_eq!(offered.refused(), [], "{case}: an hour short");
-            assert_eq!(offered.taken(), [first], "{case}: an hour short");
+            offered.days_go_by(6).await;
+            assert_eq!(offered.refused(), [], "{case}: a day short");
+            assert_eq!(offered.taken(), [first], "{case}: a day short");
 
             if restart {
                 offered.rig.restart();
+                // A new engine's clock starts at the wall clock, which stood still here.
+                tokio::time::advance(10 * DAY).await;
             }
-            tokio::time::advance(HOUR).await;
-            let canceled = offered.check_stuck_after(LIMIT).await;
+            tokio::time::advance(DAY).await;
+            let canceled = offered.check_stuck().await;
             assert_eq!(canceled, Some(1), "{case}: at its limit");
             let refused = [(first.to_owned(), cause, reason.to_owned())];
             assert_eq!(offered.refused(), refused, "{case}: at its limit");
@@ -899,8 +791,9 @@ async fn a_stuck_download_with_nothing_else_is_canceled_and_searched_for_once() 
         let only = vec![release(names(of)[0], None)];
         let offered = offered_with(of, World::new(), only).await;
         let [first, second] = offered.names;
-        offered.stuck_for(LIMIT).await;
+        offered.stuck_for(6).await;
         assert_eq!(offered.feed.searches(), 1, "{of:?}: until its check");
+        tokio::time::advance(DAY).await;
         assert_eq!(offered.check_stuck().await, Some(1), "{of:?}");
         assert_eq!(offered.client.removed(), [id(1)], "{of:?}");
         assert_eq!(offered.part_state().await, PartState::Missing, "{of:?}");
@@ -917,23 +810,39 @@ async fn a_stuck_download_with_nothing_else_is_canceled_and_searched_for_once() 
     }
 }
 
+/// The next Release can be the same torrent: its days are counted anew.
+#[tokio::test]
+async fn the_same_torrent_taken_again_is_not_canceled_for_the_days_before() {
+    let hash: InfoHash = "ab".repeat(20).parse().unwrap();
+    let mut offered = offered(Of::Film, World::new(), Some(&hash)).await;
+    let [first, second] = offered.names;
+    offered.stuck_for(6).await;
+    tokio::time::advance(DAY).await;
+    assert_eq!(offered.check_stuck().await, Some(1));
+    assert_eq!(offered.taken(), [first, second]);
+    offered.status(DownloadState::Downloading, 0);
+    offered.round().await;
+    let refused = offered.refused().into_iter().map(|(name, ..)| name);
+    assert_eq!(refused.collect::<Vec<_>>(), [first]);
+    offered.days_go_by(6).await;
+    tokio::time::resume();
+}
+
 /// While the client does not answer, the check is skipped: nothing is known of its Downloads.
-/// Back, one that gained again is kept however long it was away.
+/// Back, the time it was away counts as one day, and one that gained starts over.
 #[tokio::test]
 async fn a_client_that_does_not_answer_skips_the_check() {
     let mut offered = offered(Of::Film, World::new(), None).await;
-    offered.stuck_for(LIMIT - HOUR).await;
+    offered.stuck_for(5).await;
     let down = OperationError::new(ErrorKind::Unavailable, "connection refused");
     offered.client.set_down(Some(down));
-    tokio::time::advance(2 * LIMIT).await;
+    tokio::time::advance(14 * DAY).await;
     assert_eq!(offered.check_stuck().await, None);
 
     offered.client.set_down(None);
-    offered.round().await;
-    tokio::time::advance(HOUR).await;
+    assert_eq!(offered.check_stuck().await, Some(0), "back");
     offered.status(DownloadState::Downloading, GB);
-    offered.round().await;
-    assert_eq!(offered.check_stuck().await, Some(0), "back and downloading");
+    offered.days_go_by(7).await;
     assert_eq!(offered.refused(), []);
     assert_eq!(offered.client.removed(), []);
     tokio::time::resume();
@@ -1082,8 +991,11 @@ async fn stalls_once(bytes: u64) {
     }
     assert_eq!(webhooks().await, 1, "{bytes}: stalled");
     offered.rig.restart();
+    // Its clock starts at the wall clock, which stood still here.
+    tokio::time::advance(2 * HOUR).await;
     for _ in 0..3 {
-        offered.round_after(2 * 60 * 60).await;
+        offered.round().await;
+        tokio::time::advance(HOUR).await;
     }
     tokio::time::resume();
     assert_eq!(webhooks().await, 1, "{bytes}: after a restart");
@@ -1905,7 +1817,8 @@ async fn a_stuck_download_canceled_while_the_client_is_down_is_removed_later() {
         After::RemovedByHand,
     ] {
         let mut offered = offered(Of::Film, World::new(), None).await;
-        offered.stuck_for(LIMIT).await;
+        offered.stuck_for(6).await;
+        tokio::time::advance(DAY).await;
         // The removal's first call does not get an answer.
         offered.client.fail_files(Some(OperationError::new(
             ErrorKind::Unavailable,
