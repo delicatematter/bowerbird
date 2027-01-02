@@ -553,6 +553,22 @@ fn asked(
     Ok(picked)
 }
 
+/// What the Tuner searches and lists: a film whole, or a show's newest season with an episode
+/// out. Empty when no season has one.
+pub(crate) fn tuner_parts(subject: &Subject) -> Result<Vec<PartId>, OperationError> {
+    if !subject.title.kind.is_show() {
+        return asked(&subject.title, &subject.parts, None, None);
+    }
+    let newest = (subject.parts.iter())
+        .filter(|part| any_out(subject, std::slice::from_ref(&part.id)))
+        .filter_map(|part| part.season)
+        .max();
+    match newest {
+        Some(season) => asked(&subject.title, &subject.parts, Some(season), None),
+        None => Ok(Vec::new()),
+    }
+}
+
 /// Refuses a pick of `name` for what is marked for cleanup. One that names nothing the Title has
 /// passes: taking it says why it cannot.
 pub(crate) fn refuse_marked(
@@ -1439,7 +1455,7 @@ impl Engine {
         });
         let (rows, why, subject, asked, judged_by) = judging.await?;
         let held_file = if subject.saved {
-            (self.held(&subject.title, asked, judged_by).await?).map(|(row, _)| row)
+            self.held(&subject.title, asked, judged_by).await?
         } else {
             None
         };
@@ -1992,19 +2008,7 @@ impl Engine {
         title_id: TitleId,
     ) -> Result<(Vec<IndexerId>, Vec<SearchTerms>), OperationError> {
         let mut subject = self.stored(title_id).await?;
-        let season = if subject.title.kind.is_show() {
-            let newest = (subject.parts.iter())
-                .filter(|part| any_out(&subject, std::slice::from_ref(&part.id)))
-                .filter_map(|part| part.season)
-                .max();
-            if newest.is_none() {
-                return Ok((Vec::new(), Vec::new()));
-            }
-            newest
-        } else {
-            None
-        };
-        let asked = asked(&subject.title, &subject.parts, season, None)?;
+        let asked = tuner_parts(&subject)?;
         if !any_out(&subject, &asked) {
             return Ok((Vec::new(), Vec::new()));
         }

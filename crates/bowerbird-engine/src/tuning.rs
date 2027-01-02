@@ -237,9 +237,8 @@ impl Engine {
                 replacements.push(Replacement {
                     title: subject.title.clone(),
                     parts: library_search::parts_label(&subject, &pick.held),
-                    held: held_row(c, &subject.title, &pick.held, (&profile, &by))?
-                        .map(|(row, _)| row),
-                    release: ranked_row(&pick, &profile, &subject, true, false),
+                    held: held_row(c, &subject.title, &pick.held, (&profile, &by))?,
+                    release: ranked_row(&pick, &profile, &subject, true),
                     searched_at,
                 });
             }

@@ -148,10 +148,15 @@ impl Harness {
     }
 
     /// `release_rank` of the Title with the fields of `input` too.
-    async fn rank(&self, mut input: Value) -> Value {
+    async fn rank(&self, input: Value) -> Value {
+        self.asked_of_title("release_rank", input).await
+    }
+
+    /// `operation` of the Title with the fields of `input` too.
+    async fn asked_of_title(&self, operation: &str, mut input: Value) -> Value {
         input["title_id"] = json!(self.title_id);
         let registry = self.world.registry_with(&self.profiles, &self.engine);
-        common::call(&registry, "release_rank", input).await
+        common::call(&registry, operation, input).await
     }
 
     /// Asks with `search`, waits for the Tuner search it started, if any, then ranks again.
@@ -191,6 +196,23 @@ impl Harness {
             .unwrap()
     }
 
+    /// Records `release` as the one the held `file` came from.
+    async fn came_from(&self, file: &MediaFileId, release: Option<&'static str>) {
+        let file = file.clone();
+        self.world
+            .store
+            .call(move |c| {
+                c.execute(
+                    "UPDATE media_file SET body = json_set(body, '$.release_name', ?1)
+                     WHERE id = ?2",
+                    (release, &file),
+                )?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+    }
+
     /// The stored Jobs, Wants and Parts, to see a search change none.
     async fn jobs_and_wants(&self) -> (i64, Vec<String>) {
         let read = |c: &mut rusqlite::Connection| {
@@ -215,6 +237,13 @@ fn ranked(answer: &Value) -> Vec<(String, bool, Value)> {
             let name = row["name"].as_str().unwrap().to_owned();
             (name, row["best"] == true, row["score"]["total"].clone())
         })
+        .collect()
+}
+
+/// The rows of what is held.
+fn held_rows(answer: &Value) -> Vec<&Value> {
+    (answer["releases"].as_array().unwrap().iter())
+        .filter(|row| row["held"] == true)
         .collect()
 }
 
@@ -466,12 +495,12 @@ async fn a_failed_search_is_not_kept() {
     assert_eq!(answer["search_failed"], Value::Null);
 }
 
-/// Every row is scored, a refused one too; a row says its whole size, whether the
-/// held file came from it, and why it is out as a constant. A row only no better than the
-/// held file stays above the refused ones. A file a scan found names no Release, so it is a
-/// row of its own in the same order.
+/// Every row is scored, a refused one too; a row says its whole size and why it is out as a
+/// constant. A row only no better than the held file stays above the refused ones. The held
+/// file is one row in the same order, as Choose gives it, whatever the search lists.
 #[tokio::test]
-async fn every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own() {
+async fn every_row_is_scored_and_the_held_file_is_one_row_as_choose_gives_it() {
+    const GONE: &str = "Glass.Orchard.2019.1080p.WEB-DL.x264-GONE";
     let h = Harness::new().await;
     h.saving.save("scoring.films_upgrade_threshold", json!(100));
     h.tracker
@@ -479,58 +508,82 @@ async fn every_row_is_scored_and_the_held_file_is_its_releases_row_or_its_own() 
     let job = h.search().await;
     // Not the size of WEB, or it would be taken for that very file.
     let file = h.hold(15 * GB).await;
+    let capture = json!([CAPTURE, 10 * GB, 1, 800, false, null]);
+    let web = json!([WEB, 16 * GB, 1, 500, false, "not_upgrade"]);
+    // Recorded from TV alone: no Level, so no `on_target`.
+    let small = json!([SMALL, 4 * GB, null, -200, false, "no_level"]);
+    let own = |name: &str| json!([name, 15 * GB, 1, 600, true, null]);
 
-    let answer = h.rank(json!({})).await;
-    let rows = answer["releases"].as_array().unwrap();
-    let held: Vec<&Value> = rows.iter().filter(|row| row["held"] == true).collect();
-    assert_eq!(held.len(), 1, "no release named: {rows:#?}");
-    assert_eq!(held[0]["name"], HELD, "no release named");
-    assert_eq!(held[0]["indexer_id"], Value::Null, "no release named");
-    assert_eq!(held[0]["bytes"], 15 * GB, "no release named");
-    let at = |name: &str| rows.iter().position(|row| row["name"] == name).unwrap();
-    // Below the one taken, above a 720p Release a Level down.
-    let own = at(HELD);
-    assert!(at(CAPTURE) < own && own < at(SMALL), "{rows:#?}");
-    // No row ruled out by its Rules or Level stands above it.
-    let refused = |row: &Value| !row["cause"].is_null() && row["cause"] != "not_upgrade";
-    assert!(!rows[..own].iter().any(refused), "{rows:#?}");
+    for (case, release, expected) in [
+        (
+            "a scan found it",
+            None,
+            vec![capture.clone(), own(HELD), web.clone(), small.clone()],
+        ),
+        (
+            "its release is listed",
+            Some(WEB),
+            vec![capture.clone(), own(WEB), small.clone()],
+        ),
+        (
+            "its release is not listed",
+            Some(GONE),
+            vec![capture, own(GONE), web, small],
+        ),
+    ] {
+        h.came_from(&file, release).await;
+        let answer = h.rank(json!({})).await;
+        let rows: Vec<Value> = (answer["releases"].as_array().unwrap().iter())
+            .map(|row| {
+                json!([
+                    row["name"],
+                    row["bytes"],
+                    row["level"],
+                    row["score"]["total"],
+                    row["held"],
+                    row["cause"]
+                ])
+            })
+            .collect();
+        assert_eq!(rows, expected, "{case}");
+        let listed = h.asked_of_title("title_list_releases", json!({})).await;
+        assert_eq!(held_rows(&answer), [&listed["held_file"]], "{case}");
+        if release == Some(WEB) {
+            let job = h.world.job_output(&h.engine, &job).await;
+            assert_eq!(job["held"], json!([WEB]), "job_get");
+        }
+    }
+}
 
-    h.world
-        .store
-        .call(move |c| {
-            c.execute(
-                "UPDATE media_file SET body = json_set(body, '$.release_name', ?1) WHERE id = ?2",
-                (WEB, &file),
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
+/// A Release of the held file's name at another size is another file: taken, it keeps its row.
+#[tokio::test]
+async fn a_release_taken_over_a_file_of_its_name_is_a_row_beside_it() {
+    let h = Harness::new().await;
+    h.saving.save("scoring.films_upgrade_threshold", json!(100));
+    h.search().await;
+    let file = h.hold(3 * GB).await;
+    h.came_from(&file, Some(CAPTURE)).await;
+
     let answer = h.rank(json!({})).await;
     let rows: Vec<Value> = (answer["releases"].as_array().unwrap().iter())
-        .map(|row| {
-            json!([
-                row["name"],
-                row["bytes"],
-                row["level"],
-                row["score"]["total"],
-                row["held"],
-                row["cause"]
-            ])
-        })
+        .filter(|row| row["name"] == CAPTURE)
+        .map(|row| json!([row["bytes"], row["best"], row["held"]]))
         .collect();
     assert_eq!(
         rows,
-        [
-            json!([CAPTURE, 10 * GB, 1, 800, false, null]),
-            json!([WEB, 16 * GB, 1, 500, true, "not_upgrade"]),
-            // Recorded from TV alone: no Level, so no `on_target`.
-            json!([SMALL, 4 * GB, null, -200, false, "no_level"]),
-        ],
-        "its release named"
+        [json!([10 * GB, true, false]), json!([3 * GB, false, true])]
     );
-    let job = h.world.job_output(&h.engine, &job).await;
-    assert_eq!(job["held"], json!([WEB]), "job_get");
+}
+
+/// A Title never searched lists what is held.
+#[tokio::test]
+async fn a_held_file_is_a_row_before_any_search() {
+    let h = Harness::new().await;
+    h.hold(15 * GB).await;
+    let answer = h.rank(json!({})).await;
+    assert_eq!(answer["searched_at"], Value::Null);
+    assert_eq!(answer["releases"].as_array().unwrap().len(), 1);
+    assert_eq!(held_rows(&answer)[0]["name"], HELD);
 }
 
 /// A row serves its seeders and the Rule that rules it out, so a list shows the number

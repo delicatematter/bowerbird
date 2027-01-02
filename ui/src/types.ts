@@ -3824,7 +3824,7 @@ export type RankedRelease = {
    * held file.
    */
   cause: RuledOut | null;
-  /** A held file of the title came from it. */
+  /** The title's held file, or its files as one. */
   held: boolean;
   /** Null for a held file with no known release. */
   indexer_id: IndexerId | null;
@@ -7078,7 +7078,8 @@ export type ReleaseRankOutput = {
   profile_id: ProfileId;
   /**
    * One row per release name, as `decide` ranks them under what is tried: the one it takes,
-   * the rest it accepts, those only no better than the held file, then those ruled out.
+   * the rest it accepts, those only no better than the held file, then those ruled out. What
+   * is held is one row at its score's place, instead of the release it came from.
    */
   releases: RankedRelease[];
   /** The release the saved settings take; null when they take none. */
@@ -7092,6 +7093,8 @@ export type ReleaseRankOutput = {
    * when the tuner's ends.
    */
   searching: boolean;
+  /** What is ranked is for several episodes of a show, so the held row stands for their files. */
+  season: boolean;
 };
 
 export type ScheduleListOutput = {

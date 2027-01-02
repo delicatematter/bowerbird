@@ -55,9 +55,9 @@ export function openingSeason(seasons: number[], wanted: { season: number | null
 /** How many Releases a list shows at first. */
 export const TOP = 10;
 
-/** The highest score first, a tie in the order given; the held, the picked and the recommended always among them. `all`: every one. */
-export function topRows<T extends { score?: number; held: boolean; picked?: boolean; recommended: boolean }>(rows: T[], all = false): T[] {
-  const marked = (row: T) => row.held || row.picked || row.recommended;
+/** The highest score first, a tie in the order given; the picked and the recommended always among them. `all`: every one. */
+export function topRows<T extends { score?: number; picked?: boolean; recommended: boolean }>(rows: T[], all = false): T[] {
+  const marked = (row: T) => row.picked || row.recommended;
   let room = TOP - rows.filter(marked).length;
   return [...rows].sort((a, b) => (b.score ?? 0) - (a.score ?? 0)).filter((row) => all || marked(row) || room-- > 0);
 }

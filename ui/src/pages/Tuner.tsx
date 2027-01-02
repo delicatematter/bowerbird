@@ -65,7 +65,7 @@ import type {
   Title,
   TitleListOutput,
 } from "../types";
-import { DEFAULT_NOT_SAVED, countOf, itemTroubleWord, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, REMUX_ONLY_WORD, rateBytes, rateLabel, sizeLabel, trackerTroubleWord, typedName, percentValue, NOT_SET, REQUIRED, withoutYear } from "../words";
+import { DEFAULT_NOT_SAVED, countOf, itemTroubleWord, pointKey, PREFER_HDR_WORD, RELEASE_ROW_LABEL, REMUX_ONLY_WORD, rateBytes, rateLabel, sizeLabel, trackerTroubleWord, typedName, percentValue, NOT_SET, REQUIRED, withoutYear, YOUR_FILES } from "../words";
 import { fieldAt, useSettings } from "./SettingsBlocks";
 import { ResetIconButton } from "../icons";
 import { TableRow, rowClick } from "../table-row";
@@ -925,6 +925,7 @@ function TitleRow(props: {
   const unsearched = rank?.search_failed?.indexer_ids ?? [];
   const answered = !searchFailed && !rankFailed && unsearched.length > 0;
   const differs = rank?.differs === true;
+  const found = rank?.releases.filter((release) => !release.held).length ?? 0;
   const profile = rank ? draft.profiles[rank.profile_id] : undefined;
   return (
     <article className={`tuner-title${open ? " open" : ""}`} aria-label={title.name} aria-busy={searching || undefined} data-title={title.id}>
@@ -940,8 +941,8 @@ function TitleRow(props: {
         </span>
         {rank && rank.searched_at !== null && (
           <span className="muted num">
-            {rank.releases.length > TOP && `Top ${TOP} of `}
-            {countOf(rank.releases.length, "release")}
+            {found > TOP && `Top ${TOP} of `}
+            {countOf(found, "release")}
           </span>
         )}
         {/* Locked takes no upgrade: where its files are held, its list marks no row to take. */}
@@ -960,7 +961,7 @@ function TitleRow(props: {
           {whyWords(failed.message)}
         </div>
       )}
-      {open && rank !== undefined && (rank.releases.length === 0 ? !searching && !failed && <p className="muted tuner-empty">Nothing</p> : <Releases releases={rank.releases} was={savedRank?.releases ?? []} levels={profile?.levels ?? []} />)}
+      {open && rank !== undefined && (rank.releases.length === 0 ? !searching && !failed && <p className="muted tuner-empty">Nothing</p> : <Releases releases={rank.releases} season={rank.season} was={savedRank?.releases ?? []} levels={profile?.levels ?? []} />)}
       {open && answered && (
         <div className="tuner-answers">
           <TrackerAnswers terms={rank?.search_failed?.terms ?? []} unsearched={unsearched} />
@@ -970,39 +971,39 @@ function TitleRow(props: {
   );
 }
 
-function Releases({ releases, was, levels }: { releases: RankedRelease[]; was: RankedRelease[]; levels: Level[] }) {
+function Releases({ releases, season, was, levels }: { releases: RankedRelease[]; season: boolean; was: RankedRelease[]; levels: Level[] }) {
   const [shown, setShown] = useState<string>();
   const names = useNames();
+  const rows = releases.map((release) => ({
+    name: release.name,
+    tracker: release.indexer_id === null ? "" : names.tracker(release.indexer_id),
+    sizeText: release.bytes != null && sizeLabel(release.bytes),
+    seeders: release.seeders,
+    quality: release.quality,
+    score: release.score.total,
+    scoreWas: was.find((one) => rowKey(one) === rowKey(release))?.score.total,
+    state: rowLabel(release, season),
+    held: release.held,
+    recommended: release.best,
+    out: refused(release),
+    fewSeeders: refused(release) && release.rule === "min_seeders",
+    reason: refused(release) && release.ruled_out,
+    open: shown === rowKey(release),
+    onToggle: () => setShown((now) => (now === rowKey(release) ? undefined : rowKey(release))),
+    expansion: <Why release={release} target={release.level === null ? undefined : levels[release.level - 1]?.target} />,
+  }));
   return (
     <div className="tuner-list">
-      <ReleaseTable
-        quality
-        score
-        rows={topRows(releases.map((release) => ({
-          name: release.name,
-          tracker: release.indexer_id === null ? "" : names.tracker(release.indexer_id),
-          sizeText: release.bytes != null && sizeLabel(release.bytes),
-          seeders: release.seeders,
-          quality: release.quality,
-          score: release.score.total,
-          scoreWas: was.find((one) => one.name === release.name)?.score.total,
-          state: rowLabel(release),
-          held: release.held,
-          recommended: release.best,
-          out: refused(release),
-          fewSeeders: refused(release) && release.rule === "min_seeders",
-          reason: refused(release) && release.ruled_out,
-          open: shown === release.name,
-          onToggle: () => setShown((now) => (now === release.name ? undefined : release.name)),
-          expansion: <Why release={release} target={release.level === null ? undefined : levels[release.level - 1]?.target} />,
-        })))}
-      />
+      <ReleaseTable quality score rows={[...rows.filter((row) => row.held), ...topRows(rows.filter((row) => !row.held))]} />
     </div>
   );
 }
 
-const rowLabel = ({ held, maybe_held, best }: RankedRelease) =>
-  held ? RELEASE_ROW_LABEL.held : maybe_held ? RELEASE_ROW_LABEL.maybe : best ? RELEASE_ROW_LABEL.best : undefined;
+/** A release taken over a file of its name has a row beside it. */
+const rowKey = ({ name, held }: RankedRelease) => `${held} ${name}`;
+
+const rowLabel = ({ held, maybe_held, best }: RankedRelease, season: boolean) =>
+  held ? (season ? YOUR_FILES : RELEASE_ROW_LABEL.held) : maybe_held ? RELEASE_ROW_LABEL.maybe : best ? RELEASE_ROW_LABEL.best : undefined;
 
 /** Ruled out by the rules, not only no better than the held file. */
 const refused = (release: RankedRelease) => release.cause !== null && release.cause !== "not_upgrade";
