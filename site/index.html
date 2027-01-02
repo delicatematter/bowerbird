@@ -144,7 +144,8 @@ sudo chown -R 1000:1000 config cache key
           Bowerbird needs every library folder and every download folder, where qBittorrent, Transmission, Deluge or rTorrent saves. In
           these steps films are in <code>/mnt/films</code>, shows in <code>/mnt/shows</code> and downloads in <code>/mnt/downloads</code>,
           so one mount of <code>/mnt</code> gives it all three and lets it hardlink. From one mount to another it copies
-          each file. The client must see its download folder at the same path, or you set <code>path_mappings</code> in Settings &gt; Downloads. In setup, each media path names its
+          each file. The client must see its download folder at the same path, or you set <code>path_mappings</code> in Settings &gt; Downloads. If Docker answers
+          <code>it is not a shared or slave mount</code>, leave out <code>:rslave</code>. In setup, each media path names its
           download folder.
         </p>
         <h3>Docker Compose</h3>
@@ -172,8 +173,8 @@ sudo chown -R 1000:1000 config cache key
       # The key that opens the secrets. Back it up apart from them.
       - ./key:/key
       # The folder that holds /mnt/films, /mnt/shows and /mnt/downloads. Bowerbird hardlinks inside
-      # one mount.
-      - /mnt:/mnt
+      # one mount. With rslave it sees disks that are mounted or unmounted there later.
+      - /mnt:/mnt:rslave
 </code></pre>
         <p>To update, run <code>docker compose pull</code> and <code>docker compose up -d</code>.</p>
         <h3>docker run</h3>
@@ -186,7 +187,7 @@ sudo chown -R 1000:1000 config cache key
   -v "$PWD/config:/config" \
   -v "$PWD/cache:/cache" \
   -v "$PWD/key:/key" \
-  -v /mnt:/mnt \
+  -v /mnt:/mnt:rslave \
   ghcr.io/delicatematter/bowerbird:v0
 </code></pre>
         <p>
@@ -264,11 +265,7 @@ sudo useradd --system --shell /usr/sbin/nologin bowerbird
           Run <code>sudo systemctl edit bowerbird</code> and add this. Change <code>1000</code> to the ids of the user
           that owns your media, which <code>id</code> prints.
         </p>
-        <pre tabindex="0"><code>[Unit]
-# These are mounted before Bowerbird starts.
-RequiresMountsFor=/mnt/films /mnt/shows /mnt/downloads
-
-[Service]
+        <pre tabindex="0"><code>[Service]
 # The user and group Bowerbird runs as: the ones that own your media.
 User=1000
 Group=1000
@@ -295,14 +292,14 @@ BindPaths=/mnt
       </section>
       <section class="windows">
         <p>
-          There is no Windows version. Run Bowerbird in Docker: follow the Docker steps in a WSL terminal. Let Docker
-          start with Windows, and Bowerbird starts with it.
+          There is no Windows version. Run Bowerbird in Docker: follow the Docker steps in a WSL terminal, without
+          <code>:rslave</code>. Let Docker start with Windows, and Bowerbird starts with it.
         </p>
       </section>
       <section class="macos">
         <p>
-          There is no macOS version. Run Bowerbird in Docker: follow the Docker steps in Terminal. The first user of a
-          Mac has the ids <code>501:20</code>. Let Docker open at login, and Bowerbird starts with it.
+          There is no macOS version. Run Bowerbird in Docker: follow the Docker steps in Terminal, without
+          <code>:rslave</code>. The first user of a Mac has the ids <code>501:20</code>. Let Docker open at login, and Bowerbird starts with it.
         </p>
       </section>
       <p>
@@ -310,6 +307,12 @@ BindPaths=/mnt
         or later, with a web server for its XML-RPC) must already run beside Bowerbird. Bowerbird must be able to
         write every folder you give it: its own three, each media path and each download folder. The simplest is one
         user that owns your media and runs the client too.
+      </p>
+      <p>
+        On Linux, give each media disk the option <code>nofail</code> in <code>/etc/fstab</code>. Without it, a missing
+        disk stops the whole machine at boot.
+        <a href="https://github.com/delicatematter/bowerbird/blob/main/docs/disks.md">Media disks</a> has the rest: new
+        disks, USB disks and mergerfs.
       </p>
       <p>Then open <code>http://&lt;machine&gt;:7979</code>, create your account and walk through setup.</p>
     </main>

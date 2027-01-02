@@ -33,8 +33,8 @@ RestartSec=5
 # Only the folders above and those a drop-in names can be written. It names the folder that holds
 # every library folder and download folder: a hardlink works only inside one line.
 #   BindPaths=/mnt
-# A disk mounted later stays hidden from it, so its [Unit] section also has
-#   RequiresMountsFor=/mnt/films /mnt/shows /mnt/downloads
+# Disks under it can come and go while Bowerbird runs. Name none of them in RequiresMountsFor=:
+# systemd would then stop Bowerbird with the disk, and not start it without.
 # ReadWritePaths= cannot name a folder in /home, which is hidden.
 ProtectSystem=strict
 ProtectHome=tmpfs
