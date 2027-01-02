@@ -53,6 +53,7 @@ import {
   configItemWords,
   capitalized,
   cleanedUpWhy,
+  cleanupLeft,
   filesNotDeleted,
   lowerFirst,
   countOf,
@@ -857,7 +858,7 @@ function describe(event: LoggedEvent, caller: Who) {
             </>
           ) : (
             <>
-              {lead(null, "Tried to clean up", who)} <CleanupOf event={event} />, {filesNotDeleted(event)}
+              {lead(null, "Tried to clean up", who)} <CleanupOf event={event} />, {cleanupLeft(event)}
             </>
           )}
         </>

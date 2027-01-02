@@ -87,7 +87,7 @@ use crate::seeding;
 use crate::stall::{self, At, StuckFor, Watch};
 use crate::storage_settings::StorageSettings;
 use crate::task::{self, OWN, Owed, OwedSearch, TaskRecord};
-use crate::task_handlers::{TITLE_LOOKUP, TITLE_REFRESH};
+use crate::task_handlers::{TITLE_LOOKUP, TITLE_REFRESH, not_deleted};
 use crate::transfer::{self, Transfer};
 use crate::verify;
 
@@ -9612,7 +9612,7 @@ impl Engine {
                         Ok(true) => went.push(at),
                         Ok(false) => {}
                         // Undone, both files stay listed, to try again or delete one by hand.
-                        Err(error) => return Ok(Err(error.message)),
+                        Err(error) => return Ok(Err(not_deleted(&[error.message]))),
                     }
                 }
                 let path_of = |at: &FileAt| {
@@ -12459,12 +12459,11 @@ pub(crate) fn deletes_as_planned(
 }
 
 /// Of a Download of several files: one the disk did not confirm keeps the old file of every other.
-const ALL_CONFIRMED_FIRST: &str =
-    "old files go once the disk confirms every new file of the download";
+const ALL_CONFIRMED_FIRST: &str = "old files go only once every new file is safe on disk";
 
 /// What becomes of a file that stays beside the one that took its place.
 pub(crate) const LISTED_BESIDE: &str =
-    "the next scan that finds it lists it in Import, as Duplicate file with Keep this";
+    "after the next scan, press Keep this on the new file in Import";
 
 /// Of a removed Title's file.
 const LISTED_REMOVED: &str =

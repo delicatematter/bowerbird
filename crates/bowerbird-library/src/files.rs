@@ -220,7 +220,7 @@ impl Files {
         blocking(move || {
             files.remove_empty_folders(&at, &named);
             let first = io::Error::other(error.message.clone());
-            let told = |fault, first| Err(stays(fault, &named, &at, first));
+            let told = |fault, first| Err(stays(fault, &at, first));
             match error.file_fault {
                 _ if files.loaded(&at.media_path_id) == Some(false) => {
                     told(FileFault::NotLoaded, Some(&first))
@@ -261,9 +261,8 @@ impl Files {
     /// shortly: called in the store call that lets it go, so no scan comes between the two.
     pub fn delete(&self, receipt: Receipt) -> Result<bool, OperationError> {
         let file = receipt.file();
-        let (path, id) = (file.path(), &file.at().media_path_id);
-        let stays =
-            |fault, error: Option<&io::Error>| Err(OperationError::file(fault, path, id, error));
+        let (path, at) = (file.path(), file.at());
+        let stays = |fault, error: Option<&io::Error>| Err(stays(fault, at, error));
         let removed = match still_there(path, file.version()) {
             Ok(Still::There) => fs::remove_file(path),
             Ok(Still::Gone) => return Ok(false),
@@ -273,7 +272,7 @@ impl Files {
         if let Err(error) = removed {
             return stays(FileFault::from(&error), Some(&error));
         }
-        self.library.looks().deleted(id);
+        self.library.looks().deleted(&at.media_path_id);
         Ok(true)
     }
 
@@ -284,7 +283,7 @@ impl Files {
         let parent = path.parent().unwrap_or(&path);
         if let Err(error) = fs::create_dir_all(parent) {
             self.remove_empty_folders(to, &named);
-            return Err(stays(FileFault::from(&error), parent, to, Some(&error)));
+            return Err(stays(FileFault::from(&error), to, Some(&error)));
         }
         Ok(named)
     }
@@ -309,18 +308,13 @@ impl Files {
         let new = self.writable(to)?;
         let library = library_of(&self.library)?;
         let old = resolve(&library, from)?;
-        let stays = |fault, error: Option<&io::Error>| stays(fault, &old, to, error);
+        let stays = |fault, refuses: &FileAt, error: Option<&io::Error>| {
+            OperationError::file(fault, &from.path, &refuses.media_path_id, error)
+        };
         match still_there(&old, was) {
             Ok(Still::There) => {}
-            Ok(Still::Gone | Still::Changed) => return Err(stays(FileFault::Changed, None)),
-            Err(error) => {
-                return Err(self::stays(
-                    FileFault::from(&error),
-                    &old,
-                    from,
-                    Some(&error),
-                ));
-            }
+            Ok(Still::Gone | Still::Changed) => return Err(stays(FileFault::Changed, to, None)),
+            Err(error) => return Err(stays(FileFault::from(&error), from, Some(&error))),
         }
         let parent = new.parent().unwrap_or(&new);
         let renamed = fs::create_dir_all(parent).and_then(|()| rename(&old, &new));
@@ -339,7 +333,7 @@ impl Files {
             } else {
                 to
             };
-            return Err(self::stays(fault, &old, refuses, Some(&error)));
+            return Err(stays(fault, refuses, Some(&error)));
         }
         self.library.looks().deleted(&from.media_path_id);
         Ok(())
@@ -349,8 +343,7 @@ impl Files {
     fn writable(&self, at: &FileAt) -> Result<PathBuf, OperationError> {
         let library = library_of(&self.library)?;
         if self.loaded(&at.media_path_id) != Some(true) {
-            let path = Path::new(at.path.as_str());
-            return Err(stays(FileFault::NotLoaded, path, at, None));
+            return Err(stays(FileFault::NotLoaded, at, None));
         }
         resolve(&library, at)
     }
@@ -368,8 +361,8 @@ fn library_of(config: &LibraryConfig) -> Result<Library, OperationError> {
         .ok_or_else(|| OperationError::new(ErrorKind::NotFound, "no library in config"))
 }
 
-fn stays(fault: FileFault, path: &Path, at: &FileAt, error: Option<&io::Error>) -> OperationError {
-    OperationError::file(fault, path, &at.media_path_id, error)
+fn stays(fault: FileFault, at: &FileAt, error: Option<&io::Error>) -> OperationError {
+    OperationError::file(fault, &at.path, &at.media_path_id, error)
 }
 
 /// Of a failed sync. A mount can say only then that its disk is full.
@@ -395,7 +388,7 @@ fn rename_free(
 
 /// Renames `placing` over `old`, once the disk has confirmed it: false when the old file is gone.
 fn rename_over(placing: &Path, old: &Cleared) -> Result<bool, OperationError> {
-    let stays = |fault, error: Option<&io::Error>| stays(fault, old.path(), old.at(), error);
+    let stays = |fault, error: Option<&io::Error>| stays(fault, old.at(), error);
     let system = |error: io::Error| stays(FileFault::from(&error), Some(&error));
     // A hard link of a download may not be written yet, and a power cut would then leave
     // neither file.
@@ -431,7 +424,7 @@ fn confirm(library: &Library, at: FileAt) -> Result<Confirmed, OperationError> {
     let mut synced = (path.ancestors()).take_while(|one| one.starts_with(&root));
     match synced.try_for_each(sync) {
         Ok(()) => Ok(Confirmed { at }),
-        Err(error) => Err(stays(FileFault::NotConfirmed, &path, &at, Some(&error))),
+        Err(error) => Err(stays(FileFault::NotConfirmed, &at, Some(&error))),
     }
 }
 

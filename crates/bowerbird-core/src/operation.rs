@@ -5,7 +5,6 @@ use std::any::TypeId;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::future::Future;
-use std::path::Path;
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -18,6 +17,7 @@ use serde_json::{Map, Value};
 use tracing::Instrument as _;
 
 use crate::id::{MediaPathId, TokenId, UserId};
+use crate::library::LibraryPath;
 use crate::plugin::{ClientState, FailingCause};
 use crate::shown_text;
 use crate::title::clean_text;
@@ -142,9 +142,11 @@ impl FileFault {
             Self::NotLoaded => format!("media path {id} is not loaded"),
             Self::Overlap => format!("media path {id} overlaps another folder"),
             Self::SourceUnreadable => "the file to place could not be read".to_owned(),
-            Self::Taken => "another file is already there".to_owned(),
+            Self::Taken => format!("media path {id} already has a file of this name"),
             Self::Changed => "the file changed since it was checked".to_owned(),
-            Self::NotConfirmed => "the disk did not confirm the new file".to_owned(),
+            Self::NotConfirmed => {
+                format!("could not make sure that the new file is safe on media path {id}")
+            }
             Self::StillNeeded => "the library still needs the file".to_owned(),
             Self::OtherDisk => "its folder at the destination is on another disk".to_owned(),
         };
@@ -241,11 +243,11 @@ impl OperationError {
     /// `path`, in the Media path `id`, was not changed; `system` is the disk's own text.
     pub fn file(
         fault: FileFault,
-        path: &Path,
+        path: &LibraryPath,
         id: &MediaPathId,
         system: Option<&std::io::Error>,
     ) -> Self {
-        let mut message = format!("{}: {}", path.display(), fault.line(id));
+        let mut message = format!("{path}: {}", fault.line(id));
         if let Some(system) = system {
             message.push_str(&format!(" ({system})"));
         }

@@ -1052,8 +1052,11 @@ impl Placer for Across {
             }
             if self.full {
                 let id = bowerbird_core::id::MediaPathId::new("archive");
-                let (fault, at) = (bowerbird_core::FileFault::Full, destination.as_path());
-                return Err(OperationError::file(fault, at, &id, None));
+                let (fault, at) = (
+                    bowerbird_core::FileFault::Full,
+                    LibraryPath::new("film.mkv"),
+                );
+                return Err(OperationError::file(fault, &at, &id, None));
             }
             let placed = FilePlacer
                 .place_file(source, destination, &job, &methods, retire)

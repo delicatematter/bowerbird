@@ -753,10 +753,14 @@ async fn a_copy_the_disk_does_not_confirm_keeps_the_old_file() {
         assert_eq!(read(&lib.path(format!("archive/{path}"))), bytes, "copied");
     }
     let tasks = lib.tasks().await;
-    assert!(
-        (tasks.iter()).all(|(state, reason)| state == "done" && reason.contains("films/")),
-        "each names the file it kept: {tasks:?}"
-    );
+    for (path, next) in [(FILM, "Keep this"), (SUBTITLE, "the old file in films")] {
+        assert!(
+            (tasks.iter()).any(|(state, reason)| state == "done"
+                && reason.starts_with(path)
+                && reason.contains(next)),
+            "each names the file it kept, and only a video waits for a scan: {tasks:?}"
+        );
+    }
     assert_eq!(lib.left().await, [0, 2]);
     std::fs::remove_file(lib.path(format!("films/{FILM}"))).unwrap();
     assert_eq!(lib.left().await, [0, 1], "one was deleted by hand");
@@ -782,15 +786,42 @@ async fn a_folder_at_the_destination_takes_the_files_beside_its_own() {
     }
 }
 
+/// A file there with the name of one that moves keeps that one back, and no other.
+#[tokio::test]
+async fn a_file_of_the_same_name_at_the_destination_keeps_back_only_its_own() {
+    for placer in [
+        Arc::new(FilePlacer) as Arc<dyn Placer>,
+        Arc::new(Across::default()),
+    ] {
+        let lib = lib(placer).await;
+        write(&lib, &format!("archive/{SUBTITLE}"), b"a person's");
+        let plan = lib.plan("archive").await;
+        assert_eq!(Lib::causes(&plan), [""; 0], "{plan}");
+        lib.apply("archive", &plan).await.unwrap();
+        assert_eq!(lib.files().await, [format!("archive:{FILM}")]);
+        assert_eq!(
+            read(&lib.path(format!("archive/{SUBTITLE}"))),
+            b"a person's"
+        );
+        assert_eq!(read(&lib.path(format!("films/{SUBTITLE}"))), TEXT);
+        assert_eq!(lib.left().await, [1, 0]);
+        let tasks = lib.tasks().await;
+        let failed: Vec<_> = tasks
+            .iter()
+            .filter(|(state, _)| state == "failed")
+            .collect();
+        assert!(
+            matches!(failed[..], [(_, why)] if why.starts_with(SUBTITLE) && why.contains("archive")),
+            "{tasks:?}"
+        );
+    }
+}
+
 /// Each refusal, with its one word; an apply refused moves nothing.
 #[tokio::test]
 async fn a_move_that_cannot_be_made_is_refused_with_its_cause_and_changes_no_file() {
     let shadow = lib_in(Mode::Shadow, Arc::new(FilePlacer)).await;
     shadow.refuses("archive", "shadow").await;
-
-    let taken = lib(Arc::new(FilePlacer)).await;
-    write(&taken, &format!("archive/{SUBTITLE}"), b"a person's");
-    assert!(taken.refuses("archive", "taken").await.contains(SUBTITLE));
 
     let shared = lib(Arc::new(FilePlacer)).await;
     let (_, other) = shared

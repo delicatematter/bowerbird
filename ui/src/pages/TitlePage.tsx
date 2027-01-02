@@ -11,13 +11,13 @@ import { Help, tipText } from "../help";
 import { named, touchesTitle, type LiveMessage } from "../live";
 import { duplicateOf } from "../organizer";
 import { isWantable } from "../rematch";
-import { Link, navigate, redirect, useLocation } from "../router";
+import { Link, redirect, useLocation } from "../router";
 import type { Before } from "../save-cancel";
 import { asks } from "../scope-adding";
 import { AddDialog, SearchButton, addWant, type Pick } from "../search";
 import { TitleSizes } from "../size-slider";
 import { TableRow } from "../table-row";
-import { DeleteSeasonsDialog, FilesLeftDialog, MatchDialog, MoveDialog, RemoveDialog, useRoots } from "../title-dialogs";
+import { DeleteSeasonsDialog, MatchDialog, MoveDialog, RemoveDialog, useRoots } from "../title-dialogs";
 import { changesOf, deletesFiles, pending, seasonPicked, stillRefused, unsent, wantedAfter, type Refused as RefusedEdits, type TitleEdits } from "../title-draft";
 import { TitleName, useAttempt, useSearchPlan, type HeadPanel } from "../title-head";
 import { TitleLines } from "../title-lines";
@@ -39,7 +39,7 @@ import type {
   WarningListOutput,
 } from "../types";
 import { AttemptPick, picksChanged } from "../unmatched";
-import { filesLeftLines, kindWord, NO_MATCH_LABEL, REMOVED_LABEL, UNMATCHABLE_SHORT, isShow, nameAndYear, shownError, spanMinutes, uncheckedLabel } from "../words";
+import { filesLeft, filesLeftLines, kindWord, NO_MATCH_LABEL, REMOVED_LABEL, UNMATCHABLE_SHORT, isShow, nameAndYear, shownError, spanMinutes, uncheckedLabel } from "../words";
 import { History, useHistory } from "./TitleHistory";
 import { wantableAgain } from "./Warnings";
 
@@ -75,12 +75,7 @@ export function TitlePage(props: { titleId: string; onTab: (lit: LitTab) => void
     return <ErrorBox error={loaded.error} />;
   }
   const { title } = loaded.value;
-  return (
-    <>
-      {title.removed ? <Removed got={loaded.value} /> : <Opened key={titleId} got={loaded.value} onLeft={setLeft} />}
-      {left && <FilesLeftDialog reasons={left} onClose={() => navigate("/")} />}
-    </>
-  );
+  return title.removed ? <Removed got={loaded.value} left={left} /> : <Opened key={titleId} got={loaded.value} onLeft={setLeft} />;
 }
 
 /** Drawn once what its lines stand on is in too, so none moves as it comes. */
@@ -92,40 +87,53 @@ function Opened({ got, onLeft }: { got: TitleReadOutput; onLeft: (reasons: strin
   return drawn.current ? <Drafted got={got} onLeft={onLeft} /> : <Loading />;
 }
 
-/** Asked for again, it comes back with the files it left (BEHAVIORS.md 1.7). */
-function Removed({ got }: { got: TitleReadOutput }) {
+/** Asked for again, it comes back with the files it left (BEHAVIORS.md 1.7). Under it, each file the removal just now did not delete, with why. */
+function Removed({ got, left = [] }: { got: TitleReadOutput; left?: string[] }) {
   const { title } = got;
   const [asking, setAsking] = useState(false);
   const adding = useAction();
   const pick: Pick = { kind: title.kind, name: title.name, year: title.year ?? undefined, ids: title.ids, poster: title.poster };
   return (
-    <Empty title={`${title.name} · ${REMOVED_LABEL}`}>
-      {isWantable(title) ? (
-        <button type="button" onClick={() => setAsking(true)}>
-          Add {kindWord(title.kind).toLowerCase()}
-        </button>
-      ) : (
-        <SearchButton>Search films and shows</SearchButton>
-      )}
-      {asking && (
-        <AddDialog
-          pick={pick}
-          profileId={title.profile_id ?? undefined}
-          adding={adding.pending}
-          error={adding.error}
-          onAdd={(chosen, profileId, scope, mediaPathId, tags, releaseName) =>
-            adding.run(
-              () => addWant(chosen, profileId, scope, mediaPathId, tags, releaseName),
-              () => setAsking(false),
-            )
-          }
-          onClose={() => {
-            adding.clear();
-            setAsking(false);
-          }}
-        />
-      )}
-    </Empty>
+    <>
+      <Empty title={`${title.name} · ${REMOVED_LABEL}`}>
+        {isWantable(title) ? (
+          <button type="button" onClick={() => setAsking(true)}>
+            Add {kindWord(title.kind).toLowerCase()}
+          </button>
+        ) : (
+          <SearchButton>Search films and shows</SearchButton>
+        )}
+        {asking && (
+          <AddDialog
+            pick={pick}
+            profileId={title.profile_id ?? undefined}
+            adding={adding.pending}
+            error={adding.error}
+            onAdd={(chosen, profileId, scope, mediaPathId, tags, releaseName) =>
+              adding.run(
+                () => addWant(chosen, profileId, scope, mediaPathId, tags, releaseName),
+                () => setAsking(false),
+              )
+            }
+            onClose={() => {
+              adding.clear();
+              setAsking(false);
+            }}
+          />
+        )}
+      </Empty>
+      {filesLeft(left).map(({ why, files }) => (
+        <div key={why} className="remove-files">
+          <p className="tone-error">
+            Not deleted. {why}
+            {files.length > 0 && ":"}
+          </p>
+          {files.map((path) => (
+            <PathName key={path} path={path} file />
+          ))}
+        </div>
+      ))}
+    </>
   );
 }
 

@@ -16,8 +16,8 @@ use bowerbird_core::{
 };
 use bowerbird_library::guard::{self, Clearance, Guard, JudgedFiles};
 use bowerbird_library::{
-    Confirmed, FileAt, Source, To, Version, Why, in_flight, media_file, media_path_choice,
-    media_path_storage,
+    Confirmed, FileAt, Source, To, Version, Why, in_flight, is_main_video, media_file,
+    media_path_choice, media_path_storage,
 };
 use bowerbird_wants::want::{self, Commit, TitleMediaPaths};
 use rusqlite::{Connection, OptionalExtension, params};
@@ -53,8 +53,6 @@ bowerbird_core::text_enum! {
         /// Either Media path overlaps another or one of Bowerbird's own folders, or the
         /// Title's folder leads out of its Media path.
         Overlap = "overlap",
-        /// The destination already holds a file the move would put there.
-        Taken = "taken",
         /// The destination takes only the other Kind (`MediaPath::takes_only`).
         OtherKind = "other_kind",
         /// The Title's folder, at either end, holds another Title's file.
@@ -420,11 +418,11 @@ impl Engine {
     /// The copy in its place, once the disk confirmed it, or why its old file may not go yet.
     async fn confirm_copy(&self, moved: &Moved) -> Result<Confirmed, String> {
         let at = moved.at(&moved.to);
-        self.inner.files.confirm(&at).await.map_err(|error| {
-            let old = moved.folders.0.join(moved.path.as_str());
-            let why = error.message;
-            format!("{}: {why}; {LISTED_BESIDE}", old.display())
-        })
+        self.inner
+            .files
+            .confirm(&at)
+            .await
+            .map_err(|error| format!("{}; {}", error.message, left_beside(moved)))
     }
 
     /// After the copy is confirmed and recorded: deletes the old file if the Guard clears it.
@@ -435,19 +433,21 @@ impl Engine {
         copied: Version,
         new: Confirmed,
     ) -> Result<Option<String>, String> {
-        let old = moved.at(&moved.from);
+        let (old, next) = (moved.at(&moved.from), left_beside(moved));
         let files = self.inner.files.clone();
         self.with_guard(move |c, guard| {
             let transaction = c.transaction()?;
             let cleared = match guard::clear_unheld(&transaction, guard, &old, Some(copied))? {
                 Clearance::Delete(cleared) => cleared,
                 Clearance::Gone => return Ok(None),
-                Clearance::Shared(error) | Clearance::Refused(error) => {
-                    return Ok(Some(error.message));
+                // Another Title's file now.
+                Clearance::Shared(error) => return Ok(Some(error.message)),
+                Clearance::Refused(error) => {
+                    return Ok(Some(format!("{}; {next}", error.message)));
                 }
             };
             let going = vec![(cleared, Why::Replaced(vec![new]), ())];
-            let (_, stayed) = commit_and_delete(&files, transaction, going, LISTED_BESIDE)?;
+            let (_, stayed) = commit_and_delete(&files, transaction, going, &next)?;
             Ok(stayed.into_iter().next())
         })
         .await
@@ -597,13 +597,7 @@ impl Engine {
                 return Err(format!("{folder} is a symlink"));
             }
             let free = placer.free_bytes(&to_dir);
-            let walked = walk(&dir, &folder, &seeding).map(|files| {
-                let taken: Vec<LibraryPath> = (files.iter())
-                    .map(|(file, _)| file.path.clone())
-                    .filter(|path| std::fs::symlink_metadata(to_dir.join(path.as_str())).is_ok())
-                    .collect();
-                (files, taken)
-            });
+            let walked = walk(&dir, &folder, &seeding);
             let same = placer.renames_between(&dir, &to_dir);
             Ok::<_, String>((walked, same, free))
         })
@@ -620,7 +614,7 @@ impl Engine {
                 reason,
             }),
             Ok((walked, same, free)) => {
-                let (walked, taken) = walked.map_err(|error| {
+                let walked = walked.map_err(|error| {
                     OperationError::new(
                         ErrorKind::Unavailable,
                         format!("reading {folder}: {error}"),
@@ -636,13 +630,6 @@ impl Engine {
                     }),
                 }
                 free_bytes = free;
-                if !taken.is_empty() {
-                    let paths: Vec<&str> = taken.iter().map(LibraryPath::as_str).collect();
-                    refused.push(MoveRefusal {
-                        cause: MoveRefused::Taken,
-                        reason: format!("Media path {to} already holds {}", paths.join(", ")),
-                    });
-                }
                 for (file, version) in walked {
                     versions.push(version);
                     files.push(MoveFile {
@@ -1187,6 +1174,15 @@ pub(crate) fn moving(connection: &Connection, title_id: &TitleId) -> Result<bool
 }
 
 /// A file a move left in its old place.
+/// What becomes of a copied file's old one. A scan lists only a film's or an episode's own video.
+fn left_beside(moved: &Moved) -> String {
+    if is_main_video(Path::new(moved.path.as_str())) {
+        LISTED_BESIDE.to_owned()
+    } else {
+        format!("delete the old file in {} yourself", moved.from)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(crate) struct Left {
     media_path_id: MediaPathId,

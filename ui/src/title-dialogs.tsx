@@ -12,7 +12,7 @@ import { navigate } from "./router";
 import { movedAs, seasonsSaid } from "./title-draft";
 import { placesOf } from "./title-places";
 import type { Found, OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleDeleteOutput, TitleUpdateOutput } from "./types";
-import { DELETING_LABEL, countOf, filesLeft, filesMoved, isShow, saveRefusalWords, removeWords, seasonLabel, sizeLabel, withoutYear, shownError } from "./words";
+import { DELETING_LABEL, countOf, filesMoved, isShow, saveRefusalWords, removeWords, seasonLabel, sizeLabel, withoutYear, shownError } from "./words";
 
 type Taking = { /** While the choice is being taken. */ busy?: boolean; error?: OperationError; onClose: () => void };
 
@@ -203,27 +203,6 @@ export function RemoveDialog({ title, files, wanted, onLeft, onClose }: { title:
       )}
       {plan && <HitAndRuns lines={plan.hit_and_run} />}
       {refused && TRANSIENT.includes(refused.kind) && <ErrorBox error={refused} />}
-    </ConfirmDialog>
-  );
-}
-
-/** The files a removal or a save did not delete, each with why. */
-export function FilesLeftDialog({ reasons, onClose }: { reasons: string[]; onClose: () => void }) {
-  return (
-    <ConfirmDialog title="Files not deleted" className="remove-dialog" cancel="Close" onConfirm={onClose} onClose={onClose}>
-      <div className="dialog-scroll">
-        {filesLeft(reasons).map(({ why, files }) => (
-          <div key={why} className="remove-files">
-            <p>
-              {why}
-              {files.length > 0 && ":"}
-            </p>
-            {files.map((path) => (
-              <PathName key={path} path={path} file />
-            ))}
-          </div>
-        ))}
-      </div>
     </ConfirmDialog>
   );
 }

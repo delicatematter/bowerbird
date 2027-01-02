@@ -7,6 +7,7 @@ import { ErrorBox, PathName, toOperationError, useAction } from "./common";
 import { atOf, keepChange, sameAt } from "./file-keep";
 import { Help } from "./help";
 import { TableRow } from "./table-row";
+import { STATES } from "./states";
 import { useEndedTask } from "./task-bar";
 import type { FileAt, FileCopy, TaskAddOutput } from "./types";
 import { HDR_SHORT, resolutionWord, shownError, sizeLabel } from "./words";
@@ -24,6 +25,8 @@ async function queueKeep(files: FileCopy[], at: FileAt) {
 
 /** One line per file; `kept` reads pressed. */
 export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[]; kept?: FileAt; onKeep: (file: FileCopy) => void; disabled?: boolean }) {
+  // Beside a video the library does not hold, the one it does.
+  const beside = files.some((file) => !file.title_id);
   const places = new Set(files.map((file) => file.media_path_id)).size > 1;
   return (
     <table className="file-copies stack">
@@ -50,6 +53,7 @@ export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[
               <td>
                 <PathName path={file.path} />
                 {places && <span className="muted"> {file.media_path_id}</span>}
+                {beside && file.title_id && <span className="muted"> {STATES.available.word}</span>}
               </td>
               <td data-label="Size" className="num">{sizeLabel(file.bytes)}</td>
               <td data-label="Res">{resolutionWord(file)}</td>
@@ -77,6 +81,7 @@ export function Copies({ files }: { files: FileCopy[] }) {
   const ended = useEndedTask(queued);
   const task = ended.status === "ready" ? ended.value : null;
   const error = keep.error ?? (task?.state === "failed" ? toOperationError(new Error(shownError(task.reason) ?? "")) : undefined);
+  const choosing = !!kept && !error && task?.state !== "canceled";
   const choose = (at: FileAt) => {
     setKept(at);
     setQueued(undefined);
@@ -86,9 +91,9 @@ export function Copies({ files }: { files: FileCopy[] }) {
     <>
       <FileCopies
         files={files}
-        kept={kept}
+        kept={choosing ? kept : undefined}
         onKeep={(one) => choose(atOf(one))}
-        disabled={keep.pending || (!!kept && !error && task?.state !== "canceled")}
+        disabled={keep.pending || choosing}
       />
       {error && <ErrorBox error={error} />}
     </>

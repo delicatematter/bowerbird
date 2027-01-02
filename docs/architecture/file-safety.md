@@ -30,7 +30,7 @@ There are two routes. A media file under a media path goes through `Files` and t
 - **A crash between the commit and the delete** leaves the old file with no row, and no event of the delete or of the placement. The next scan lists it as Duplicate file, with Keep this.
 - **A media path that goes away in the middle of a pack**, whose download is then canceled or removed in its client. What was placed until then is on no job. The next scan that finds it records it under the old file's name, or lists it as Duplicate file under a new one.
 - **A mount that never confirms a folder** keeps the old file at each upgrade and move, listed as Duplicate file.
-- **A move cut by a crash whose task fails at the start**, as on a media path that is not loaded, or whose task a power cut took before it was on the disk, leaves a copy that had just got its name. Move to there is refused as `taken`, and the next scan lists the copy as Duplicate file, with Keep this.
+- **A move cut by a crash whose task fails at the start**, as on a media path that is not loaded, or whose task a power cut took before it was on the disk, leaves a copy that had just got its name. The next Move to there keeps that file back as `taken`, and the next scan lists the copy as Duplicate file, with Keep this.
 
 ## Every path
 
@@ -147,7 +147,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - the destination is loaded, and the file is still as the task found it;
   - the destination is free, asked right before. The rename refuses to replace too (`RENAME_NOREPLACE`), where the filesystem has such a rename. Hard links and inodes stay;
   - the task fails when the destination holds a file it did not [name as its own](#a-file-the-job-named-is-its-own-and-is-placed-again), or when the file changed since it was queued;
-  - queuing is refused when the folder holds another title's file, or when the destination has a file of the same name in the folder of that name.
+  - queuing is refused when the folder holds another title's file.
 
 **Across filesystems or mounts:** `Files::place` with the library file as its source, as a download's file is placed
 - **Starts from:** a move task, also one planned as a rename that the disk refused with `EXDEV`. The task is stored as a copy first, so a restart copies too and deletes the old file.

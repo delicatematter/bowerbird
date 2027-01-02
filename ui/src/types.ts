@@ -3478,7 +3478,7 @@ export type MoveRefusal = {
 };
 
 /** Why Move to refuses. */
-export type MoveRefused = "read_only" | "shadow" | "busy" | "absent" | "overlap" | "taken" | "other_kind" | "shared_folder" | "loose" | "split" | "changed";
+export type MoveRefused = "read_only" | "shadow" | "busy" | "absent" | "overlap" | "other_kind" | "shared_folder" | "loose" | "split" | "changed";
 
 /** Why one is not brought in. */
 export type NameLeftOut = "no_title_year" | "no_episode" | "no_season" | "renaming_off" | "no_setting" | "spaces" | "other";

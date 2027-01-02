@@ -1832,7 +1832,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Some deletes free nothing, as while the download still seeds from the same file. Bowerbird does not wait for the space: it goes on with the next, up to the limit. The download and its files are not touched.
   - Right before a delete everything is checked again, so a Keep (5.54) a moment before still holds.
   - An approved film or season stays whole, and its row in Activity > Cleanup says why, without a reload, while its media path is not loaded, its folder is read-only, a download of that film or season is moving into the library, or one of its files is not the size the last scan read. It also stays when none of its files can go: each is missing, a link, another film's or show's too, or holds an episode of another season. Where only some can go, those go and the rest stay.
-  - A delete that fails for one file goes on with the others. Activity says that files are left and why, and the task names them. After a restart in the middle, nothing more of that film or season is deleted. Activity says that files are left, the limit counts only what went, and the next scan takes in what is still there.
+  - A delete that fails for one file goes on with the others. Activity says that files are left and why, and that the film or season is no longer marked. The task names the files. After a restart in the middle, nothing more of that film or season is deleted. Activity says that files are left, the limit counts only what went, and the next scan takes in what is still there.
   - When Cleanup deletes the last files of a film or show that wants nothing more, with no season wanted and New episodes off, Bowerbird removes it too. An ended show wants no new episodes, whatever its New episodes was. Activity says so, and no list or scan brings it back, as when you remove it. Bowerbird never does this when you delete the files yourself or take Wanted off.
   - Activity > Cleanup lists what was deleted under Cleaned up, the newest on top, with its size, when and why: Low space, No room for a download, or No room to place a file. Where files are left, it says why. Each delete is an event in Activity. One where every file stayed is only an event, which says why nothing was deleted and not why room was needed.
   - In shadow nothing is deleted or removed. While room is needed for what is approved, its row in Activity > Cleanup says that Bowerbird moves and deletes no files in shadow.
@@ -2144,7 +2144,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A removal does only what you were shown. If the setting changes before you confirm, nothing is removed and you are told. In shadow, a removal that would delete videos is refused, and one that keeps them goes ahead.
 
-  When the disk refuses to delete a file, the film or show is removed all the same. A dialog then names the file and says why, and so does the task. The next scan that finds it lists it in Import as Title removed.
+  When the disk refuses to delete a file, the film or show is removed all the same. Its page then names the file and says why, and so does the task. The next scan that finds it lists it in Import as Title removed.
   - Tests: `files_the_disk_does_not_delete_are_named_and_found_again`; every test in `crates/bowerbird-engine/tests/file_safety.rs`, among them `an_apply_refuses_when_deleting_changed_since_its_plan`; `an_upgrade_keeps_a_file_it_was_not_judged_against`; `old_pieces_put_back_beside_new_pieces_survive_an_upgrade`; `a_film_in_pieces_that_went_comes_back_whole` and `a_piece_that_went_alone_comes_back`; `a_rescan_keeps_sonarrs_word_on_a_double_episode`; `canceling_leaves_the_library_alone`; `a_removed_titles_files_are_deleted_until_a_save_turns_it_off`; `adding_a_folder_and_its_first_scan_change_no_file_in_it`; `an_upgrade_replaces_a_moved_file_where_it_is_now`; `a_video_dropped_beside_a_held_file_survives_its_upgrade`, `a_double_episode_is_recorded_only_for_an_episode_that_holds_no_file`, `removing_a_title_deletes_only_its_videos_and_only_when_set_to`; `in_shadow_only_a_removal_that_deletes_files_is_refused`; `in_shadow_a_save_refuses_a_move_and_a_deletion`; `a_hard_link_of_a_held_file_is_not_listed_and_a_copy_is_a_second_copy`, `a_listed_hard_link_leaves_the_list_once_its_file_is_held`
 - **8.6** Bowerbird looks up the films and shows it holds on the metadata source, in the background. So they get tags and a poster without anyone asking. Each has one `title.lookup` task until it is matched or waits for your pick. For what a scan or an import brought it is a background task, so no page shows it (8.43). A folder you match on the Import tab is one you asked for, so its task shows. So does the task of an imported film or show that you or an agent then ask for by itself, or that shadow searches at once (8.15). They go one at a time, at most one a second, oldest first. A restart drops none. A film or show you ask for does not wait behind them.
 
@@ -2410,9 +2410,9 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   A move queues one task per file (8.39):
   - Where the system can rename a file to its new place, it is renamed in one step. Hard links to seeding downloads stay.
-  - Where it cannot, as to another disk or to a second Docker volume of the same disk, a file is copied. The old file is deleted only then, and only once the disk has confirmed the new file under its new name. A copy that fails deletes nothing old and removes its own copy. A copy cut short by a crash is made again when Bowerbird starts. One cut short by a disk that went away is removed by the next scan once the disk is back. It refuses no move. When the disk does not confirm, or the old file cannot be deleted, both files stay. The task and the page of the film or show name the old one and say why, until it is gone.
+  - Where it cannot, as to another disk or to a second Docker volume of the same disk, a file is copied. The old file is deleted only then, and only once the disk has confirmed the new file under its new name. A copy that fails deletes nothing old and removes its own copy. A copy cut short by a crash is made again when Bowerbird starts. One cut short by a disk that went away is removed by the next scan once the disk is back. It refuses no move. When the disk does not confirm, or the old file cannot be deleted, both files stay. The task and the page of the film or show name the file and say why, until the old one is gone. A scan then lists an old video as Duplicate file (8.48). Any other old file, such as a subtitle, you delete yourself, and the text says so.
   - The plan asks the system whether it can. Some disks, such as two of a Mac, refuse only the rename itself. That file is then copied in the same way.
-  - A file's task fails when its new place holds a file the task did not put there, or when the file changed since it was queued. That file stays whole in its old place, and the other files still move. The folders for it in the new place are removed if they are empty. The page of the film or show names the file and says why, until the file is gone from there or is moved again.
+  - A folder of the same name in the new place takes the moved files beside its own. A file's task fails when its new place holds a file the task did not put there, or when the file changed since it was queued. That file stays whole in its old place, and the other files still move. The folders for it in the new place are removed if they are empty. The page of the film or show names the file and says why, until the file is gone from there or is moved again.
 
   The old folder is removed once it is empty.
 
@@ -2420,7 +2420,6 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Bowerbird runs in shadow.
   - A download of the film or show is being placed, or a move of it is already queued.
   - Either media path is not loaded (8.4) or is read-only.
-  - The new place already has one of its files, by name. A folder of that name with other files in it takes the moved files beside them.
   - The folder is a symlink, or it holds another film's or show's file.
   - One of its files lies outside its folder, or its files lie in two folders.
   - The media path takes only the other kind. One that takes both kinds, or neither, takes either.
@@ -2636,7 +2635,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Each is a mark like the organizer's others. The line under the table counts them, and Apply queues one task per mark.
 
-  The Import tab lists a second video beside a held file in the same way. Keep this there, and on the page of a film or show, queues the task at once.
+  The Import tab lists a second video beside a held file in the same way, and marks the held one In library. Keep this there, and on the page of a film or show, queues the task at once.
 
   Keep this makes the kept file the file of its film or episode. The other file leaves the library. It is deleted while `storage.delete_files_of_removed_titles` is on. While that is off, it stays on disk and is ignored.
 

@@ -19,7 +19,9 @@ use bowerbird_core::{DecidedBy, FileComparison, Library};
 pub use bowerbird_core::{JobState, Stage};
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles};
 use bowerbird_library::media_file::{self, MediaFile};
-use bowerbird_library::{Confirmed, LibraryConfig, NewMediaFile, Why, file_warnings, in_flight};
+use bowerbird_library::{
+    Confirmed, FileAt, LibraryConfig, NewMediaFile, Why, file_warnings, in_flight,
+};
 use bowerbird_profiles::{CompiledProfile, Fit, Rank, RuleDecision, TrackerOrder};
 use bowerbird_wants::want;
 use bowerbird_wants::warning::{self, NewWarning};
@@ -1675,7 +1677,10 @@ fn apply_transition(
                 Clearance::Delete(cleared) => {
                     if !transition.judged.holds(&old.id, &cleared) {
                         // Taken in or rewritten since the new file was judged.
-                        let (path, id) = (cleared.path(), &cleared.at().media_path_id);
+                        let FileAt {
+                            media_path_id: id,
+                            path,
+                        } = cleared.at();
                         let error = OperationError::file(FileFault::Changed, path, id, None);
                         stays.push(error.message);
                     } else {
@@ -1684,7 +1689,7 @@ fn apply_transition(
                                 let why = Why::Replaced(new.clone());
                                 retired.push((cleared, why, replaced_file(&old)));
                             }
-                            Err(why) => stays.push(format!("{}: {why}", cleared.path().display())),
+                            Err(why) => stays.push(format!("{}: {why}", old.path)),
                         }
                     }
                 }
@@ -2073,7 +2078,7 @@ pub(crate) fn answered_at_last(
     want::clear_flag(connection, title_id, TitleFlag::SearchAgain, parts)
 }
 
-const OLD_FILE_KEPT: &str = "the old file was kept";
+const OLD_FILE_KEPT: &str = "old file not deleted";
 
 /// Records what came of the old files of a Job that placed its new one: `went` are replaced, in
 /// the Job and in its `placed` Event, and each of `stayed` is a step with why. The row of one that

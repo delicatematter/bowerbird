@@ -1577,7 +1577,13 @@ const CLEANUP_REASONS: Record<CleanupReason, string> = {
 };
 
 /** Why Cleanup ran, and why some files stayed. */
-export const cleanedUpWhy = (event: { reason: CleanupReason; files: string[]; kept: string[] }): string => dotJoined([CLEANUP_REASONS[event.reason], filesNotDeleted(event)]);
+export const cleanedUpWhy = (event: { reason: CleanupReason; files: string[]; kept: string[] }): string => dotJoined([CLEANUP_REASONS[event.reason], cleanupLeft(event)]);
+
+/** [`filesNotDeleted`] of a cleanup: its mark and its approval are gone. */
+export const cleanupLeft = (event: { files: string[]; kept: string[] }): string => {
+  const left = filesNotDeleted(event);
+  return left && `${left}; no longer marked for cleanup`;
+};
 
 /** That a delete failed, for all of its files or for some, and why; empty when none failed. */
 export const filesNotDeleted = ({ files, kept }: { files: string[]; kept: string[] }): string => {
@@ -1969,7 +1975,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   no_match: NO_MATCH_LABEL,
   file_longer: LENGTH_LABEL.longer,
   media_path_full: "Full",
-  files_copied: "Copied",
+  files_copied: FILES_COPIED,
   automation_failed: "Failed",
   webhook_failed: "Webhook failed",
   update_conflict: "Yours and ours differ",
@@ -2478,7 +2484,6 @@ export const MOVE_REFUSED_LABEL: Record<MoveRefused, string> = {
   absent: "Not loaded",
   read_only: "Read-only",
   overlap: "Overlap",
-  taken: "Taken",
   other_kind: "Other kind",
   shared_folder: "Shared folder",
   loose: "Loose",

@@ -222,7 +222,7 @@ pub fn clear(
     )?;
     let other = holders.iter().find(|(title, _)| *title != title_id);
     if let Some((_, holder)) = other.or(holders.first()) {
-        let error = refused(FileFault::StillNeeded, &located, &at, holder);
+        let error = refused(FileFault::StillNeeded, &at, holder);
         return Ok(match other {
             Some(_) => Clearance::Refused(error),
             None => Clearance::Shared(error),
@@ -351,14 +351,13 @@ pub fn clear_unheld(
         Ok(None) => return Ok(Clearance::Gone),
         Err(error) => return Ok(Clearance::Refused(error)),
     };
-    let id = &at.media_path_id;
     if was.is_some_and(|was| !was.matches(&version)) {
-        let error = OperationError::file(FileFault::Changed, &located, id, None);
+        let error = OperationError::file(FileFault::Changed, &at.path, &at.media_path_id, None);
         return Ok(Clearance::Refused(error));
     }
     let holders = same_file(connection, guard, &at.path, version.identity, &[], &[])?;
     if let Some((_, holder)) = holders.first() {
-        let error = refused(FileFault::StillNeeded, &located, at, holder);
+        let error = refused(FileFault::StillNeeded, at, holder);
         return Ok(Clearance::Refused(error));
     }
     Ok(Clearance::Delete(Cleared {
@@ -390,7 +389,7 @@ pub fn may_place(
     let holders = same_file(connection, guard, &at.path, version.identity, &[], parts)?;
     for (holder_title, holder) in &holders {
         if holder_title != title_id || !parts.contains(&holder.part_id) {
-            return Ok(Err(refused(FileFault::Taken, &located, at, holder)));
+            return Ok(Err(refused(FileFault::Taken, at, holder)));
         }
     }
     let held = !holders.is_empty();
@@ -410,7 +409,7 @@ pub fn may_place(
     } else {
         FileFault::Taken
     };
-    let error = OperationError::file(fault, &located, &at.media_path_id, None);
+    let error = OperationError::file(fault, &at.path, &at.media_path_id, None);
     Ok(Err(error))
 }
 
@@ -558,8 +557,7 @@ fn locate(guard: &Guard, at: &FileAt) -> Result<PathBuf, OperationError> {
     ] {
         if let Some(why) = why {
             let why = io::Error::other(why.clone());
-            let path = Path::new(at.path.as_str());
-            return Err(OperationError::file(fault, path, id, Some(&why)));
+            return Err(OperationError::file(fault, &at.path, id, Some(&why)));
         }
     }
     files::resolve(&guard.library, at)
@@ -577,19 +575,19 @@ fn found(
         Ok(metadata) if metadata.is_file() => Ok(Some((path, Version::from(&metadata)))),
         Ok(_) => {
             let why = io::Error::other("it is not a plain file");
-            Err(OperationError::file(other, &path, id, Some(&why)))
+            Err(OperationError::file(other, &at.path, id, Some(&why)))
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
         Err(error) => {
             let fault = FileFault::from(&error);
-            Err(OperationError::file(fault, &path, id, Some(&error)))
+            Err(OperationError::file(fault, &at.path, id, Some(&error)))
         }
     }
 }
 
-fn refused(fault: FileFault, path: &Path, at: &FileAt, holder: &Holder) -> OperationError {
+fn refused(fault: FileFault, at: &FileAt, holder: &Holder) -> OperationError {
     let holder = io::Error::other(format!("it is {holder}"));
-    OperationError::file(fault, path, &at.media_path_id, Some(&holder))
+    OperationError::file(fault, &at.path, &at.media_path_id, Some(&holder))
 }
 
 /// A live row other than `excluded`, of any Media path, whose file is the one at `identity`:
