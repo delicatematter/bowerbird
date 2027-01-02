@@ -14,14 +14,14 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
 use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::store::feed_reject;
-use bowerbird_core::{Kind, PartState, PlacementRule, Release, Tag};
+use bowerbird_core::{Kind, PartState, Release, Tag, UsedForRule};
 use bowerbird_engine::{EngineSettings, Indexers, Plugins};
 use bowerbird_wants::want;
 use common::{GB, Rig, World, now};
 use serde_json::json;
 
-fn rule(kind: Kind, tags: &[&str]) -> PlacementRule {
-    PlacementRule {
+fn rule(kind: Kind, tags: &[&str]) -> UsedForRule {
+    UsedForRule {
         kind,
         tags: tags.iter().filter_map(|tag| Tag::new(tag)).collect(),
     }
@@ -35,7 +35,7 @@ const FILMS: (i64, i64) = (500, 0);
 const SHOWS: (i64, i64) = (0, 500);
 
 /// A Tracker with a Feed, its `search_for` and its points as given.
-fn tracker(used_for: Vec<PlacementRule>, (film_points, show_points): (i64, i64)) -> Arc<FakeFeed> {
+fn tracker(used_for: Vec<UsedForRule>, (film_points, show_points): (i64, i64)) -> Arc<FakeFeed> {
     Arc::new(FakeFeed {
         has_feed: true,
         used_for,

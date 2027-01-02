@@ -11,7 +11,7 @@ use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 
 use crate::id::ReleaseId;
-use crate::library::PlacementRule;
+use crate::library::UsedForRule;
 use crate::operation::{ErrorKind, OperationError};
 use crate::plugin::{
     CHECKING, ClientDownload, ClientDownloadId, ClientState, Container, ContainerReader,
@@ -143,7 +143,7 @@ pub struct FakeFeed {
     pub found: Mutex<Vec<Release>>,
     pub down: Mutex<bool>,
     /// Empty: used for every Title, as no Adapter bounds it by Kind.
-    pub used_for: Vec<PlacementRule>,
+    pub used_for: Vec<UsedForRule>,
     /// Set, its site has no search: only its Feed is read.
     pub feed_only: bool,
     pub film_points: i64,

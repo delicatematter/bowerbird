@@ -13,6 +13,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::HashMap;
 
+/// TMDB answers a poster as a path: this is its image host and the size Bowerbird shows.
+pub const IMAGES: &str = "https://image.tmdb.org/t/p/w342";
+
 /// TMDB answers at most this many `append_to_response` items in one request.
 const APPEND_LIMIT: usize = 20;
 

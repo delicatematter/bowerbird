@@ -88,7 +88,7 @@ pub struct MediaPath {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 #[schemars(extend("x-order" = ["kind", "tags"]))]
-pub struct PlacementRule {
+pub struct UsedForRule {
     /// Film or show.
     pub kind: Kind,
     /// The title must have all these tags.
@@ -99,7 +99,7 @@ pub struct PlacementRule {
     pub tags: Vec<Tag>,
 }
 
-impl PlacementRule {
+impl UsedForRule {
     /// Whether `title` is this rule's Kind and has every one of its Tags.
     pub fn matches(&self, title: &Title) -> bool {
         self.kind == title.kind && self.tags.iter().all(|tag| title.tags.contains(tag))
@@ -347,7 +347,7 @@ mod tests {
 
     #[test]
     fn a_rule_needs_its_kind_and_every_tag() {
-        let rule = PlacementRule {
+        let rule = UsedForRule {
             kind: Kind::Show,
             tags: vec![Tag::new("anime").unwrap()],
         };
@@ -368,7 +368,7 @@ mod tests {
             ("standup", "stand up"),
             ("stand up", "stand-up"),
         ] {
-            let rule = PlacementRule {
+            let rule = UsedForRule {
                 kind: Kind::Film,
                 tags: Tag::new(ruled).into_iter().collect(),
             };

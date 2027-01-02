@@ -476,7 +476,9 @@ fn held_by_another(
         let item = &items[*at];
         for id in media_file::holding_titles_at(connection, &file.media_path_id, &file.path)? {
             let title = want::title(connection, &id)?;
-            if title.kind.is_show() != item.kind.is_show() || title.ids.conflicts(&item.ids) {
+            if title.kind.is_show() != item.kind.is_show()
+                || title.ids.same_title(&item.ids) == Some(false)
+            {
                 return Ok(true);
             }
         }

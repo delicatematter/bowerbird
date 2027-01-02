@@ -76,7 +76,7 @@ pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
 pub use language::{Language, LanguagePoints, Languages, Spoken, language_words, languages_words};
-pub use library::{Library, LibraryPath, MediaPath, PlacementRule};
+pub use library::{Library, LibraryPath, MediaPath, UsedForRule};
 pub use longer::Longer;
 pub use missed::{BestMissed, JobOutcome, MissCause, Missed, RuledOut, SearchFailure, SearchTerms};
 pub use mode::Mode;

@@ -2,14 +2,16 @@
 //! Parts were played, and the same per season. Each `watch_sync` pass replaces the table whole,
 //! so a play a person took back in the player goes too.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap};
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{ExternalIds, Kind, Title, WatchHistory, WatchedEpisode, date};
+use bowerbird_core::{Kind, WatchHistory, WatchedEpisode, date};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+use crate::by_ids::ByIds;
 
 /// A title's plays, as pages read them.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -76,46 +78,6 @@ impl HeldEpisode {
     }
 }
 
-/// Titles of one Kind by each id they hold, so an item finds its Title without a scan.
-#[derive(Default)]
-struct ByIds<'a> {
-    tmdb: HashMap<u64, Vec<&'a Title>>,
-    imdb: HashMap<&'a str, Vec<&'a Title>>,
-    tvdb: HashMap<u64, Vec<&'a Title>>,
-}
-
-impl<'a> ByIds<'a> {
-    fn of(titles: &'a [Title], kind: Kind) -> Self {
-        let mut by = Self::default();
-        for title in titles.iter().filter(|title| title.kind == kind) {
-            if let Some(id) = title.ids.tmdb_id {
-                by.tmdb.entry(id).or_default().push(title);
-            }
-            if let Some(id) = &title.ids.imdb_id {
-                by.imdb.entry(id).or_default().push(title);
-            }
-            if let Some(id) = title.ids.tvdb_id {
-                by.tvdb.entry(id).or_default().push(title);
-            }
-        }
-        by
-    }
-
-    /// The Titles sharing an id with `ids` and holding none that differs; never by name.
-    fn matching(&self, ids: &ExternalIds) -> Vec<&'a Title> {
-        let found = [
-            ids.tmdb_id.and_then(|id| self.tmdb.get(&id)),
-            ids.imdb_id.as_deref().and_then(|id| self.imdb.get(id)),
-            ids.tvdb_id.and_then(|id| self.tvdb.get(&id)),
-        ];
-        let mut seen = HashSet::new();
-        (found.into_iter().flatten().flatten())
-            .filter(|title| !title.ids.conflicts(ids) && seen.insert(&title.id))
-            .copied()
-            .collect()
-    }
-}
-
 /// What one pass stored.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Stored {
@@ -130,22 +92,29 @@ pub struct Stored {
 pub fn store(connection: &mut Connection, history: &WatchHistory) -> Result<Stored, StoreError> {
     let transaction = connection.transaction()?;
     let titles = crate::want::live_titles(&transaction)?;
-    let films = ByIds::of(&titles, Kind::Film);
-    let shows = ByIds::of(&titles, Kind::Show);
+    let (mut films, mut shows) = (ByIds::default(), ByIds::default());
+    for title in &titles {
+        let by_ids = if title.kind.is_show() {
+            &mut shows
+        } else {
+            &mut films
+        };
+        by_ids.add(title.ids.clone(), &title.id);
+    }
     // A Title a player lists: whether any of it was played, its latest play, and for a show its
     // episodes.
     let mut listed: HashMap<&TitleId, (bool, Option<i64>, Vec<&WatchedEpisode>)> = HashMap::new();
     for film in &history.films {
-        for title in films.matching(&film.ids) {
-            let entry = listed.entry(&title.id).or_default();
+        for &title_id in films.same(&film.ids) {
+            let entry = listed.entry(title_id).or_default();
             entry.0 |= film.played;
             // `None` sorts first: a dated play wins.
             entry.1 = entry.1.max(film.at);
         }
     }
     for show in &history.shows {
-        for title in shows.matching(&show.ids) {
-            let entry = listed.entry(&title.id).or_default();
+        for &title_id in shows.same(&show.ids) {
+            let entry = listed.entry(title_id).or_default();
             for episode in &show.episodes {
                 entry.0 |= episode.played;
                 entry.1 = entry.1.max(episode.at);

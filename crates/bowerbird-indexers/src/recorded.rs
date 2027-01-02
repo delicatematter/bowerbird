@@ -90,12 +90,11 @@ pub struct TestedResponse {
 
 /// Runs `parse`, or `login` for a sign-in step, on `recorded` under `host`'s limits. The
 /// Hosts are the header's plus the response's own, which the recording was made against.
-/// `url`, handed to `login`, is the Indexer's, else the Adapter's own, else the response URL's folder.
+/// The `url` handed to `login` is the Adapter's own, else the response URL's folder.
 pub fn run_recorded(
     host: &ScriptHost,
     compiled: &Script,
     adapter: &Adapter,
-    url: Option<&str>,
     recorded: &RecordedResponse,
 ) -> TestedResponse {
     let response = &recorded.response;
@@ -115,7 +114,7 @@ pub fn run_recorded(
     let variables = variable::recorded(&adapter.variables);
     let (function, input) = if login {
         let folder = &response.url[..response.url.rfind('/').map_or(0, |end| end + 1)];
-        let url = url.or(adapter.url.as_deref()).unwrap_or(folder);
+        let url = adapter.url.as_deref().unwrap_or(folder);
         (
             "login",
             json!({ "url": url, "response": response, "variables": variables }),

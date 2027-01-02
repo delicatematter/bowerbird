@@ -322,8 +322,9 @@ pub fn import_item(
     let monitors = scope.is_some();
     let mut brought = Brought::default();
     let found = want::find(connection, item.kind, &item.name, item.year, ids)?;
-    let same =
-        |holder: &Title| holder.kind.is_show() == item.kind.is_show() && !holder.ids.conflicts(ids);
+    let same = |holder: &Title| {
+        holder.kind.is_show() == item.kind.is_show() && holder.ids.same_title(ids) != Some(false)
+    };
     let joined = match &found {
         Some(title) if title.removed => return Ok(Brought::skipped(SkipReason::Removed)),
         Some(_) => None,

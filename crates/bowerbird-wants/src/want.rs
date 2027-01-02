@@ -2505,7 +2505,7 @@ pub fn rematch(
         )));
     }
     // By ids alone: a namesake has the same name, and a show's year may be missing.
-    if record.ids.shares_any(&metadata.ids) {
+    if record.ids.same_title(&metadata.ids) == Some(true) {
         return Err(StoreError::Conflict(format!(
             "{} is matched to this {} already",
             record.name, metadata.kind
@@ -3810,7 +3810,7 @@ fn ask_scope_but(
         ask_look_up(transaction, &id)?;
         return Ok((rescoped.change(), logged));
     }
-    if unmatched(transaction, title_id)? {
+    if has_no_id(transaction, title_id)? {
         return Err(StoreError::Conflict(
             "not matched yet: change its match first".into(),
         ));
@@ -4504,7 +4504,7 @@ pub fn set_title_in(
 
 /// The Title has no id to search by: Want it again has nothing to look for. An id a scan
 /// read from a file is enough, and `metadata_at` without one is not.
-pub fn unmatched(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
+pub fn has_no_id(connection: &Connection, id: &TitleId) -> Result<bool, StoreError> {
     Ok(read_title(connection, id)?.ids.is_empty())
 }
 
@@ -4988,8 +4988,8 @@ fn known_where(
     Ok(known)
 }
 
-/// The Title sharing any of these ids, whichever Metadata source gave them. Show Kinds
-/// count as one, as in [`is_same`]; prefers a Title not removed.
+/// The Title these ids name ([`ExternalIds::same_title`]), whichever Metadata source gave them;
+/// prefers one not removed.
 pub fn by_ids(
     connection: &Connection,
     kind: Kind,
@@ -5005,7 +5005,7 @@ pub fn by_ids(
              OR json_extract(title.body, '$.ids.tvdb_id') = ?3)
          AND (json_extract(title.body, '$.kind') = ?4
              OR (?5 AND json_extract(title.body, '$.kind') != 'film'))
-         ORDER BY json_extract(title.body, '$.removed_at') IS NOT NULL, title.id LIMIT 1",
+         ORDER BY json_extract(title.body, '$.removed_at') IS NOT NULL, title.id",
         (
             sql_id(ids.tmdb_id)?,
             &ids.imdb_id,
@@ -5014,7 +5014,7 @@ pub fn by_ids(
             kind.is_show(),
         ),
     )?;
-    Ok(known.into_iter().next())
+    Ok((known.into_iter()).find(|known| known.title.ids.same_title(ids) == Some(true)))
 }
 
 /// Every Title, held, wanted, removed or neither: what a search by name ranks locally.
@@ -6230,17 +6230,6 @@ pub fn wanted_titles(connection: &Connection) -> Result<Vec<Title>, StoreError> 
     Ok(wants.into_iter().map(|(_, title)| title.title()).collect())
 }
 
-/// The open Wants not matched yet: what each misses is known at its match.
-pub fn not_matched(connection: &Connection) -> Result<u32, StoreError> {
-    let count = concat!(
-        "SELECT count(*) FROM want JOIN title ON title.id = want.title_id WHERE ",
-        open_want!(),
-        " AND NOT ",
-        matched_want!()
-    );
-    Ok(connection.query_row(count, [], |row| row.get(0))?)
-}
-
 /// The Title of every matched Want, oldest Want first.
 pub fn matched_titles(connection: &Connection) -> Result<Vec<Title>, StoreError> {
     let wants = records_where(
@@ -6778,16 +6767,7 @@ fn same_by_id(existing: &TitleRecord, named: &Named<'_>) -> Option<bool> {
     if existing.kind.is_show() != named.kind.is_show() {
         return Some(false);
     }
-    if let (Some(a), Some(b)) = (existing.ids.tmdb_id, named.ids.tmdb_id) {
-        return Some(a == b);
-    }
-    if let (Some(a), Some(b)) = (&existing.ids.imdb_id, &named.ids.imdb_id) {
-        return Some(a == b);
-    }
-    if let (Some(a), Some(b)) = (existing.ids.tvdb_id, named.ids.tvdb_id) {
-        return Some(a == b);
-    }
-    None
+    existing.ids.same_title(named.ids)
 }
 
 fn same_by_name(existing: &TitleRecord, named: &Named<'_>) -> bool {

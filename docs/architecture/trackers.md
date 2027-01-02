@@ -316,8 +316,8 @@ A release whose tracker left config is refused.
 
 ## What a tracker is used for
 
-### "Used for" is a list of placement rules, and a liking is two numbers
-**Chose:** a tracker's `search_for` is a list of placement rules: a kind, and tags a title must all have. It narrows the kinds that its adapter's `search` lists. `film_points` and `show_points` add to the score of each release the tracker lists for that kind, and of a file it gave (BEHAVIORS 4.11). A feed's release for a title the tracker is not used for is kept as a feed reject, `passed_over`.
+### "Used for" is a list of rules, and a liking is two numbers
+**Chose:** a tracker's `search_for` is a list of used-for rules: a kind, and tags a title must all have. It narrows the kinds that its adapter's `search` lists. `film_points` and `show_points` add to the score of each release the tracker lists for that kind, and of a file it gave (BEHAVIORS 4.11). A feed's release for a title the tracker is not used for is kept as a feed reject, `passed_over`.
 **Over:** a shape of rule of its own; a preference that ranks right after level; a preference inside the tie-break number; dropping such a feed release without a record.
 **Because:** one shape matches one way and gets one form on the page. A number weighs against the other points on one scale. So a liked tracker wins inside a level, unless a copy elsewhere is clearly better. As a rank after level, no size, HDR or other point could outweigh it. An adapter that lists only `show` stays out of film searches with no setting. With no record, Compare would call a grab from that tracker not seen.
 **Revisit if:** a tracker needs a condition that a kind and tags cannot say.

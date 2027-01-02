@@ -9,6 +9,7 @@ mod capabilities;
 mod client_download_id;
 mod client_now;
 mod client_paths;
+mod client_sign_in;
 mod client_text;
 mod days_sign_ins;
 pub mod deluge;

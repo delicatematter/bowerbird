@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::PlexServerId;
 use bowerbird_core::path_mapping::map_prefix;
-use bowerbird_core::title::{imdb_id, is_plain_id, number_id};
+use bowerbird_core::title::is_plain_id;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
     ConfigKind, ExternalIds, MediaPath, Reached, ValidationError, WatchHistory, WatchedEpisode,
@@ -213,18 +213,8 @@ struct Guid {
 }
 
 impl Item {
-    /// The ids its `Guid` entries carry, as `tmdb://603`; Plex's own `plex://` ones are not.
     fn ids(&self) -> ExternalIds {
-        let mut ids = ExternalIds::default();
-        for guid in &self.guids {
-            match guid.id.split_once("://") {
-                Some(("tmdb", id)) => ids.tmdb_id = id.parse().ok().and_then(number_id),
-                Some(("imdb", id)) => ids.imdb_id = imdb_id(id),
-                Some(("tvdb", id)) => ids.tvdb_id = id.parse().ok().and_then(number_id),
-                _ => {}
-            }
-        }
-        ids
+        ExternalIds::from_guids(self.guids.iter().map(|guid| guid.id.as_str()))
     }
 
     /// Whether anyone played it, and when last, if Plex knows. Its own fields say it of the
@@ -470,7 +460,7 @@ mod tests {
             item.ids(),
             ExternalIds {
                 tmdb_id: Some(7101),
-                imdb_id: imdb_id("tt7100001"),
+                imdb_id: Some("tt7100001".to_owned()),
                 tvdb_id: Some(8100),
             }
         );

@@ -799,7 +799,7 @@ impl Engine {
             // A Job that chose or ended meanwhile keeps its choice.
             if !latest.job.choosing()
                 && !latest.unjudged()
-                && !latest.unsearched()
+                && !latest.search_open()
                 && !latest.chosen()
             {
                 tracing::debug!(job_id = %latest.job.id, stage = %latest.job.stage,

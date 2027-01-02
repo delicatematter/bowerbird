@@ -69,8 +69,8 @@ pub trait SettingsSection:
         Vec::new()
     }
 
-    /// Checks only a save makes, given the section it replaces: for a value an older build
-    /// stored, which must not refuse the start.
+    /// Checks only a save makes, given the section it replaces: for a value that must not refuse
+    /// the start where the file has it already.
     fn validate_save(&self, _was: &Self) -> Vec<ValidationError> {
         Vec::new()
     }

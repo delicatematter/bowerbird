@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use bowerbird_core::Span;
 use bowerbird_core::id::ScheduleId;
-use bowerbird_core::schedule::ScheduleName;
+use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
 use bowerbird_core::{ErrorKind, EventBus, date};
 use bowerbird_engine::ScheduleSettings;
@@ -638,6 +638,37 @@ async fn run_now_answers_at_once_and_its_end_is_read_later() {
         (before + cadence..=after + cadence).contains(&next),
         "one cadence from the run"
     );
+}
+
+/// A save during a run runs the Schedule once more after it, off by then or not, and only once
+/// however many saves came. The run going on is never doubled.
+#[tokio::test]
+async fn a_run_for_a_save_during_a_run_comes_once_right_after_it() {
+    let h = harness();
+    let scan = h.schedule(ScheduleName::LibraryScan).await;
+    let held = h.gate.acquire_many(1000).await.unwrap();
+    let scan_ref = ScheduleRef::Id(scan.id.clone());
+    let first = h.schedules.run(&scan_ref, "test".into()).await.unwrap();
+    h.started.notified().await;
+    h.set(&scan.id, Some(false), None).await;
+    for cause in [RunCause::WatchSyncOn, RunCause::WatchSyncOff] {
+        let asked = h.schedules.run_for(ScheduleName::LibraryScan, cause);
+        asked.await.unwrap();
+    }
+    let now = date::now_seconds();
+    let during = h.schedules.run_due_at(now).await.unwrap();
+    assert!(
+        during.iter().all(|run| run.schedule_id != scan.id),
+        "{during:?}"
+    );
+
+    drop(held);
+    h.schedules.ended(&first.id).await.unwrap();
+    let after = h.schedules.run_due_at(now).await.unwrap();
+    let causes: Vec<_> = after.iter().map(|run| run.cause).collect();
+    assert_eq!(causes, [Some(RunCause::WatchSyncOff)], "the last cause");
+    assert_eq!(h.schedules.run_due_at(now).await.unwrap().len(), 0, "once");
+    assert_eq!(h.runs_of(ScheduleName::LibraryScan), 2);
 }
 
 /// A Schedule that follows a feature is on exactly while it is set up, whatever the

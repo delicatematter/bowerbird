@@ -13,7 +13,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt;
 use std::sync::{Arc, Mutex, PoisonError};
 
-use bowerbird_core::title::{imdb_id, is_plain_id, number_id};
+use bowerbird_core::title::is_plain_id;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{ExternalIds, Kind};
 use bowerbird_http::{
@@ -407,18 +407,8 @@ struct Guid {
     id: String,
 }
 
-/// From `tmdb://603` and the like.
 fn ids_of(guids: &[Guid]) -> ExternalIds {
-    let mut ids = ExternalIds::default();
-    for guid in guids {
-        match guid.id.split_once("://") {
-            Some(("tmdb", id)) => ids.tmdb_id = id.parse().ok().and_then(number_id),
-            Some(("imdb", id)) => ids.imdb_id = imdb_id(id),
-            Some(("tvdb", id)) => ids.tvdb_id = id.parse().ok().and_then(number_id),
-            _ => {}
-        }
-    }
-    ids
+    ExternalIds::from_guids(guids.iter().map(|guid| guid.id.as_str()))
 }
 
 #[derive(Deserialize)]

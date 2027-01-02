@@ -731,7 +731,7 @@ pub fn keep(
     };
     let mut logged = vec![event_log::append(connection, &event)?];
     let unknown =
-        want::of_title(connection, title_id)?.is_none() && want::unmatched(connection, title_id)?;
+        want::of_title(connection, title_id)?.is_none() && want::has_no_id(connection, title_id)?;
     if !wantable || unknown {
         return Ok((logged, false));
     }

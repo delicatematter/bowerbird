@@ -377,6 +377,7 @@ async fn plex_and_trakt_are_read_whole_and_one_that_fails_stops_no_other() {
     save(&app, trakt("sunday", "harbor")).await;
     assert_eq!(read(&app).await["outcome"], "2 lists read, 2 titles wanted");
     save(&app, trakt("nobody", "nobody")).await;
+    read(&app).await;
     let page =
         json!({"kind": "address", "url": format!("{url}/page"), "profile": "1080p-compressed"});
     save(&app, list("page", page)).await;

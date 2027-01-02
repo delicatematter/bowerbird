@@ -107,7 +107,7 @@ pub(crate) fn library_compared(
         });
     Ok(LibraryCompared {
         media_paths: rows.collect(),
-        not_matched: want::not_matched(connection)?,
+        not_matched: want::wants_waiting(connection)?,
         read,
     })
 }

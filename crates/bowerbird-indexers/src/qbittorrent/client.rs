@@ -24,7 +24,7 @@ use tokio::time::Instant;
 use crate::client_download_id;
 use crate::client_now::REFUSED_FOR;
 use crate::client_paths::ClientPaths;
-use crate::client_text::client_address;
+use crate::client_text::{client_address, printable};
 use crate::qbittorrent::qbittorrent_settings::{QbittorrentSettings, SignInWith};
 use crate::qbittorrent::save_folder::{Category, Preferences};
 use crate::qbittorrent::torrent::{
@@ -146,7 +146,9 @@ impl Qbittorrent {
                     .await
                     .unwrap_or_default();
                 let said = String::from_utf8_lossy(&said);
-                return Err(LoginRefusal::Banned(said.trim().to_owned()));
+                return Err(LoginRefusal::Banned(
+                    printable(said.trim()).map(str::to_owned),
+                ));
             }
             _ => {}
         }
@@ -639,8 +641,8 @@ fn keeps_files_in_place(web_api: &str) -> bool {
 /// Why a login gave no cookie.
 enum LoginRefusal {
     Credentials,
-    /// qBittorrent's own words.
-    Banned(String),
+    /// qBittorrent's own words, unless [`printable`] drops them.
+    Banned(Option<String>),
     Other(OperationError),
 }
 
@@ -655,7 +657,10 @@ impl LoginRefusal {
             .client_state(ClientState::Refused),
             Self::Banned(said) => OperationError::new(
                 ErrorKind::Unavailable,
-                format!("qBittorrent banned the login: {said}"),
+                match said {
+                    Some(said) => format!("qBittorrent banned the login: {said}"),
+                    None => "qBittorrent banned the login".to_owned(),
+                },
             )
             .with_hint("check qbittorrent.username and qbittorrent.password; wait out the ban or restart qBittorrent")
             .client_state(ClientState::Refused),

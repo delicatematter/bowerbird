@@ -141,24 +141,25 @@ impl MetadataClient {
         serde_json::from_slice(&body).ok()
     }
 
-    /// Parses after caching, unlike [`Self::get_read`]: a kept body that no longer parses is
-    /// an error.
+    /// A GET of JSON, as [`Self::get_read`].
     pub async fn get<T: DeserializeOwned>(
         &self,
         path: &str,
         params: &[(&str, String)],
         source_key: Option<SourceKey<'_>>,
     ) -> Result<T, OperationError> {
-        let body = self.body(path, params, source_key).await?;
-        serde_json::from_slice(&body).map_err(|error| self.unreadable(error))
+        let read = |body: &[u8]| serde_json::from_slice(body);
+        self.get_read(path, params, source_key, read).await
     }
 
     /// A GET whose answer `read` turns into `T`. The answer is kept in the File cache only
-    /// once it reads: one that does not is an upstream error, asked again next time.
+    /// once it reads: one that does not is an upstream error, asked again next time. Inside
+    /// [`bowerbird_core::plugin::past_the_cache`] the cache answers nothing.
     pub async fn get_read<T, E: std::fmt::Display>(
         &self,
         path: &str,
         params: &[(&str, String)],
+        source_key: Option<SourceKey<'_>>,
         read: impl Fn(&[u8]) -> Result<T, E>,
     ) -> Result<T, OperationError> {
         let url = self.url(path, params)?;
@@ -168,7 +169,7 @@ impl MetadataClient {
             self.count_cached();
             return Ok(answer);
         }
-        let body = self.fetch(path, params, url, None).await?;
+        let body = self.fetch(path, params, url, source_key).await?;
         let answer = read(&body).map_err(|error| self.unreadable(error))?;
         if let Via::Relay(address) = &self.via {
             address.answered_itself();
@@ -288,25 +289,6 @@ impl MetadataClient {
         Ok(())
     }
 
-    /// Only success bodies are cached; a cache write failure is logged and the body
-    /// still returned. Inside [`bowerbird_core::plugin::past_the_cache`] the cache answers nothing.
-    async fn body(
-        &self,
-        path: &str,
-        params: &[(&str, String)],
-        source_key: Option<SourceKey<'_>>,
-    ) -> Result<Vec<u8>, OperationError> {
-        let url = self.url(path, params)?;
-        let cache_key = url.to_string();
-        if let Some(body) = self.cached(&cache_key).await {
-            self.count_cached();
-            return Ok(body);
-        }
-        let body = self.fetch(path, params, url, source_key).await?;
-        self.keep(&cache_key, body.clone()).await;
-        Ok(body)
-    }
-
     async fn cached(&self, cache_key: &str) -> Option<Vec<u8>> {
         if is_past_the_cache() {
             return None;
@@ -319,6 +301,7 @@ impl MetadataClient {
             .increment(1);
     }
 
+    /// A failed write is logged: the answer still counts.
     async fn keep(&self, cache_key: &str, body: Vec<u8>) {
         if let Err(error) = self.cache.put(cache_key, body).await {
             tracing::warn!(%error, "file cache write failed");
@@ -767,6 +750,45 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    /// An answer that does not read is not kept: the next get asks again.
+    #[tokio::test]
+    async fn a_get_keeps_only_an_answer_that_reads() {
+        let hits = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&hits);
+        let app = Router::new().route(
+            "/thing",
+            get(move || {
+                let hit = counter.fetch_add(1, Ordering::SeqCst);
+                async move { if hit == 0 { "\"cut" } else { "\"whole\"" } }
+            }),
+        );
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        let dir = std::env::temp_dir().join(format!("bowerbird-reads-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let client = MetadataClient::new(
+            MetadataSourceName::Tmdb,
+            HttpClient::new().unwrap(),
+            &Caches::new(dir.clone()),
+            &url,
+            1,
+            RateLimit::INDEXER,
+        )
+        .unwrap();
+
+        let cut = client.get::<String>("/thing", &[], None).await;
+        assert_eq!(cut.unwrap_err().kind, ErrorKind::Unavailable);
+        let cache_key = client.url("/thing", &[]).unwrap().to_string();
+        assert_eq!(client.cached(&cache_key).await, None);
+        for _ in 0..2 {
+            let whole: String = client.get("/thing", &[], None).await.unwrap();
+            assert_eq!(whole, "whole");
+        }
+        assert_eq!(hits.load(Ordering::SeqCst), 2, "the whole one is kept");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     /// The worker retries a Title when the pause ends, so the error says when.
     #[tokio::test]
     async fn a_429_and_the_refusals_after_it_say_how_long_to_wait() {
@@ -1065,7 +1087,11 @@ mod tests {
 
         for (n, (status, body, stop)) in answers.into_iter().enumerate() {
             let path = format!("/film/tmdb/{n}");
-            let ask = || client.get_read(&path, &[], |body| serde_json::from_slice::<String>(body));
+            let ask = || {
+                client.get_read(&path, &[], None, |body| {
+                    serde_json::from_slice::<String>(body)
+                })
+            };
             let _ = ask().await;
             assert_eq!(asked.load(Ordering::SeqCst), n + 1, "{n}: asked");
             let seconds = stop.map(|minutes| minutes * 60);

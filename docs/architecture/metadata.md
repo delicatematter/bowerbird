@@ -88,7 +88,7 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 ## Calls, keys and limits
 
 ### One HTTP client for every source
-**Chose:** `bowerbird_http::MetadataClient` holds what all sources share: the file cache (24 hours, keyed by the URL without the key), the rate limit, the count of requests sent, and errors that name the source. A source keeps only its address, its key (`SourceKey`) and its parsing.
+**Chose:** `bowerbird_http::MetadataClient` holds what all sources share: the file cache (24 hours, keyed by the URL without the key, and only an answer that reads), the rate limit, the count of requests sent, and errors that name the source. A source keeps only its address, its key (`SourceKey`) and its parsing.
 **Over:** a copy per source, which had drifted apart; a trait per source.
 **Because:** the sources differ only in their key, and a key is data. Leaving it out of the cache key keeps a secret out of file names.
 **Revisit if:** a source needs more than a GET that answers JSON.

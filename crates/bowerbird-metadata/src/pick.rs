@@ -180,7 +180,9 @@ pub fn namesakes(picked: &TitleMetadata, found: &[TitleMetadata]) -> Option<Name
         .filter(|t| t.kind.is_show() == picked.kind.is_show() && t.year == picked.year)
         .filter(|t| own.iter().any(|name| agrees(name, t)))
         .collect();
-    let place = alike.iter().position(|t| t.ids.shares_any(&picked.ids))?;
+    let place = alike
+        .iter()
+        .position(|t| t.ids.same_title(&picked.ids) == Some(true))?;
     Some(Namesakes {
         place: u32::try_from(place + 1).ok()?,
         of: u32::try_from(alike.len()).ok()?,
@@ -560,7 +562,9 @@ pub async fn find_adopted(
             None => (near, true),
             Some(other) => match find_ranked(source, &other, on_disk).await {
                 Ok((theirs, false)) => return Ok(theirs),
-                Ok((theirs, true)) if !theirs.metadata.ids.shares_any(&near.metadata.ids) => {
+                Ok((theirs, true))
+                    if theirs.metadata.ids.same_title(&near.metadata.ids) != Some(true) =>
+                {
                     let reason = format!(
                         "{}: near match; files' name finds {}",
                         name_and_year(&near.metadata.name, near.metadata.year),

@@ -11,8 +11,6 @@ use bowerbird_wants::want;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 
-use crate::pick::same_title;
-
 /// How long a search's answer may be acted on, and stands instead of another search.
 pub(crate) const FRESH_FOR: i64 = 12 * 3600;
 
@@ -191,7 +189,7 @@ pub(crate) fn of_title(
         let Ok(answer) = serde_json::from_str::<Answer>(&body) else {
             continue;
         };
-        if answer.ids != ids && !same_title(&answer.ids, &ids) {
+        if answer.ids != ids && answer.ids.same_title(&ids) != Some(true) {
             continue;
         }
         let mut links = links.and_then(|links| {

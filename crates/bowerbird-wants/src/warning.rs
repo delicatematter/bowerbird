@@ -386,7 +386,7 @@ pub fn get(connection: &Connection, id: &WarningId) -> Result<Warning, StoreErro
         warning.kind,
         WarningKind::FileIncomplete | WarningKind::FileGone
     ) && let Some(title) = &title
-        && want::unmatched(connection, &title.id)?
+        && want::has_no_id(connection, &title.id)?
     {
         answers.retain(|answer| *answer != WarningAnswer::Want);
     }

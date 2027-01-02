@@ -7,7 +7,7 @@ use bowerbird_core::plugin::{
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{ErrorKind, OperationError, Release};
 use bowerbird_http::{HttpClient, HttpError, MAX_LIST_BYTES, read_body};
-use bowerbird_secrets::{Plaintext, SecretUse, Secrets};
+use bowerbird_secrets::{Plaintext, Secrets};
 use bowerbird_settings::SettingsSection;
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -21,6 +21,7 @@ use tokio::time::Instant;
 use crate::client_download_id;
 use crate::client_now::REFUSED_FOR;
 use crate::client_paths::ClientPaths;
+use crate::client_sign_in::sign_in;
 use crate::client_text::{base64, client_address};
 use crate::transmission::torrent::{
     CONTENTS_FIELDS, Contents, Labeled, TORRENT_FIELDS, Torrent, TrackerStats, why_stuck,
@@ -134,25 +135,12 @@ impl Transmission {
 
     /// The user name and password to send; `None` when neither is set.
     fn sign_in(&self) -> Result<Option<(&str, Plaintext)>, OperationError> {
-        let username = (self.settings.username.as_deref()).filter(|name| !name.trim().is_empty());
-        let password = match &self.settings.password {
-            Some(name) => {
-                let known = self
-                    .secrets
-                    .get(name, SecretUse::part(TransmissionSettings::KEY));
-                Some(known.ok_or_else(|| {
-                    OperationError::new(ErrorKind::Unavailable, format!("Secret {name} is not set"))
-                        .with_hint("set Transmission's password on Settings")
-                        .client_state(ClientState::Off)
-                })?)
-            }
-            None => None,
-        };
-        if username.is_none() && password.is_none() {
-            return Ok(None);
-        }
-        let password = password.unwrap_or_else(|| Plaintext::new(String::new()));
-        Ok(Some((username.unwrap_or_default(), password)))
+        sign_in(
+            &self.secrets,
+            ("Transmission", TransmissionSettings::KEY),
+            self.settings.username.as_deref(),
+            self.settings.password.as_ref(),
+        )
     }
 
     /// Sends once more with a new session id when Transmission asks for one, as after its

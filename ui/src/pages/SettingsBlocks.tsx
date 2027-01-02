@@ -55,7 +55,7 @@ import type {
   Mode,
   PlexTestOutput,
   Reached,
-  PlacementRule,
+  UsedForRule,
   SaveFieldError,
   SessionState,
   SettingsGetOutput,
@@ -1768,9 +1768,9 @@ function MediaPathFields(props: Parameters<typeof MediaPathDialog>[0]) {
 }
 
 type RuleListProps = {
-  rules: PlacementRule[];
+  rules: UsedForRule[];
   tags: string[];
-  onChange: (rules: PlacementRule[]) => void;
+  onChange: (rules: UsedForRule[]) => void;
 };
 
 /** A Media path's Tags on a line: a chip an entry, its Tags joined with `+`, then Add Tag. `needed`: at least one; `told`: said at once, not on leaving the row. */
@@ -1826,7 +1826,7 @@ function PathTagsRow({ tags, known, needed, told, changed, error, onChange }: { 
   );
 }
 
-/** A Tracker's placement rules, a row each. */
+/** A Tracker's used-for rules, a row each. */
 export function Rules({ field, name = field.key, errors, changed, empty, ...list }: RuleListProps & {
   field: Field;
   /** The key as the page shows it. */
@@ -1865,9 +1865,9 @@ function RuleList({ rules, onChange, ...props }: RuleListProps) {
   const openedTags = useRef<HTMLInputElement>(null);
   const rowKeys = keys.length === rules.length ? keys : rules.map(() => next.current++);
   if (rowKeys !== keys) setKeys(rowKeys);
-  const set = (index: number, rule: PlacementRule) => onChange(rules.map((other, at) => (at === index ? rule : other)));
+  const set = (index: number, rule: UsedForRule) => onChange(rules.map((other, at) => (at === index ? rule : other)));
   const openRow = (of: RuleKind) => (opened ? openedTags.current?.focus() : setOpened({ key: next.current++, kind: of }));
-  const typeInto = (key: number, rule: PlacementRule) => {
+  const typeInto = (key: number, rule: UsedForRule) => {
     if (!rule.tags?.length) return setOpened({ key, kind: rule.kind as RuleKind });
     // The same key, so the field typed into stays.
     setKeys([...rowKeys, key]);
@@ -1912,7 +1912,7 @@ function RuleList({ rules, onChange, ...props }: RuleListProps) {
           setKeys([...rowKeys, key]);
           setAdded(key);
           // A Kind not picked yet: a save refuses it at its row.
-          onChange([...rules, {} as PlacementRule]);
+          onChange([...rules, {} as UsedForRule]);
         }}
       >
         Add rule
@@ -1922,14 +1922,14 @@ function RuleList({ rules, onChange, ...props }: RuleListProps) {
 }
 
 /** One rule: its Kind, then Tags suggested from those Titles have. `tagsRef`: Enter opened it, so its Tags take focus. */
-function RuleRow(props: { fresh?: boolean; tagsRef?: RefObject<HTMLInputElement | null>; onEnter: (kind: RuleKind) => void; name: string; rule: PlacementRule; tags: string[]; onChange: (rule: PlacementRule) => void; onRemove: () => void }) {
+function RuleRow(props: { fresh?: boolean; tagsRef?: RefObject<HTMLInputElement | null>; onEnter: (kind: RuleKind) => void; name: string; rule: UsedForRule; tags: string[]; onChange: (rule: UsedForRule) => void; onRemove: () => void }) {
   const { rule } = props;
   // As typed, so a comma after a Tag stays while the rule keeps them parsed.
   const [typed, setTyped] = useState(tagsText(rule.tags ?? []));
   const [refused, leave] = useRefusal(!rule.kind ? REQUIRED : undefined, typed);
   const withTags = (kind: RuleKind | undefined, text: string) => {
     const tags = tagsOf(text);
-    return { ...(kind ? { kind } : {}), ...(tags.length > 0 ? { tags } : {}) } as PlacementRule;
+    return { ...(kind ? { kind } : {}), ...(tags.length > 0 ? { tags } : {}) } as UsedForRule;
   };
   return (
     <li className="rule-row" onBlur={leave}>

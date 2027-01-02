@@ -144,9 +144,7 @@ pub enum CompareVerdict {
     },
     /// Turned down by a rule, the profile's levels or the file held at their grab.
     TurnedDown {
-        /// The rule's name, `level` when it meets no level, or `upgrade` when it is not
-        /// better than the file held at their grab.
-        by: String,
+        by: TurnedDownBy,
         /// The level it meets; absent when it meets none.
         level: Option<String>,
         reason: String,
@@ -160,6 +158,19 @@ pub enum CompareVerdict {
     OtherPart { named: String },
     /// Its levels have a size range and its size per hour is unknown (`Unmet::Unsized`).
     SizeUnknown,
+}
+
+/// What turned their release down.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TurnedDownBy {
+    /// It meets no level.
+    Level,
+    /// It is not better than the file held at their grab.
+    Upgrade,
+    /// The rule's name.
+    #[serde(untagged)]
+    Rule(String),
 }
 
 /// Where their release was ruled out.
@@ -198,11 +209,6 @@ bowerbird_core::text_enum! {
         SameLevel = "same_level",
     }
 }
-
-/// The verdict's `by` for a name that meets no Level.
-const LEVEL: &str = "level";
-/// The verdict's `by` for a name not better than the file held.
-const UPGRADE: &str = "upgrade";
 
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct UpgradeThreshold {
@@ -2272,13 +2278,13 @@ fn verdict(release: &ExplainedRelease, other_part: Option<&str>) -> CompareVerdi
     let by = if unmet.is_some_and(|unmet| !matches!(unmet, Unmet::Unsized { .. }))
         && !release.decision.rejects_at_any_size()
     {
-        LEVEL
+        TurnedDownBy::Level
     } else if let Some(rejected) = rejections.first() {
-        &rejected.rule
+        TurnedDownBy::Rule(rejected.rule.clone())
     } else if unmet.is_some() {
         return CompareVerdict::SizeUnknown;
     } else if (release.upgrade.as_ref()).is_some_and(|upgrade| !upgrade.better) {
-        UPGRADE
+        TurnedDownBy::Upgrade
     } else {
         return CompareVerdict::Takes {
             level: release.level_name().to_owned(),
@@ -2287,7 +2293,7 @@ fn verdict(release: &ExplainedRelease, other_part: Option<&str>) -> CompareVerdi
     };
     let level = Some(release.level_name().to_owned()).filter(|words| !words.is_empty());
     CompareVerdict::TurnedDown {
-        by: by.to_owned(),
+        by,
         level,
         reason: release.why.clone(),
         compared: release.upgrade.clone(),

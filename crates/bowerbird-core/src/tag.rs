@@ -9,7 +9,6 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use crate::operation::{ErrorKind, OperationError};
 use crate::text_enum;
-use crate::title::Numbering;
 
 /// Lowercase letters and digits, joined with `-`: `science-fiction`.
 #[derive(Debug, Clone, Serialize, JsonSchema)]
@@ -91,13 +90,6 @@ impl Tag {
     /// narrower.
     pub fn is_broad(&self) -> bool {
         Self::broad().contains(self)
-    }
-
-    /// `daily` or `anime`: it changes how a show is numbered.
-    pub fn is_numbering(&self) -> bool {
-        [Numbering::AirDate, Numbering::Absolute]
-            .into_iter()
-            .any(|numbering| numbering.tag().as_ref() == Some(self))
     }
 
     /// `film` and `show`, the broad Tags.

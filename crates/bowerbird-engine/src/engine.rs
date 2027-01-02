@@ -2635,21 +2635,7 @@ impl Engine {
                     }
                     // Wanted meanwhile, or another Title it cannot merge into.
                     Err(StoreError::Conflict(reason)) => store_refused(reason),
-                    // Backs off like a miss, so the Titles behind it go on.
-                    Err(error) => {
-                        let miss = NoMatch {
-                            refused: false,
-                            ..store_refused(error.to_string())
-                        };
-                        self.inner
-                            .store
-                            .call(move |c| {
-                                bowerbird_metadata::record_attempt(c, &title_id, &miss, now)
-                                    .map(drop)
-                            })
-                            .await?;
-                        return Err(error);
-                    }
+                    Err(error) => return Err(error),
                 }
             }
             Err(unmatched) => unmatched,
@@ -3554,7 +3540,8 @@ impl Engine {
     }
 
     /// The Parts [`Engine::search_title`] would search now, starting nothing; none, with why,
-    /// when nothing would be searched.
+    /// when nothing would be searched: for tests.
+    #[cfg(feature = "testing")]
     pub async fn search_plan(
         &self,
         title_id: TitleId,
@@ -3562,7 +3549,8 @@ impl Engine {
         self.plan_within(title_id, None).await
     }
 
-    /// [`Engine::search_plan`] for [`Engine::search_within`].
+    /// The Parts [`Engine::search_within`] would search now, starting nothing; none, with why,
+    /// when nothing would be searched.
     pub(crate) async fn plan_within(
         &self,
         title_id: TitleId,

@@ -11,12 +11,11 @@ use bowerbird::server_settings::ServerSettings;
 use bowerbird_auth::{Auth, AuthSettings, SignInProvider};
 use bowerbird_core::config::changed_values;
 use bowerbird_core::store::Store;
-use bowerbird_core::{Caller, Event, EventBus};
+use bowerbird_core::{Caller, EventBus};
 use bowerbird_settings::SettingsSection;
 use bowerbird_settings::config::{Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_wants::warning;
 use serde_json::{Map, Value};
-use tokio::sync::broadcast::error::RecvError;
 
 use crate::warning_checks;
 
@@ -208,26 +207,13 @@ impl PasswordSignIn {
         .await
     }
 
-    /// A failed check is logged: it must not stop the start. Subscribes first, so a save
-    /// during the first check is checked again.
     pub(crate) async fn start(self) {
-        let mut events = self.bus.subscribe();
-        if let Err(error) = self.check().await {
-            tracing::warn!(%error, "checking password sign-in");
-        }
-        tokio::spawn(async move {
-            loop {
-                match events.recv().await {
-                    Ok(logged) if !matches!(logged.event, Event::ConfigUpdated { .. }) => {}
-                    Ok(_) | Err(RecvError::Lagged(_)) => {
-                        if let Err(error) = self.check().await {
-                            tracing::warn!(%error, "checking password sign-in");
-                        }
-                    }
-                    Err(RecvError::Closed) => break,
-                }
-            }
-        });
+        let bus = self.bus.clone();
+        let check = move || {
+            let this = self.clone();
+            async move { this.check().await }
+        };
+        warning_checks::check_each_save(&bus, "password sign-in", check).await;
     }
 }
 

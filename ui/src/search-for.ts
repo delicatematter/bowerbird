@@ -1,12 +1,12 @@
 // A Tracker's `search_for` as its page's Switches edit it. The Draft holds what a save refuses too: a rule with no
 // `kind` is both Kinds off, and one with an empty `tags` waits for its first Tag.
 import { RULE_KINDS, kindsWord, type RuleKind } from "./placement-rules.ts";
-import type { PlacementRule } from "./types";
+import type { UsedForRule } from "./types";
 import { capitalized } from "./words.ts";
 
 export type SearchFor = { on: RuleKind[]; tags?: string[] };
 
-const listed = (rules: unknown) => (Array.isArray(rules) ? (rules as Partial<PlacementRule>[]) : []);
+const listed = (rules: unknown) => (Array.isArray(rules) ? (rules as Partial<UsedForRule>[]) : []);
 
 /** Undefined where the Switches cannot say it: two rules of one Kind, or other Tags for films than for shows. */
 export function readSearchFor(rules: unknown, served: readonly string[]): SearchFor | undefined {
@@ -19,7 +19,7 @@ export function readSearchFor(rules: unknown, served: readonly string[]): Search
 }
 
 /** Every served Kind with no Tags is no rule at all. */
-export function writeSearchFor({ on, tags }: SearchFor, served: readonly string[]): Partial<PlacementRule>[] | undefined {
+export function writeSearchFor({ on, tags }: SearchFor, served: readonly string[]): Partial<UsedForRule>[] | undefined {
   if (!tags && served.every((kind) => (on as string[]).includes(kind))) return undefined;
   const need = tags && { tags };
   return on.length > 0 ? on.map((kind) => ({ kind, ...need })) : [{ ...need }];

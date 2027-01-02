@@ -41,7 +41,7 @@ impl RelayFormat {
                 "no id the relay looks a title up by",
             )
         })?;
-        self.client.get_read(&path, &[], relay::decode).await
+        self.client.get_read(&path, &[], None, relay::decode).await
     }
 }
 
@@ -85,7 +85,7 @@ impl MetadataSource for RelayFormat {
                 params.push(("year", year.to_string()));
             }
             self.client
-                .get_read(path, &params, relay::decode_search)
+                .get_read(path, &params, None, relay::decode_search)
                 .await
         }
         .boxed()

@@ -146,7 +146,7 @@ pub(crate) struct JobRecord {
     /// No person, agent or new Want asked for it: it asks no Tracker whose Feed is off.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub followed_only: bool,
-    /// Releases a Feed brought while it was [`JobRow::unsearched`], or [`ask`] moved from
+    /// Releases a Feed brought while it was [`JobRow::search_open`], or [`ask`] moved from
     /// `offered`: judged with what it finds, then forgotten.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub from_feed: Vec<Release>,
@@ -3219,18 +3219,18 @@ const UNJUDGED: &str = "json_extract(job.body, '$.state') = 'running'
     AND json_extract(job.body, '$.stage') = 'search'
     AND json_array_length(job.body, '$.offered') > 0";
 
-/// [`JobRow::unsearched`], in SQL over `job`. The last clause is `!fed`.
-const UNSEARCHED: &str = "json_extract(job.body, '$.state') = 'running'
+/// [`JobRow::search_open`], in SQL over `job`. The last clause is `!fed`.
+const SEARCH_OPEN: &str = "json_extract(job.body, '$.state') = 'running'
     AND json_extract(job.body, '$.choose_at') IS NULL
     AND json_extract(job.body, '$.stage') = 'search'
     AND (json_array_length(job.body, '$.offered') = 0
          OR json_extract(job.body, '$.found_by') IS NOT NULL)";
 
-/// Whether a Job of the Title is [`JobRow::unsearched`]: a search asked for has not ended.
+/// Whether a Job of the Title is [`JobRow::search_open`]: a search asked for has not ended.
 pub(crate) fn searching(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
     Ok(connection
         .query_row(
-            &format!("SELECT 1 FROM job WHERE title_id = ?1 AND {UNSEARCHED} LIMIT 1"),
+            &format!("SELECT 1 FROM job WHERE title_id = ?1 AND {SEARCH_OPEN} LIMIT 1"),
             [title_id],
             |_| Ok(()),
         )
@@ -3244,11 +3244,11 @@ const CHOSEN: &str = "json_extract(job.body, '$.state') = 'running'
     AND json_extract(job.body, '$.release') IS NOT NULL";
 
 /// Running Jobs a Feed's Release joins: choosing, [`JobRow::unjudged`],
-/// [`JobRow::unsearched`] or [`JobRow::chosen`].
+/// [`JobRow::search_open`] or [`JobRow::chosen`].
 pub(crate) fn joinable(connection: &Connection) -> Result<Vec<JobRow>, StoreError> {
     rows(
         connection,
-        &format!("WHERE ({CHOOSING}) OR ({UNJUDGED}) OR ({UNSEARCHED}) OR ({CHOSEN}) ORDER BY id"),
+        &format!("WHERE ({CHOOSING}) OR ({UNJUDGED}) OR ({SEARCH_OPEN}) OR ({CHOSEN}) ORDER BY id"),
         [],
     )
 }
@@ -3273,7 +3273,7 @@ impl JobRow {
     }
 
     /// At Search, yet to judge, and no Feed started it: a Feed's Releases join `from_feed`.
-    pub(crate) fn unsearched(&self) -> bool {
+    pub(crate) fn search_open(&self) -> bool {
         self.job.state == JobState::Running
             && self.job.stage == Stage::Search
             && self.job.choose_at.is_none()
@@ -3289,7 +3289,7 @@ impl JobRow {
 }
 
 /// Adds `releases` to what a Feed offered the Job while it is [`JobRow::unjudged`], to its
-/// `from_feed` while [`JobRow::unsearched`], or to its `alternatives` while
+/// `from_feed` while [`JobRow::search_open`], or to its `alternatives` while
 /// [`JobRow::chosen`]; answers whether it still was one. A worker that read them before
 /// this sees them moved ([`offered_moved`]) and judges again. `alternatives` stay best first
 /// by `ranks`, unranked last; past [`ALTERNATIVES_KEPT`] the worst go, whichever came first.
@@ -3301,12 +3301,12 @@ pub(crate) fn offer(
 ) -> Result<bool, StoreError> {
     let row = get(connection, job_id)?;
     let chosen = row.chosen();
-    let unsearched = row.unsearched();
+    let search_open = row.search_open();
     let list = if chosen {
         row.alternatives
     } else if row.unjudged() {
         row.offered
-    } else if unsearched {
+    } else if search_open {
         row.from_feed
     } else {
         return Ok(false);
@@ -3324,7 +3324,7 @@ pub(crate) fn offer(
             let new = (added.iter()).filter(|new| !list.iter().any(|known| known.id == new.id));
             record.newly_offered.extend(new.map(|new| new.id.clone()));
             record.alternatives = added;
-        } else if unsearched {
+        } else if search_open {
             record.from_feed = added;
         } else {
             record.offered = added;
@@ -3471,7 +3471,7 @@ pub(crate) fn ask_every(
     only: Option<&HashSet<PartId>>,
 ) -> Result<(), StoreError> {
     for row in running(connection)? {
-        let searching = row.unsearched() && row.offered.is_empty();
+        let searching = row.search_open() && row.offered.is_empty();
         let asked = row.job.title_id == *title_id && row.job.holds_any(only);
         if asked && row.followed_only && searching {
             let mut record = read(connection, &row.job.id)?;

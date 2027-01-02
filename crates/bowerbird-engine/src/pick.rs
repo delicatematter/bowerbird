@@ -111,12 +111,11 @@ impl ListOf {
     /// The same Title: a stored one by its id, as a matched Want may carry no ids. A change
     /// of match shares no id with the old entry, so its list is not the old one's.
     fn is(&self, other: &ListOf) -> bool {
+        let same = self.ids.same_title(&other.ids) == Some(true);
         self.kind == other.kind
             && match (&self.title_id, &other.title_id) {
-                (Some(a), Some(b)) => {
-                    a == b && (self.ids == other.ids || same_title(&self.ids, &other.ids))
-                }
-                _ => same_title(&self.ids, &other.ids),
+                (Some(a), Some(b)) => a == b && (self.ids == other.ids || same),
+                _ => same,
             }
     }
 }
@@ -258,13 +257,6 @@ impl PickLists {
             (!copies.is_empty()).then_some((copies, at_part))
         })
     }
-}
-
-/// Some id both carry, and it is the same.
-pub(crate) fn same_title(a: &ExternalIds, b: &ExternalIds) -> bool {
-    a.tmdb_id.is_some() && a.tmdb_id == b.tmdb_id
-        || a.tvdb_id.is_some() && a.tvdb_id == b.tvdb_id
-        || a.imdb_id.is_some() && a.imdb_id == b.imdb_id
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

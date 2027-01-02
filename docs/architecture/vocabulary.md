@@ -50,7 +50,7 @@ Bowerbird's own nouns are plain words: [rule 81](../design-language.md#words-hin
 | List preview | `Counts`, `Sorted`; UI `ListPreviewDialog` | `list_preview`, `known`, `away`, `barred`, `unidentified`, `wanted` | What a list would ask for, counted before it is saved. |
 | Kept off lists | `Barred`, `bar` | `list_barred`, `barred` | A title a Radarr or Sonarr kept its lists from adding: no list asks for it, and a person can. Not Removed. |
 | Source list | `SourceList`, `ListLeftOut`, `BringLists` | `lists`, `left_out`, `their_kind`, `reads`, `needs_key`, `radarr_lists`, `sonarr_lists` | A list Radarr or Sonarr adds from, as the list it becomes, or why it stays there. |
-| Condition | `Condition`, `RuleFact`, `RuleMatch`, `TagFact` | `conditions`, `match`, `fact`, `test`, `values`, `tag_add_facts` | A test of what the source says of a title, of its lists or of its tags, in the form of an automation or a rule of names. Not a placement rule, and not a rule. |
+| Condition | `Condition`, `RuleFact`, `RuleMatch`, `TagFact` | `conditions`, `match`, `fact`, `test`, `values`, `tag_add_facts` | A test of what the source says of a title, of its lists or of its tags, in the form of an automation or a rule of names. |
 | Automation | `Automation`, `AutomationId`, `Actions`, `Step`, `SHIPPED`, `LastRun`, `automation::fire` | `automation`, `actions`, `automation_list`, `automation_check`, `last_run`, `automation_failed` | A config item: one or more triggers, and a form or a script that says what to do at each. |
 | Trigger | `Trigger` | `trigger`, `triggers`, `title.requested`, `title.identified`, `title.metadata_refreshed`, `title.matched`, `title.download_started`, `title.download_stalled`, `title.placed`, `title.enumerated`, `season.enumerated` | A step an automation runs at. `title.metadata_refreshed` is no event, and not the task `title.refresh`. |
 | Webhook | `Webhook`, `WebhookId`, `WebhookBody`, `WebhookRequest`, `Action::WebhookSend`, `DueWebhook`, `Webhooks` | `webhook`, `webhook_`, `webhook_send`, `webhook.send`, `webhook_failed` | One signed request an automation sends to its URL. |
@@ -95,7 +95,7 @@ Bowerbird's own nouns are plain words: [rule 81](../design-language.md#words-hin
 | Media path | `MediaPath`, `MediaPathId`, `MediaPathTitles` | `media_paths`, `media_path_id` | A place on disk the library spans. The library lists them in order, and a title is under the one the media path choice gives it. |
 | Download folder | `MediaPath::own_download_folder` | `download_folder`, `download_folder_list` | Where the downloads for one media path are saved, as Bowerbird sees it. Each media path must have one. |
 | Loaded (media path) | `Absent`, `absent`, `Looks`, `NotLoaded`, `MediaPaths::absent`, `Located::absent` | `not_loaded`, `absent`, `files_absent` | A media path whose folder reads and holds one of its recorded files, or has none recorded. One not loaded is `Absent` in the code. |
-| Placement rule | `PlacementRule` | `search_for`, `kind`, `tags` | A kind and tags a title must all have to match. A tracker's `search_for` is a list of them. Not a placement, and not a rule. |
+| Used-for rule | `UsedForRule` | `search_for`, `kind`, `tags` | A kind and tags a title must all have to match. A tracker's `search_for` is a list of them. |
 | Default (media path) | `Library::default_for`, `Library::missing_defaults`, `MediaPathReason::Default`; UI `lastFor` | `default_for`, `default` | The last media path in the order that takes a kind. Pages say Any. Not the new want profile, which pages also call Default. |
 | Media path choice | `media_path_choice::choose`, `MediaPathChoice`, `MediaPathReason`, `TitleMediaPaths`, `MediaPathOffer` | `title_explain_placement`, `matches`, `tags`, `reason`, `media_paths` | Which media path a title's files go to. [placement.md](placement.md). |
 | By rules (trace) | `media_path_choice::by_rules`, `ByRules`, `PlacementStep`, `PlacementVerdict`, `Landing`, `LandsBy` | `by_rules`, `steps`, `verdict` (`takes`, `lacks`, `not_reached`), `default`, `lands` (`tag`, `kind`, `default`), `folder` | The media path choice for a new title, step by step: each media path that takes its kind in order, then the default. |
@@ -107,7 +107,7 @@ Bowerbird's own nouns are plain words: [rule 81](../design-language.md#words-hin
 | Tracker | `Tracker`, `IndexerId` | `tracker`, `indexer_id`, `name` | One site as configured: its adapter, secrets, rate limit, seeding rule and any proxy. `enabled: false` switches it off. The older word stays in `indexer_id`, the warning kind `indexer_failing` and the metric names. |
 | Hit and run threshold | `Tracker::hit_and_run_threshold`, `Adapter::hit_and_run_threshold`, `MustFinish`, `HitAndRuns` | `hit_and_run_threshold`, `hit_and_run` | The share of a whole torrent from which Bowerbird never cancels its download for a better release, since the site likely counts that a hit and run. |
 | Title flag | `TitleFlag`, `TitleRecord::flags`, `want::flagged` | `flags`, `search_again` | A mark Bowerbird keeps on a title's parts for its own later work. The one flag is `search_again`. |
-| Used for | `Tracker::used_for`, `IndexerProtocol::used_for`, `kinds_used_for` | `search_for`, `used_for` (an `adapter_list` entry) | The titles a tracker is searched for and chosen from, as placement rules. With none, every kind its adapter searches. |
+| Used for | `Tracker::used_for`, `IndexerProtocol::used_for`, `kinds_used_for` | `search_for`, `used_for` (an `adapter_list` entry) | The titles a tracker is searched for and chosen from, as used-for rules. With none, every kind its adapter searches. |
 | Tracker points | `Tracker::points`, `TrackerOrder`, `TrackerOrderOf`, `Provenance` (each side's tracker and number) | `film_points`, `show_points`, `tracker` (score part) | A tracker's number for films and its number for shows, signed, 0 unless set. It adds to the score of each release the tracker lists, and of each file it gave. |
 | Passed over | `FeedReject::passed_over` | `passed_over` | A feed's release for a title its tracker is not used for. It is never judged, and is kept so Compare reads it as ruled out. |
 | Site not used | `SiteNotUsed`, `SiteLeftOut`, `OtherSite` | `left_out`, `prowlarr_left_out`, `usenet`, `categories` | A site switched on in Prowlarr that cannot be a tracker here, and why. `prowlarr_test` gives it in `others`, beside those that Prowlarr alone can read. |
@@ -148,7 +148,7 @@ Bowerbird's own nouns are plain words: [rule 81](../design-language.md#words-hin
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
 | Film | `Kind::Film` | `film` | A title that is one part. |
-| Numbering tag | `Numbering::tag`, `Tag::is_numbering` | `daily`, `anime` | A tag that sets a show's numbering: `daily` by air date, `anime` by absolute number too. It does nothing on a film. |
+| Numbering tag | `Numbering::tag` | `daily`, `anime` | A tag that sets a show's numbering: `daily` by air date, `anime` by absolute number too. It does nothing on a film. |
 | Numbering | `Numbering`, `Title::numbering` | | How a show's parts are searched and matched, from its tags: by air date, by absolute number, or by season and number. |
 | Show | `Kind::Show`, `Kind::is_show` | `show` | A title whose parts are episodes. Never `series`. |
 | Episode | | `episode` | Prose for a part of a show. |
@@ -320,7 +320,7 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 
 | Term | Rust | snake_case | Meaning |
 |---|---|---|---|
-| Placement | `Placement` | `placement` | One file put at a destination in one step, by the first placement method that works. Not a placement rule. |
+| Placement | `Placement` | `placement` | One file put at a destination in one step, by the first placement method that works. |
 | Placement method | `PlacementMethod` | `method` | What the placer calls to put a file there: `block_share`, `reflink`, `hardlink`, `copy`, or `move` (only from an unpack folder). |
 | Placed as | `PlacedAs` | `placed_as` | What a placed file is on disk, in the same words everywhere: hard link, shared, copy, or move. |
 | Probe | `StorageProbe`, `Placer::probe`, `MediaPathProbe` | `media_path_storage`, `read_only` | Placing a small file once by each method in a media path, to learn whether it can be written. |

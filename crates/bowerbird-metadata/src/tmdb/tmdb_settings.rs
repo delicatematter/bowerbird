@@ -30,7 +30,7 @@ impl Default for TmdbSettings {
     fn default() -> Self {
         Self {
             api_key: None,
-            image_url: "https://image.tmdb.org/t/p/w342".to_owned(),
+            image_url: bowerbird_upstream::tmdb::IMAGES.to_owned(),
             cache_hours: 24,
             rate_limit: RateLimit::per_minute(120, 20),
         }

@@ -215,10 +215,8 @@ mod tests {
                 let (name, ids) = read(&format!("Dune (2021){written}"));
                 assert_eq!(name, "Dune (2021)");
                 let ids = ids.unwrap_or_default();
-                assert!(
-                    ids.shares_any(&title.ids),
-                    "{written} reads back as {ids:?}"
-                );
+                let same = ids.same_title(&title.ids);
+                assert_eq!(same, Some(true), "{written} reads back as {ids:?}");
             }
         }
     }

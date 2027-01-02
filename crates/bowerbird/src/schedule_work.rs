@@ -80,9 +80,9 @@ fn prowlarr_sync(p: Prowlarr) -> Work {
 }
 
 /// A save of the Prowlarr connection or its key runs `prowlarr_sync` at once.
-pub fn prowlarr_saved(prowlarr: Prowlarr, schedules: Schedules) -> JointCheck {
+pub fn prowlarr_saved(schedules: Schedules) -> JointCheck {
     std::sync::Arc::new(move |save: JointSave| {
-        let (prowlarr, schedules) = (prowlarr.clone(), schedules.clone());
+        let schedules = schedules.clone();
         Box::pin(async move {
             let section = ProwlarrSettings::KEY;
             let own = format!("{section}.");
@@ -90,26 +90,18 @@ pub fn prowlarr_saved(prowlarr: Prowlarr, schedules: Schedules) -> JointCheck {
                 || (save.secrets.keys()).any(|name| name.as_str().starts_with(&own));
             let mut joint = Joint::default();
             if touched {
-                joint.then.push(Box::pin(sync_now(prowlarr, schedules)));
+                let (name, cause) = (ScheduleName::ProwlarrSync, RunCause::ProwlarrSaved);
+                joint.then.push(Box::pin(run_saved(schedules, name, cause)));
             }
             Ok(joint)
         })
     })
 }
 
-async fn sync_now(prowlarr: Prowlarr, schedules: Schedules) {
-    let run = schedules.run_for(ScheduleName::ProwlarrSync, RunCause::ProwlarrSaved);
-    match run.await {
-        Ok(_) => {}
-        // A run is under way, maybe with the connection from before: follow it with one more.
-        Err(error) if error.kind == ErrorKind::Conflict => {
-            tokio::spawn(async move {
-                if let Err(error) = prowlarr.refresh(OWN).await {
-                    tracing::warn!(%error, "reading Prowlarr again after a save");
-                }
-            });
-        }
-        Err(error) => tracing::warn!(%error, "running prowlarr_sync after a save"),
+/// Runs `name` after a save of what it reads.
+async fn run_saved(schedules: Schedules, name: ScheduleName, cause: RunCause) {
+    if let Err(error) = schedules.run_for(name, cause).await {
+        tracing::warn!(%error, schedule = %name, "running a schedule after a save");
     }
 }
 
@@ -155,9 +147,9 @@ fn followed(done: Followed) -> Result<Outcome, String> {
 
 /// A save of a List that is on, or of its Secret, runs `list_sync` at once. One of a List that is
 /// off only settles which list its id is.
-pub fn list_saved(lists: Lists, store: Store, schedules: Schedules) -> JointCheck {
+pub fn list_saved(lists: Lists, schedules: Schedules) -> JointCheck {
     std::sync::Arc::new(move |save: JointSave| {
-        let (lists, store, schedules) = (lists.clone(), store.clone(), schedules.clone());
+        let (lists, schedules) = (lists.clone(), schedules.clone());
         Box::pin(async move {
             let own = format!("{}.", List::KEY);
             let on = |item: &serde_json::Value| item["enabled"] != false;
@@ -166,7 +158,6 @@ pub fn list_saved(lists: Lists, store: Store, schedules: Schedules) -> JointChec
                 || (save.secrets.keys()).any(|name| name.as_str().starts_with(&own));
             let mut joint = Joint::default();
             if save.changes.iter().any(|change| change.kind == List::KEY) {
-                let lists = lists.clone();
                 joint.then.push(Box::pin(async move {
                     if let Err(error) = lists.settle().await {
                         tracing::warn!(%error, "settling the lists after a save");
@@ -174,27 +165,12 @@ pub fn list_saved(lists: Lists, store: Store, schedules: Schedules) -> JointChec
                 }));
             }
             if touched {
-                joint.then.push(Box::pin(read_now(lists, store, schedules)));
+                let (name, cause) = (ScheduleName::ListSync, RunCause::ListSaved);
+                joint.then.push(Box::pin(run_saved(schedules, name, cause)));
             }
             Ok(joint)
         })
     })
-}
-
-async fn read_now(lists: Lists, store: Store, schedules: Schedules) {
-    let run = schedules.run_for(ScheduleName::ListSync, RunCause::ListSaved);
-    match run.await {
-        Ok(_) => {}
-        // A run is under way, with the Lists from before: follow it with one more.
-        Err(error) if error.kind == ErrorKind::Conflict => {
-            tokio::spawn(async move {
-                if let Err(error) = read_lists(&lists, &store).await {
-                    tracing::warn!(%error, "reading the lists again after a save");
-                }
-            });
-        }
-        Err(error) => tracing::warn!(%error, "running list_sync after a save"),
-    }
 }
 
 fn enumerate(e: Engine) -> Work {

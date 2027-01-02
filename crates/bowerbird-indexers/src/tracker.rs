@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use bowerbird_core::{PlacementRule, SeedingRule};
+use bowerbird_core::{SeedingRule, UsedForRule};
 
 /// A tracker, defined in `config/trackers.yaml`. Its own keys are flat; the page groups them.
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -89,7 +89,7 @@ pub struct Tracker {
     /// Its feed's releases count only for these too. Narrows the kinds its adapter searches; if
     /// empty, every one of them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub search_for: Vec<PlacementRule>,
+    pub search_for: Vec<UsedForRule>,
     /// Points added to the score of its releases of films.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub film_points: i64,
