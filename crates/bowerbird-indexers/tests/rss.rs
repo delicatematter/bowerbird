@@ -249,7 +249,7 @@ fn a_file_on_another_host_is_kept_unless_its_link_holds_a_key() {
             "body": format!("<rss><channel>{}</channel></rss>", item("Lantern.Harbor.2022.1080p.WEB-DL-GRP", &link, DATE)),
         }});
         let recorded: RecordedResponse = serde_json::from_value(recorded).unwrap();
-        let tested = run_recorded(&host, &compiled, adapter, None, &recorded);
+        let tested = run_recorded(&host, &compiled, adapter, &recorded);
         assert_eq!(tested.listings.len(), 1, "{case}: {:?}", tested.yields);
         let dropped = tested.listings[0].dropped.as_ref();
         assert_eq!(dropped.is_none(), kept, "{case}: {dropped:?}");

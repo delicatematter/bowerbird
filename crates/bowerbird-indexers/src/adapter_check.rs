@@ -189,7 +189,7 @@ pub(crate) fn check(host: &ScriptHost, adapter: &Adapter, on: &RunOn) -> Found {
             function: fixture.function,
             response: fixture.response.clone(),
         };
-        let tested = run_recorded(host, &script, adapter, None, &recorded);
+        let tested = run_recorded(host, &script, adapter, &recorded);
         let at = format!("fixture {}", fixture.name);
         let problem = judge(
             &adapter.source,
@@ -212,7 +212,7 @@ pub(crate) fn check(host: &ScriptHost, adapter: &Adapter, on: &RunOn) -> Found {
     }
     let mut tested_responses = Vec::with_capacity(responses.len());
     for (index, recorded) in responses.iter().enumerate() {
-        let tested = run_recorded(host, &script, adapter, None, recorded);
+        let tested = run_recorded(host, &script, adapter, recorded);
         problems.extend(judge(
             &adapter.source,
             &format!("response {index}"),

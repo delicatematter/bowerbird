@@ -77,14 +77,6 @@ impl QbittorrentSettings {
         })
     }
 
-    /// The Secret it signs in with.
-    pub fn sign_in_secret(&self) -> Option<&SecretName> {
-        match self.sign_in_with()? {
-            SignInWith::Password { password, .. } => password,
-            SignInWith::ApiKey(key) => Some(key),
-        }
-    }
-
     fn username(&self) -> Option<&str> {
         self.username
             .as_deref()

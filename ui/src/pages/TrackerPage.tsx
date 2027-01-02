@@ -25,7 +25,7 @@ import { isPersons, PICKED_PROWLARR, PROWLARR, PROWLARR_KEYS, prowlarrTyped, pro
 import { askRow } from "../reach";
 import SECTIONS from "../tracker-sections.json";
 import { at, withAt } from "../tree";
-import type { ConfigSchemaOutput, Field, GivenSecret, IndexerTestOutput, ListedAdapter, PlacementRule, ProwlarrTestInput, ProwlarrTestOutput, SettingsSaveInput, SignInHold } from "../types";
+import type { ConfigSchemaOutput, Field, GivenSecret, IndexerTestOutput, ListedAdapter, UsedForRule, ProwlarrTestInput, ProwlarrTestOutput, SettingsSaveInput, SignInHold } from "../types";
 import {
   holdWords,
   capitalized,
@@ -556,14 +556,14 @@ function SearchForTags({ tags, known, disabled, onChange }: { tags: string[]; kn
   );
 }
 
-/** A list of placement rules. */
+/** A list of used-for rules. */
 function RuleRows({ field, access, tags, empty }: { field: Field; access: Access; tags: string[]; empty?: string }) {
   const read = access.read(field.key);
-  const rulesOf = (value: unknown) => (Array.isArray(value) ? (value as PlacementRule[]) : []);
+  const rulesOf = (value: unknown) => (Array.isArray(value) ? (value as UsedForRule[]) : []);
   const rules = rulesOf(read.value);
   const error = access.errorOf(field.key);
   const errors = [...(error ? [error] : []), ...access.errorsUnder(field.key).map((under) => under.message)];
-  const write = (next: PlacementRule[]) => access.write(field.key, next.length > 0 ? next : undefined);
+  const write = (next: UsedForRule[]) => access.write(field.key, next.length > 0 ? next : undefined);
   return (
     <Rules field={field} name={`${BASE}.${field.key}`} rules={rules} tags={tags} errors={errors} changed={!same(rules, rulesOf(read.original))} empty={empty} onChange={write} />
   );

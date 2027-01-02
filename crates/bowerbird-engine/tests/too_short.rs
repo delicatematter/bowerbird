@@ -28,7 +28,6 @@ use bowerbird_core::{
 };
 use bowerbird_files::placer::FilePlacer;
 use bowerbird_wants::want;
-use bowerbird_wants::warning::{self, NewWarning, Subject};
 use common::{GB, Rig, World, hd, levels, release_gb};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -307,50 +306,30 @@ async fn a_downloaded_video_is_refused_with_a_warning_only_when_certainly_short(
     }
 }
 
-/// A show of shorts listed at 15 minutes an episode, S01E01's file `video` scanned.
-/// With `warned_before`, a `file_incomplete` is open for it first. Returns the open ones'
+/// A show of shorts listed at 15 minutes an episode, S01E01's file `video` scanned. With
+/// `empty_before`, a scan finds an empty file there first. Returns the open `file_incomplete`
 /// reasons and the Part's state.
-async fn scan_short_episode(video: Vec<u8>, warned_before: bool) -> (Vec<String>, PartState) {
+async fn scan_short_episode(video: Vec<u8>, empty_before: bool) -> (Vec<String>, PartState) {
     let rig = reading(Mode::Active, hd(), Vec::new());
     let want = rig
         .matched_show("Copper Kettle", 2024, "hd", &[(1, 1)], Some(15))
         .await;
-    let relative = "Copper Kettle (2024)/Season 01/Copper Kettle - S01E01 WEB-DL.mkv";
-    write(&rig, &format!("films/{relative}"), &video);
-    scan(&rig).await;
+    let path = "films/Copper Kettle (2024)/Season 01/Copper Kettle - S01E01 WEB-DL.mkv";
     let title_id = want.title.id.clone();
     let part_id = rig
         .store
         .call(move |c| Ok(want::parts(c, &title_id)?.remove(0).id))
         .await
         .unwrap();
-    if warned_before {
-        // As an earlier version's scan left it: open, and the Part missing.
-        let (title_id, part_id, want_id) =
-            (want.title.id.clone(), part_id.clone(), want.id.clone());
-        rig.store
-            .call(move |c| {
-                want::set_part_state(c, &part_id, PartState::Missing)?;
-                warning::raise(
-                    c,
-                    &NewWarning {
-                        want_id: Some(want_id),
-                        part_ids: vec![part_id],
-                        paths: vec![relative.to_owned()],
-                        reason: Some("15 min listed, 7 min found".to_owned()),
-                        ..NewWarning::new(
-                            WarningKind::FileIncomplete,
-                            Subject::Title(title_id),
-                            format!("Copper Kettle: {relative} · 15 min listed, 7 min found"),
-                        )
-                    },
-                )?;
-                Ok(())
-            })
-            .await
-            .unwrap();
+    if empty_before {
+        write(&rig, path, &[]);
         scan(&rig).await;
+        assert_eq!(incomplete(&rig).await.len(), 1, "empty");
+        let (_, state) = states(&rig, &want, &part_id).await;
+        assert_eq!(state, PartState::Missing, "empty");
     }
+    write(&rig, path, &video);
+    scan(&rig).await;
     let state = states(&rig, &want, &part_id).await.1;
     let open = incomplete(&rig).await;
     (open.into_iter().filter_map(|w| w.reason).collect(), state)
@@ -360,11 +339,11 @@ async fn scan_short_episode(video: Vec<u8>, warned_before: bool) -> (Vec<String>
 /// open; one cut short by bytes is.
 #[tokio::test(start_paused = true)]
 async fn a_scanned_episode_is_incomplete_by_its_bytes_never_by_its_listed_time() {
-    for warned_before in [false, true] {
+    for empty_before in [false, true] {
         assert_eq!(
-            scan_short_episode(mkv(7 * MINUTE), warned_before).await,
+            scan_short_episode(mkv(7 * MINUTE), empty_before).await,
             (Vec::new(), PartState::Available),
-            "whole, warned before: {warned_before}"
+            "whole, empty before: {empty_before}"
         );
     }
     let (open, _) = scan_short_episode(cut_short(7 * MINUTE), false).await;

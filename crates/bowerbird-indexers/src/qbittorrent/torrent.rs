@@ -9,6 +9,7 @@ use bowerbird_core::plugin::{
 use serde::Deserialize;
 
 use crate::client_paths::ClientPaths;
+use crate::client_text::printable;
 
 /// One entry of `/api/v2/torrents/info`; only the fields Bowerbird reads.
 #[derive(Debug, Clone, Deserialize)]
@@ -193,17 +194,11 @@ pub(crate) fn why_stuck(trackers: &[TrackerEntry]) -> Option<String> {
     let failing = trackers
         .iter()
         .find(|tracker| matches!(tracker.status, 4..=6))?;
-    let said = failing.msg.trim();
-    // A message quoting a URL could carry the passkey.
-    let said = if said.is_empty() || said.contains("://") {
-        match failing.status {
-            5 => "error",
-            6 => "unreachable",
-            _ => "not working",
-        }
-    } else {
-        said
-    };
+    let said = printable(failing.msg.trim()).unwrap_or(match failing.status {
+        5 => "error",
+        6 => "unreachable",
+        _ => "not working",
+    });
     Some(format!("Tracker: {said}"))
 }
 
@@ -427,8 +422,10 @@ mod tests {
         );
         let silent = trackers(&[(one, 6, "", -1)]);
         assert_eq!(why_stuck(&silent).as_deref(), Some("Tracker: unreachable"));
-        let quoting = trackers(&[(one, 5, &format!("redirected to {one}"), -1)]);
-        assert_eq!(why_stuck(&quoting).as_deref(), Some("Tracker: error"));
+        for link in [one, "magnet:?xt=urn:btih:a1b2c3"] {
+            let quoting = trackers(&[(one, 5, &format!("redirected to {link}"), -1)]);
+            assert_eq!(why_stuck(&quoting).as_deref(), Some("Tracker: error"));
+        }
     }
 
     #[test]

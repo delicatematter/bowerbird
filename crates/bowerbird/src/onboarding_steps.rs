@@ -401,8 +401,7 @@ async fn a_removed_media_paths_titles_are_under_no_tab_and_every_count_agrees() 
     );
 }
 
-/// A Media path takes films or shows, and one above the last of its Kind needs a Tag. One an older
-/// build saved with neither Kind stays until it is edited.
+/// A Media path takes films or shows, and one above the last of its Kind needs a Tag.
 #[tokio::test]
 async fn a_save_refuses_a_media_path_with_no_kind_or_with_no_tag_above_the_last_of_its_kind() {
     let dir = tempfile::tempdir().unwrap();

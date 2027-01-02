@@ -47,7 +47,7 @@ Shadow's Compare poller is a loop of its own, outside the engine.
 **Because:** a person can change it, so it is config ([E16](../engineering-principles.md#e16-config-is-yaml-state-is-sqlite)). When a schedule ran is state.
 
 ### `watch_sync`, `prowlarr_sync` and `list_sync` follow their feature
-**Chose:** each is on exactly while its feature is set up (BEHAVIORS.md 3.7). `ScheduleDefault::follows` names the feature, and the binary answers at every look whether it is on. Turning the feature on runs the schedule at once. Turning Sync watch data off runs `watch_sync` once more, to clear the plays it kept. Every save of the Prowlarr connection runs `prowlarr_sync`, and it stays on until no tracker is Prowlarr's. Every save of an enabled list runs `list_sync`.
+**Chose:** each is on exactly while its feature is set up (BEHAVIORS.md 3.7). `ScheduleDefault::follows` names the feature, and the binary answers at every look whether it is on. Turning the feature on runs the schedule at once. Turning Sync watch data off runs `watch_sync` once more, to clear the plays it kept. Every save of the Prowlarr connection runs `prowlarr_sync`, and it stays on until no tracker is Prowlarr's. Every save of an enabled list runs `list_sync`. During a run of that schedule, the save's run starts right after it, on or off (`Schedules::run_for`): the run going on may have read the settings from before the save.
 **Over:** a stored switch a person sets; a schedule that is on with nothing to do.
 **Because:** a switch that can disagree with its feature only misleads.
 

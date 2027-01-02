@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{IndexerId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadState, IndexerProtocol};
-use bowerbird_core::{ErrorKind, Kind, OperationError, PartState, PlacementRule, Release, Span};
+use bowerbird_core::{ErrorKind, Kind, OperationError, PartState, Release, Span, UsedForRule};
 use common::{GB, Rig, World, levels, now};
 use serde_json::json;
 
@@ -107,7 +107,7 @@ impl Switched {
 async fn a_release_collected_before_its_tracker_was_switched_waits_until_it_is_back() {
     let shows = Arc::new(FakeFeed {
         has_feed: true,
-        used_for: vec![PlacementRule {
+        used_for: vec![UsedForRule {
             kind: Kind::Show,
             tags: Vec::new(),
         }],

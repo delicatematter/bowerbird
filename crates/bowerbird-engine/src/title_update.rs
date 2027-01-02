@@ -1011,7 +1011,7 @@ fn change_match(
         }
         _ => {
             let ids = want::title(transaction, title_id)?.ids;
-            if metadata.ids.shares_any(&ids) && !metadata.ids.conflicts(&ids) {
+            if metadata.ids.same_title(&ids) == Some(true) {
                 return Ok(None);
             }
             let (_, logged) = want::rematch(transaction, title_id, metadata, today, by)?;

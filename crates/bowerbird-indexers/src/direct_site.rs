@@ -5,7 +5,7 @@ use std::fmt;
 
 use bowerbird_core::id::{AdapterId, ConfigItemId};
 use bowerbird_core::store::{Store, StoreError, record};
-use bowerbird_core::{PlacementRule, known_site, url_field};
+use bowerbird_core::{UsedForRule, known_site, url_field};
 use bowerbird_secrets::Plaintext;
 use bowerbird_settings::config::SiteKeys;
 use rusqlite::Connection;
@@ -55,7 +55,7 @@ pub struct NamedDirectSite {
     pub prowlarr: u32,
     pub name: String,
     /// For a new tracker's `search_for`.
-    pub search_for: Vec<PlacementRule>,
+    pub search_for: Vec<UsedForRule>,
     pub direct: DirectSite,
 }
 

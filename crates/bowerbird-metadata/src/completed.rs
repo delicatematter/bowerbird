@@ -55,7 +55,7 @@ async fn alone_in(
     let found = by_name::search(source, &query).await?;
     let names = release_names(std::iter::once(&film.name));
     let (own, others): (Vec<_>, Vec<_>) =
-        (found.iter()).partition(|result| result.ids.shares_any(&film.ids));
+        (found.iter()).partition(|result| result.ids.same_title(&film.ids) == Some(true));
     let shared = (others.iter()).any(|other| names.iter().any(|name| agrees(name, other)));
     Ok(!own.is_empty() && !shared)
 }

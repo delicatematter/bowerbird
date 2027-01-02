@@ -3,6 +3,7 @@
 use bowerbird_core::store::Tables;
 
 pub mod automation;
+mod by_ids;
 pub mod cleaned_up;
 pub mod cleanup;
 pub mod enumerate;

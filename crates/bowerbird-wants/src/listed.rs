@@ -1,7 +1,7 @@
 //! What a List does to Titles: asks for a new one, and notes on each that it is on the List.
 //! A Title is found by its ids alone, never by name.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::BTreeSet;
 
 use bowerbird_automations::Trigger;
 use bowerbird_core::id::{ListId, TitleId};
@@ -10,6 +10,7 @@ use bowerbird_core::{EventBus, ExternalIds, Kind};
 use rusqlite::{Connection, OptionalExtension as _};
 
 use crate::automation;
+use crate::by_ids::ByIds;
 use crate::want::{
     self, AdoptKeptOf, Named, NewWant, Picked, UnplaceableOf, add_in, canceled_want, in_library,
     publish,
@@ -24,13 +25,11 @@ pub struct Had {
     pub lists: BTreeSet<ListId>,
 }
 
-/// Every Title with an id, by its ids; a show's and a film's apart.
+/// Every Title with an id, by its ids.
 #[derive(Debug, Default)]
 pub struct HadByIds {
-    titles: Vec<Had>,
-    by_tmdb: HashMap<(bool, u64), usize>,
-    by_imdb: HashMap<(bool, String), usize>,
-    by_tvdb: HashMap<(bool, u64), usize>,
+    films: ByIds<Had>,
+    shows: ByIds<Had>,
 }
 
 impl HadByIds {
@@ -44,7 +43,7 @@ impl HadByIds {
             ") AND NOT (",
             in_library!(),
             // One in the Library wins over a removed one of the same id.
-            ")) AS away FROM title ORDER BY away DESC, title.id DESC"
+            ")) AS away FROM title ORDER BY away, title.id"
         ))?;
         let rows = statement.query_map([], |row| {
             Ok((
@@ -63,26 +62,26 @@ impl HadByIds {
                 None => continue,
             };
             let lists = lists.map_or_else(|| Ok(BTreeSet::new()), |l| serde_json::from_str(&l))?;
-            let at = all.titles.len();
-            all.by_tmdb.extend(ids.tmdb_id.map(|id| ((show, id), at)));
-            all.by_imdb.extend(ids.imdb_id.map(|id| ((show, id), at)));
-            all.by_tvdb.extend(ids.tvdb_id.map(|id| ((show, id), at)));
-            all.titles.push(Had {
-                title_id,
-                away,
-                lists,
-            });
+            let titles = if show { &mut all.shows } else { &mut all.films };
+            titles.add(
+                ids,
+                Had {
+                    title_id,
+                    away,
+                    lists,
+                },
+            );
         }
         Ok(all)
     }
 
     pub fn get(&self, kind: Kind, ids: &ExternalIds) -> Option<&Had> {
-        let show = kind.is_show();
-        let tmdb = || self.by_tmdb.get(&(show, ids.tmdb_id?));
-        let imdb = || self.by_imdb.get(&(show, ids.imdb_id.clone()?));
-        let tvdb = || self.by_tvdb.get(&(show, ids.tvdb_id?));
-        let at = tmdb().or_else(imdb).or_else(tvdb)?;
-        self.titles.get(*at)
+        let titles = if kind.is_show() {
+            &self.shows
+        } else {
+            &self.films
+        };
+        titles.same(ids).next()
     }
 }
 
@@ -323,7 +322,8 @@ mod tests {
         title.tags.keys().any(|tag| tag.as_str() == "friends")
     }
 
-    /// By any one of its ids, and never as the other Kind.
+    /// By the first id both have, and never as the other Kind. A list, a search by id and an add
+    /// say the same.
     #[test]
     fn a_title_is_found_by_any_of_its_ids_within_its_kind() {
         let dir = tempfile::tempdir().unwrap();
@@ -347,8 +347,15 @@ mod tests {
                     (ids(None, Some("tt9000001"), None), true),
                     (ids(None, None, Some(2)), true),
                     (ids(Some(2), None, Some(1)), false),
+                    (ids(Some(9), Some("tt9000001"), None), false),
+                    (ids(Some(1), Some("tt9000009"), None), true),
+                    (ids(None, Some("tt9000009"), Some(2)), false),
                 ] {
                     assert_eq!(had.get(Kind::Show, &ids).is_some(), found, "{ids:?}");
+                    let by_ids = want::by_ids(connection, Kind::Show, &ids)?;
+                    assert_eq!(by_ids.is_some(), found, "{ids:?}");
+                    let added = want::find(connection, Kind::Show, "Lantern", None, &ids)?;
+                    assert_eq!(added.is_some(), found, "{ids:?}");
                     assert!(had.get(Kind::Film, &ids).is_none(), "{ids:?}");
                 }
                 Ok(())
@@ -970,7 +977,7 @@ mod tests {
                 let kids = bowerbird_core::Tag::new("kids").unwrap();
                 let nowhere = {
                     let kids = kids.clone();
-                    let refused = move |_: &Connection, titles: &[&bowerbird_core::Title], _: Option<&HashMap<_, _>>| {
+                    let refused = move |_: &Connection, titles: &[&bowerbird_core::Title], _: Option<&std::collections::HashMap<_, _>>| {
                         Ok((titles.iter())
                             .filter(|title| title.tags.contains(&kids))
                             .map(|title| {

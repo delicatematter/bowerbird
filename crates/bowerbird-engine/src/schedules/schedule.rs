@@ -247,6 +247,9 @@ struct Inner {
     /// The runs going on, by name, with when each started: a name here keeps out a
     /// second run.
     running: Mutex<HashMap<ScheduleName, i64>>,
+    /// The Schedules asked for by [`Schedules::run_for`] during a run, each with its cause: one
+    /// more run starts once that one ends, whether the Schedule is on or off.
+    owed: Mutex<BTreeMap<ScheduleName, RunCause>>,
     wake: Notify,
     /// Unix seconds: when [`Schedules::start`] ran.
     launched_at: OnceLock<i64>,
@@ -295,6 +298,7 @@ impl Schedules {
                 saved,
                 counted: Mutex::default(),
                 running: Mutex::default(),
+                owed: Mutex::default(),
                 wake: Notify::new(),
                 launched_at: OnceLock::new(),
                 new_feeds: Mutex::default(),
@@ -362,32 +366,42 @@ impl Schedules {
         let mut next = None::<i64>;
         for (record, (_, work)) in rows {
             let feed = new_feed && record.name == ScheduleName::NewReleases;
-            let Some(at) = record.next_run_at else {
-                if feed {
-                    self.new_feed_ran();
-                }
-                continue;
-            };
-            // Kept due: it starts once the run going on ends.
+            // Kept due, or owed: it starts once the run going on ends.
             if self.is_running(record.name) {
                 continue;
             }
-            if at > now && !feed {
-                next = Some(next.map_or(at, |next| next.min(at)));
-                continue;
+            let owed = self.take_owed(record.name);
+            if owed.is_none() {
+                let Some(at) = record.next_run_at else {
+                    if feed {
+                        self.new_feed_ran();
+                    }
+                    continue;
+                };
+                if at > now && !feed {
+                    next = Some(next.map_or(at, |next| next.min(at)));
+                    continue;
+                }
             }
-            match self.begin(&record, work, now, None, None).await {
+            match self.begin(&record, work, now, None, owed).await {
                 Ok((_, handle)) => {
                     if feed {
                         self.new_feed_ran();
                     }
                     started.push(handle);
                 }
-                // `schedule_run` started it since `is_running`; looked at again within `LOOK_AGAIN`.
-                Err(error) if error.kind == ErrorKind::Conflict => {
-                    tracing::debug!(schedule = %record.name, %error, "due, running already");
+                Err(error) => {
+                    if let Some(cause) = owed {
+                        self.owe(record.name, cause);
+                    }
+                    // `schedule_run` started it since `is_running`; looked at again within
+                    // `LOOK_AGAIN`.
+                    if error.kind == ErrorKind::Conflict {
+                        tracing::debug!(schedule = %record.name, %error, "due, running already");
+                    } else {
+                        tracing::error!(schedule = %record.name, %error, "starting a run");
+                    }
                 }
-                Err(error) => tracing::error!(schedule = %record.name, %error, "starting a run"),
             }
         }
         Ok((started, next))
@@ -433,6 +447,16 @@ impl Schedules {
             .running
             .lock()
             .map_or(true, |running| running.contains_key(&name))
+    }
+
+    fn owe(&self, name: ScheduleName, cause: RunCause) {
+        let mut owed = (self.inner.owed.lock()).unwrap_or_else(PoisonError::into_inner);
+        owed.insert(name, cause);
+    }
+
+    fn take_owed(&self, name: ScheduleName) -> Option<RunCause> {
+        let mut owed = (self.inner.owed.lock()).unwrap_or_else(PoisonError::into_inner);
+        owed.remove(&name)
     }
 
     /// When the wait after the launch ends, while `name` still has to wait.
@@ -801,17 +825,21 @@ impl Schedules {
         Ok(started)
     }
 
-    /// Starts a run of `name` now for `cause`, on or off; refused while it runs.
-    pub async fn run_for(
-        &self,
-        name: ScheduleName,
-        cause: RunCause,
-    ) -> Result<ScheduleRun, OperationError> {
+    /// Runs `name` for `cause`, on or off: now, or once more right after the run going on, which
+    /// may have read what the settings were before.
+    pub async fn run_for(&self, name: ScheduleName, cause: RunCause) -> Result<(), OperationError> {
         let (schedule, (_, work)) = self.record(&ScheduleRef::Name(name)).await?;
-        let (started, _) = self
-            .begin(&schedule, work, date::now_seconds(), None, Some(cause))
-            .await?;
-        Ok(started)
+        let started = self.begin(&schedule, work, date::now_seconds(), None, Some(cause));
+        match started.await {
+            Ok(_) => Ok(()),
+            Err(error) if error.kind == ErrorKind::Conflict => {
+                self.owe(name, cause);
+                // That run may have ended since.
+                self.wake();
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     /// Waits for the run to end and answers it as stored, for tests. Watches the bus, as an

@@ -8,8 +8,8 @@ use bowerbird_core::id::{ConfigItemId, IndexerId};
 use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
-    CallContext, Caller, ConfigKind, ErrorKind, Kind, Operation, OperationError, PlacementRule,
-    Reached, Registry, RegistryError, ToolClass, ValidationError, text_enum, url_field,
+    CallContext, Caller, ConfigKind, ErrorKind, Kind, Operation, OperationError, Reached, Registry,
+    RegistryError, ToolClass, UsedForRule, ValidationError, text_enum, url_field,
 };
 use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimit, RateLimitKey, read_body, refuses_the_key,
@@ -567,9 +567,9 @@ impl Listed {
     }
 
     /// Empty for both.
-    fn search_for(&self) -> Vec<PlacementRule> {
+    fn search_for(&self) -> Vec<UsedForRule> {
         match self.kinds()[..] {
-            [kind] => vec![PlacementRule {
+            [kind] => vec![UsedForRule {
                 kind,
                 tags: Vec::new(),
             }],

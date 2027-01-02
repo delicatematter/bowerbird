@@ -949,11 +949,7 @@ export type CompareVerdict = {
   level: string;
   verdict: "takes";
 } | {
-  /**
-   * The rule's name, `level` when it meets no level, or `upgrade` when it is not
-   * better than the file held at their grab.
-   */
-  by: string;
+  by: TurnedDownBy;
   /** Against the file held at their grab; absent when none was held. */
   compared?: Comparison | null;
   /** The level it meets; absent when it meets none. */
@@ -3500,7 +3496,7 @@ export type NamedDirectSite = {
   /** Its number in Prowlarr. */
   prowlarr: number;
   /** For a new tracker's `search_for`. */
-  search_for: PlacementRule[];
+  search_for: UsedForRule[];
 };
 
 /**
@@ -3687,18 +3683,6 @@ export type Placed = "held" | "replaced" | "gone";
 
 /** How a file reaches its destination. */
 export type PlacementMethod = "hardlink" | "block_share" | "reflink" | "copy" | "move";
-
-/** A kind and the tags a title needs to match it. */
-export type PlacementRule = {
-  /** Film or show. */
-  kind: Kind;
-  /**
-   * The title must have all these tags.
-   * 
-   * If none, every film, or every show.
-   */
-  tags?: Tag[];
-};
 
 /** One media path tried for a title, and what it found. */
 export type PlacementStep = {
@@ -5721,7 +5705,7 @@ export type Tracker = {
    * Its feed's releases count only for these too. Narrows the kinds its adapter searches; if
    * empty, every one of them.
    */
-  search_for?: PlacementRule[];
+  search_for?: UsedForRule[];
   /** Points added to the score of its releases of shows. */
   show_points?: number;
   /**
@@ -5771,6 +5755,9 @@ export type Tracks = {
 
 /** A step an automation runs at. */
 export type Trigger = "title.requested" | "title.identified" | "title.metadata_refreshed" | "title.matched" | "title.download_started" | "title.download_stalled" | "title.placed" | "title.enumerated" | "season.enumerated";
+
+/** What turned their release down. */
+export type TurnedDownBy = "level" | "upgrade" | string;
 
 /**
  * A level's rates as sizes for a two-hour film; absent for no limit or no target (a level
@@ -5834,6 +5821,18 @@ export type UntitledTasks = {
 export type UpgradeThreshold = {
   films: number;
   shows: number;
+};
+
+/** A kind and the tags a title needs to match it. */
+export type UsedForRule = {
+  /** Film or show. */
+  kind: Kind;
+  /**
+   * The title must have all these tags.
+   * 
+   * If none, every film, or every show.
+   */
+  tags?: Tag[];
 };
 
 export type User = {

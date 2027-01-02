@@ -4,11 +4,10 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use bowerbird_core::EventBus;
 use bowerbird_core::store::Store;
-use bowerbird_core::{Event, EventBus};
 use bowerbird_settings::{Effective, SavedSettings};
 use bowerbird_wants::warning;
-use tokio::sync::broadcast::error::RecvError;
 
 use crate::password_sign_in::{auth_in, has_public_url};
 use crate::warning_checks;
@@ -41,26 +40,13 @@ impl SettingsNeeded {
         .await
     }
 
-    /// A failed check is logged: it must not stop the start. Subscribes first, so a save
-    /// during the first check is checked again.
     pub(crate) async fn start(self) {
-        let mut events = self.bus.subscribe();
-        if let Err(error) = self.check().await {
-            tracing::warn!(%error, "checking for settings needed");
-        }
-        tokio::spawn(async move {
-            loop {
-                match events.recv().await {
-                    Ok(logged) if !matches!(logged.event, Event::ConfigUpdated { .. }) => {}
-                    Ok(_) | Err(RecvError::Lagged(_)) => {
-                        if let Err(error) = self.check().await {
-                            tracing::warn!(%error, "checking for settings needed");
-                        }
-                    }
-                    Err(RecvError::Closed) => break,
-                }
-            }
-        });
+        let bus = self.bus.clone();
+        let check = move || {
+            let this = self.clone();
+            async move { this.check().await }
+        };
+        warning_checks::check_each_save(&bus, "settings needed", check).await;
     }
 }
 

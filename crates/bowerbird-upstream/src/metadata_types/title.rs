@@ -68,6 +68,20 @@ impl ExternalIds {
         }
     }
 
+    /// The ids of Plex's `Guid` entries, as `tmdb://603`; its own `plex://` ones are left out.
+    pub fn from_guids<'a>(guids: impl IntoIterator<Item = &'a str>) -> Self {
+        let mut ids = Self::default();
+        for guid in guids {
+            match guid.split_once("://") {
+                Some(("tmdb", id)) => ids.tmdb_id = id.parse().ok().and_then(number_id),
+                Some(("imdb", id)) => ids.imdb_id = imdb_id(id),
+                Some(("tvdb", id)) => ids.tvdb_id = id.parse().ok().and_then(number_id),
+                _ => {}
+            }
+        }
+        ids
+    }
+
     /// The ids a caller gave: one [`Self::read`] would leave out is refused, so a typo never
     /// makes a Title without it.
     pub fn checked(
@@ -112,24 +126,15 @@ impl ExternalIds {
         self.tmdb_id.is_none() && self.imdb_id.is_none() && self.tvdb_id.is_none()
     }
 
-    /// Both carry an id of the same source and the two differ: another film or show.
-    pub fn conflicts(&self, other: &Self) -> bool {
-        fn differ<T: PartialEq>(a: Option<&T>, b: Option<&T>) -> bool {
-            matches!((a, b), (Some(a), Some(b)) if a != b)
-        }
-        differ(self.tmdb_id.as_ref(), other.tmdb_id.as_ref())
-            || differ(self.imdb_id.as_ref(), other.imdb_id.as_ref())
-            || differ(self.tvdb_id.as_ref(), other.tvdb_id.as_ref())
-    }
-
-    /// Both carry the same id of some source.
-    pub fn shares_any(&self, other: &Self) -> bool {
-        fn same<T: PartialEq>(a: Option<&T>, b: Option<&T>) -> bool {
-            matches!((a, b), (Some(a), Some(b)) if a == b)
+    /// Whether two of one Kind are the same film or show: the first id both carry decides alone,
+    /// TMDB's, then IMDb's, then TheTVDB's. `None` when they carry no id of the same source.
+    pub fn same_title(&self, other: &Self) -> Option<bool> {
+        fn same<T: PartialEq>(a: Option<&T>, b: Option<&T>) -> Option<bool> {
+            Some(a? == b?)
         }
         same(self.tmdb_id.as_ref(), other.tmdb_id.as_ref())
-            || same(self.imdb_id.as_ref(), other.imdb_id.as_ref())
-            || same(self.tvdb_id.as_ref(), other.tvdb_id.as_ref())
+            .or_else(|| same(self.imdb_id.as_ref(), other.imdb_id.as_ref()))
+            .or_else(|| same(self.tvdb_id.as_ref(), other.tvdb_id.as_ref()))
     }
 }
 
@@ -402,6 +407,38 @@ mod tests {
     fn the_removed_kinds_are_refused() {
         assert!(serde_json::from_str::<Kind>(r#""daily_show""#).is_err());
         assert!("anime".parse::<Kind>().is_err());
+    }
+
+    #[test]
+    fn the_first_id_both_carry_says_whether_two_are_the_same() {
+        let ids = |tmdb_id, imdb: Option<&str>, tvdb_id| ExternalIds {
+            tmdb_id,
+            imdb_id: imdb.map(str::to_owned),
+            tvdb_id,
+        };
+        let (one, two) = (Some("tt1"), Some("tt2"));
+        let title = ids(Some(1), one, Some(1));
+        for (case, other, same) in [
+            (
+                "tmdb wins over imdb",
+                ids(Some(2), one, Some(1)),
+                Some(false),
+            ),
+            (
+                "tmdb alone is enough",
+                ids(Some(1), two, Some(2)),
+                Some(true),
+            ),
+            ("imdb wins over tvdb", ids(None, one, Some(2)), Some(true)),
+            ("imdb differs", ids(None, two, Some(1)), Some(false)),
+            ("tvdb", ids(None, None, Some(1)), Some(true)),
+            ("no id", ids(None, None, None), None),
+        ] {
+            assert_eq!(title.same_title(&other), same, "{case}");
+            assert_eq!(other.same_title(&title), same, "{case}, turned");
+        }
+        let imdb_alone = ids(None, one, None);
+        assert_eq!(imdb_alone.same_title(&ids(Some(1), None, None)), None);
     }
 
     #[test]

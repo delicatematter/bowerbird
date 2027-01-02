@@ -509,17 +509,6 @@ async fn a_feed_s_release_is_cross_seeded() {
     seeds.rig.engine.follow(seeds.start + 2 * HOUR).await;
     seeds.at(2 * HOUR).await;
     assert_eq!(seeds.rig.client.over_files(), [download(2)]);
-
-    // A Download that was placed before this build is left as it is.
-    let seeds = Seeds::with(vec![], torrent_of(FILE, &film())).await;
-    seeds.placed().await;
-    let older = "UPDATE job SET body = json_remove(body, '$.cross_seeds')";
-    let changed = seeds.rig.store.call(move |c| Ok(c.execute(older, [])?));
-    assert_eq!(changed.await.unwrap(), 1);
-    (seeds.away).publish([listed("away", AWAY_NAME, film().len(), 5)]);
-    seeds.rig.engine.follow(seeds.start + HOUR).await;
-    seeds.at(HOUR).await;
-    assert_eq!(seeds.rig.client.over_files(), []);
 }
 
 /// Its Download seeds on, and neither a Feed's Release nor one that waits is added to it.

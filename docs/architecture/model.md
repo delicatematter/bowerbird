@@ -47,7 +47,7 @@ A name is unique only on one tracker, so the tracker is in the hash. The same up
 
 ### One test for "the same title"
 **Chose:** `is_same` in `want.rs`, for `title_create`, match and `library_scan`:
-1. A TMDB, IMDb or TVDB id both sides carry decides alone.
+1. The first id both sides carry decides alone: TMDB's, then IMDb's, then TheTVDB's (`ExternalIds::same_title`). What compares ids alone asks it too: a metadata search, a list, an import, watch data and a kept release list.
 2. Without one, the year must be equal and the names must be equal under `bowerbird_core::title::comparable_without_year`, which drops a trailing "(2018)" that repeats the year. A show's year counts only when both sides have one.
 
 A want reuses the title, film or show, whatever wants held it before.

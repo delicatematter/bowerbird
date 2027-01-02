@@ -38,7 +38,7 @@ fn host() -> ScriptHost {
 fn yields(host: &ScriptHost, adapter: &Adapter, fixture: &Value) -> Value {
     let compiled = host.compile(&adapter.source).unwrap();
     let recorded: RecordedResponse = serde_json::from_value(fixture.clone()).unwrap();
-    serde_json::to_value(run_recorded(host, &compiled, adapter, None, &recorded).yields).unwrap()
+    serde_json::to_value(run_recorded(host, &compiled, adapter, &recorded).yields).unwrap()
 }
 
 /// Hosts of the response and its Listings' links that are not the Adapter's own: a

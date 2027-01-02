@@ -69,10 +69,6 @@ pub fn paths() -> impl Iterator<Item = (&'static str, &'static [&'static str], &
     })
 }
 
-/// TMDB answers a poster as a path; the served answer carries the whole URL, on the image
-/// host and size Bowerbird uses with its own key.
-const TMDB_IMAGES: &str = "https://image.tmdb.org/t/p/w342";
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Ask {
     SearchShow {
@@ -317,7 +313,8 @@ fn pack(built: &Built) -> std::io::Result<Vec<u8>> {
 
 fn with_poster_url(mut title: TitleMetadata) -> TitleMetadata {
     title.poster = title.poster.map(|poster| match poster.starts_with('/') {
-        true => format!("{TMDB_IMAGES}{poster}"),
+        // The served answer carries the whole URL.
+        true => format!("{}{poster}", tmdb::IMAGES),
         false => poster,
     });
     title
