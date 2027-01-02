@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Serialize;
 
-use crate::config::{Pace, Startup};
+use crate::config::{RateLimit, Startup};
 use crate::metrics::Counters;
 use crate::relay::titles::{FILMS, SHOWS, paths};
 use crate::store::Position;
@@ -19,9 +19,7 @@ pub struct Document<'a> {
     upstreams: Vec<Source<'a>>,
     /// The upstream each kind comes from, for the credit beside it.
     serves: Serves,
-    pace: ServedPace,
     min_version: Version,
-    keep_secs: u64,
     /// This relay's own version, as `bowerbird_metadata_api::metadata_types::build::version()` states it.
     version: &'static str,
     /// The Relay build this binary was made from, which a deploy waits to see served.
@@ -55,13 +53,6 @@ struct Serves {
     shows: Option<&'static str>,
 }
 
-#[derive(Serialize)]
-struct ServedPace {
-    per_second: f64,
-    burst: u32,
-    per_day: u64,
-}
-
 fn paths_of(name: &str) -> Vec<ServedPath> {
     paths()
         .filter(|(_, _, upstream)| *upstream == name)
@@ -69,19 +60,15 @@ fn paths_of(name: &str) -> Vec<ServedPath> {
         .collect()
 }
 
-impl From<&Pace> for ServedPace {
-    fn from(pace: &Pace) -> Self {
-        let Pace {
-            per_second,
-            burst,
-            per_day,
-        } = *pace;
-        Self {
-            per_second,
-            burst,
-            per_day,
-        }
-    }
+/// The `/settings` document, which Bowerbird keeps in its config: how often it may ask. The relay
+/// does not enforce it.
+pub fn settings(limit: RateLimit) -> String {
+    let RateLimit {
+        calls_per_minute,
+        at_once,
+    } = limit;
+    let calls = format!("{calls_per_minute}/m");
+    serde_json::json!({ "rate_limit": { "calls": calls, "at_once": at_once } }).to_string()
 }
 
 impl<'a> Document<'a> {
@@ -106,9 +93,7 @@ impl<'a> Document<'a> {
                     paths: paths_of(u.name.as_str()),
                 })
                 .collect(),
-            pace: ServedPace::from(&config.pace),
             min_version: config.min_version,
-            keep_secs: config.keep_secs,
             version: bowerbird_metadata_api::metadata_types::build::version(),
             build: BUILD,
         }

@@ -1,20 +1,11 @@
-//! The design's limits: gzip from the upstream, and the monthly egress caps.
+//! Gzip from the upstream, and the size of an answer.
 
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
 use crate::common;
 
-use std::time::Duration;
-
 use bowerbird_metadata_api::relay::decode;
 use common::{Options, Setup, TMDB_KEY, clock, gzip_bytes};
-
-/// 2027-01-15T08:00Z to 2027-02-01T00:00Z.
-const TO_NEXT_MONTH: u64 = 16 * 86_400 + 16 * 3600;
-
-fn retry_after(got: &common::Got) -> u64 {
-    got.header("retry-after").unwrap().parse().unwrap()
-}
 
 #[tokio::test]
 async fn an_upstreams_gzip_answer_is_read() {
@@ -43,105 +34,6 @@ async fn a_gzip_answer_holding_the_key_is_refused() {
     assert!(
         !String::from_utf8_lossy(&got.body).contains(TMDB_KEY),
         "and is not sent"
-    );
-}
-
-#[tokio::test]
-async fn past_the_soft_egress_cap_only_the_cache_answers() {
-    let setup = Setup::new(Options {
-        egress_soft: 1,
-        ..Options::default()
-    })
-    .await;
-    for id in [9200001, 9200002] {
-        let path = format!("/3/movie/{id}");
-        setup.tmdb.route(&path, 200, "tmdb-movie.json").await;
-    }
-    let relay = setup.relay(clock()).await;
-
-    assert_eq!(
-        relay.get("/film/tmdb/9200001").await.status,
-        200,
-        "under the cap"
-    );
-    assert_eq!(
-        relay.get("/film/tmdb/9200001").await.status,
-        200,
-        "past it, from its row"
-    );
-    let miss = relay.get("/film/tmdb/9200002").await;
-
-    assert_eq!(miss.status, 503, "a miss is not asked upstream");
-    assert_eq!(
-        miss.body.as_ref(),
-        br#"{"error":"egress_soft_cap"}"#,
-        "says why"
-    );
-    assert_eq!(retry_after(&miss), TO_NEXT_MONTH, "until the month ends");
-    assert_eq!(setup.tmdb.calls(), 1, "one upstream call");
-}
-
-#[tokio::test]
-async fn past_the_hard_egress_cap_everything_is_503_until_the_month_ends() {
-    let setup = Setup::new(Options {
-        egress_hard: 1,
-        ..Options::default()
-    })
-    .await;
-    setup
-        .tmdb
-        .route("/3/movie/9200001", 200, "tmdb-movie.json")
-        .await;
-    let clock = clock();
-    let relay = setup.relay(clock.clone()).await;
-
-    relay.get("/film/tmdb/9200001").await;
-    let capped = relay.get("/film/tmdb/9200001").await;
-
-    assert_eq!(capped.status, 503, "even a cached answer");
-    assert_eq!(
-        capped.body.as_ref(),
-        br#"{"error":"egress_hard_cap"}"#,
-        "says why"
-    );
-    assert_eq!(retry_after(&capped), TO_NEXT_MONTH, "until the month ends");
-    assert_eq!(
-        relay.get("/health").await.status,
-        200,
-        "health still answers"
-    );
-
-    clock.advance(Duration::from_secs(TO_NEXT_MONTH));
-    assert_eq!(
-        relay.get("/film/tmdb/9200001").await.status,
-        200,
-        "a new month"
-    );
-}
-
-#[tokio::test]
-async fn the_months_egress_survives_a_restart() {
-    let setup = Setup::new(Options {
-        egress_hard: 1,
-        ..Options::default()
-    })
-    .await;
-    setup
-        .tmdb
-        .route("/3/movie/9200001", 200, "tmdb-movie.json")
-        .await;
-    let clock = clock();
-
-    let first = setup.relay(clock.clone()).await;
-    first.get("/film/tmdb/9200001").await;
-    first.relay.save_egress().await;
-    drop(first);
-
-    let second = setup.relay(clock).await;
-    assert_eq!(
-        second.get("/film/tmdb/9200001").await.status,
-        503,
-        "the cap still holds"
     );
 }
 
@@ -204,26 +96,4 @@ async fn a_gzip_body_that_is_damaged_or_unpacks_too_large_is_refused() {
     let bomb = relay.get("/film/tmdb/9100002").await;
     assert_eq!(bomb.status, 502, "unpacks past the body limit");
     assert_eq!(bomb.body.as_ref(), br#"{"error":"too_large"}"#, "says why");
-}
-
-#[tokio::test]
-async fn a_damaged_egress_file_is_logged() {
-    let setup = Setup::new(Options::default()).await;
-    let cache = setup.dir.0.join("cache");
-    tokio::fs::create_dir_all(&cache).await.unwrap();
-    tokio::fs::write(cache.join("egress.json"), br#"{"month":"#)
-        .await
-        .unwrap();
-
-    let relay = setup.relay(clock()).await;
-
-    assert!(
-        relay
-            .log
-            .lines()
-            .iter()
-            .any(|line| line.contains("egress.json is damaged")),
-        "the reset to zero is not silent: {:?}",
-        relay.log.lines()
-    );
 }

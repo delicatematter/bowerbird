@@ -41,48 +41,38 @@ pub struct Startup {
     pub cache_max_bytes: u64,
     #[serde(default = "default_max_body_bytes")]
     pub max_body_bytes: u64,
-    /// The longest a client waits for an answer, and the longest it may take to read one.
+    /// The longest a client waits for an answer.
     #[serde(default = "default_request_timeout_secs")]
     pub request_timeout_secs: u64,
     /// How long a too-large answer, a timeout or an unreachable upstream is answered from
     /// memory, so a repeated request costs no call and no bytes. 0 remembers nothing.
     #[serde(default = "default_failure_memory_secs")]
     pub failure_memory_secs: u64,
-    /// Past this many bytes counted in a month, in and out, the relay answers from its cache only.
-    pub monthly_egress_soft_bytes: Option<u64>,
-    /// Past this many, every answer is 503 until the month ends.
-    pub monthly_egress_hard_bytes: Option<u64>,
-    /// Like the monthly soft cap, for one UTC day, so an early flood cannot spend the month.
-    pub daily_egress_soft_bytes: Option<u64>,
-    /// Without it the public listener speaks plain HTTP.
-    pub tls: Option<Tls>,
-    /// The pace an honest client keeps, served at `/about`. The relay does not enforce it.
-    #[serde(default = "default_pace")]
-    pub pace: Pace,
+    /// How often each Bowerbird may ask, served at `/settings`. The relay does not enforce it.
+    #[serde(default)]
+    pub rate_limit: RateLimit,
     /// Older Bowerbird versions, and requests that name none, are refused with 426.
     pub min_version: Version,
-    /// How long a client may keep `/about` before fetching it again.
-    #[serde(default = "default_keep_secs")]
-    pub keep_secs: u64,
     #[serde(rename = "upstream", default)]
     pub upstreams: Vec<UpstreamConfig>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Pace {
-    pub per_second: f64,
-    pub burst: u32,
-    /// Calls a UTC day.
-    pub per_day: u64,
+pub struct RateLimit {
+    pub calls_per_minute: u32,
+    /// Calls that may go at once after a quiet spell.
+    pub at_once: u32,
 }
 
-/// PEM files, as an ACME client writes them: the chain, then the private key.
-#[derive(Debug, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Tls {
-    pub cert_file: PathBuf,
-    pub key_file: PathBuf,
+/// Bowerbird's own default for a relay (`RELAY_RATE_LIMIT`).
+impl Default for RateLimit {
+    fn default() -> Self {
+        Self {
+            calls_per_minute: 120,
+            at_once: 20,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -129,26 +119,16 @@ impl Startup {
         let zero = |value: u64, key: &str| (value == 0).then(|| StartupError::Zero(key.to_owned()));
         let checks = [
             zero(config.request_timeout_secs, "request_timeout_secs"),
-            zero(config.keep_secs, "keep_secs"),
-            zero(u64::from(config.pace.burst), "pace.burst"),
-            zero(config.pace.per_day, "pace.per_day"),
+            zero(
+                u64::from(config.rate_limit.calls_per_minute),
+                "rate_limit.calls_per_minute",
+            ),
+            zero(u64::from(config.rate_limit.at_once), "rate_limit.at_once"),
             zero(config.max_body_bytes, "max_body_bytes"),
             zero(config.cache_max_bytes, "cache_max_bytes"),
-            config
-                .monthly_egress_soft_bytes
-                .and_then(|b| zero(b, "monthly_egress_soft_bytes")),
-            config
-                .monthly_egress_hard_bytes
-                .and_then(|b| zero(b, "monthly_egress_hard_bytes")),
-            config
-                .daily_egress_soft_bytes
-                .and_then(|b| zero(b, "daily_egress_soft_bytes")),
         ];
         if let Some(error) = checks.into_iter().flatten().next() {
             return Err(error);
-        }
-        if !positive(config.pace.per_second) {
-            return Err(StartupError::Zero("pace.per_second".to_owned()));
         }
         // Port 0 picks a free port for each, so two of them never collide. An unspecified
         // address covers every other one on its port.
@@ -227,16 +207,10 @@ const KEYS: &[&str] = &[
     "request_timeout_secs",
     "failure_memory_secs",
     "burst",
-    "monthly_egress_soft_bytes",
-    "monthly_egress_hard_bytes",
-    "daily_egress_soft_bytes",
-    "tls",
-    "pace",
-    "per_second",
-    "per_day",
+    "rate_limit",
+    "calls_per_minute",
+    "at_once",
     "min_version",
-    "keep_secs",
-    "cert_file",
     "key_file",
     "upstream",
     "name",
@@ -255,20 +229,6 @@ const KEYS: &[&str] = &[
 
 fn positive(rate: f64) -> bool {
     rate.is_finite() && rate > 0.0
-}
-
-/// Bowerbird's own pace for a relay (`RELAY_RATE_LIMIT`). The client takes `per_day` as its
-/// daily quota: a first import of a 20,000-film library must finish in a day.
-fn default_pace() -> Pace {
-    Pace {
-        per_second: 2.0,
-        burst: 20,
-        per_day: 50_000,
-    }
-}
-/// An hour: a change reaches every client within it.
-fn default_keep_secs() -> u64 {
-    3600
 }
 
 fn yes() -> bool {
@@ -349,9 +309,8 @@ mod tests {
             "one address for both"
         );
         assert!(
-            refusal(&base("[tls]\ncert_file = \"/c.pem\"")).contains("key_file"),
-            "a missing key: {}",
-            refusal(&base("[tls]\ncert_file = \"/c.pem\""))
+            refusal(&base("[rate_limit]\nat_once = 5")).contains("calls_per_minute"),
+            "a missing key"
         );
         assert_eq!(
             refusal(&base("cache_max_byte = 1")),
@@ -395,7 +354,10 @@ mod tests {
         for (extra, key) in [
             ("request_timeout_secs = 0", "request_timeout_secs"),
             ("max_body_bytes = 0", "max_body_bytes"),
-            ("monthly_egress_hard_bytes = 0", "monthly_egress_hard_bytes"),
+            (
+                "[rate_limit]\ncalls_per_minute = 0\nat_once = 5",
+                "rate_limit.calls_per_minute",
+            ),
         ] {
             assert_eq!(
                 refusal(&with(extra)),

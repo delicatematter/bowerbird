@@ -31,14 +31,14 @@ pub use rate_limiter::{
 };
 pub use redact::{REDACTED, redact, redact_error, redact_header, redact_names};
 pub use relay::{
-    INSTALL_HEADER, InstallId, RelayAddress, RelayConfig, ServedUpstream, TOO_OLD_HINT,
-    VERSION_HEADER,
+    INSTALL_HEADER, InstallId, RELAY_RATE_LIMIT, RelayAddress, RelayCredits, ServedUpstream,
+    TOO_OLD_HINT, VERSION_HEADER,
 };
 pub use webhook_client::{WebhookClient, WebhookError};
 
 /// Locks `mutex`, emptying it if a panic poisoned it. Only for state whose loss costs
-/// little: a limiter's timestamps let one burst through, a relay address's state is
-/// fetched again.
+/// little: a limiter's timestamps let one burst through, a stopped relay address is
+/// asked once more.
 fn lock_or_reset<T: Default>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     match mutex.lock() {
         Ok(guard) => guard,

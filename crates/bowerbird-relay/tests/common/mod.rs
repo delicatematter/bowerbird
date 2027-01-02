@@ -14,7 +14,6 @@ use std::time::Duration;
 
 use bowerbird_relay::clock::ManualClock;
 use bowerbird_relay::config::Startup;
-use bowerbird_relay::connections;
 use bowerbird_relay::log::Log;
 use bowerbird_relay::{Deps, Handler, server};
 use http_body_util::{BodyExt as _, Full};
@@ -392,18 +391,6 @@ pub fn noise(len: usize) -> Vec<u8> {
         .collect()
 }
 
-/// A film whose answer is about three quarters of `len` as gzip.
-pub fn long_film(len: usize) -> Vec<u8> {
-    const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let overview: String = noise(len)
-        .into_iter()
-        .map(|byte| char::from(LETTERS[usize::from(byte % 64)]))
-        .collect();
-    serde_json::json!({"id": 1, "title": "Keeper", "overview": overview})
-        .to_string()
-        .into_bytes()
-}
-
 pub fn gzip_bytes(plain: &[u8]) -> Vec<u8> {
     use std::io::Write as _;
     let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
@@ -468,9 +455,6 @@ impl Drop for TempDir {
 pub struct Options {
     pub tmdb_rate: f64,
     pub tmdb_burst: u32,
-    pub egress_soft: u64,
-    pub egress_hard: u64,
-    pub egress_daily_soft: u64,
     pub tvdb_rate: f64,
     pub tvdb_enabled: bool,
     pub cache_max_bytes: u64,
@@ -482,9 +466,6 @@ impl Default for Options {
         Self {
             tmdb_rate: 100.0,
             tmdb_burst: 100,
-            egress_soft: 1 << 60,
-            egress_hard: 1 << 60,
-            egress_daily_soft: 1 << 60,
             tvdb_rate: 100.0,
             tvdb_enabled: true,
             cache_max_bytes: 1 << 30,
@@ -522,9 +503,6 @@ metrics_listen = "127.0.0.1:0"
 cache_dir = "{dir}/cache"
 cache_max_bytes = {cache_max_bytes}
 max_body_bytes = {max_body_bytes}
-monthly_egress_soft_bytes = {egress_soft}
-monthly_egress_hard_bytes = {egress_hard}
-daily_egress_soft_bytes = {egress_daily_soft}
 
 [[upstream]]
 name = "tmdb"
@@ -551,9 +529,6 @@ link = "https://thetvdb.com"
             dir = dir.0.display(),
             tmdb = tmdb.addr,
             tvdb = tvdb.addr,
-            egress_soft = options.egress_soft,
-            egress_hard = options.egress_hard,
-            egress_daily_soft = options.egress_daily_soft,
             tvdb_rate = options.tvdb_rate,
             tvdb_enabled = options.tvdb_enabled,
             cache_max_bytes = options.cache_max_bytes,
@@ -598,7 +573,6 @@ impl TestRelay {
         let config = Startup::from_toml(config).unwrap();
         let log = Arc::new(Captured::default());
         let deps = Deps {
-            connections: Arc::new(Semaphore::new(connections::TOTAL)),
             clock,
             log: log.clone(),
         };
@@ -611,7 +585,7 @@ impl TestRelay {
             tokio::spawn({
                 let relay = relay.clone();
                 async move {
-                    server::serve(public, relay, None, std::future::pending()).await;
+                    server::serve(public, relay, std::future::pending()).await;
                 }
             }),
             tokio::spawn({

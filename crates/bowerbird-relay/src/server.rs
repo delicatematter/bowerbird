@@ -6,28 +6,17 @@ use hyper::body::Incoming;
 use hyper::server::conn::http1;
 use hyper::service::service_fn;
 use hyper::{Method, Request, Response, StatusCode};
-use hyper_util::rt::{TokioIo, TokioTimer};
+use hyper_util::rt::TokioIo;
 use hyper_util::server::graceful::GracefulShutdown;
 use tokio::net::TcpListener;
-use tokio_rustls::TlsAcceptor;
 
 use crate::relay::{Body, Handler, text};
-use crate::unsent::{Handover, Watched};
 
-/// For the request head, and for a TLS handshake: a client that sends nothing holds no task.
-/// Both hold a connection, so the connection bound covers them.
-const HEADER_TIMEOUT: Duration = Duration::from_secs(10);
-
-/// The public listener: `/health`, `/about` and the upstreams. When `stop` resolves it takes
-/// no new connection and returns once the answers in flight are sent, or after `drain`.
-pub async fn serve(
-    listener: TcpListener,
-    relay: Arc<Handler>,
-    tls: Option<TlsAcceptor>,
-    stop: impl Future<Output = ()>,
-) {
+/// The public listener: `/health`, `/about`, `/settings` and the upstreams. When `stop` resolves
+/// it takes no new connection and returns once the answers in flight are sent, or after the
+/// request timeout.
+pub async fn serve(listener: TcpListener, relay: Arc<Handler>, stop: impl Future<Output = ()>) {
     let drain = relay.request_timeout();
-    let public = relay.clone();
     let answer = move |request: Request<Incoming>| {
         let relay = relay.clone();
         async move {
@@ -38,7 +27,7 @@ pub async fn serve(
                 .unwrap_or_else(|_| text(StatusCode::GATEWAY_TIMEOUT, "timed out"))
         }
     };
-    accept(listener, tls, Some(public), answer, stop, drain).await;
+    accept(listener, answer, stop, drain).await;
 }
 
 /// The private listener: `/metrics`, and `POST /run`, which answers when the feed run ends.
@@ -69,15 +58,11 @@ pub async fn serve_metrics(
             response
         }
     };
-    accept(listener, None, None, answer, stop, drain).await;
+    accept(listener, answer, stop, drain).await;
 }
 
 async fn accept<F, Fut>(
     listener: TcpListener,
-    tls: Option<TlsAcceptor>,
-    // The public listener's relay, for its unread answers and connection bound. The metrics
-    // listener has neither.
-    public: Option<Arc<Handler>>,
     answer: F,
     stop: impl Future<Output = ()>,
     drain: Duration,
@@ -100,61 +85,15 @@ async fn accept<F, Fut>(
                 continue;
             }
         };
-        // Taken before the TLS handshake, which holds a descriptor as long as a request does.
-        let slot = match &public {
-            None => None,
-            Some(relay) => match relay.connections().clone().try_acquire_owned() {
-                Ok(slot) => Some(slot),
-                Err(_) => {
-                    relay.refuse_connection();
-                    continue;
-                }
-            },
-        };
         let answer = answer.clone();
         let watcher = graceful.watcher();
-        let tls = tls.clone();
-        // An unregistered writer is never cut: the metrics listener holds no answers.
-        let writer = public
-            .as_ref()
-            .map(|relay| relay.unsent().writer())
-            .unwrap_or_default();
-        let stream = Watched::new(stream, writer.clone());
         tokio::spawn(async move {
-            let _slot = slot;
             let service = service_fn(move |request| {
-                let answer = answer.clone();
-                let writer = writer.clone();
-                async move {
-                    let mut response = answer(request).await;
-                    let held = response
-                        .extensions_mut()
-                        .remove::<Handover>()
-                        .and_then(|h| h.take());
-                    if let Some(held) = held {
-                        writer.lock().unwrap_or_else(|p| p.into_inner()).hold(held);
-                    }
-                    Ok::<_, Infallible>(response)
-                }
+                let answer = answer(request);
+                async move { Ok::<_, Infallible>(answer.await) }
             });
-            let mut builder = http1::Builder::new();
-            builder
-                .timer(TokioTimer::new())
-                .header_read_timeout(HEADER_TIMEOUT);
-            match tls {
-                None => {
-                    let connection = builder.serve_connection(TokioIo::new(stream), service);
-                    let _ = watcher.watch(connection).await;
-                }
-                Some(tls) => {
-                    let handshake = tokio::time::timeout(HEADER_TIMEOUT, tls.accept(stream));
-                    let Ok(Ok(stream)) = handshake.await else {
-                        return;
-                    };
-                    let connection = builder.serve_connection(TokioIo::new(stream), service);
-                    let _ = watcher.watch(connection).await;
-                }
-            }
+            let connection = http1::Builder::new().serve_connection(TokioIo::new(stream), service);
+            let _ = watcher.watch(connection).await;
         });
     }
     drop(listener);

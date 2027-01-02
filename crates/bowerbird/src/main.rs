@@ -222,7 +222,9 @@ fn app(
         settings.section(),
         Arc::clone(&relay),
     )?;
-    registry.register(bowerbird_metadata::RelayAbout { relay })?;
+    registry.register(bowerbird_metadata::RelayAbout {
+        relay: Arc::clone(&relay),
+    })?;
     let auth_settings: Live<bowerbird_auth::AuthSettings> = settings.section();
     let custom_certificate =
         custom_certificate::CustomCertificate::new(server.clone(), store.clone(), bus.clone());
@@ -557,6 +559,7 @@ fn app(
             install.clone(),
         ));
         runtime.spawn(routing.clone().follow(store.clone(), bus.clone()));
+        runtime.spawn(relay.follow_rate_limit(Arc::clone(&saved)));
     }
     let trackers_on = Arc::clone(&trackers);
     let schedules = Schedules::new(
@@ -761,6 +764,7 @@ fn metadata_source(
     Arc<bowerbird_metadata::Relay>,
     bowerbird_metadata::Routing,
 )> {
+    use bowerbird_http::MetadataClient;
     use bowerbird_metadata::{Relay, Routing, Sources, Through, Watched};
     let SourceConstants {
         tmdb_url,
@@ -778,6 +782,7 @@ fn metadata_source(
     )?);
     let tvdb_settings: Live<bowerbird_metadata::tvdb::TvdbSettings> = settings.section();
     let metadata_settings: Live<bowerbird_metadata::MetadataSettings> = settings.section();
+    let relay_settings: Live<bowerbird_metadata::RelaySettings> = settings.section();
     let routing = Routing::new(metadata_settings.clone());
     let watched = |name, source: Arc<dyn MetadataSource>| -> Arc<dyn MetadataSource> {
         let routing = routing.clone();
@@ -813,14 +818,16 @@ fn metadata_source(
             &relay_http,
             relay_clock.clone(),
             install.clone(),
-        )?);
-        Ok(Through {
-            format: Arc::new(bowerbird_metadata::RelayFormat::new(
-                bowerbird_http::MetadataClient::relayed(relay_cache.clone(), address.clone()),
-            )),
-            about: bowerbird_http::MetadataClient::relayed(relay_cache.clone(), address.clone()),
+        ));
+        let client = || {
+            let rate_limit = relay_settings.get().rate_limit;
+            MetadataClient::relayed(relay_cache.clone(), address.clone(), rate_limit)
+        };
+        Through {
+            format: Arc::new(bowerbird_metadata::RelayFormat::new(client())),
+            about: client(),
             address,
-        })
+        }
     };
     let relay = Arc::new(Relay::new(
         metadata_settings,
@@ -849,7 +856,7 @@ struct SourceConstants {
     tmdb_url: Option<String>,
     /// In place of [`bowerbird_metadata::tvdb::API`].
     tvdb_url: Option<String>,
-    /// In place of the wall clock, for when a relay's config document is due.
+    /// In place of the wall clock, for how long a relay is not asked.
     relay_clock: Option<bowerbird_http::Clock>,
     /// In place of [`bowerbird_metadata::PROJECT_RELAY`]: no test reaches the real relay.
     project_relay: Option<String>,

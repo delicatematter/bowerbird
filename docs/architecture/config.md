@@ -49,7 +49,7 @@ trackers:
 **Revisit if:** people keep commenting config files by hand.
 
 ### A setting is in the file only after a person set it
-**Chose:** `settings.yaml` holds no default ([settings.md](settings.md#a-value-is-in-the-file-only-after-a-person-set-it)). A release that changes one edits no file.
+**Chose:** `settings.yaml` holds no default ([settings.md](settings.md#a-value-is-in-the-file-only-after-a-person-set-it)). One section there is Bowerbird's own ([why](settings.md#a-section-bowerbird-writes-itself-is-on-no-page)). A release that changes one edits no file.
 
 | What the person did | In the file | Once a release turns the default from false to true |
 |---|---|---|

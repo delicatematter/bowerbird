@@ -1,15 +1,4 @@
-#![allow(
-    clippy::disallowed_methods,
-    reason = "the relay's own cache folder; this binary has no library"
-)]
-
-use std::path::PathBuf;
-use std::sync::Mutex;
 use std::time::Duration;
-
-use serde::{Deserialize, Serialize};
-
-use crate::clock::{day_of, month_of};
 
 /// Refills `rate` tokens a second up to `burst`. Time comes from the caller's clock.
 #[derive(Debug, Clone)]
@@ -52,103 +41,6 @@ impl RateLimit {
             return Err(Duration::from_secs(60));
         }
         Err(Duration::try_from_secs_f64((1.0 - self.tokens) / self.rate).unwrap_or(Duration::MAX))
-    }
-}
-
-/// The traffic cap in force; `/metrics` names it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Cap {
-    DailySoft,
-    MonthlySoft,
-    MonthlyHard,
-}
-
-impl Cap {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::DailySoft => "daily_soft",
-            Self::MonthlySoft => "monthly_soft",
-            Self::MonthlyHard => "monthly_hard",
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize)]
-struct Month {
-    month: i64,
-    bytes: u64,
-    day: u64,
-    day_bytes: u64,
-}
-
-/// The bytes the relay can see, both ways: upstream answers received and answers sent. Counted
-/// this UTC month and day, and kept in a file so a restart does not reset the caps.
-pub struct Egress {
-    path: PathBuf,
-    month: Mutex<Month>,
-    writer: tokio::sync::Mutex<()>,
-}
-
-impl Egress {
-    /// Also says whether the file was damaged; the count then starts again from zero.
-    pub async fn open(path: PathBuf) -> std::io::Result<(Self, bool)> {
-        let (month, damaged) = match tokio::fs::read(&path).await {
-            Ok(bytes) => match serde_json::from_slice(&bytes) {
-                Ok(month) => (month, false),
-                Err(_) => (Month::default(), true),
-            },
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => (Month::default(), false),
-            Err(e) => return Err(e),
-        };
-        let egress = Self {
-            path,
-            month: Mutex::new(month),
-            writer: tokio::sync::Mutex::new(()),
-        };
-        Ok((egress, damaged))
-    }
-
-    fn lock(&self) -> std::sync::MutexGuard<'_, Month> {
-        self.month.lock().unwrap_or_else(|p| p.into_inner())
-    }
-
-    /// This month's bytes and today's.
-    pub fn bytes(&self, now: Duration) -> (u64, u64) {
-        let month = self.lock();
-        let this_month = if month.month == month_of(now) {
-            month.bytes
-        } else {
-            0
-        };
-        let today = if month.day == day_of(now) {
-            month.day_bytes
-        } else {
-            0
-        };
-        (this_month, today)
-    }
-
-    pub fn add(&self, bytes: u64, now: Duration) {
-        let (this_month, today) = (month_of(now), day_of(now));
-        let mut month = self.lock();
-        if month.month != this_month {
-            month.month = this_month;
-            month.bytes = 0;
-        }
-        if month.day != today {
-            month.day = today;
-            month.day_bytes = 0;
-        }
-        month.bytes = month.bytes.saturating_add(bytes);
-        month.day_bytes = month.day_bytes.saturating_add(bytes);
-    }
-
-    pub async fn save(&self) -> std::io::Result<()> {
-        let _writing = self.writer.lock().await;
-        let bytes = serde_json::to_vec(&*self.lock()).map_err(std::io::Error::other)?;
-        let temp = self.path.with_extension("tmp");
-        tokio::fs::write(&temp, bytes).await?;
-        tokio::fs::rename(&temp, &self.path).await
     }
 }
 

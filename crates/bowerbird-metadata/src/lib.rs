@@ -23,7 +23,9 @@ pub use attempt::{
     MatchAttemptRecord, clear_attempt, leave_adopted_unmatched, record_attempt, source_answered,
 };
 pub use completed::completed;
-pub use metadata_settings::{FilmSource, MetadataSettings, PROJECT_RELAY, ShowSource};
+pub use metadata_settings::{
+    FilmSource, MetadataSettings, PROJECT_RELAY, RelaySettings, ShowSource,
+};
 pub use operations::{
     Found, Known, MetadataLookup, MetadataLookupInput, MetadataLookupOutput, MetadataSearch,
     MetadataSearchInput, MetadataSearchOutput, RefreshedTitle, RegisterError, TitleRefresh,

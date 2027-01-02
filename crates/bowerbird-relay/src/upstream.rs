@@ -218,23 +218,21 @@ impl Upstream {
         all
     }
 
-    /// `on_call` runs before every request sent upstream, sign-ins included; `on_bytes` for
-    /// every part of an answer body received, a refused one too.
+    /// `on_call` runs before every request sent upstream, sign-ins included.
     pub async fn fetch(
         &self,
         path: &str,
         query: &str,
         now: Duration,
         on_call: &(dyn Fn() + Sync),
-        on_bytes: &(dyn Fn(u64) + Sync),
     ) -> Result<Fetched, FetchError> {
         let KeyAttach::Login { .. } = &self.attach else {
             on_call();
-            return self.send(path, query, None, on_bytes).await;
+            return self.send(path, query, None).await;
         };
-        let token = self.token(now, on_call, on_bytes).await?;
+        let token = self.token(now, on_call).await?;
         on_call();
-        let fetched = self.send(path, query, Some(&token), on_bytes).await?;
+        let fetched = self.send(path, query, Some(&token)).await?;
         if fetched.status != 401 {
             return Ok(fetched);
         }
@@ -245,16 +243,15 @@ impl Upstream {
                 *held = None;
             }
         }
-        let token = self.token(now, on_call, on_bytes).await?;
+        let token = self.token(now, on_call).await?;
         on_call();
-        self.send(path, query, Some(&token), on_bytes).await
+        self.send(path, query, Some(&token)).await
     }
 
     async fn token(
         &self,
         now: Duration,
         on_call: &(dyn Fn() + Sync),
-        on_bytes: &(dyn Fn(u64) + Sync),
     ) -> Result<Plaintext, FetchError> {
         let KeyAttach::Login { path, pin } = &self.attach else {
             return Err(FetchError::LoginAnswer);
@@ -275,7 +272,7 @@ impl Upstream {
         {
             return Err(error.clone());
         }
-        let signed_in = self.sign_in(path, pin.as_ref(), on_call, on_bytes).await;
+        let signed_in = self.sign_in(path, pin.as_ref(), on_call).await;
         let value = match signed_in {
             Ok(value) => value,
             Err(error) => {
@@ -303,7 +300,6 @@ impl Upstream {
         path: &str,
         pin: Option<&Plaintext>,
         on_call: &(dyn Fn() + Sync),
-        on_bytes: &(dyn Fn(u64) + Sync),
     ) -> Result<Plaintext, FetchError> {
         let mut body = serde_json::json!({ "apikey": self.key.expose() });
         if let Some(pin) = pin {
@@ -323,7 +319,7 @@ impl Upstream {
         if !response.status().is_success() {
             return Err(FetchError::Login(response.status().as_u16()));
         }
-        let bytes = read(response, MAX_SIGN_IN, on_bytes)
+        let bytes = read(response, MAX_SIGN_IN)
             .await
             .map_err(|error| match error {
                 FetchError::TooLarge(_) => FetchError::LoginAnswer,
@@ -344,7 +340,6 @@ impl Upstream {
         path: &str,
         query: &str,
         token: Option<&Plaintext>,
-        on_bytes: &(dyn Fn(u64) + Sync),
     ) -> Result<Fetched, FetchError> {
         let mut url = format!("{}{path}", self.base);
         if !query.is_empty() {
@@ -381,7 +376,7 @@ impl Upstream {
         {
             return Err(FetchError::Encoding);
         }
-        let body = read(response, self.max_body, on_bytes).await?;
+        let body = read(response, self.max_body).await?;
         Ok(Fetched {
             status: status.as_u16(),
             content_encoding,
@@ -403,17 +398,12 @@ fn fetch_error(error: reqwest::Error) -> FetchError {
 }
 
 /// The body, refused once it passes `max` bytes.
-async fn read(
-    mut response: reqwest::Response,
-    max: u64,
-    on_bytes: &(dyn Fn(u64) + Sync),
-) -> Result<Vec<u8>, FetchError> {
+async fn read(mut response: reqwest::Response, max: u64) -> Result<Vec<u8>, FetchError> {
     if response.content_length().is_some_and(|l| l > max) {
         return Err(FetchError::TooLarge(max));
     }
     let mut body = Vec::new();
     while let Some(chunk) = response.chunk().await.map_err(fetch_error)? {
-        on_bytes(len(&chunk));
         body.extend_from_slice(&chunk);
         if len(&body) > max {
             return Err(FetchError::TooLarge(max));

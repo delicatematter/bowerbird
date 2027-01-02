@@ -5,7 +5,6 @@ use std::fmt::Write as _;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::limit::Cap;
 use crate::names::UpstreamName;
 use bowerbird_metadata_api::metadata_types::build::Version;
 
@@ -64,14 +63,7 @@ impl Metrics {
         *versions.entry(label).or_default() += 1;
     }
 
-    pub fn render(
-        &self,
-        cache_bytes: u64,
-        month_egress: u64,
-        day_egress: u64,
-        cap: Option<Cap>,
-        unsent: u64,
-    ) -> String {
+    pub fn render(&self, cache_bytes: u64) -> String {
         let mut out = String::new();
         let mut names: Vec<(&str, &Counters)> = self
             .per_upstream
@@ -113,21 +105,6 @@ impl Metrics {
         }
         let _ = writeln!(out, "# TYPE relay_cache_bytes gauge");
         let _ = writeln!(out, "relay_cache_bytes {cache_bytes}");
-        let _ = writeln!(out, "# TYPE relay_month_egress_bytes gauge");
-        let _ = writeln!(out, "relay_month_egress_bytes {month_egress}");
-        let _ = writeln!(out, "# TYPE relay_day_egress_bytes gauge");
-        let _ = writeln!(out, "relay_day_egress_bytes {day_egress}");
-        let _ = writeln!(out, "# TYPE relay_egress_cap_in_force gauge");
-        for each in [Cap::DailySoft, Cap::MonthlySoft, Cap::MonthlyHard] {
-            let on = u8::from(cap == Some(each));
-            let _ = writeln!(
-                out,
-                "relay_egress_cap_in_force{{cap=\"{}\"}} {on}",
-                each.label()
-            );
-        }
-        let _ = writeln!(out, "# TYPE relay_unsent_bytes gauge");
-        let _ = writeln!(out, "relay_unsent_bytes {unsent}");
         out
     }
 }

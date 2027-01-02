@@ -12,13 +12,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_relay::clock::Clock as _;
-use common::{Options, Setup, TestRelay, clock, fixture_bytes, gzip_bytes, noise};
-use tokio::io::AsyncWriteExt as _;
-use tokio::net::{TcpSocket, TcpStream};
+use common::{Options, Setup, TestRelay, clock, gzip_bytes, noise};
 use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
-
-const UNSENT: &str = "relay_unsent_bytes";
 
 /// Requests in flight at once.
 const CONCURRENCY: usize = 32;
@@ -119,75 +115,6 @@ impl Report {
             self.bytes_sent,
             seen.join(", ")
         );
-    }
-}
-
-#[tokio::test]
-async fn an_unfinished_head_is_closed_at_its_deadline() {
-    let heads = 20;
-    let setup = Setup::new(Options::default()).await;
-    let relay = start(&setup).await;
-
-    let mut held = Vec::new();
-    for _ in 0..heads {
-        let mut sender = TcpStream::connect(relay.addr).await.unwrap();
-        sender
-            .write_all(b"GET /film/tmdb/2 HTTP/1.1\r\nuser-agent: bowerbird/1.0.0\r\nho")
-            .await
-            .unwrap();
-        held.push(sender);
-    }
-    // Connections are accepted in order, so an answer on a later one means every head above is
-    // being read, its deadline set.
-    let barrier = fire(&relay, vec![("/health".to_owned())], 1).await;
-    assert_eq!(barrier.get(&200), Some(&1), "the barrier");
-    // Paused time moves only by `advance`, as long as this task never waits: left to move on
-    // its own when all tasks wait, it could pass a later deadline before the kernel delivers
-    // a close.
-    tokio::time::pause();
-    let closed_after = |seconds: u64, held: &mut Vec<TcpStream>| {
-        let mut count = 0;
-        for sender in held.iter_mut() {
-            count += usize::from(is_closed(sender));
-        }
-        println!("| unfinished heads | {heads} | {count} closed after {seconds} s |");
-        count
-    };
-    advance_by(Duration::from_secs(9)).await;
-    let early = closed_after(9, &mut held);
-    advance_by(Duration::from_secs(2)).await;
-    // A close is the kernel's to deliver: wait for it in real time, bounded.
-    let since = std::time::Instant::now();
-    let mut late = closed_after(11, &mut held);
-    while late < heads && since.elapsed() < std::time::Duration::from_secs(10) {
-        tokio::task::yield_now().await;
-        late = held.iter_mut().map(|s| usize::from(is_closed(s))).sum();
-    }
-
-    assert_eq!(early, 0, "none before the 10 s deadline");
-    assert_eq!(late, heads, "every one after it");
-}
-
-/// Moves paused time in steps, yielding between them, so each step's timers run.
-async fn advance_by(total: Duration) {
-    for _ in 0..total.as_secs() {
-        tokio::time::advance(Duration::from_secs(1)).await;
-        for _ in 0..100 {
-            tokio::task::yield_now().await;
-        }
-    }
-}
-
-/// Without waiting: whether the relay has closed this connection. Reads past anything it sent.
-fn is_closed(stream: &mut TcpStream) -> bool {
-    let mut buffer = [0u8; 1024];
-    loop {
-        match stream.try_read(&mut buffer) {
-            Ok(0) => return true,
-            Ok(_) => continue,
-            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => return false,
-            Err(_) => return true,
-        }
     }
 }
 
@@ -311,76 +238,6 @@ async fn varying_the_query_does_not_bust_the_cache() {
 }
 
 #[tokio::test]
-async fn slow_readers_hold_memory_up_to_the_bound_and_are_cut() {
-    // max_body_bytes of 5 MiB: a bound of 64 × 5 MiB. Not scaled: past the bound every reader
-    // is refused alike.
-    let setup = Setup::new(Options {
-        max_body_bytes: 5 << 20,
-        ..Options::default()
-    })
-    .await;
-    let film = common::long_film(4 << 20);
-    setup.tmdb.body_route("/3/movie/1", film).await;
-    setup.tmdb.route("/3/movie/2", 200, "tmdb-movie.json").await;
-    let clock = clock();
-    let relay = setup.relay(clock.clone()).await;
-    let big = relay.get_gzip("/film/tmdb/1").await;
-    let big_len = u64::try_from(big.body.len()).unwrap();
-    let fit = (320 << 20) / big_len;
-    let over = 6;
-    let readers = fit + over;
-
-    let mut held = Vec::new();
-    for _ in 0..readers {
-        // Asks for 3 MB with a 4 KB window and never reads it.
-        let socket = TcpSocket::new_v4().unwrap();
-        socket.set_recv_buffer_size(4096).unwrap();
-        let mut reader = socket.connect(relay.addr).await.unwrap();
-        reader
-            .write_all(
-                b"GET /film/tmdb/1 HTTP/1.1\r\nhost: relay\r\nuser-agent: bowerbird/1.0.0\r\naccept-encoding: gzip\r\n\r\n",
-            )
-            .await
-            .unwrap();
-        held.push(reader);
-    }
-    let refused = r#"relay_refusals_total{upstream="tmdb",reason="unread_answers"}"#;
-    // Bounded, so a bug fails the asserts below instead of hanging.
-    for _ in 0..100_000 {
-        if relay.metric(UNSENT).await >= fit * big_len && relay.metric(refused).await >= over {
-            break;
-        }
-        tokio::task::yield_now().await;
-    }
-    let unsent = relay.metric(UNSENT).await;
-    let others = fire(
-        &relay,
-        vec!["/film/tmdb/2".to_owned(), "/health".to_owned()],
-        2,
-    )
-    .await;
-    clock.advance(Duration::from_secs(30));
-    relay.relay.cut_slow();
-    let mut statuses = others.clone();
-    statuses.insert(503, usize::try_from(relay.metric(refused).await).unwrap());
-    statuses.insert(0, usize::try_from(fit).unwrap());
-    let report = Report::new(
-        "slow readers (0 = cut at the deadline)",
-        &relay,
-        setup.tmdb.calls(),
-        statuses,
-    )
-    .await;
-    report.print();
-
-    assert_eq!(unsent, fit * big_len, "held unread up to the bound");
-    assert_eq!(relay.metric(refused).await, over, "the rest refused 503");
-    assert_eq!(others.get(&200), Some(&2), "small answers still fit");
-    assert_eq!(relay.metric(UNSENT).await, 0, "freed at the deadline");
-    drop(held);
-}
-
-#[tokio::test]
 async fn oversized_answers_are_refused_within_the_budget() {
     let n = 100 * scale();
     let setup = Setup::new(Options {
@@ -409,121 +266,6 @@ async fn oversized_answers_are_refused_within_the_budget() {
         n,
         "too large, then budget spent"
     );
-}
-
-#[tokio::test]
-async fn the_egress_caps_hold_when_reached_mid_run() {
-    let received = u64::try_from(fixture_bytes("tmdb-movie.json").await.len()).unwrap();
-    let sent = {
-        let setup = Setup::new(Options::default()).await;
-        films(&setup, 1).await;
-        let film = start(&setup).await.get("/film/tmdb/0").await;
-        u64::try_from(film.body.len()).unwrap()
-    };
-    let k = scale();
-    let soft = 10 * k;
-    let n = u64::try_from(soft).unwrap();
-    // A miss counts what it received and what it sent; a hit what it sent.
-    let setup = Setup::new(Options {
-        egress_soft: (received + sent) * n,
-        egress_hard: (received + 2 * sent) * n,
-        // The caps, not the budget, must be what stops it.
-        tmdb_burst: 100_000,
-        ..Options::default()
-    })
-    .await;
-    films(&setup, 4 * soft).await;
-    let relay = start(&setup).await;
-
-    // One at a time, so the overshoot past a cap is exactly zero.
-    let misses = (0..4 * soft).map(|i| format!("/film/tmdb/{i}")).collect();
-    let first = fire(&relay, misses, 1).await;
-    assert_eq!(first.get(&200), Some(&soft), "served up to the soft cap");
-    assert_eq!(setup.tmdb.calls(), soft, "then no upstream call");
-
-    let hits = (0..4 * soft)
-        .map(|i| format!("/film/tmdb/{}", i % soft))
-        .collect();
-    let second = fire(&relay, hits, 1).await;
-    assert_eq!(
-        second.get(&200),
-        Some(&soft),
-        "cached answers up to the hard cap"
-    );
-
-    let all = (0..4 * soft).map(|i| format!("/film/tmdb/{i}")).collect();
-    let third = fire(&relay, all, CONCURRENCY).await;
-    assert_eq!(
-        third.get(&503),
-        Some(&(4 * soft)),
-        "nothing past the hard cap"
-    );
-
-    let mut statuses = first;
-    for (code, n) in second.into_iter().chain(third) {
-        *statuses.entry(code).or_default() += n;
-    }
-    let report = Report::new("egress caps mid-run", &relay, setup.tmdb.calls(), statuses).await;
-    report.print();
-    assert_eq!(
-        report.bytes_sent,
-        sent * u64::try_from(2 * soft).unwrap(),
-        "exactly the hard cap"
-    );
-}
-
-#[tokio::test]
-async fn the_daily_cap_counts_bytes_both_ways_and_lifts_at_midnight() {
-    const BIG: usize = 1 << 20;
-    let titles = 4 * scale();
-    let setup = Setup::new(Options {
-        // Two and a half misses: 1 MiB received and 1 MiB sent each.
-        egress_daily_soft: 5 << 20,
-        ..Options::default()
-    })
-    .await;
-    let film = format!(
-        r#"{{"id":1,"title":"Keeper","overview":"{}"}}"#,
-        "x".repeat(BIG)
-    );
-    for i in 0..=titles {
-        setup
-            .tmdb
-            .body_route(&format!("/3/movie/{i}"), film.clone().into_bytes())
-            .await;
-    }
-    let clock = clock();
-    let relay = setup.relay(clock.clone()).await;
-
-    let misses = (0..titles).map(|i| format!("/film/tmdb/{i}")).collect();
-    let mut statuses = fire(&relay, misses, 1).await;
-    let calls_today = setup.tmdb.calls();
-    let in_force = relay
-        .metric(r#"relay_egress_cap_in_force{cap="daily_soft"}"#)
-        .await;
-    let cached = relay.get("/film/tmdb/0").await;
-    clock.advance(next_day(common::START));
-    let tomorrow = relay.get(&format!("/film/tmdb/{titles}")).await;
-    for got in [&cached, &tomorrow] {
-        *statuses.entry(got.status).or_default() += 1;
-    }
-    let report = Report::new("daily cap", &relay, setup.tmdb.calls(), statuses).await;
-    report.print();
-
-    assert_eq!(calls_today, 3, "the third miss passes the cap");
-    assert_eq!(report.status(503), titles - 3, "the rest wait for tomorrow");
-    assert_eq!(in_force, 1, "/metrics names the cap");
-    assert_eq!(cached.status, 200, "a stored film still answers");
-    assert_eq!(tomorrow.status, 200, "a new day, a new allowance");
-    assert_eq!(
-        relay.metric("relay_day_egress_bytes").await,
-        u64::try_from(film.len() + tomorrow.body.len()).unwrap(),
-        "today's count starts from zero"
-    );
-}
-
-fn next_day(now: Duration) -> Duration {
-    Duration::from_secs(86_400 - now.as_secs() % 86_400)
 }
 
 #[tokio::test]

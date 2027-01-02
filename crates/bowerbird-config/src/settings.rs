@@ -63,6 +63,10 @@ pub trait SettingsSection:
     /// any other key applies at once through [`Live`].
     const RESTART: &'static [(&'static str, &'static str)] = &[];
 
+    /// Whether a person sees and saves it. One that is not shown is on no page, and only
+    /// [`SavedSettings::keep`](crate::SavedSettings::keep) writes it.
+    const SHOWN: bool = true;
+
     /// Checks serde cannot express. Each error's `field` is the full dotted key. Each refuses the
     /// start too, so a key that is only missing goes in [`Self::needs`].
     fn validate(&self) -> Vec<ValidationError> {
@@ -197,6 +201,7 @@ struct Claimed {
     default: Value,
     schema: Value,
     restarts: &'static [(&'static str, &'static str)],
+    shown: bool,
     needs: Vec<Need>,
     built: Built,
 }
@@ -386,6 +391,7 @@ impl Settings {
                 default,
                 schema,
                 restarts: S::RESTART,
+                shown: S::SHOWN,
                 needs,
                 built: Arc::clone(&section) as Built,
             },
@@ -402,10 +408,13 @@ impl Settings {
         let mut sections = BTreeMap::new();
         let mut needs = Vec::new();
         for (key, claimed) in std::mem::take(&mut self.claimed) {
+            sections.insert(key, claimed.built);
+            if !claimed.shown {
+                continue;
+            }
             configured.insert(key.to_owned(), claimed.configured);
             defaults.insert(key.to_owned(), claimed.default);
             properties.insert(key.to_owned(), claimed.schema);
-            sections.insert(key, claimed.built);
             needs.extend(claimed.needs);
             for (inner, why) in claimed.restarts {
                 restarts.insert(format!("{key}.{inner}"), (*why).to_owned());
@@ -452,6 +461,8 @@ pub(crate) fn read_yaml(text: &str) -> Result<Value, serde_saphyr::Error> {
 /// Settings once every section is claimed: what `settings_get` serves and a save builds on.
 #[derive(Debug, Clone)]
 pub struct Effective {
+    /// This, `configured` and `defaults` leave out a section that is not
+    /// [`SHOWN`](SettingsSection::SHOWN).
     pub schema: Map<String, Value>,
     /// As set.
     pub configured: Map<String, Value>,
@@ -473,6 +484,16 @@ impl Effective {
     /// The file these were built from.
     pub fn file(&self) -> &Map<String, Value> {
         &self.sources.file
+    }
+
+    /// The sections of `file` that are [`SHOWN`](SettingsSection::SHOWN), then those that are not.
+    pub(crate) fn split(
+        &self,
+        file: Map<String, Value>,
+    ) -> (Map<String, Value>, Map<String, Value>) {
+        (file.into_iter()).partition(|(key, _)| {
+            self.configured.contains_key(key) || !self.sections.contains_key(&**key)
+        })
     }
 
     pub(crate) fn files(&self) -> &ConfigFiles {

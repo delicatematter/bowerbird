@@ -665,14 +665,11 @@ dependencies = [
  "http-body-util",
  "hyper",
  "hyper-util",
- "rcgen",
  "reqwest",
- "rustls",
  "serde",
  "serde_json",
  "thiserror",
  "tokio",
- "tokio-rustls",
  "toml",
 ]
 

@@ -4,7 +4,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../../docs/diagrams/relay-answer-dark.svg">
-  <img src="../../docs/diagrams/relay-answer-light.svg" alt="A request passes three checks: a Bowerbird version that is new enough, traffic under the hard cap, and an allowed path. Each failure is refused, with 426, 503 or 404. A stored answer is then sent with no upstream call. Otherwise the relay checks its soft caps and upstream budget, asks TMDB or TheTVDB, builds one answer, stores it and sends it with how long to keep it. When the budget is spent the request is refused with 503, and when the source fails with 502 or 504.">
+  <img src="../../docs/diagrams/relay-answer-light.svg" alt="A request passes two checks: a Bowerbird version that is new enough, and an allowed path. Each failure is refused, with 426 or 404. A stored answer is then sent with no upstream call. Otherwise the relay checks its upstream budget, asks TMDB or TheTVDB, builds one answer, stores it and sends it with how long to keep it. When the budget is spent the request is refused with 503, and when the source fails with 502 or 504.">
 </picture>
 
 It answers in one format of its own: one gzip JSON answer per film, show or search, with the same shape whichever upstream it came from. An upstream's own answer is never forwarded.
@@ -30,7 +30,7 @@ curl -A 'bowerbird/1.0.0' 'http://127.0.0.1:8080/search/film?q=example'
 curl http://127.0.0.1:9090/metrics      # the private address
 ```
 
-Every path but `/health` and `/about` wants a `User-Agent` that names a Bowerbird version, so a plain `curl` gets 426.
+Every path but `/health`, `/about` and `/settings` wants a `User-Agent` that names a Bowerbird version, so a plain `curl` gets 426.
 
 Three things to know about the key files:
 
@@ -40,7 +40,7 @@ Three things to know about the key files:
 
 ### Point Bowerbird at it
 
-In Bowerbird, open Settings > Metadata, turn Relay on and set the address (`metadata.relay_url`), such as `https://relay.example.org`. Bowerbird reads `/about` there and asks the paths it lists. If your relay does not answer, Bowerbird uses its own TMDB or TheTVDB key when one is set.
+In Bowerbird, open Settings > Metadata, turn Relay on and set the address (`metadata.relay_url`), such as `https://relay.example.org`. Bowerbird reads `/settings` there at start and once a day, and keeps to the rate limit it gives. If your relay does not answer, Bowerbird uses its own TMDB or TheTVDB key when one is set.
 
 ### On one server
 
@@ -52,43 +52,35 @@ In Bowerbird, open Settings > Metadata, turn Relay on and set the address (`meta
 | Config | `./relay.toml`, mounted at `/config/relay.toml` | `/etc/bowerbird-relay/relay.toml` |
 | Keys | `./secrets/`, one key per file, mounted read-only at `/secrets` | `/etc/bowerbird-relay/secrets/`, handed over by `LoadCredential` |
 | Cache | the `cache` volume, at `/cache` | `/var/cache/bowerbird-relay`, by `CacheDirectory` |
-| Certificates | `./tls/` | `/etc/bowerbird-relay/tls/` |
 | `/metrics` | `127.0.0.1:9090` on the host | `127.0.0.1:9090` |
 | Logs | `docker logs` | the journal |
 
 The container runs as uid 65534, so that user must be able to read the mounted files.
 
-**Network.** The example listens on `127.0.0.1:8080`, which suits a tunnel or a reverse proxy on the same host. In the container, listen on `0.0.0.0` and let `compose.yaml` choose the open port.
+**Network.** The example listens on `127.0.0.1:8080`, which suits a tunnel or a reverse proxy on the same host. In the container, listen on `0.0.0.0`; `compose.yaml` publishes the port on the host's loopback.
 
-**TLS.** Behind a tunnel or a proxy that ends TLS, and on a home network, leave out `[tls]` and the relay speaks plain HTTP. With an open port, set `[tls]` and the relay ends TLS itself. Any ACME client can get and renew the PEM files; restart the relay after a renewal. A certificate that is expired, not yet valid, or within 14 days of its end does not stop the relay. It is logged at start and every hour.
+**Plain HTTP.** The relay speaks no HTTPS. To reach it from outside your network, put a reverse proxy or a tunnel that does in front.
 
-**Keys.** Keys and certificates are files. They never go in arguments or the environment, where `ps`, `docker inspect` and crash reports can show them.
-
-**Open files.** The relay takes up to 61,440 connections and expects an open-file limit of 65,536, which both files set. With a lower limit, such as the usual 1,024 of a plain `docker run`, it runs out of files before it reaches its own limit.
+**Keys.** Keys are files. They never go in arguments or the environment, where `ps`, `docker inspect` and crash reports can show them.
 
 ### Start and stop
 
 These faults stop the relay at start, and the message names the key:
 
 - an unknown or missing key, or a value of the wrong type;
-- a 0 where it would stop the relay, such as `request_timeout_secs`, an upstream's `burst` or a traffic cap;
+- a 0 where it would stop the relay, such as `request_timeout_secs` or an upstream's `burst`;
 - `listen` and `metrics_listen` on one port;
-- a key or TLS file that cannot be read, or a TLS file that holds no PEM.
+- a key file that cannot be read.
 
 A parse error gives the line number and the key, never the line's text, because that line could hold a key pasted by mistake.
 
-On SIGTERM or Ctrl-C the relay takes no new connection, finishes the answers in flight for up to `request_timeout_secs`, saves the traffic count and exits. Both deploy files allow it 40 seconds.
+On SIGTERM or Ctrl-C the relay takes no new connection, finishes the answers in flight for up to `request_timeout_secs`, and exits. Both deploy files allow it 40 seconds.
 
 ### A service in front
 
-The relay refuses nobody by network address. An attacker has as many addresses as IPv6 gives, so such a limit would stop only honest clients who share one. If your relay is open to the internet, put a service in front that stops floods.
+The relay has no limit on clients, connections or traffic. If yours is open to the internet, put a service in front that stops floods, and set a traffic limit at your host if your plan charges for it.
 
-What a flood can do until that service stops it:
-
-- **Lookups with random ids** miss the cache every time and spend the upstream budget. Other clients then get 503 for what is not stored.
-- **Many readers that never read** fill the limit on unread answers for up to `request_timeout_secs`. New answers are 503 meanwhile.
-- **Many silent connections** fill the connection limit for up to 20 seconds each. New connections are closed meanwhile.
-- **Plain volume** spends the day's and the month's traffic toward their caps.
+What no flood can do is spend more at TMDB and TheTVDB than the upstream budget. Lookups with random ids miss the cache every time and can use all of it; other clients then get 503 for what is not stored.
 
 An edge cache in front never mixes clients up: refusals and errors carry `no-store`, and answers vary on `User-Agent`, so a client below `min_version` never gets a newer one's copy. But it keeps a title for up to 180 days, and your relay purges nothing there when the title changes. Set a short limit in the edge cache, or purge by the `Cache-Tag` header.
 
@@ -98,24 +90,17 @@ An edge cache in front never mixes clients up: refusals and errors carry `no-sto
 
 | Key | Meaning |
 | --- | --- |
-| `listen` | Public address: the upstreams, `/about`, `/health`. |
+| `listen` | Public address: the upstreams, `/about`, `/settings`, `/health`. |
 | `metrics_listen` | Private address: `/metrics`, and `POST /run`, which reads the change feeds now. |
-| `cache_dir` | The stored answers and the traffic count. |
+| `cache_dir` | The stored answers. |
 | `cache_max_bytes` | Size of the stored answers in `cache_dir`. Default 1 GiB. The least recently used go first, also past 100,000 answers. |
 | `store_url` | Only for the hosted relay: where its Durable Object takes the answers, in place of `cache_dir`. Leave it out. |
 | `max_body_bytes` | Largest upstream answer, compressed or not. Default 8 MiB. A larger one is refused with 502. |
-| `request_timeout_secs` | Longest a client waits for an answer, and the longest it may take to read one. Default 30. |
+| `request_timeout_secs` | Longest a client waits for an answer. Default 30. |
 | `failure_memory_secs` | How long a too-large answer, an upstream timeout or an unreachable upstream is answered from memory. Default 60; 0 remembers nothing. |
 | `min_version` | Lowest Bowerbird version served, `MAJOR.MINOR.PATCH`. Required. |
-| `keep_secs` | How long a client may keep `/about`. Default 3,600. |
-| `[pace]` | `per_second`, `burst`, `per_day`: the pace a client is asked to keep, served at `/about` and not enforced. Default 2, 20 and 50,000, so a first import of 20,000 films finishes in a day. |
-| `monthly_egress_soft_bytes` | Past it, only stored answers are sent. The rest is 503. |
-| `monthly_egress_hard_bytes` | Past it, everything but `/health` and `/about` is 503 until the month ends. |
-| `daily_egress_soft_bytes` | Like the monthly soft cap, until 00:00 UTC, so an early flood cannot spend the month. |
-| `[tls]` | `cert_file` and `key_file`, PEM. Without it, plain HTTP. |
+| `[rate_limit]` | `calls_per_minute` and `at_once`: how often each Bowerbird is asked to call at most, served at `/settings` and not enforced. Default 120 and 20. |
 | `[[upstream]]` | One per source. |
-
-**Traffic caps.** Set them from your host's plan. They count the bodies of upstream answers, refused ones included, and the bodies sent, so a miss counts twice. They do not count requests, headers, TLS or a tunnel in front, so stay below the allowance by that margin. The example's 1.5 TB and 1.8 TB fit 2 TB a month, with 50 GB a day. Leave a cap out and it does not apply.
 
 Each `[[upstream]]`:
 
@@ -160,7 +145,9 @@ A long show can take up to 281 upstream calls. Such a build keeps to these rules
 
 ## How it answers
 
-**`/about`** lists each upstream's attribution, terms, link and paths, then `serves` (which upstream films and shows come from), `pace`, `min_version`, `keep_secs` and the relay's `version` ([release.md](../../docs/release.md)). `feeds` gives each change feed's position (`through`) and last run (`ran_at`). `counts` gives each upstream's requests, hits and upstream calls since the relay started.
+**`/settings`** gives the rate limit each Bowerbird is asked to keep to: `{"rate_limit": {"calls": "120/m", "at_once": 20}}`.
+
+**`/about`** lists each upstream's attribution, terms, link and paths, then `serves` (which upstream films and shows come from), `min_version` and the relay's `version` ([release.md](../../docs/release.md)). `feeds` gives each change feed's position (`through`) and last run (`ran_at`). `counts` gives each upstream's requests, hits and upstream calls since the relay started.
 
 **The client's version** is read from `User-Agent: bowerbird/MAJOR.MINOR.PATCH`. A suffix such as `-rc` orders with its release. A lower version than `min_version`, or none, gets 426 before any upstream call.
 
@@ -183,7 +170,7 @@ A long show can take up to 281 upstream calls. Such a build keeps to these rules
 | Case | What happens |
 | --- | --- |
 | Many clients miss one answer | One build serves them all. |
-| The budget or a soft cap is spent | 503 with `Retry-After`. |
+| The budget is spent | 503 with `Retry-After`. |
 | The upstream fails | 502, or 504 when it timed out. |
 | Too large, timed out or unreachable | The refusal is answered from memory for `failure_memory_secs`. |
 | TheTVDB refuses the sign-in | No new sign-in for `failure_memory_secs`. Calls that need one get 502. |
@@ -197,23 +184,14 @@ A long show can take up to 281 upstream calls. Such a build keeps to these rules
 | 405 | `method` |
 | 426 | `client_too_old` |
 | 502 | `upstream_error`, `too_large`, `key_in_answer` (an answer that contained the key) |
-| 503 | `search_budget`, `upstream_budget`, `egress_soft_cap`, `egress_hard_cap`, `unread_answers`, `unfinished` |
+| 503 | `search_budget`, `upstream_budget`, `unfinished` |
 | 504 | `upstream_timeout` |
-
-**Limits for all clients together**
-
-| What | Limit |
-| --- | --- |
-| Open connections | 61,440. Past it, a new one is closed. |
-| TLS handshake, request head | 10 seconds each |
-| Reading an answer | `request_timeout_secs`, then the connection is closed. At 20 KB/s and 30 seconds, an answer over about 600 KB breaks off. |
-| Answers sent but not yet read | 64 × `max_body_bytes`. Past it, 503 with `Retry-After: 1`. |
 
 ## What it stores
 
-- **On disk:** its answers, each under its path and query, how far each change feed is read, and the bytes counted toward the caps this month and day. The count is saved every minute and at shutdown.
+- **On disk:** its answers, each under its path and query, and how far each change feed is read.
 - **In memory:** each upstream's budget, TheTVDB's token, recent errors, and the pages of shows not built yet.
-- **In `/metrics`:** counters only: requests, hits, misses, upstream calls, refusals by reason, requests per Bowerbird version, bytes, and the cap in force.
+- **In `/metrics`:** counters only: requests, hits, misses, upstream calls, refusals by reason, requests per Bowerbird version, and bytes.
 - **Nothing about clients:** no network address is kept past its connection. There is no request log. A log line names an upstream and an error, never an address, path, query or key.
 
 Bowerbird also sends a random install id with each call. A relay on one server ignores it. The project's hosted relay counts active installs per version with it and stores no id ([relay.md](../../docs/architecture/relay.md#counting-installs)).
@@ -235,7 +213,7 @@ Clients read these texts from `/about`, and Bowerbird shows them.
 - Never log a key or a token, and never put one in an answer, a file name or an argument.
 - Each source's terms decide what is cached and for how long. A rule from the terms is a constant with the rule cited beside it.
 
-`tests/soak.rs` floods a relay in front of stand-in upstreams: searches, random ids, readers that never read, oversized answers and very long shows. Each scenario fails when the limit it tests is removed. A short form runs in CI. By hand, it prints a table of what each scenario cost:
+`tests/soak.rs` floods a relay in front of stand-in upstreams: searches, random ids, oversized answers and very long shows. Each scenario fails when the limit it tests is removed. A short form runs in CI. By hand, it prints a table of what each scenario cost:
 
 ```sh
 cargo test -p bowerbird-relay --test soak -- --nocapture --test-threads 1             # short
@@ -272,7 +250,7 @@ A Worker forwards every edge miss to one Durable Object, which runs the one cont
 
 - **First deploy:** `./release.sh laptop --secrets-file <file>`, with both secrets as `NAME=value` lines. Wrangler refuses a new Worker whose secrets are unset, and a secret cannot be set before the Worker exists. Keep the file at mode 0600 and delete it after.
 - **Address:** the Worker has no `workers.dev` or preview address, so every request comes through the custom domain and its rate limit rule.
-- **Size and sleep:** the `lite` instance, with 1/16 vCPU, 256 MiB of memory and 2 GB of disk. It sleeps after 10 idle minutes, and its disk is lost: the traffic count starts again. The answers and the feeds' positions stay in the Durable Object. The hourly feed run wakes it.
+- **Size and sleep:** the `lite` instance, with 1/16 vCPU, 256 MiB of memory and 2 GB of disk. It sleeps after 10 idle minutes, and its disk is lost. The answers and the feeds' positions stay in the Durable Object. The hourly feed run wakes it.
 - **New image or key:** the next miss sends the old container SIGTERM, waits up to 40 seconds for its answers in flight, and starts the new one. A deploy also starts the edge with no copies.
 - **Logs:** `wrangler tail bowerbird-relay` shows the Worker's. The container's are in the Cloudflare dashboard.
 - **Install counts:** in the Cloudflare dashboard, open Durable Objects, the `Relay` namespace, Data Studio, the object named `relay`, and run `SELECT day, total, versions FROM installs ORDER BY day DESC`. Today's row is up to an hour behind.

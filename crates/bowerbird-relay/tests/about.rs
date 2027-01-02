@@ -1,4 +1,4 @@
-//! `/about` as the document every client fetches, and the version every request names.
+//! `/about` and `/settings`, which every client fetches, and the version every request names.
 
 #![allow(clippy::unwrap_used, reason = "a failure should be loud")]
 
@@ -11,7 +11,9 @@ use std::time::Duration;
 use bowerbird_core::plugin::{MetadataSource as _, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind};
 use bowerbird_http::cache::Caches;
-use bowerbird_http::{Clock, HttpClient, MetadataClient, RelayAddress};
+use bowerbird_http::{
+    Clock, HttpClient, MetadataClient, RELAY_RATE_LIMIT, RateLimit, RelayAddress,
+};
 use bowerbird_metadata::RelayFormat;
 use bowerbird_metadata_api::relay::{FILM_PATHS, SHOW_PATHS, TMDB_SHOW_PATHS};
 use common::{Options, Setup, clock, send};
@@ -36,7 +38,7 @@ fn as_agent(
 }
 
 #[tokio::test]
-async fn about_serves_the_pace_paths_minimum_version_and_how_long_to_keep_it() {
+async fn about_serves_the_paths_and_the_minimum_version() {
     let setup = Setup::new(Options::default()).await;
     let relay = setup.relay(clock()).await;
 
@@ -44,18 +46,8 @@ async fn about_serves_the_pace_paths_minimum_version_and_how_long_to_keep_it() {
     let tmdb = &document["upstreams"][0];
     let tvdb = &document["upstreams"][1];
 
-    assert_eq!(
-        got.header("cache-control"),
-        Some("no-store"),
-        "every fetch reaches the Worker that counts installs"
-    );
-    assert_eq!(
-        document["pace"],
-        serde_json::json!({ "per_second": 2.0, "burst": 20, "per_day": 50_000 }),
-        "Bowerbird's own pace by default"
-    );
+    assert_eq!(got.header("cache-control"), Some("no-store"));
     assert_eq!(document["min_version"], "1.0.0", "as configured");
-    assert_eq!(document["keep_secs"], 3600, "the default hour");
     assert_eq!(
         document["version"],
         bowerbird_metadata_api::metadata_types::build::version()
@@ -69,6 +61,31 @@ async fn about_serves_the_pace_paths_minimum_version_and_how_long_to_keep_it() {
     assert_eq!(prefixes(tmdb), films, "all that TMDB answers");
     assert_eq!(prefixes(tvdb), SHOW_PATHS, "and TheTVDB");
     assert_eq!(tmdb["paths"][0]["query"], serde_json::json!(["q", "year"]));
+}
+
+#[tokio::test]
+async fn settings_serves_the_rate_limit_bowerbird_reads() {
+    let mut setup = Setup::new(Options::default()).await;
+    let default = setup.relay(clock()).await;
+    setup.config = setup.config.replace(
+        "[[upstream]]\nname = \"tmdb\"",
+        "[rate_limit]\ncalls_per_minute = 30\nat_once = 5\n\n[[upstream]]\nname = \"tmdb\"",
+    );
+    let set = setup.relay(clock()).await;
+
+    for (relay, served) in [
+        (&default, RELAY_RATE_LIMIT),
+        (&set, RateLimit::per_minute(30, 5)),
+    ] {
+        let got = relay.get("/settings").await;
+        assert_eq!(
+            got.header("cache-control"),
+            Some("no-store"),
+            "every fetch reaches the Worker that counts installs"
+        );
+        let client = relay_client(relay, setup.dir.0.join("bowerbird"));
+        assert_eq!(client.served_rate_limit().await.unwrap(), served);
+    }
 }
 
 #[tokio::test]
@@ -125,6 +142,7 @@ async fn a_client_older_than_the_minimum_or_naming_none_is_refused_with_426() {
     let none = send(as_agent(&relay, "/film/tmdb/1", None)).await;
     let other = send(as_agent(&relay, "/film/tmdb/1", Some("curl/8.0"))).await;
     let old_about = send(as_agent(&relay, "/about", older)).await;
+    let old_settings = send(as_agent(&relay, "/settings", older)).await;
     let old_health = send(as_agent(&relay, "/health", None)).await;
     let calls_while_refused = setup.tmdb.calls();
     let at_minimum = send(as_agent(&relay, "/film/tmdb/1", Some("bowerbird/1.0.0"))).await;
@@ -149,6 +167,7 @@ async fn a_client_older_than_the_minimum_or_naming_none_is_refused_with_426() {
     }
     assert_eq!(calls_while_refused, 0, "the upstream is not asked");
     assert_eq!(old_about.status, 200, "/about answers a too-old client");
+    assert_eq!(old_settings.status, 200, "and so does /settings");
     assert_eq!(old_health.status, 200, "/health needs no version");
     assert_eq!(at_minimum.status, 200, "the minimum itself is served");
     assert_eq!(newer.status, 200, "a pre-release orders with its release");
@@ -233,17 +252,18 @@ async fn about_leaves_out_what_a_disabled_upstream_would_serve() {
     assert_eq!(names, ["tmdb"], "no show paths either");
 }
 
-/// Bowerbird's own relay client, built as `main` builds it, pointed at `relay`.
 fn bowerbird_client(relay: &common::TestRelay, cache_dir: PathBuf) -> RelayFormat {
+    RelayFormat::new(relay_client(relay, cache_dir))
+}
+
+/// Bowerbird's own relay client, built as `main` builds it, pointed at `relay`.
+fn relay_client(relay: &common::TestRelay, cache_dir: PathBuf) -> MetadataClient {
     let http = HttpClient::new().unwrap();
     let now: Clock = Arc::new(bowerbird_core::date::now_seconds);
     let install = bowerbird_http::InstallId::parse("made-up-install").unwrap();
     let address = RelayAddress::new(&relay.url(""), &http, now, install);
     let cache = Caches::new(cache_dir).file_cache("relay", Duration::from_secs(3600));
-    RelayFormat::new(MetadataClient::relayed(
-        cache.unwrap(),
-        Arc::new(address.unwrap()),
-    ))
+    MetadataClient::relayed(cache.unwrap(), Arc::new(address), RELAY_RATE_LIMIT)
 }
 
 #[tokio::test]

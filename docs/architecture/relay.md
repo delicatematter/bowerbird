@@ -131,16 +131,16 @@ There is one container, because the budgets toward the sources live in its memor
 - SQLite holds one row per UTC day: the total, the count per version, and today's sketches, so a restart goes on counting.
 - A changed row is written hourly, after 30 quiet seconds, and at the day's end.
 - Past 64 versions a day, the rest count as `other`.
-- `/about` is `no-store`.
+- `/settings` is `no-store`.
 
 **Over:** a table of the day's ids; serving the counts; counting in the container; Workers Analytics Engine, which keeps each id beside its time.
 **Because:** the project needs only how many installs are active, by version.
 - A sketch is 4,096 bytes whatever it counts, is within about 2%, and holds no id. The day's total joins its sketches, so an install updated that day counts once.
 - Cloudflare drops an idle Durable Object from memory after 70 to 140 seconds with no notice, so an hourly write alone would lose a quiet relay's counts. The container loses its disk when it sleeps.
-- An edge copy of `/about` would hide an install whose other calls all hit the edge. An install in use fetches `/about` again once its `keep_secs` runs out.
+- An edge copy of `/settings` would hide an install whose other calls all hit the edge. Every install that uses the relay reads `/settings` once a day.
 
 A relay on one server counts nothing.
-**Revisit if:** a relay on one server needs counts, or `/about` traffic keeps the container from sleeping.
+**Revisit if:** a relay on one server needs counts, or `/settings` traffic keeps the container from sleeping.
 
 ## Feedback
 
