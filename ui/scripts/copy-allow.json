@@ -291,13 +291,13 @@
   },
   {
     "file": "src/words.ts",
-    "text": "Each file is copied",
+    "text": "Each file is copied, then deleted from the old folder",
     "reason": "The words of the agreed title page design."
   },
   {
     "file": "src/words.ts",
-    "text": "Nothing is copied",
-    "reason": "The words of the agreed title page design."
+    "text": "no file is deleted",
+    "reason": "A removal's consequence, kept as a sentence: every file stays on disk."
   },
   {
     "file": "src/words.ts",

@@ -91,7 +91,7 @@ export function Compare() {
             )}
             {tasks && tasks.total > 0 && (
               <Link to={TASKS_PATH}>
-                Tasks <span className="figure">{openTasks(tasks)}</span>
+                Tasks {openTasks(tasks) > 0 && <span className="figure">{openTasks(tasks)}</span>}
               </Link>
             )}
             <ButtonPrimary onClick={() => navigate(SWITCH_PATH)}>{SWITCH_TO_ACTIVE}…</ButtonPrimary>

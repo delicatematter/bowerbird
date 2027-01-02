@@ -1,6 +1,6 @@
 use std::collections::VecDeque;
 use std::fs::{self, File, OpenOptions};
-use std::io::{self, Write};
+use std::io::{self, Read as _, Seek as _, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -211,6 +211,18 @@ impl From<PlacementError> for OperationError {
     }
 }
 
+/// Why `source` cannot be read on from where `copied` of it ends. The error of a failed copy does
+/// not say which of the two disks gave it.
+fn unread_past(source: &Path, copied: &Path) -> Option<io::Error> {
+    let end = fs::metadata(copied).ok()?.len();
+    let read_on = || {
+        let mut source = File::open(source)?;
+        source.seek(SeekFrom::Start(end))?;
+        io::copy(&mut source.take(1 << 20), &mut io::sink())
+    };
+    read_on().err()
+}
+
 /// Only within one ZFS pool does `copy_file_range` share blocks. Elsewhere a filesystem that can
 /// share did so at the clone.
 fn placed_as(method: PlacementMethod, one_pool: impl Fn() -> bool) -> PlacedAs {
@@ -299,6 +311,8 @@ impl Placement {
                     });
                 }
                 Err(error) => {
+                    // Asked while the placing file says how far the copy came.
+                    let cut_short = unread_past(&source, &temp);
                     let _ = confined::remove_file(directory, &temp);
                     if method == PlacementMethod::Reflink
                         && error.kind() == io::ErrorKind::WouldBlock
@@ -311,6 +325,9 @@ impl Placement {
                         }
                     }
                     if !falls_back(method, &error) {
+                        if let Some(error) = cut_short {
+                            return Err(unreadable(error));
+                        }
                         return Err(PlacementError::Method {
                             method,
                             source: error,
@@ -726,6 +743,29 @@ mod tests {
         };
         let error = OperationError::from(before);
         assert_eq!(error.file_fault, Some(FileFault::ReadOnly), "{error}");
+    }
+
+    /// Either disk can fail half way, and the copy's own error reads the same.
+    #[test]
+    fn a_copy_cut_short_says_whether_the_file_or_the_destination_failed() {
+        for (source_goes, fault) in [
+            (true, FileFault::SourceUnreadable),
+            (false, FileFault::Other),
+        ] {
+            let dir = Dir::new();
+            let result = dir
+                .placement(&[PlacementMethod::Copy])
+                .place_by(|_, source, temp| {
+                    fs::write(temp, b"fi").unwrap();
+                    if source_goes {
+                        fs::remove_file(source).unwrap();
+                    }
+                    Err(os_error(io::ErrorKind::Other))
+                });
+            let error = OperationError::from(result.unwrap_err());
+            assert_eq!(error.file_fault, Some(fault), "{error}");
+            assert!(dir.library().is_empty(), "{:?}", dir.library());
+        }
     }
 
     /// A mount that answers these calls with an error, and does the rest.

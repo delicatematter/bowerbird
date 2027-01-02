@@ -151,7 +151,7 @@ export function Library() {
           actions={
             <>
               <ScanHead mediaPath="" />
-              <OrganizeButton onClick={() => redirect(addressOf({ ...filterOf(new URLSearchParams()), organize: true }))} />
+              <OrganizeButton none={whole?.length === 0} onClick={() => redirect(addressOf({ ...filterOf(new URLSearchParams()), organize: true }))} />
             </>
           }
           tabs={tabRow}
@@ -246,10 +246,12 @@ export function Library() {
   );
 }
 
+const NO_TITLES = "No titles";
+
 /** What both views take from the page: the Titles read once, the filters' view of them, and the head's tabs and filter bar. */
-const OrganizeButton = ({ onClick }: { onClick: () => void }) => (
+const OrganizeButton = ({ none, onClick }: { none: boolean; onClick: () => void }) => (
   <>
-    <ButtonSecondary onClick={onClick}>Organize</ButtonSecondary>
+    <ButtonSecondary off={none ? { text: NO_TITLES } : undefined} onClick={onClick}>Organize</ButtonSecondary>
     <Help tip="library.organize" about="Organize" />
   </>
 );
@@ -287,7 +289,7 @@ function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | und
       actions={
         <>
           <ScanHead key={props.mediaPath} mediaPath={props.mediaPath} />
-          {!props.none && <OrganizeButton onClick={() => props.setFilters({ organize: true })} />}
+          <OrganizeButton none={props.none} onClick={() => props.setFilters({ organize: true })} />
         </>
       }
       tabs={props.tabRow}
@@ -308,7 +310,7 @@ function CardsLibrary(props: Shared & { none: boolean; clear: (() => void) | und
     <section>
       {head}
       {props.bar}
-      {empty && (props.clear ? <NoMatches clear={props.clear} /> : <Empty title="No titles" />)}
+      {empty && (props.clear ? <NoMatches clear={props.clear} /> : <Empty title={NO_TITLES} />)}
       <ul className="grid">
         {cards.map((summary) => (
           <TitleCard key={summary.title.id} summary={summary} noMatch={props.noMatch.has(summary.title.id)} />

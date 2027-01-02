@@ -124,13 +124,11 @@ function Removed({ got, left = [] }: { got: TitleReadOutput; left?: string[] }) 
       </Empty>
       {filesLeft(left).map(({ why, files }) => (
         <div key={why} className="remove-files">
-          <p className="tone-error">
-            Not deleted. {why}
-            {files.length > 0 && ":"}
-          </p>
+          {files.length > 0 && <p className="tone-error">Not deleted:</p>}
           {files.map((path) => (
             <PathName key={path} path={path} file />
           ))}
+          <p className="tone-error">{files.length > 0 ? why : `Not deleted. ${why}`}</p>
         </div>
       ))}
     </>
@@ -189,8 +187,8 @@ function Drafted({ got, onLeft }: { got: TitleReadOutput; onLeft: (reasons: stri
     if (!saved) return false;
     // A file the server would not delete stays, and says why on its season.
     const deleted = changesOf(edits).filter((key) => key.startsWith("season.") && edits.seasons?.[Number(key.slice("season.".length))]?.delete);
-    const left = filesLeftLines(saved.kept);
-    if (left.length > 0) setRefused(Object.fromEntries(deleted.slice(0, 1).map((key) => [key, `Not deleted. ${left.join(". ")}`])));
+    const left = filesLeftLines("Not deleted", saved.kept);
+    if (left.length > 0) setRefused(Object.fromEntries(deleted.slice(0, 1).map((key) => [key, left.join(". ")])));
     setTyped((now) => unsent(now, typed));
     if (saved.title.id !== title.id) redirect(`/titles/${saved.title.id}`);
     return true;
@@ -476,7 +474,9 @@ function ExtraVideos({ got }: { got: TitleReadOutput }) {
               <td>
                 <PathName path={unmatched.path} />
               </td>
-              <td className="muted">{UNMATCHABLE_SHORT[unmatched.reason]}</td>
+              <td>
+                <span className="muted">{UNMATCHABLE_SHORT[unmatched.reason]}</span> · <Link to="/?unmatched">Import</Link>
+              </td>
             </TableRow>
           ))}
         </tbody>

@@ -2343,9 +2343,9 @@ impl Engine {
     /// One wording for both ways a Job keeps a Download it lets go of.
     fn kept_step(stage: Stage, managed: bool) -> NewStepResult {
         let detail = if managed {
-            "kept: Managed"
+            "the download stays in the client until its seeding rule is met"
         } else {
-            "kept: unmanaged"
+            "the download is left to the client"
         };
         NewStepResult::new(stage, JobStep::DownloadClient, StepOutcome::Ok, detail)
     }
@@ -9313,6 +9313,8 @@ impl Engine {
             {
                 reason.push_str(", only a sample");
             }
+            // The last step says why the Job ended: a file that failed, not one placed after it.
+            steps.sort_by_key(|step| step.outcome == StepOutcome::Failed);
             // A Part that matched has its own failed step already: naming, Guard or Placer.
             if !unmatched_labels.is_empty() {
                 steps.push(NewStepResult::new(
@@ -12490,15 +12492,13 @@ const ALL_CONFIRMED_FIRST: &str = "old files go only once every new file is safe
 
 /// What becomes of a file that stays beside the one that took its place.
 pub(crate) const LISTED_BESIDE: &str =
-    "after the next scan, press Keep this on the new file in Import";
+    "once deleting works, scan the library, then press Keep this on the new file in Import";
 
 /// Of a removed Title's file.
-const LISTED_REMOVED: &str =
-    "the next scan that finds it lists it in Import, as Title removed; delete it yourself";
+const LISTED_REMOVED: &str = "delete it yourself, or a scan lists it in Import as Title removed";
 
 /// Of a Title's file whose row is gone.
-pub(crate) const TAKEN_BACK: &str =
-    "the next scan that finds it takes it back into the library; then it can be deleted again";
+pub(crate) const TAKEN_BACK: &str = "once deleting works, scan the library, then delete again";
 
 /// Commits, then deletes each file the records let go: what the caller calls those that went, and
 /// why each other stays, with what becomes of it. The caller says so, and nothing deletes it later.

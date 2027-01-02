@@ -53,6 +53,7 @@ import type {
   ClientState,
   ConfigAction,
   DatedPart,
+  TitleDeleteOutput,
   TitleReadOutput,
   DecidedBy,
   DownloadProgress,
@@ -362,16 +363,29 @@ export const wholeCountOf = (n: number, one: string): string => `${wholeNumber(n
 /** "1 episode", "4 releases": every count says what it counts. */
 export const countOf = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+type RemovalPlan = Pick<TitleDeleteOutput, "files" | "deletes_files" | "kept" | "files_not_found">;
+
+/** How many files a removal deletes: not those its plan keeps or does not find. */
+export const filesDeleted = ({ files, deletes_files, kept, files_not_found }: RemovalPlan): number =>
+  deletes_files ? Math.max(0, files - kept.length - files_not_found.length) : 0;
+
 /** Removing a Title asks this wherever it is offered, from `title_delete`'s plan. With no plan, no files sentence. */
-export function removeWords(plan: { files: number; deletes_files: boolean }, wanted: boolean): string {
-  const one = plan.files === 1;
-  const its = one ? "its file" : `its ${plan.files} files`;
-  const files = plan.files > 0 && (plan.deletes_files ? `${its} ${one ? "is" : "are"} permanently deleted` : `${its} ${one ? "stays" : "stay"} on disk, out of the library`);
+export function removeWords(plan: RemovalPlan, wanted: boolean): string {
+  const deleted = filesDeleted(plan);
+  const its = plan.files === 1 ? "its file" : `its ${plan.files} files`;
+  const files =
+    plan.files > 0 &&
+    (!plan.deletes_files
+      ? `${its} ${plan.files === 1 ? "stays" : "stay"} on disk, out of the library`
+      : deleted === 0
+        ? "no file is deleted"
+        : `${deleted < plan.files ? `${deleted} of ` : ""}${its} ${deleted === 1 ? "is" : "are"} permanently deleted`);
   return capitalized([wanted && "its want is canceled", files].filter(Boolean).join(" and ") || "it has no files on disk");
 }
 
-/** "1 file, 4.75 GB. Nothing is copied": a move's files. */
-export const filesMoved = (files: number, bytes: number, copies: boolean): string => `${countOf(files, "file")}, ${sizeLabel(bytes)}. ${copies ? "Each file is copied" : "Nothing is copied"}`;
+/** "1 file, 4.75 GB": a move's files, and for a copy what happens to each. A plan for a rename says nothing of it: some disks refuse only the rename itself. */
+export const filesMoved = (files: number, bytes: number, copies: boolean): string =>
+  [`${countOf(files, "file")}, ${sizeLabel(bytes)}`, copies && "Each file is copied, then deleted from the old folder"].filter(Boolean).join(". ");
 
 /** In Change match, the entry the Title has now. */
 export const MATCHED_NOW = "matched now";
@@ -422,8 +436,8 @@ export function filesNotFoundLabel(n: number): string | undefined {
   return n === 1 ? "File not found" : "Files not found";
 }
 
-/** The Want states a person can clear, or that say why nothing is searched: named as they are, not by what is looked for. */
-const TROUBLED: WantState[] = ["needs_pick", "not_merged", "error", "client_down", "no_tracker", "not_loaded", "read_only", "no_place", "choosing", "queued", "processing", "paused", "not_started"];
+/** The Want states a person can clear, or that say why nothing is searched: named as they are, not by what is looked for. Downloading is read only until the client first reports the download. */
+const TROUBLED: WantState[] = ["downloading", "needs_pick", "not_merged", "error", "client_down", "no_tracker", "not_loaded", "read_only", "no_place", "choosing", "queued", "processing", "paused", "not_started"];
 
 export const troubled = (state: WantState): boolean => TROUBLED.includes(state);
 
@@ -2347,9 +2361,12 @@ export function filesLeft(kept: string[]): { why: string; files: string[] }[] {
   return [...byWhy].map(([why, files]) => ({ why, files }));
 }
 
-/** The same in one line each, with the files' names alone: a page says their folder. */
-export const filesLeftLines = (kept: string[]): string[] =>
-  filesLeft(kept).map(({ why, files }) => [why, files.map((path) => path.slice(path.lastIndexOf("/") + 1)).join(", ")].filter(Boolean).join(": "));
+/** "Not deleted: a.mkv, b.mkv. Why": one line for each reason, with the files' names alone, as a page says their folder. */
+export const filesLeftLines = (lead: string, kept: string[]): string[] =>
+  filesLeft(kept).map(({ why, files }) => {
+    const names = files.map((path) => path.slice(path.lastIndexOf("/") + 1)).join(", ");
+    return `${lead}${names && `: ${names}`}. ${why}`;
+  });
 
 export const HOLD_WHY_WORDS: Record<HoldWhy, string> = {
   refused: "Refused",
@@ -2497,7 +2514,7 @@ const MOVE_REFUSED_WHY: Partial<Record<MoveRefused, string>> = { shadow: SHADOW_
 /** Why a save or a move is refused: its constant's word, then the values behind it, or what the constant means where there are none. */
 export function saveRefusalWords({ cause, reason }: { cause: string; reason: string }): { word?: string; says?: string } {
   const known = cause as MoveRefused;
-  return { word: MOVE_REFUSED_LABEL[known], says: reason && reason !== cause ? reason : MOVE_REFUSED_WHY[known] };
+  return { word: MOVE_REFUSED_LABEL[known], says: reason && reason !== cause ? shownError(reason) : MOVE_REFUSED_WHY[known] };
 }
 
 /** The same on one line; a reason that names the word already is not led by it. */
@@ -2732,7 +2749,7 @@ const STEP_WORDS: Record<string, string> = {
   "media path choice": "Media path",
   library: "Library",
   naming: "Named",
-  guard: "Kept a file safe",
+  guard: "File safety",
   placer: "Placed",
   "cross-seed": "Cross-seed",
   cancel: "Stopped",

@@ -7,7 +7,7 @@ import { ErrorBox, Loading, PartPill, ReleaseName, StatePill } from "./common";
 import { FieldError } from "./fields";
 import { Checkbox } from "./checkbox";
 import { Help } from "./help";
-import { unsent } from "./live-downloads";
+import { fetching } from "./live-downloads";
 import { liveDownload, useNow } from "./live";
 import { WantFileAgain } from "./pages/Warnings";
 import { inShadow } from "./nav";
@@ -236,7 +236,7 @@ function Episodes({ parts, files, got, again }: Shared & { parts: DatedPart[]; f
       const warning = again.get(part.id);
       const code = episodeCode(part.season, part.number);
       // One Cancel to a Download, on the first of its episodes here.
-      const running = got.jobs.find((one) => (download ? one.client_download_id === download.client_download_id : unsent(one) && one.part_ids.includes(part.id)));
+      const running = got.jobs.find((one) => (download ? one.client_download_id === download.client_download_id : fetching(one) && one.part_ids.includes(part.id)));
       const job = running && !canceling.has(running.id) ? running : undefined;
       if (job) canceling.add(job.id);
       return (

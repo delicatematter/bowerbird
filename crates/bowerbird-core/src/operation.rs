@@ -142,7 +142,7 @@ impl FileFault {
             Self::NotLoaded => format!("media path {id} is not loaded"),
             Self::Overlap => format!("media path {id} overlaps another folder"),
             Self::SourceUnreadable => "the file to place could not be read".to_owned(),
-            Self::Taken => format!("media path {id} already has a file of this name"),
+            Self::Taken => format!("media path {id} already had a file of this name"),
             Self::Changed => "the file changed since it was checked".to_owned(),
             Self::NotConfirmed => {
                 format!("could not make sure that the new file is safe on media path {id}")

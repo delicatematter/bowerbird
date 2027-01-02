@@ -863,7 +863,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
       ) : (
         <ActionList
           groups={[
-            ...groupOf(deletesSome ? "Deletions" : "Removals", [removalFiles], plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])),
+            ...groupOf(deletesSome ? "Deletions" : "Removals", [removalFiles], plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : "", planned?.removals[i]?.refused])),
             ...groupOf("Keep", [], plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${(planned?.keeps[i]?.deletes_files ?? deleting) ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])),
             ...groupOf("Replace", [], plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])),
             ...groupOf("Moves", [sizeLabel(moved)], plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])),

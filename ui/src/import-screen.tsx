@@ -20,7 +20,7 @@ import { offersNewEpisodes } from "./scope";
 import { SettingLine } from "./setting-line";
 import { TableRow } from "./table-row";
 import type { LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, MetadataLookupOutput, Unmatchable } from "./types";
-import { countOf, HELD_ALREADY, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL, shownError } from "./words";
+import { countOf, HELD_ALREADY, resolutionWord, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL, shownError } from "./words";
 
 const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "32%", "310px"], narrow: ["44px", null, "52px", "82px", "66px", "26%", "240px"] };
 const DRAWN = 50;
@@ -104,6 +104,8 @@ export function ImportScreen({ setup, also, onListed }: { setup?: { onTaking: (n
   matched.current ||= suggested.left === 0;
   order.current = keptOrder(order.current, `${matched.current}\n${name}`, listing, match);
   const shown = inOrder(order.current, listing);
+  const matches = shown.filter((row) => match(row).title);
+  const matching = suggested.left > 0 && !suggested.error;
   const taking = rows.filter(ticked);
   const busy = run !== undefined;
   const imports = rows.length > 0;
@@ -174,9 +176,9 @@ export function ImportScreen({ setup, also, onListed }: { setup?: { onTaking: (n
                   <span className="organizer-count">
                     <b><Counted n={taking.length} of={every.length} /></b> of {every.length} ticked
                   </span>
-                  <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => match(row).title), true))}>All</ButtonSecondary>
+                  <ButtonSecondary off={matches.length > 0 ? undefined : { text: matching ? "Matching…" : "Nothing to tick" }} onClick={() => setTicks(setAll(ticks, matches, true))}>All</ButtonSecondary>
                   <ButtonSecondary onClick={() => setTicks(setAll(ticks, shown.filter((row) => noneUnticks(match(row))), false))}>None</ButtonSecondary>
-                  {suggested.left > 0 && !suggested.error && <Matching done={rows.length - suggested.left} total={rows.length} />}
+                  {matching && <Matching done={rows.length - suggested.left} total={rows.length} />}
                   <select
                     className="import-bulk"
                     aria-label="Profile for every ticked row"
@@ -515,16 +517,22 @@ function LeftRow({ row, busy, dismissing, refused, open, onOpen, onDismiss }: { 
   const { path, title_id, files = [] } = row;
   const copies = files.length > 1;
   const reason = UNMATCHABLE_SHORT[row.reason];
+  // The held file, then this one.
+  const own = copies ? files.at(-1) : undefined;
   return (
     <>
       <TableRow rowStyle="off" data-entry opens={copies || !!title_id}>
         <td>{dismissing && <Spinner label={`Dismissing ${path}`} />}</td>
         <DiskCell row={row} name={path} refused={refused} open={copies ? open : undefined} onOpen={onOpen} />
-        <td />
-        <td />
-        <td />
-        <td data-label="Match">{title_id ? <Link to={`/titles/${title_id}`}>{reason}</Link> : <span className="tone-attention">{reason}</span>}</td>
+        <td data-label="Files" className="num">{own && 1}</td>
+        <td data-label="Size" className="num">{own && sizeLabel(own.bytes)}</td>
+        <td data-label="Res">{own && resolutionWord(own)}</td>
+        <td data-label="Match">
+          <span className="tone-attention">{reason}</span>
+          {title_id && <> · <Link to={`/titles/${title_id}`}>Open title</Link></>}
+        </td>
         <td className="row-actions">
+          {copies && <Help tip="import.dismiss" about="Dismiss" />}
           <Dismiss path={path} busy={busy} onDismiss={onDismiss} />
         </td>
       </TableRow>

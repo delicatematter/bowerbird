@@ -272,12 +272,7 @@ impl Engine {
         if self.inner.mode.is_shadow() {
             return Err(MoveRefused::Shadow.to_string());
         }
-        let (Some(from_dir), Some(to_dir)) = (
-            self.media_path_dir(&file.media_path_id),
-            self.media_path_dir(to),
-        ) else {
-            return Err("a media path of the move left the config".into());
-        };
+        let (from_dir, to_dir) = self.move_dirs(&file.media_path_id, to)?;
         let found = {
             let (id, title_id, to) = (task_id.clone(), title_id.clone(), to.clone());
             let (from_dir, file) = (from_dir.clone(), file.clone());
@@ -368,8 +363,7 @@ impl Engine {
     async fn copy_into_place(&self, moved: &Moved, source: &Path, over: To) -> Result<(), String> {
         let (files, to) = (self.inner.files.clone(), moved.at(&moved.to));
         let job = placing_as(&moved.task_id)?;
-        let writing = (files.placing_path(&job, &to))
-            .ok_or_else(|| "a media path of the move left the config".to_owned())?;
+        let writing = (files.placing_path(&job, &to)).ok_or_else(|| not_in_config(&moved.to))?;
         // A scan leaves the copy to the Task until it ends.
         let task_id = moved.task_id.clone();
         self.in_store(move |c| in_flight::record(c, task_id.as_str(), &to))
@@ -378,9 +372,15 @@ impl Engine {
         match unless_stalled(files.place(&job, from, over), writing).await {
             Some(Ok(_)) => Ok(()),
             Some(Err(error)) => {
-                let line = self.fault_line(&moved.to, source, &error).await;
+                let line = match error.file_fault {
+                    Some(fault @ FileFault::SourceUnreadable) => Some(format!(
+                        "{fault} · the file on media path {} could not be read",
+                        moved.from
+                    )),
+                    _ => self.fault_line(&moved.to, source, &error).await,
+                };
                 tracing::warn!(path = %moved.path, media_path = %moved.to, %error, "copying a file");
-                Err(line.unwrap_or_else(|| format!("copying {}: {}", moved.path, error.message)))
+                Err(line.unwrap_or_else(|| format!("{}: {}", moved.path, error.message)))
             }
             // Nothing is asked of a disk that does not answer.
             None => Err(COPY_STALLED.to_owned()),
@@ -520,6 +520,16 @@ impl Engine {
         })
     }
 
+    /// The folders of a move's two Media paths, or which of them config does not have.
+    fn move_dirs(
+        &self,
+        from: &MediaPathId,
+        to: &MediaPathId,
+    ) -> Result<(PathBuf, PathBuf), String> {
+        let dir = |id| self.media_path_dir(id).ok_or_else(|| not_in_config(id));
+        Ok((dir(from)?, dir(to)?))
+    }
+
     pub(crate) fn media_path_dir(&self, id: &MediaPathId) -> Option<PathBuf> {
         let library = self.inner.live_library.library()?;
         library
@@ -579,13 +589,8 @@ impl Engine {
             by_rules,
             recorded,
         } = read;
-        let (Some(to_dir), Some(from_dir)) = (self.media_path_dir(&to), self.media_path_dir(&from))
-        else {
-            return Err(OperationError::new(
-                ErrorKind::Unavailable,
-                "a media path of the move left the config",
-            ));
-        };
+        let (from_dir, to_dir) = (self.move_dirs(&from, &to))
+            .map_err(|error| OperationError::new(ErrorKind::Unavailable, error))?;
         let to = &to;
         let placer = self.inner.plugins.placer.clone();
         let walking = (guard, from.clone(), folder.clone(), to_dir.clone(), seeding);
@@ -609,6 +614,10 @@ impl Engine {
         let mut free_bytes = None;
         let folder = &folder;
         match walked {
+            // The Media path itself, already refused for it.
+            Err(_)
+                if (refused.iter())
+                    .any(|r| matches!(r.cause, MoveRefused::Absent | MoveRefused::Overlap)) => {}
             Err(reason) => refused.push(MoveRefusal {
                 cause: MoveRefused::Overlap,
                 reason,
@@ -805,8 +814,8 @@ fn find(
             if metadata.is_file() && file.is(&version) {
                 Ok(Found::Ready(source, version, to))
             } else {
-                let changed = MoveRefused::Changed;
-                Err(format!("{changed}: {path} changed since it was queued"))
+                let from = &file.media_path_id;
+                Err(OperationError::file(FileFault::Changed, path, from, None).message)
             }
         }
         Err(error) if error.kind() == io::ErrorKind::NotFound && matches!(to, To::Over(_)) => {
@@ -1011,14 +1020,17 @@ fn read_for_move(
         ids.sort_unstable();
         refused.push(MoveRefusal {
             cause: MoveRefused::Split,
-            reason: ids.join(", "),
+            reason: format!(
+                "Media paths {} each hold some of its files. Move it to one of them first",
+                listed(&ids)
+            ),
         });
     } else if folders.iter().flatten().count() > 1 {
         let mut names: Vec<&str> = folders.iter().flatten().copied().collect();
         names.sort_unstable();
         refused.push(MoveRefusal {
             cause: MoveRefused::Split,
-            reason: names.join(", "),
+            reason: format!("Folders {} each hold some of its files", listed(&names)),
         });
     }
     for at in [&from, &to] {
@@ -1081,6 +1093,18 @@ fn read_for_move(
         by_rules,
         recorded,
     }))))
+}
+
+/// "a, b and c".
+fn listed(names: &[&str]) -> String {
+    match names {
+        [before @ .., last] if !before.is_empty() => format!("{} and {last}", before.join(", ")),
+        _ => names.join(", "),
+    }
+}
+
+fn not_in_config(id: &MediaPathId) -> String {
+    format!("media path {id} is not in config")
 }
 
 /// Every regular file with a UTF-8 name under `dir`, the folder `folder` of its Media path, by
@@ -1173,7 +1197,6 @@ pub(crate) fn moving(connection: &Connection, title_id: &TitleId) -> Result<bool
         .is_some())
 }
 
-/// A file a move left in its old place.
 /// What becomes of a copied file's old one. A scan lists only a film's or an episode's own video.
 fn left_beside(moved: &Moved) -> String {
     if is_main_video(Path::new(moved.path.as_str())) {
@@ -1183,6 +1206,7 @@ fn left_beside(moved: &Moved) -> String {
     }
 }
 
+/// A file a move left in its old place.
 #[derive(Debug, Clone)]
 pub(crate) struct Left {
     media_path_id: MediaPathId,
@@ -1222,7 +1246,8 @@ pub(crate) fn left_behind(
         if moved && media_file::titles_at(connection, &media_path_id, &path)?.contains(title_id) {
             continue;
         }
-        let why = if why.contains(path.as_str()) {
+        // `OperationError::file` names the file first.
+        let why = if why.starts_with(&format!("{path}: ")) {
             why
         } else {
             format!("{path}: {why}")

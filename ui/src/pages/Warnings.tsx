@@ -425,8 +425,10 @@ function RefusalReason({ mediaPathId, reason }: { mediaPathId: string; reason: s
   return <>{refused ? refusalWords(refused) : capitalized(reason)}</>;
 }
 
-export function WarningPill({ warning }: { warning: Warning }) {
-  return <span className="pill pill-trouble">{warningWord(warning)}</span>;
+/** `alone`: no Found stands beside it, so it says what was found where its word does not. */
+export function WarningPill({ warning, alone = false }: { warning: Warning; alone?: boolean }) {
+  const copied = warning.kind === "files_copied";
+  return <span className={`pill ${copied ? "pill-difference" : "pill-trouble"}`}>{copied && alone ? FILES_COPIED : warningWord(warning)}</span>;
 }
 
 /** One Warning, whole, on its own page, whose head says what it is about. */

@@ -8,7 +8,7 @@ import { useHold } from "./form-hold";
 import { Help } from "./help";
 import { HitAndRuns } from "./hit-and-runs";
 import { ProfileSelect } from "./profile-select";
-import { unsent } from "./live-downloads";
+import { fetching } from "./live-downloads";
 import { liveDownload, useNow } from "./live";
 import { Progress } from "./progress";
 import { isWantable } from "./rematch";
@@ -83,8 +83,8 @@ export function TitleLines(props: {
       >
         <div className="setting-line-stack">
           {edits.move ? <Moved got={got} plan={edits.move} /> : <MediaPathLine title={title} files={got.media_files} />}
-          {!edits.move && filesLeftLines(got.unmoved ?? []).map((line) => <Why key={line}>{`Not moved. ${line}`}</Why>)}
-          {!edits.move && filesLeftLines(got.undeleted ?? []).map((line) => <Why key={line}>{`Not deleted. ${line}`}</Why>)}
+          {!edits.move && filesLeftLines("Not moved", got.unmoved ?? []).map((line) => <Why key={line}>{line}</Why>)}
+          {!edits.move && filesLeftLines("Old file not deleted", got.undeleted ?? []).map((line) => <Why key={line}>{line}</Why>)}
         </div>
       </SettingLine>
       <SettingLine label="Tags" {...line("tags")} actions={tags.from.length > 0 && <WhyTags tags={tags.from} />}>
@@ -190,7 +190,7 @@ function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: Sa
   const wanted = show ? someSeasonWanted(got) : files.length > 0 || (!!want && want.state !== "canceled");
   const running = show ? undefined : downloads[0];
   const moving = got.want_state === "processing" || (!!running && isMoving(liveDownload(running)));
-  const job = show ? undefined : jobs.find((one) => (running ? one.client_download_id === running.client_download_id : unsent(one)));
+  const job = show ? undefined : jobs.find((one) => (running ? one.client_download_id === running.client_download_id : fetching(one)));
   const incomplete = show ? undefined : parts.flatMap((part) => again.get(part.id) ?? [])[0];
   return (
     <SettingLine
