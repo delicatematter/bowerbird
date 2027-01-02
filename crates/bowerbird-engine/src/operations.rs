@@ -1769,7 +1769,7 @@ impl Operation for TitleRead {
                 want::with_out_date(connection, wants)?;
                 due.fill(wants);
                 let summary = want::summary(connection, &served, &id)?;
-                let mut parts = want::parts(connection, &id)?;
+                let mut parts = want::shown_parts(connection, &id)?;
                 let (status, today) = (summary.title.status, date::today());
                 let airing: HashSet<u32> = (parts.iter().filter_map(|part| part.season))
                     .collect::<HashSet<u32>>()

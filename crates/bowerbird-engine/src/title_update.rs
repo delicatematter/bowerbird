@@ -618,7 +618,7 @@ impl Engine {
                     }
                     groups
                 };
-                let looks = looks(&transaction, &profiles, &title, &parts, &groups)?;
+                let looks = looks(&transaction, &profiles, &title, &groups)?;
                 let search = (!groups.is_empty()).then(|| SaveSearch {
                     seasons: seasons_of(&parts, |part| {
                         groups.iter().any(|group| group.contains(&part.id))
@@ -768,9 +768,9 @@ fn looks(
     connection: &Connection,
     profiles: &Profiles,
     title: &Title,
-    parts: &[Part],
     groups: &[Vec<PartId>],
 ) -> Result<SaveLooks, StoreError> {
+    let parts = want::shown_parts(connection, &title.id)?;
     let missing = (parts.iter())
         .filter(|part| matches!(part.state, PartState::Missing | PartState::Searching))
         .count();
@@ -796,7 +796,7 @@ fn looks(
     Ok(SaveLooks {
         missing: count(missing),
         better: count(sought.len()),
-        better_seasons: seasons_of(parts, |part| sought.contains_key(&part.id)),
+        better_seasons: seasons_of(&parts, |part| sought.contains_key(&part.id)),
         seeks,
         not_searched: None,
     })

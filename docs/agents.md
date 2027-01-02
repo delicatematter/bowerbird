@@ -112,7 +112,7 @@ A tool stands in the highest class it can reach. Its MCP hints in `tools/list` f
 | `title_move` | Files | `manage` | Moves the title's files to another media path, one task per file. | Move it back | Itself, `plan: true` |
 | `title_set_pick` | Files | `request` | Downloads one release now. It replaces the held file even when the profile rules it out. It can stop a running download. Unlike a person's pick, it cannot take a release that reads as another film or show, or as extras. | `title_cancel_download` until it is placed. The replaced file is lost. | `title_list_releases` |
 | `title_update` | Files | `request` | Changes the match, tags, profile, Locked, wanted seasons, Keep, media path. `seasons_deleted` deletes files. `media_path_id` moves files. Can start downloads. | Save the old values. Deleted files are lost. | Itself, `plan: true` |
-| `warning_answer` | Files | `request` | `want` searches and downloads. `cancel` stops the want and its download. `remove` takes the title out when no other file of it is on disk. `keep` leaves everything as it is. See "Answer a warning". | No | `warning_get`: its `answers` |
+| `warning_answer` | Files | `request` | `want` searches and downloads. `cancel` stops the search for what the warning names. `remove` takes the title out when no other file of it is on disk. `keep` leaves everything as it is. See "Answer a warning". | No | `warning_get`: its `answers` |
 | `import_rescan` | Download | `manage` | In setup only: looks again for folders the import could not see. The import then goes on by itself. | No | `import_get` |
 | `import_run` | Download | `manage` | Brings in titles, files and wants from Radarr and Sonarr, and the lists you name. Writes nothing to them. Starts no search. Feeds and later searches then download what is missing. | No bulk undo | `import_check` |
 | `library_adopt` | Download | `manage` | Records files already on disk as a title's, and wants the title. Moves nothing. A feed can then bring missing or better files. | `title_delete`, after its plan | `library_unmatched` |
@@ -325,7 +325,7 @@ Choose with the person first:
 | `file_gone` | `remove` | Takes the title out and stops its running download. Deletes no library file. A show with other files on disk stays, and only the missing episodes stop being wanted. |
 | `file_incomplete` | `want` | Searches for a new file. The old one is deleted once the new one is placed. |
 | `still_wanted` | `keep` | Goes on looking, and asks again after the same wait. |
-| `still_wanted` | `cancel` | Stops the want and its running download. |
+| `still_wanted` | `cancel` | Stops the search for the episodes it names, and cancels the want once nothing else is asked for. A film's want is canceled. |
 | `parts_unlisted` | `keep` | The files stay, and Bowerbird does not ask about those episodes again. |
 | `videos_beside` | `keep` | The other videos stay on disk. |
 | `read_only` | `keep` | Closes the warning. The media path stays read-only, and nothing is downloaded for it. |

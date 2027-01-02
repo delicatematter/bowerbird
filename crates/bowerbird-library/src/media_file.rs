@@ -750,14 +750,19 @@ impl Adoption {
     }
 }
 
-/// [`adopt_kept`] over the Library as Config has it now.
+/// [`adopt_kept`] for a removed Title, [`unmatched::take_waiting`] for any other, over the Library
+/// as Config has it now.
 pub fn adopt_kept_of(library_config: LibraryConfig) -> want::AdoptKeptOf {
     Arc::new(move |connection, title_id| {
         let Some(library) = library_config.library() else {
-            return Ok(());
+            return Ok(Vec::new());
         };
+        if !want::title(connection, title_id)?.removed {
+            return unmatched::take_waiting(connection, &library, title_id);
+        }
         let guard = Guard::new(connection, library, &library_config)?;
-        adopt_kept(connection, &guard, title_id)
+        adopt_kept(connection, &guard, title_id)?;
+        Ok(Vec::new())
     })
 }
 

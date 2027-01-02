@@ -230,7 +230,7 @@ Words the states rest on:
 
 - **Closed** (`Scope::closed`, `want::season_closed`): nothing more can come into a scope. A season is closed once the show has ended or, except for season 0, once a later season is listed.
 - **Asked** (`PartRecord::asked`, `want::asked`, `want::rematch`): a missing part someone just asked for, or whose title's match changed, that no search has started for since. The worker searches it at once. Not `Missed::asked`, a count of trackers.
-- **Dropped** (`PartRecord::dropped`): a numbered part the source no longer lists. It counts toward done only with a file, and no search takes it.
+- **Dropped** (`PartRecord::dropped`): a numbered part the source no longer lists. It counts toward done only with a file, and no search takes it. Pages and counts leave it out unless something of it is held or running (`want::shown_parts`).
 - **Something to search**: a part choosing, searching or missing, or a held file that is off target or, while the want is not fulfilled, wants better.
 - **Good enough** (`Judged`, `want::JudgedOf`): a held file at the profile's top level, and on its target where it has one. Otherwise it wants better (`wants_better`, `Looking`). Wanting better does not keep a want open.
 - **Wants better reason** (`WantsBetterReason`, `WantProgress::wants_better_reason`, `Judged::reason`, `want::wanting_better_titles`): why a held file is not good enough, `below_top_level`, else `off_target`. None means Bowerbird looks for nothing better.

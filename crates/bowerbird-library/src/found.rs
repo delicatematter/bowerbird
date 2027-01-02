@@ -123,6 +123,14 @@ impl StoredFound {
         self.kind
     }
 
+    /// Whether what its names say `is_it` ([`bowerbird_wants::want::told_by_name`]).
+    pub(crate) fn named(
+        &self,
+        is_it: impl Fn(Kind, &str, Option<u16>, &ExternalIds) -> bool,
+    ) -> bool {
+        is_it(self.kind, &self.name, self.year, &self.ids)
+    }
+
     pub(crate) fn numbering(&self) -> Numbering {
         self.numbering
     }

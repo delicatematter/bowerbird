@@ -298,7 +298,8 @@ text_enum! {
         /// Leave things as they are; a `still_wanted` asks again after the same
         /// wait.
         Keep = "keep",
-        /// Cancel the Want.
+        /// Stop the search for its Parts ([`WarningKind::StillWanted`]). The Want is canceled when
+        /// it asks for nothing else, and a film's always.
         Cancel = "cancel",
         /// Want its Parts again and search now. On a `file_incomplete`, the file
         /// stays until the new one is placed, Locked or not.
