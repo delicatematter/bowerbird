@@ -6,8 +6,7 @@ import { Checkbox } from "./checkbox";
 import { ColumnTable, Th, type Columns } from "./columns";
 import { announceChange, Empty, ErrorBox, KindMark, Loading, Spinner, toOperationError, useAction, useChoices, useLoad } from "./common";
 import { FieldError } from "./fields";
-import { FileCopies } from "./file-copies";
-import { keepChange } from "./file-keep";
+import { FileCopies, queueKeep } from "./file-copies";
 import { Help } from "./help";
 import { ImportMatchDialog } from "./import-match-dialog";
 import { forgetMatches, useMatches, withHeld } from "./import-matches";
@@ -20,7 +19,7 @@ import { Link, redirect, useLocation } from "./router";
 import { offersNewEpisodes } from "./scope";
 import { SettingLine } from "./setting-line";
 import { TableRow } from "./table-row";
-import type { FileAt, LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, TaskAddOutput, MetadataLookupOutput, Unmatchable } from "./types";
+import type { FileAt, LibraryUnmatchedOutput, MediaPathUnmatched, Resolution, MetadataLookupOutput, Unmatchable } from "./types";
 import { countOf, HELD_ALREADY, seasonLabel, sizeLabel, UNMATCHABLE_SHORT, WANTED_LABEL, shownError } from "./words";
 
 const COLUMNS: Columns = { name: "import", widths: ["52px", null, "68px", "88px", "84px", "32%", "310px"], narrow: ["44px", null, "52px", "82px", "66px", "26%", "240px"] };
@@ -554,11 +553,7 @@ function Copies({ files }: { files: NonNullable<MediaPathUnmatched["files"]> }) 
   const keep = useAction();
   const choose = (at: FileAt) => {
     setKept(at);
-    void keep.run(async () => {
-      const answer = await call<TaskAddOutput>("task_add", { changes: [keepChange(files, at)] });
-      const refused = answer.items[0]?.refused;
-      if (refused) throw new Error(refused);
-    });
+    void keep.run(() => queueKeep(files, at));
   };
   return (
     <>

@@ -2123,6 +2123,8 @@ A pull request that changes a behavior edits its statement here. Under each stat
 
   Bowerbird deletes nothing on a media path that is not loaded (8.4). It keeps a file it cannot prove is that film's or episode's own, and points it out to you. It also keeps a file another film or show uses.
 
+  A removal and Keep this do to the files only what their plan said. An agent sends back what the plan said about deleting. Without that, or when the setting changed since, nothing is removed or queued.
+
   An upgrade deletes only the file its film or episode holds, and only the file the new one was compared with. If you put a file in the folder or rewrite the held one while a download is being placed, your file stays. A held file rewritten since the last scan stays too:
   - When the new file has another name, it becomes the held file, and yours is listed as Duplicate file beside it.
   - When the new file would take your file's name, it is not placed.
@@ -2638,7 +2640,7 @@ A pull request that changes a behavior edits its statement here. Under each stat
   - Bowerbird runs in shadow and the setting would delete the other file.
   - The setting would delete the other file, but its media path is not loaded (8.4), or another film or show uses it.
   - The setting changed since the task was queued. The task fails and says so.
-  - Tests: `a_scan_reads_a_film_short_long_or_unreadable_and_no_episode`, `a_not_merged_pair_reads_duplicate_until_one_side_is_kept`, `an_ignored_finding_stays_ignored_after_the_next_scan_and_returns_after_unignore`, `replace_on_a_locked_title_places_only_a_file_that_passes_the_checks`, `replacing_one_episode_plans_every_search_it_starts`, `replace_with_its_searches_off_waits_for_a_feed`, `keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other`, `a_keep_that_could_lose_the_film_is_refused_and_changes_nothing`, `a_keep_checks_the_file_again_when_its_task_runs`, `a_keep_fails_when_deleting_changed_since_its_plan`, `keeping_one_piece_of_a_film_never_drops_another`
+  - Tests: `a_scan_reads_a_film_short_long_or_unreadable_and_no_episode`, `a_not_merged_pair_reads_duplicate_until_one_side_is_kept`, `an_ignored_finding_stays_ignored_after_the_next_scan_and_returns_after_unignore`, `replace_on_a_locked_title_places_only_a_file_that_passes_the_checks`, `replacing_one_episode_plans_every_search_it_starts`, `replace_with_its_searches_off_waits_for_a_feed`, `keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other`, `a_keep_that_could_lose_the_film_is_refused_and_changes_nothing`, `a_keep_checks_the_file_again_when_its_task_runs`, `a_keep_fails_when_deleting_changed_since_its_plan`, `a_task_that_deletes_is_queued_only_with_what_its_plan_said`, `keeping_one_piece_of_a_film_never_drops_another`
 - **8.49** Bowerbird never follows a symlink that leads out of a download or a media path. The folder itself may be a symlink you set up, and a link that stays inside is followed.
   - A download with a file that leads out is not placed, and its job stops. This is checked when the download is read, and again as each file is linked, copied or moved.
   - A scan lists a video or folder that leads out as Links outside. It does not read it or take it in. You cannot identify it by hand or keep it over another file.

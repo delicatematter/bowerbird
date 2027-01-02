@@ -185,8 +185,11 @@ impl Harness {
     /// The Title removed as [`Self::removed_with_its_file_kept`] says.
     async fn remove_keeping_the_file(&mut self) {
         let title_id = self.title_id.clone().unwrap();
-        self.call("title_delete", json!({"title_id": title_id}))
-            .await;
+        self.call(
+            "title_delete",
+            json!({"title_id": title_id, "deletes_files": false}),
+        )
+        .await;
         let id = title_id.clone();
         self.store
             .call(move |c| {
@@ -342,7 +345,11 @@ async fn a_match_takes_the_place_of_a_canceled_want_and_not_of_an_open_one() {
                     .await;
             }
             "removed" => {
-                h.call("title_delete", json!({"title_id": title_id})).await;
+                h.call(
+                    "title_delete",
+                    json!({"title_id": title_id, "deletes_files": false}),
+                )
+                .await;
             }
             _ => {}
         }
@@ -440,7 +447,11 @@ async fn a_removed_films_kept_file_is_listed_taken_back_and_ignored() {
     assert_eq!(listed["items"], json!([]), "asked again");
     assert_eq!(h.live().await, [format!("films:{FILM}")], "asked again");
 
-    h.call("title_delete", json!({"title_id": title_id})).await;
+    h.call(
+        "title_delete",
+        json!({"title_id": title_id, "deletes_files": false}),
+    )
+    .await;
     h.engine.scan_library().await.unwrap().unwrap();
     let listed = h.call("library_unmatched", removed).await;
     assert_eq!(listed["items"], kept, "removed again");
@@ -480,8 +491,11 @@ impl Harness {
             json!({"title_id": title_id, "match_ids": {"tmdb_id": 8}}),
         )
         .await;
-        self.call("title_delete", json!({"title_id": title_id}))
-            .await;
+        self.call(
+            "title_delete",
+            json!({"title_id": title_id, "deletes_files": false}),
+        )
+        .await;
         self.engine.scan_library().await.unwrap().unwrap();
         title_id
     }

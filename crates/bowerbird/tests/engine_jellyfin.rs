@@ -168,7 +168,7 @@ async fn jellyfin_is_told_the_folder_a_film_is_placed_in_and_deleted_from() {
     assert_eq!(calls_when(&calls, 1).await, [updated("Created")]);
 
     told.engine
-        .remove_title(title_id, Commit::Apply, "local".into(), None)
+        .remove_title(title_id, Commit::Apply, "local".into(), Some(true))
         .await
         .unwrap();
     assert!(

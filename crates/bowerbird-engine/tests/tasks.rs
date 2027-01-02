@@ -184,7 +184,7 @@ async fn a_list_of_mixed_changes_runs_in_order_and_each_ends_done_or_failed() {
         .add(json!([
             {"kind": "title.set_profile", "title_id": a.id, "profile_id": "uhd"},
             {"kind": "file.move", "title_id": b.id, "media_path_id": "archive"},
-            {"kind": "title.remove", "title_id": c.id},
+            {"kind": "title.remove", "title_id": c.id, "deletes_files": true},
             {"kind": "file.move", "title_id": d.id, "media_path_id": "archive"},
             {"kind": "file.move", "title_id": a.id, "media_path_id": "films"},
         ]))
@@ -368,7 +368,7 @@ async fn a_queued_task_canceled_never_runs_and_its_run_is_deleted_after_30_days(
     let (a, c) = (lib.film("Amber Field").await, lib.film("Cedar Point").await);
     let added = lib
         .add(json!([
-            {"kind": "title.remove", "title_id": c.id},
+            {"kind": "title.remove", "title_id": c.id, "deletes_files": true},
             {"kind": "title.set_profile", "title_id": a.id, "profile_id": "uhd"},
         ]))
         .await;
@@ -499,7 +499,7 @@ async fn a_restart_during_the_third_files_copy_leaves_it_whole_and_the_queue_fin
         .add(json!([
             {"kind": "title.set_profile", "title_id": a.id, "profile_id": "uhd"},
             {"kind": "file.move", "title_id": title, "media_path_id": "archive"},
-            {"kind": "title.remove", "title_id": c.id},
+            {"kind": "title.remove", "title_id": c.id, "deletes_files": true},
         ]))
         .await;
     assert_eq!(added[1]["task_ids"].as_array().unwrap().len(), 5, "queued");

@@ -476,6 +476,10 @@ pub(crate) struct TitleDelete;
 #[serde(deny_unknown_fields)]
 struct TitleRemoveChange {
     title_id: TitleId,
+    /// The plan's, required to queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[allow(dead_code, reason = "`add_tasks` compares it with the plan's")]
+    deletes_files: Option<bool>,
 }
 
 impl TaskHandler for TitleDelete {
@@ -897,6 +901,10 @@ struct FileKeepChange {
     title_id: Option<TitleId>,
     keep: doctor::FileAt,
     drop: Vec<doctor::FileAt>,
+    /// The plan's, required to queue.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[allow(dead_code, reason = "`add_tasks` compares it with the plan's")]
+    deletes_files: Option<bool>,
 }
 
 impl TaskHandler for FileKeep {

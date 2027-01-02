@@ -1,7 +1,7 @@
 // The Organizer's rules: marks, the plan Apply sends and the footer's sums. Marks live in the Library
 // page until Apply, which hands the whole plan to `task_add`.
 import { keepChange, sameAt } from "./file-keep.ts";
-import type { FileAt, Finding, ListedTitle, MediaFileId, MediaPathId, ProfileId, AddedChange, TitleId } from "./types";
+import type { FileAt, Finding, ListedTitle, MediaFileId, MediaPathId, ProfileId, AddedChange, TaskAdded, TitleId } from "./types";
 import { countOf } from "./words.ts";
 
 /** What Library Doctor's expansion marks a held file for. */
@@ -247,6 +247,11 @@ export function changesOf(plan: Plan): AddedChange[] {
     ...plan.ignores.map(({ file, ignored }): AddedChange => ({ kind: "file.ignore", media_file_id: file.media_file_id, ignored })),
     ...plan.keeps.map(({ file, keep }): AddedChange => keepChange(file.files ?? [], keep)),
   ];
+}
+
+/** `changes` as they are queued: each removal and keep sends back what its plan said of the files. `items` is the plan's answer, in the same order. */
+export function asPlanned(changes: AddedChange[], items: Pick<TaskAdded, "deletes_files">[]): AddedChange[] {
+  return changes.map((change, i) => (change.kind === "title.remove" || change.kind === "file.keep" ? { ...change, deletes_files: items[i]?.deletes_files } : change));
 }
 
 /** Each change's Title, in `changesOf`'s order: a file change names only its file. */

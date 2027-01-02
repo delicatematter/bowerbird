@@ -343,6 +343,8 @@ export type AddedChange = {
   locked: boolean;
   title_id: TitleId;
 } | {
+  /** The plan's, required to queue. */
+  deletes_files?: boolean | null;
   kind: "title.remove";
   title_id: TitleId;
 } | {
@@ -353,6 +355,8 @@ export type AddedChange = {
   kind: "file.ignore";
   media_file_id: string;
 } | {
+  /** The plan's, required to queue. */
+  deletes_files?: boolean | null;
   drop: FileAt[];
   keep: FileAt;
   kind: "file.keep";
@@ -5032,7 +5036,7 @@ export type Task = {
 
 /** One change of a `task_add`, in the order given. */
 export type TaskAdded = {
-  /** A removal's: whether it deletes the title's files, as its plan decided. */
+  /** A removal's or a keep's: whether it deletes files. Queuing it takes this back. */
   deletes_files: boolean | null;
   /** To tell the person first: a tracker likely counts a download this stops a hit and run. */
   hit_and_run?: string[];
@@ -5057,6 +5061,8 @@ export type TaskChange = {
   locked: boolean;
   title_id: TitleId;
 } | {
+  /** The plan's, required to queue. */
+  deletes_files?: boolean | null;
   kind: "title.remove";
   title_id: TitleId;
 } | {
@@ -5074,6 +5080,8 @@ export type TaskChange = {
   kind: "file.ignore";
   media_file_id: string;
 } | {
+  /** The plan's, required to queue. */
+  deletes_files?: boolean | null;
   drop: FileAt[];
   keep: FileAt;
   kind: "file.keep";
@@ -8639,7 +8647,7 @@ export type TitleCreateInput = {
 };
 
 export type TitleDeleteInput = {
-  /** The plan's: refused when deleting changed since. */
+  /** The plan's, required to apply: refused when deleting changed since. */
   deletes_files?: boolean | null;
   /** Say what removing would do, change nothing. */
   plan?: boolean;

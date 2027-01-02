@@ -294,7 +294,7 @@ async fn a_refresh_leaves_the_id_off_when_both_hold_an_episode_until_the_holder_
     assert_eq!(open().await.len(), 1, "refreshed again");
 
     let id = scanned.id.clone();
-    let removed = (rig.engine).remove_title(id, Commit::Apply, "local".into(), None);
+    let removed = (rig.engine).remove_title(id, Commit::Apply, "local".into(), Some(true));
     removed.await.unwrap();
     assert!(open().await.is_empty(), "the holder removed");
     refresh_again(&rig, &wanted).await;

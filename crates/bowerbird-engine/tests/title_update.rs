@@ -707,7 +707,10 @@ async fn a_download_is_canceled_with_its_season_until_it_moves_into_the_library(
     for (name, input) in [
         ("title_cancel_download", json!({"job_id": job_id})),
         ("title_cancel", json!({"title_id": title_id})),
-        ("title_delete", json!({"title_id": title_id})),
+        (
+            "title_delete",
+            json!({"title_id": title_id, "deletes_files": true}),
+        ),
         ("title_delete", json!({"title_id": title_id, "plan": true})),
     ] {
         let refused = page.try_call(name, input).await.unwrap_err();

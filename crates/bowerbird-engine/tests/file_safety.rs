@@ -680,11 +680,17 @@ async fn a_media_path_reached_through_a_symlink_is_upgraded_in_place() {
     assert!(!lib.path(format!("pool/films/{OLD_PATH}")).exists());
 }
 
-/// `TitleRemoval` is not exported, so no fn here can name it.
+/// `TitleRemoval` is not exported, so no fn here can name it. An apply carries the value a plan
+/// answers now.
 macro_rules! remove {
     ($lib:expr, $title:expr, $commit:ident) => {
         ($lib.engine)
-            .remove_title($title.clone(), Commit::$commit, "local".into(), None)
+            .remove_title(
+                $title.clone(),
+                Commit::$commit,
+                "local".into(),
+                Some($lib.world.storage.delete_files_of_removed_titles),
+            )
             .await
     };
 }
@@ -989,7 +995,7 @@ async fn removing_a_title_deletes_only_its_videos_and_only_when_set_to() {
 }
 
 /// A plan said the files stay; `delete_files_of_removed_titles` was then saved on. The apply
-/// carrying that plan deletes nothing and removes nothing; planned again, it deletes.
+/// carrying that plan, or no plan, deletes nothing and removes nothing; planned again, it deletes.
 #[tokio::test]
 async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
     const FILM: &str = "Copper Harbor (2019)/Copper Harbor (2019).mkv";
@@ -1007,11 +1013,13 @@ async fn an_apply_refuses_when_deleting_changed_since_its_plan() {
     assert_eq!((plan.files, plan.deletes_files), (1, false));
 
     saving.save("storage.delete_files_of_removed_titles", json!(true));
-    let refused = remove(Commit::Apply, Some(plan.deletes_files))
-        .await
-        .err()
-        .unwrap();
-    assert!(refused.message.contains("nothing removed"), "{refused:?}");
+    for (shown, kind) in [
+        (Some(plan.deletes_files), ErrorKind::Conflict),
+        (None, ErrorKind::InvalidInput),
+    ] {
+        let refused = remove(Commit::Apply, shown).await.err().unwrap();
+        assert_eq!(refused.kind, kind, "{shown:?}: {refused:?}");
+    }
     assert_eq!(read(&lib.path(format!("films/{FILM}"))), OLD);
     let id = title.clone();
     let kept = lib.store.call(move |c| want::title(c, &id)).await.unwrap();

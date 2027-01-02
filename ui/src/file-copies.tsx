@@ -1,12 +1,23 @@
 // Two files for one film or episode side by side, each with Keep this: Organize's duplicate and the
 // Import tab's extra video draw the same table.
+import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { PathName } from "./common";
-import { atOf, sameAt } from "./file-keep";
+import { atOf, keepChange, sameAt } from "./file-keep";
 import { Help } from "./help";
 import { TableRow } from "./table-row";
-import type { FileAt, FileCopy } from "./types";
+import type { FileAt, FileCopy, TaskAddOutput } from "./types";
 import { HDR_SHORT, resolutionWord, sizeLabel } from "./words";
+
+/** Queues keeping `at` of `files`: plans it, then sends back what the plan said of the other file. */
+export async function queueKeep(files: FileCopy[], at: FileAt) {
+  const change = keepChange(files, at);
+  const [planned] = (await call<TaskAddOutput>("task_add", { changes: [change], plan: true })).items;
+  if (planned?.refused) throw new Error(planned.refused);
+  const answer = await call<TaskAddOutput>("task_add", { changes: [{ ...change, deletes_files: planned?.deletes_files }] });
+  const refused = answer.items[0]?.refused;
+  if (refused) throw new Error(refused);
+}
 
 /** One line per file; `kept` reads pressed. */
 export function FileCopies({ files, kept, onKeep, disabled }: { files: FileCopy[]; kept?: FileAt; onKeep: (file: FileCopy) => void; disabled?: boolean }) {

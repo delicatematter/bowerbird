@@ -6,8 +6,7 @@ import { hasMark } from "../cleanup-state";
 import { NotFound } from "../not-found";
 import { DraftProvider } from "../fields";
 import { FormHold } from "../form-hold";
-import { FileCopies } from "../file-copies";
-import { keepChange } from "../file-keep";
+import { FileCopies, queueKeep } from "../file-copies";
 import { Help, tipText } from "../help";
 import { named, touchesTitle, type LiveMessage } from "../live";
 import { duplicateOf } from "../organizer";
@@ -32,7 +31,6 @@ import type {
   FileCopy,
   LibraryUnmatchedOutput,
   MatchAttempt,
-  TaskAddOutput,
   Title,
   TitleFile,
   TitleReadOutput,
@@ -405,11 +403,7 @@ function KeepOne({ files }: { files: FileCopy[] }) {
   const choose = (file: FileCopy) => {
     const at = { media_path_id: file.media_path_id, path: file.path };
     setKept(at);
-    keep.run(async () => {
-      const answer = await call<TaskAddOutput>("task_add", { changes: [keepChange(files, at)] });
-      const refused = answer.items[0]?.refused;
-      if (refused) throw new Error(refused);
-    });
+    keep.run(() => queueKeep(files, at));
   };
   return (
     <>

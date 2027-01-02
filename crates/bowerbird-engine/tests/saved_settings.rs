@@ -66,7 +66,7 @@ async fn a_removed_titles_files_are_deleted_until_a_save_turns_it_off() {
             saving.save("storage.delete_files_of_removed_titles", json!(false));
         }
         let removed = engine
-            .remove_title(want.title.id, Commit::Apply, "local".into(), None)
+            .remove_title(want.title.id, Commit::Apply, "local".into(), Some(deletes))
             .await
             .unwrap();
         assert_eq!(removed.deletes_files, deletes, "{step}");

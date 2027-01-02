@@ -242,7 +242,11 @@ async fn a_pack_of_two_seasons_is_picked_for_a_show_asked_for_again() {
         let ids = json!({"tmdb_id": SHOW});
         if let Some(end) = ended_by {
             let title = h.wanted().await["want"]["title"]["id"].clone();
-            h.call(end, json!({ "title_id": title })).await;
+            let mut input = json!({ "title_id": title });
+            if end == "title_delete" {
+                input["deletes_files"] = json!(true);
+            }
+            h.call(end, input).await;
         }
         h.find(&[BOTH]);
         let input = json!({"kind": "show", "ids": ids, "profile_id": "hd", "season": 1});

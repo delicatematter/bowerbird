@@ -22,6 +22,7 @@ import { StartSearches } from "../start-searches";
 import { useSettings } from "./SettingsBlocks";
 import {
   applyWords,
+  asPlanned,
   changesOf,
   dragFrom,
   draggedTo,
@@ -832,7 +833,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
   const [search, setSearch] = useState(true);
   const removals = plan.removals.length;
   const apply = () => {
-    const changes = changesOf(plan);
+    const changes = asPlanned(changesOf(plan), planned ? Object.values(planned).flat() : []);
     setError(undefined);
     return call<TaskAddOutput>("task_add", { changes, search }).then(
       (answer) => {
@@ -863,7 +864,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
         <ActionList
           groups={[
             ...groupOf(deletesSome ? "Deletions" : "Removals", [removalFiles], plan.removals.map((row, i) => [row, deletes(i) ? sizeLabel(row.bytes) : ""])),
-            ...groupOf("Keep", [], plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${deleting ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])),
+            ...groupOf("Keep", [], plan.keeps.map(({ row, keep }, i) => [row, `${fileName(keep)} · ${(planned?.keeps[i]?.deletes_files ?? deleting) ? "deletes" : "ignores"} the other`, planned?.keeps[i]?.refused])),
             ...groupOf("Replace", [], plan.replaces.map(({ row, file }, i) => [row, findingWords(file), planned?.replaces[i]?.refused])),
             ...groupOf("Moves", [sizeLabel(moved)], plan.moves.map(({ row, to }, i) => [row, `${row.media_path_id ?? "None"} → ${to} · ${sizeLabel(row.bytes)}`, planned?.moves[i]?.refused])),
             ...groupOf("Profiles", [searchCount(planned?.profiles)], plan.profiles.map(({ row, to }) => [row, `${row.title.profile_id ?? NOT_SET} → ${to}`])),
@@ -898,7 +899,7 @@ function ApplyList({ plan, deleting, onClose, onQueued }: { plan: Plan; deleting
       </div>
       {list}
       <div className="actions">
-        <SaveButton submit="Apply" saving={saving} disabled={calculating} onSave={apply} />
+        <SaveButton submit="Apply" saving={saving} disabled={calculating} off={failed && { text: "The preview failed" }} onSave={apply} />
         <button type="button" disabled={busy} onClick={onClose}>
           Cancel
         </button>

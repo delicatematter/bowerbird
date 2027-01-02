@@ -389,7 +389,7 @@ async fn a_move_asked_behind_20_profile_changes_waits_only_for_the_search_runnin
 
     let asked = json!([
         {"kind": "file.move", "title_id": moved, "media_path_id": "archive"},
-        {"kind": "title.remove", "title_id": removed},
+        {"kind": "title.remove", "title_id": removed, "deletes_files": true},
     ]);
     lib.call("task_add", json!({"changes": asked})).await;
     lib.tracker.open();
@@ -697,7 +697,7 @@ async fn with_tinker_comet_waiting_on_a_paced_tracker_the_tasks_behind_it_finish
     let changes = json!([
         {"kind": "title.set_profile", "title_id": tinker_comet, "profile_id": "uhd"},
         {"kind": "file.move", "title_id": moved, "media_path_id": "archive"},
-        {"kind": "title.remove", "title_id": removed},
+        {"kind": "title.remove", "title_id": removed, "deletes_files": true},
         {"kind": "title.set_locked", "title_id": locked, "locked": true},
         {"kind": "title.set_profile", "title_id": searched, "profile_id": "uhd"},
     ]);
