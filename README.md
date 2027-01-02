@@ -49,7 +49,7 @@ mkdir config cache key
 sudo chown -R 1000:1000 config cache key
 ```
 
-One mount of `/mnt` gives Bowerbird all three folders and lets it hardlink. From one mount to another it copies each file. The client must see its download folder at the same path, or you set `path_mappings` in Settings > Downloads.
+One mount of `/mnt` gives Bowerbird all three folders and lets it hardlink. From one mount to another it copies each file. The client must see its download folder at the same path, or you set `path_mappings` in Settings > Downloads. If Docker answers `it is not a shared or slave mount`, leave out `:rslave`.
 
 #### Docker Compose
 
@@ -79,8 +79,8 @@ services:
       # The key that opens the secrets. Back it up apart from them.
       - ./key:/key
       # The folder that holds /mnt/films, /mnt/shows and /mnt/downloads. Bowerbird hardlinks inside
-      # one mount.
-      - /mnt:/mnt
+      # one mount. With rslave it sees disks that are mounted or unmounted there later.
+      - /mnt:/mnt:rslave
 ```
 
 To update, run `docker compose pull` and `docker compose up -d`.
@@ -97,7 +97,7 @@ docker run -d --name bowerbird --restart unless-stopped \
   -v "$PWD/config:/config" \
   -v "$PWD/cache:/cache" \
   -v "$PWD/key:/key" \
-  -v /mnt:/mnt \
+  -v /mnt:/mnt:rslave \
   ghcr.io/delicatematter/bowerbird:v0
 ```
 
@@ -176,10 +176,6 @@ The line `BindPaths=/mnt` gives Bowerbird all three folders and lets it hardlink
 Run `sudo systemctl edit bowerbird` and add this. Change `1000` to the ids of the user that owns your media, which `id` prints.
 
 ```ini
-[Unit]
-# These are mounted before Bowerbird starts.
-RequiresMountsFor=/mnt/films /mnt/shows /mnt/downloads
-
 [Service]
 # The user and group Bowerbird runs as: the ones that own your media.
 User=1000
@@ -213,18 +209,20 @@ Bowerbird's own three folders stay when you update it or remove it:
 <details>
 <summary>Windows</summary>
 
-There is no Windows version. Run Bowerbird in Docker: follow the Docker steps in a WSL terminal. Let Docker start with Windows, and Bowerbird starts with it.
+There is no Windows version. Run Bowerbird in Docker: follow the Docker steps in a WSL terminal, without `:rslave`. Let Docker start with Windows, and Bowerbird starts with it.
 
 </details>
 
 <details>
 <summary>macOS</summary>
 
-There is no macOS version. Run Bowerbird in Docker: follow the Docker steps in Terminal. The first user of a Mac has the ids `501:20`. Let Docker open at login, and Bowerbird starts with it.
+There is no macOS version. Run Bowerbird in Docker: follow the Docker steps in Terminal, without `:rslave`. The first user of a Mac has the ids `501:20`. Let Docker open at login, and Bowerbird starts with it.
 
 </details>
 
 qBittorrent, Transmission (4.0 or later), Deluge (2.0 or later, with its Label plugin on) or rTorrent (0.9.8 or later, with a web server for its XML-RPC) must already run beside Bowerbird. Bowerbird must be able to write every folder you give it: its own three, each media path and each download folder. The simplest is one user that owns your media and runs the client too.
+
+On Linux, give each media disk the option `nofail` in `/etc/fstab`. Without it, a missing disk stops the whole machine at boot. [Media disks](docs/disks.md) has the rest: new disks, USB disks and mergerfs.
 
 Then open `http://<machine>:7979`, create your account and walk through setup.
 
@@ -235,7 +233,7 @@ Then open `http://<machine>:7979`, create your account and walk through setup.
 - When you are ready, press Switch to active on the Compare page and stop Radarr and Sonarr.
 - Without them, press Skip there. Bowerbird is active from then on.
 - A file takes its space once when Bowerbird can hardlink it: your media and the client's folder are on one filesystem, in one mount. Where it cannot, Bowerbird asks the filesystem to share the space, which ZFS, Btrfs and XFS can do within one pool or filesystem. Else it copies the file, and the file takes its space twice.
-- To let Bowerbird hardlink, run the client as the same user as Bowerbird, or in the same group with umask 002. Change the files it already has too, with `chown` or `chmod -R g+w`.
+- To let Bowerbird hardlink, run the client as the same user as Bowerbird, or in the same group with umask 002, which is `UMask=0002` in a systemd unit. Change the files it already has too, with `chown` or `chmod -R g+w`.
 
 ### Adding trackers
 
@@ -307,6 +305,7 @@ Your agent reads what each tool does, and how to undo it, in [the guide for agen
 - [Design principles](docs/design-principles.md)
 - [Behavior principles](docs/behavior-principles.md)
 - [Engineering principles](docs/engineering-principles.md)
+- [Media disks](docs/disks.md)
 - [HTTPS with Tailscale](docs/tailscale.md)
 - [Metrics and alerts](docs/metrics.md)
 - [Receive a webhook](docs/webhooks.md)

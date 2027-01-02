@@ -108,6 +108,10 @@ a.brand {
   text-decoration: none;
 }
 
+main a:not([class]) {
+  color: inherit;
+}
+
 /* One link in two parts: the repository, then its stars. */
 .repo {
   display: flex;

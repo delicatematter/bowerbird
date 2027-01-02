@@ -21,10 +21,6 @@ main h2 + p {
   text-wrap: balance;
 }
 
-main a:not([class]) {
-  color: inherit;
-}
-
 .report {
   display: flex;
   flex-wrap: wrap;
