@@ -10,13 +10,13 @@ use hyper::header::{
 };
 use hyper::http::request::Parts;
 use hyper::{Method, Response, StatusCode};
-use tokio::sync::{OnceCell, Semaphore};
+use tokio::sync::OnceCell;
 
 use crate::about;
-use crate::clock::{Clock, next_day_start, next_month_start};
+use crate::clock::Clock;
 use crate::config::Startup;
 use crate::encoding::{Unpack, accepts_gzip, gunzip};
-use crate::limit::{Cap, Egress, retry_after_secs};
+use crate::limit::retry_after_secs;
 use crate::log::Log;
 use crate::metrics::{Metrics, add};
 use crate::names::{CacheKey, UpstreamName};
@@ -24,7 +24,6 @@ use crate::plaintext::Plaintext;
 use crate::store::files::FileStore;
 use crate::store::object::ObjectStore;
 use crate::store::{Row, Store};
-use crate::unsent::{Handover, Unsent};
 use crate::upstream::{Budget, FetchError, Fetched, KeyError, Upstream};
 use bowerbird_metadata_api::metadata_types::build::Version;
 
@@ -43,8 +42,6 @@ const ERROR_LIFETIME: Duration = Duration::from_secs(300);
 const MAX_FAILURES: usize = 10_000;
 
 pub struct Deps {
-    /// `connections::TOTAL` permits outside tests: one per open connection.
-    pub connections: Arc<Semaphore>,
     pub clock: Arc<dyn Clock>,
     pub log: Arc<dyn Log>,
 }
@@ -162,10 +159,6 @@ impl Drop for Seat<'_> {
 pub struct Handler {
     upstreams: HashMap<UpstreamName, Upstream>,
     store: Box<dyn Store>,
-    egress: Egress,
-    egress_soft: Option<u64>,
-    egress_hard: Option<u64>,
-    egress_daily_soft: Option<u64>,
     flights: Flights,
     /// What failed or was not there, by key, with when it is forgotten.
     failures: Mutex<HashMap<CacheKey, (Outcome, Duration)>>,
@@ -176,9 +169,10 @@ pub struct Handler {
     metrics: Metrics,
     deps: Deps,
     request_timeout: Duration,
-    unsent: Arc<Unsent>,
     max_body: u64,
     about: serde_json::Value,
+    /// What `/settings` answers.
+    settings: Bytes,
     started_at: u64,
     min_version: Version,
 }
@@ -223,24 +217,14 @@ impl Handler {
                     .map_err(StartError::Cache)?,
             ),
         };
-        let (egress, damaged) = Egress::open(config.cache_dir.join("egress.json"))
-            .await
-            .map_err(StartError::Cache)?;
-        if damaged {
-            deps.log
-                .line("egress.json is damaged: the month's egress counts from zero");
-        }
         Ok(Self {
             metrics: Metrics::new(upstreams.keys().cloned()),
             about: about(config, &upstreams),
+            settings: Bytes::from(about::settings(config.rate_limit)),
             started_at: now.as_secs(),
             min_version: config.min_version,
             upstreams,
             store,
-            egress,
-            egress_soft: config.monthly_egress_soft_bytes,
-            egress_hard: config.monthly_egress_hard_bytes,
-            egress_daily_soft: config.daily_egress_soft_bytes,
             flights: Flights::default(),
             failures: Mutex::new(HashMap::new()),
             unfinished: titles::Unfinished::default(),
@@ -248,7 +232,6 @@ impl Handler {
             failure_memory: Duration::from_secs(config.failure_memory_secs),
             deps,
             request_timeout: Duration::from_secs(config.request_timeout_secs),
-            unsent: Unsent::new(config.max_body_bytes),
             max_body: config.max_body_bytes,
         })
     }
@@ -258,56 +241,7 @@ impl Handler {
     }
 
     pub fn metrics_text(&self) -> String {
-        let (month, day) = self.egress.bytes(self.deps.clock.now());
-        let cap = self.cap().map(|(cap, _)| cap);
-        self.metrics
-            .render(self.store.bytes(), month, day, cap, self.unsent.bytes())
-    }
-
-    /// Keeps the month's egress across a restart. Called every minute and at shutdown.
-    pub async fn save_egress(&self) {
-        if let Err(e) = self.egress.save().await {
-            self.deps
-                .log
-                .line(&format!("cannot save the month's egress: {e}"));
-        }
-    }
-
-    pub fn unsent(&self) -> &Arc<Unsent> {
-        &self.unsent
-    }
-
-    pub fn connections(&self) -> &Arc<Semaphore> {
-        &self.deps.connections
-    }
-
-    /// A connection closed at accept: the bound is reached.
-    pub fn refuse_connection(&self) {
-        self.metrics.refuse(None, "connections");
-    }
-
-    /// Ends the connections whose answer is past its deadline. `main` calls it every second.
-    pub fn cut_slow(&self) {
-        for _ in 0..self.unsent.cut(self.deps.clock.now()) {
-            self.metrics.refuse(None, "write_deadline");
-        }
-    }
-
-    /// The traffic cap in force, if any, and how long until it resets. The hard cap wins.
-    fn cap(&self) -> Option<(Cap, Duration)> {
-        let now = self.deps.clock.now();
-        let (month, day) = self.egress.bytes(now);
-        let past = |cap: Option<u64>, bytes| cap.is_some_and(|cap| bytes >= cap);
-        let to_month = next_month_start(now).saturating_sub(now);
-        if past(self.egress_hard, month) {
-            Some((Cap::MonthlyHard, to_month))
-        } else if past(self.egress_soft, month) {
-            Some((Cap::MonthlySoft, to_month))
-        } else if past(self.egress_daily_soft, day) {
-            Some((Cap::DailySoft, next_day_start(now).saturating_sub(now)))
-        } else {
-            None
-        }
+        self.metrics.render(self.store.bytes())
     }
 
     pub async fn handle(&self, parts: Parts) -> Response<Body> {
@@ -324,23 +258,20 @@ impl Handler {
         if let Some(version) = version {
             self.metrics.count_version(version);
         }
-        if parts.uri.path() == "/about" {
-            let mut response = json(StatusCode::OK, self.about_now().await);
-            // No edge copy: each install's fetch reaches the hosted relay's Worker, which counts
-            // installs by it.
+        let own = match parts.uri.path() {
+            "/about" => Some(self.about_now().await),
+            "/settings" => Some(self.settings.clone()),
+            _ => None,
+        };
+        if let Some(body) = own {
+            let mut response = json(StatusCode::OK, body);
+            // No edge copy: each install's daily fetch of `/settings` reaches the hosted relay's
+            // Worker, which counts installs by it.
             (response.headers_mut()).insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
             return response;
         }
         if version.is_none() {
             let refusal = refused(StatusCode::UPGRADE_REQUIRED, "client_too_old", None);
-            return self.refuse(None, refusal);
-        }
-        if let Some((Cap::MonthlyHard, wait)) = self.cap() {
-            let refusal = refused(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "egress_hard_cap",
-                Some(wait),
-            );
             return self.refuse(None, refusal);
         }
         let path = parts.uri.path();
@@ -388,20 +319,8 @@ impl Handler {
                         .get(ACCEPT_ENCODING)
                         .and_then(|v| v.to_str().ok()),
                 );
-                let (mut response, sent) = self.respond(answer, gzip).await;
-                if sent > 0 {
-                    let deadline = self.deps.clock.now() + self.request_timeout;
-                    let Some(held) = self.unsent.take(sent, deadline) else {
-                        let wait = Some(Duration::from_secs(1));
-                        return self.refuse(
-                            label,
-                            refused(StatusCode::SERVICE_UNAVAILABLE, "unread_answers", wait),
-                        );
-                    };
-                    response.extensions_mut().insert(Handover::new(held));
-                }
+                let (response, sent) = self.respond(answer, gzip).await;
                 add(&counters.bytes_out, sent);
-                self.egress.add(sent, self.deps.clock.now());
                 response
             }
             Outcome::Refused(refusal) => self.refuse(label, refusal),
@@ -425,7 +344,6 @@ impl Handler {
         let now = self.deps.clock.now();
         let counters = self.metrics.of(Some(&upstream.name));
         let on_call = || add(&counters.upstream_calls, 1);
-        let on_bytes = |bytes| self.egress.add(bytes, self.deps.clock.now());
         let refuse = |status, reason, remember, why: &str| {
             let name = &upstream.name;
             self.deps.log.line(&format!("upstream {name}: {why}"));
@@ -435,7 +353,7 @@ impl Handler {
             }
         };
         let fetched = upstream
-            .fetch(path, query, now, &on_call, &on_bytes)
+            .fetch(path, query, now, &on_call)
             .await
             .map_err(|e| {
                 let (status, reason) = match e {

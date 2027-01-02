@@ -13,7 +13,7 @@ use tokio::time::Instant;
 use crate::config::merge::{CHANGED_SINCE, merge};
 use crate::config::{FileError, SETTINGS};
 use crate::field::{Field, Shape, fields_of};
-use crate::settings::{Effective, SettingsError, read_sections};
+use crate::settings::{Effective, SettingsError, SettingsSection, read_sections};
 
 /// The refusal of a key no setting has.
 pub const NO_SUCH_SETTING: &str = "no such setting";
@@ -286,7 +286,7 @@ impl SavedSettings {
     /// checked. A caller writing something else first checks this before it. Blocks on file I/O.
     pub fn can_commit(&self, prepared: &Prepared) -> Result<(), SaveError> {
         let next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
-        unchanged(&next, prepared)
+        unchanged(&next, prepared).map(drop)
     }
 
     /// Writes the file `prepared` checked, unless it changed since. Blocks on file I/O.
@@ -295,11 +295,13 @@ impl SavedSettings {
         prepared: Prepared,
     ) -> Result<(Vec<String>, Vec<ChangedValue>), SaveError> {
         let mut next = self.next.lock().map_err(|_| SaveError::Poisoned)?;
-        unchanged(&next, &prepared)?;
+        let own = unchanged(&next, &prepared)?;
         let mut in_force = self.in_force.lock().map_err(|_| SaveError::Poisoned)?;
         let files = next.files();
         let mut content = files.read(SETTINGS)?;
-        let sections = Value::Object(prepared.next.file().clone());
+        let mut sections = prepared.next.file().clone();
+        sections.extend(own);
+        let sections = Value::Object(sections);
         content.items.insert(SETTINGS.to_owned(), sections);
         content.edited_at = Some(date::timestamp(date::now_seconds()));
         files.write(SETTINGS, &content)?;
@@ -326,6 +328,36 @@ impl SavedSettings {
         }
         Ok((prepared.keys, prepared.changed))
     }
+
+    /// Writes a section that is not [`SHOWN`](SettingsSection::SHOWN), which Bowerbird keeps for
+    /// itself: no Event, and the file's edit time stays. Nothing is written when the file has it
+    /// already. Blocks on file I/O.
+    pub fn keep<S: SettingsSection>(&self, section: &S) -> Result<(), Vec<SaveError>> {
+        let errors = |errors: Vec<SettingsError>| -> Vec<SaveError> {
+            errors.into_iter().map(SaveError::from).collect()
+        };
+        let mut next = self.current()?;
+        let value = serde_json::to_value(section).map_err(|error| {
+            errors(vec![SettingsError::Invalid {
+                key: S::KEY.to_owned(),
+                message: error.to_string(),
+            }])
+        })?;
+        if next.file().get(S::KEY) == Some(&value) {
+            return Ok(());
+        }
+        let mut file = next.file().clone();
+        file.insert(S::KEY.to_owned(), value);
+        let built = next.with_file(file).map_err(errors)?;
+        let files = next.files();
+        let mut content = files.read(SETTINGS).map_err(|error| vec![error.into()])?;
+        let sections = Value::Object(built.file().clone());
+        content.items.insert(SETTINGS.to_owned(), sections);
+        (files.write(SETTINGS, &content)).map_err(|error| vec![error.into()])?;
+        *next = built;
+        next.publish(S::KEY);
+        Ok(())
+    }
 }
 
 impl Prepared {
@@ -344,12 +376,14 @@ fn is_listed(key: &str, listed: &BTreeMap<String, String>) -> bool {
     })
 }
 
-/// Another save or an edit by hand since `prepared` was checked: writing would lose it.
-fn unchanged(next: &Effective, prepared: &Prepared) -> Result<(), SaveError> {
-    if read_sections(next.files())? != prepared.base {
+/// Another save or an edit by hand since `prepared` was checked: writing would lose it. What
+/// [`SavedSettings::keep`] wrote since is no such change, and comes back to be written again.
+fn unchanged(next: &Effective, prepared: &Prepared) -> Result<Map<String, Value>, SaveError> {
+    let (shown, own) = next.split(read_sections(next.files())?);
+    if shown != next.split(prepared.base.clone()).0 {
         return Err(SaveError::Conflict);
     }
-    Ok(())
+    Ok(own)
 }
 
 fn by_key(error: SaveError) -> ValidationError {
@@ -562,6 +596,18 @@ mod tests {
         }
     }
 
+    /// What Bowerbird keeps for itself.
+    #[derive(Debug, Default, Serialize, Deserialize, JsonSchema)]
+    #[serde(default, deny_unknown_fields)]
+    struct Kept {
+        calls: u32,
+    }
+
+    impl SettingsSection for Kept {
+        const KEY: &'static str = "kept";
+        const SHOWN: bool = false;
+    }
+
     const FILE: &str = "version: 1\nradarr:\n  url: http://file\n  client: http://client\n";
 
     fn write(dir: &Path, text: &str) {
@@ -570,6 +616,35 @@ mod tests {
 
     fn text(dir: &Path) -> String {
         fs::read_to_string(dir.join(SETTINGS_FILE)).unwrap()
+    }
+
+    #[test]
+    fn what_bowerbird_keeps_is_in_the_file_and_no_save_sees_it() {
+        let dir = tempfile::tempdir().unwrap();
+        write(dir.path(), FILE);
+        let files = settings_files(dir.path());
+        let mut settings = Settings::load(&files);
+        settings.section::<Radarr>();
+        let kept = settings.section::<Kept>();
+        let saved = SavedSettings::new(settings.finish());
+        let url = |url: &str| BTreeMap::from([("radarr.url".to_owned(), json!(url))]);
+
+        saved.keep(&Kept { calls: 7 }).unwrap();
+        assert_eq!(kept.get().calls, 7);
+        assert!(!text(dir.path()).contains("edited_at"), "no one edited it");
+        let checked = saved.prepare(url("http://saved"), Vec::new()).unwrap();
+        saved.keep(&Kept { calls: 9 }).unwrap();
+        saved.commit(checked).unwrap();
+        let file = read_sections(&files).unwrap();
+        assert_eq!(file["kept"]["calls"], 9, "kept while the save was checked");
+
+        let view = saved.view().unwrap();
+        assert_eq!(view.values["radarr"]["url"], "http://saved");
+        assert!(!view.values.contains_key("kept"), "{:?}", view.values);
+        assert!(view.fields.iter().all(|field| field.key != "kept"));
+        let set = BTreeMap::from([("kept.calls".to_owned(), json!(1))]);
+        let refused = saved.prepare(set, Vec::new()).err().unwrap();
+        assert_eq!(refused[0].message, NO_SUCH_SETTING);
     }
 
     /// As a start reads them.

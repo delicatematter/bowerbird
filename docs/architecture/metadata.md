@@ -136,16 +136,25 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 **Revisit if:** a relay that hangs makes every lookup wait for its timeout.
 
 ### A relay is asked only in its own format
-**Chose:** `RelayFormat` asks for every search, film, show, TheTVDB slug and TMDB list of a show's specials. A path `/about` does not list is refused with no call, and the own key answers if set. An answer that does not decode is `unavailable` and never cached.
+**Chose:** `RelayFormat` asks for every search, film, show, TheTVDB slug and TMDB list of a show's specials. A path the relay does not serve is its refusal (404), and the own key answers if set. An answer that does not decode is `unavailable` and never cached.
 **Over:** the TMDB and TheTVDB clients pointed at the relay; a version check that picks the paths.
 **Because:** the relay reads each source once for everyone, and a show's several calls become one. A relay without TheTVDB still serves films.
 **Revisit if:** old relays must be supported.
 
-### `/about` is kept in the file cache; its pace in memory
-**Chose:** `/about` is fetched outside the rate limit and kept in the file cache. When the relay does not answer, the kept copy holds. The day's count and a "too old" refusal (426) stay in memory.
-**Over:** a store table; fetching the document under the rate limit.
-**Because:** a spent day must not hide a new `min_version`. The relay does not enforce its pace, so a restart that grants a fresh day costs it nothing it refuses.
-**Revisit if:** the relay enforces `per_day`.
+### The relay's rate limit is read daily and kept in `settings.yaml`
+**Chose:** `RELAY_RATE_LIMIT` holds until the relay serves one at `/settings`. `Relay::follow_rate_limit` reads it at start, every 24 hours and after a save of `metadata`, and keeps it as `relay.rate_limit`, [a section no page shows](settings.md#a-section-bowerbird-writes-itself-is-on-no-page).
+- No lookup waits for it. A relay that is down, or has no `/settings`, leaves the kept limit in force.
+- With films and shows both from elsewhere, nothing is read.
+- `/about` is read only for the credits, through the file cache.
+
+**Over:** a limit in the document each start reads first; a task per day; a field a person can set.
+**Because:** the project can slow every install down without a release, and a start has the last limit before it asks. The relay does not enforce it, so a limit read a day late costs a day at the old one.
+**Revisit if:** the relay enforces it.
+
+### One connection pool for every relay call
+**Chose:** relay calls share Bowerbird's one HTTP client and its pool. A timeout fails that call and no other. An HTTP/2 connection that answers no ping within 10 seconds is closed.
+**Over:** a second try on a new connection; a connection per call after a timeout.
+**Because:** over HTTP/2 all calls share one connection, and without the ping a dead one would fail each call until the system gives up on it.
 
 ### A relayed answer starts Bowerbird's own clock
 **Chose:** a title's age counts from the moment Bowerbird fetched it, from the relay as from a source. The relay does not say how old its row is. A row the relay has kept for 170 days still gives Bowerbird its full period.
@@ -159,12 +168,14 @@ The relay needs no key. `tmdb` needs `tmdb.api_key`. `tvdb` needs `tvdb.api_key`
 **Because:** neither TMDB nor TheTVDB answers an error with that one field alone. A refusal costs the relay no upstream call, and its config can change, so a refused path is asked again each time.
 **Revisit if:** an upstream answers a lone `error` field.
 
-### An edge's page stops calls for 5 to 60 minutes; a busy relay pauses one kind of call
+### An edge's page or a 426 stops calls for 5 to 60 minutes; a busy relay pauses one kind of call
 **Chose:** what a relay address answers decides how long it is left alone.
 
 | Answer | Then |
 | --- | --- |
-| 403, 404 or 5xx with a body that is not JSON, or none | It came from an edge in front of the relay. The address, `/about` included, is not asked for 5 minutes. Each further page in a row adds 5 minutes, up to 60. An answer from the relay itself starts the count again, and so does a restart. The page is never shown. |
+| 403, 404 or 5xx with a body that is not JSON, or none | It came from an edge in front of the relay. The address is not asked for 5 minutes. Each further page in a row adds 5 minutes, up to 60. An answer from the relay itself starts the count again, and so does a restart. The page is never shown. |
+| 426 | This Bowerbird is too old. The same stop as after an edge page. |
+| 429 | The address pauses for its Retry-After, as any source does. |
 | 503 with Retry-After | Only searches, or only lookups, wait, at most 5 minutes. |
 | Any other 5xx | The address pauses, as any source does. |
 
@@ -174,7 +185,7 @@ Query parameters go to the relay sorted by name, because its edge caches by the 
 **Revisit if:** an edge answers JSON, or one call an hour is too many for an edge that keeps blocking.
 
 ### Every relay call names the version and a random install id
-**Chose:** `bowerbird-version` and `bowerbird-install` headers go on every call to a relay, `/about` included, and never on a direct call. The id is 16 random bytes in hex, made at the first start and kept in `install_id` in the config folder. A new one replaces it once that file is 30 days old, looked at when Bowerbird starts and once a day. Settings > Metadata shows it.
+**Chose:** `bowerbird-version` and `bowerbird-install` headers go on every call to a relay, `/about` and `/settings` included, and never on a direct call. The id is 16 random bytes in hex, made at the first start and kept in `install_id` in the config folder. A new one replaces it once that file is 30 days old, looked at when Bowerbird starts and once a day. Settings > Metadata shows it.
 **Over:** one id for good; a signed id with enrollment; the id in `User-Agent`; making the id at the first relay call.
 **Because:** the relay only counts installs, so nothing needs a signature. An edge keeps a copy per `User-Agent`, so an id there would give every install its own copies. The first relay call is async, where a file write would block; the start is not.
 **Revisit if:** the relay ever paces or refuses by the id.

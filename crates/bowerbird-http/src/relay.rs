@@ -1,31 +1,23 @@
-//! One relay address: its served config document (`/about`), and
-//! what Bowerbird learned of the address since start.
+//! One relay address: what it serves of itself, and what Bowerbird learned of it since start.
 
 use std::sync::{Arc, Mutex, PoisonError, RwLock};
 use std::time::Duration;
 
-use bowerbird_core::build::Version;
-use bowerbird_core::{Frequency, Span};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::{Clock, HttpClient, HttpError, RateLimit, lock_or_reset};
+use crate::{Clock, HttpClient, RateLimit, lock_or_reset};
 
 /// What a relay's too-old refusal asks of the person; `Watched` tells it from other
 /// refusals by it.
 pub const TOO_OLD_HINT: &str = "update Bowerbird, or set tmdb.api_key and tvdb.api_key";
 
-/// Built in for an address that never served a `pace`: the relay's own limit before it served one,
-/// 2 calls a second.
+/// A relay's until its `/settings` served one.
 pub const RELAY_RATE_LIMIT: RateLimit = RateLimit::per_minute(120, 20);
 
-/// The daily check: how long a document without `keep_secs` is kept, a refusal as too old
-/// holds, and one timeout keeps every answer on a connection of its own.
-const DAY: i64 = 24 * 60 * 60;
-
-/// The stop after an edge page, and what each further one in a row adds.
-const EDGE_STEP: i64 = 5 * 60;
-const MAX_EDGE: i64 = 60 * 60;
+/// The stop after an edge page or a 426, and what each further one in a row adds.
+const STOP_STEP: i64 = 5 * 60;
+const MAX_STOP: i64 = 60 * 60;
 
 /// The longest a relay's 503 Retry-After pauses a kind of call.
 const MAX_BUSY: i64 = 5 * 60;
@@ -54,24 +46,16 @@ impl RelayCall {
     }
 }
 
-/// The shortest `keep_secs` taken: the document is fetched outside the Rate limit.
-const MIN_KEEP: i64 = 60;
+/// The part of a relay's `/settings` Bowerbird reads.
+#[derive(Debug, Deserialize)]
+pub(crate) struct ServedSettings {
+    pub(crate) rate_limit: RateLimit,
+}
 
-/// The relay's config document at `/about`. Each missing field is the built-in default.
+/// The part of a relay's `/about` Bowerbird reads.
 #[derive(Debug, Clone, Default, Serialize, Deserialize, JsonSchema)]
-pub struct RelayConfig {
-    #[serde(default)]
+pub struct RelayCredits {
     pub upstreams: Vec<ServedUpstream>,
-    #[serde(skip_serializing)]
-    #[schemars(skip)]
-    pub pace: Option<Pace>,
-    /// The lowest Bowerbird the relay serves, `MAJOR.MINOR.PATCH`.
-    #[serde(skip_serializing)]
-    #[schemars(skip)]
-    pub min_version: Option<String>,
-    #[serde(skip_serializing)]
-    #[schemars(skip)]
-    pub keep_secs: Option<u64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
@@ -82,64 +66,6 @@ pub struct ServedUpstream {
     pub attribution: String,
     pub terms: String,
     pub link: String,
-    #[serde(skip_serializing)]
-    #[schemars(skip)]
-    pub paths: Vec<PathRule>,
-}
-
-/// One path the relay serves, as its router matches it: the longest `prefix` a path is
-/// under decides, and only `query`'s names may follow.
-#[derive(Debug, Clone, Deserialize)]
-pub struct PathRule {
-    pub prefix: String,
-    #[serde(default)]
-    pub query: Vec<String>,
-}
-
-/// The pace an honest client keeps.
-#[derive(Debug, Clone, Copy, Deserialize)]
-pub struct Pace {
-    pub per_second: f64,
-    pub burst: u32,
-    pub per_day: Option<u64>,
-}
-
-impl Pace {
-    fn rate_limit(self) -> RateLimit {
-        let per_minute = (self.per_second * 60.0).round();
-        let calls = if per_minute >= 1.0 {
-            per_minute.min(f64::from(u32::MAX)) as u32
-        } else {
-            1
-        };
-        RateLimit {
-            calls: Frequency::new(calls, Span::minutes(1)),
-            at_once: self.burst,
-            daily: (self.per_day).map(|per_day| {
-                Frequency::new(u32::try_from(per_day).unwrap_or(u32::MAX), Span::days(1))
-            }),
-        }
-    }
-}
-
-impl RelayConfig {
-    fn rate_limit(&self) -> RateLimit {
-        self.pace.map_or(RELAY_RATE_LIMIT, Pace::rate_limit)
-    }
-
-    /// Below the served `min_version`. One that does not read as a version refuses nothing.
-    fn refuses(&self, version: &str) -> bool {
-        let served = self.min_version.as_deref().and_then(Version::parse);
-        served.is_some_and(|served| Version::parse(version).is_none_or(|own| own < served))
-    }
-
-    /// `None` with no document read: every path is taken as served.
-    fn paths(&self) -> Option<Vec<&PathRule>> {
-        if self.upstreams.is_empty() {
-            return None;
-        }
-        Some(self.upstreams.iter().flat_map(|u| &u.paths).collect())
-    }
 }
 
 /// The header that carries this Bowerbird's version on every call to a relay.
@@ -185,14 +111,10 @@ impl InstallId {
     }
 }
 
-/// One relay address, shared by its clients: the document it served, and whether it
-/// refused this Bowerbird as too old or let a call time out.
+/// One relay address, shared by its clients, and whether it is asked now.
 pub struct RelayAddress {
     address: String,
-    /// Reuses connections.
-    pub(crate) pooled: HttpClient,
-    /// One answer per connection.
-    pub(crate) one_use: HttpClient,
+    pub(crate) http: HttpClient,
     version: String,
     install: InstallId,
     clock: Clock,
@@ -201,16 +123,8 @@ pub struct RelayAddress {
 
 #[derive(Default)]
 struct State {
-    /// The built-in defaults until one is `taken`.
-    config: RelayConfig,
-    taken: bool,
-    /// Unix seconds; `None` until the first fetch since start.
-    next_fetch: Option<i64>,
-    refused: Option<Refused>,
-    /// After a timeout: until then each answer comes on a new connection.
-    one_use_until: Option<i64>,
-    /// After an edge page, until the relay itself answers.
-    edge: Option<EdgeStop>,
+    /// Until the relay serves this Bowerbird again.
+    stop: Option<Stop>,
     /// After a 503 with Retry-After: until then that kind of call is not asked.
     searches_busy_until: Option<i64>,
     lookups_busy_until: Option<i64>,
@@ -225,46 +139,34 @@ impl State {
     }
 }
 
-/// The address is not asked for `wait`, seconds, which ends at `until`, Unix seconds.
-#[derive(Clone, Copy)]
-struct EdgeStop {
-    wait: i64,
-    until: i64,
+/// Why nothing is asked at an address.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum StopCause {
+    /// A page from in front of the relay.
+    Edge,
+    /// The relay's 426.
+    TooOld,
 }
 
-/// A 426.
-struct Refused {
-    /// Served then: a new one clears the mark.
-    min_version: Option<String>,
-    /// Unix seconds: the daily check.
+/// The address is not asked for `wait`, seconds, which ends at `until`, Unix seconds.
+#[derive(Clone, Copy)]
+struct Stop {
+    cause: StopCause,
+    wait: i64,
     until: i64,
 }
 
 impl RelayAddress {
     /// Calls to `address` through `http`'s Rate limits, each naming `install`.
-    pub fn new(
-        address: &str,
-        http: &HttpClient,
-        clock: Clock,
-        install: InstallId,
-    ) -> Result<Self, HttpError> {
-        Ok(Self {
+    pub fn new(address: &str, http: &HttpClient, clock: Clock, install: InstallId) -> Self {
+        Self {
             address: address.trim_end_matches('/').to_owned(),
-            pooled: http.clone(),
-            one_use: http.one_use()?,
+            http: http.clone(),
             version: bowerbird_core::build::version().to_owned(),
             install,
             clock,
             state: Mutex::default(),
-        })
-    }
-
-    /// As if this Bowerbird were `version`.
-    #[cfg(test)]
-    #[must_use]
-    pub fn at_version(mut self, version: &str) -> Self {
-        version.clone_into(&mut self.version);
-        self
+        }
     }
 
     /// `request` with this Bowerbird's version and install id.
@@ -291,38 +193,31 @@ impl RelayAddress {
         lock_or_reset(&self.state)
     }
 
-    /// Whether the document is to be fetched: at the first call since start, and when its
-    /// `keep_secs` ends. Never while [`Self::behind_an_edge`].
-    pub fn due(&self) -> bool {
+    /// Why the address is not asked now, and for how long still.
+    pub(crate) fn stopped(&self) -> Option<(StopCause, Duration)> {
         let now = (self.clock)();
-        self.behind_an_edge().is_none() && self.state().next_fetch.is_none_or(|next| now >= next)
+        let Stop { cause, until, .. } = self.state().stop?;
+        (until > now).then(|| (cause, Duration::from_secs((until - now).unsigned_abs())))
     }
 
-    /// How long the address is not asked still after an edge page.
-    pub(crate) fn behind_an_edge(&self) -> Option<Duration> {
-        let now = (self.clock)();
-        let until = self.state().edge?.until;
-        (until > now).then(|| Duration::from_secs((until - now).unsigned_abs()))
-    }
-
-    /// Stops calls to the address; the time they wait. A page that comes during a stop answers
+    /// Stops calls to the address; the time they wait. An answer that comes during a stop is to
     /// a call sent before it, and adds nothing.
-    pub(crate) fn answered_as_an_edge(&self) -> Duration {
+    pub(crate) fn stop(&self, cause: StopCause) -> Duration {
         let now = (self.clock)();
         let mut state = self.state();
-        let last = state.edge.map_or(0, |stop| stop.wait);
-        if state.edge.is_none_or(|stop| stop.until <= now) {
-            let wait = (last + EDGE_STEP).min(MAX_EDGE);
+        let last = state.stop.map_or(0, |stop| stop.wait);
+        if state.stop.is_none_or(|stop| stop.until <= now) {
+            let wait = (last + STOP_STEP).min(MAX_STOP);
             let until = now.saturating_add(wait);
-            state.edge = Some(EdgeStop { wait, until });
+            state.stop = Some(Stop { cause, wait, until });
         }
         drop(state);
-        self.behind_an_edge().unwrap_or_default()
+        self.stopped().map_or(Duration::ZERO, |(_, wait)| wait)
     }
 
-    /// The relay itself answered: the next edge page is a first one.
+    /// The relay served this Bowerbird: the next stop is a first one.
     pub(crate) fn answered_itself(&self) {
-        self.state().edge = None;
+        self.state().stop = None;
     }
 
     /// How long `call`s wait still after the relay's 503.
@@ -344,98 +239,10 @@ impl RelayAddress {
         self.busy(call).unwrap_or_default()
     }
 
-    /// Takes `document`, fetched now: asked again after its `keep_secs`, or a day. The Rate
-    /// limit to set on the address.
-    pub fn follow_fetched(&self, document: RelayConfig) -> RateLimit {
-        self.answered_itself();
-        let mut state = self.state();
-        take(&mut state, document);
-        let keep = match state.config.keep_secs {
-            Some(keep) => i64::try_from(keep).unwrap_or(i64::MAX).max(MIN_KEEP),
-            None => DAY,
-        };
-        self.next_fetch(&mut state, keep)
-    }
-
-    /// After a failed fetch: takes `document`, kept from before start; `None` keeps the one
-    /// held, else the built-in defaults. Asked again in a minute.
-    pub fn follow_kept(&self, document: Option<RelayConfig>) -> RateLimit {
-        let mut state = self.state();
-        if let Some(document) = document {
-            take(&mut state, document);
-        }
-        self.next_fetch(&mut state, MIN_KEEP)
-    }
-
-    fn next_fetch(&self, state: &mut State, keep: i64) -> RateLimit {
-        state.next_fetch = Some((self.clock)().saturating_add(keep));
-        state.config.rate_limit()
-    }
-
-    /// The document held: fetched, kept from before start, or `None`.
-    pub fn document(&self) -> Option<RelayConfig> {
-        let state = self.state();
-        state.taken.then(|| state.config.clone())
-    }
-
-    /// The relay refuses this Bowerbird: its 426, until the daily check or a new
-    /// `min_version`, or a served `min_version` above it.
+    /// The relay's last word on this Bowerbird was a 426.
     pub fn too_old(&self) -> bool {
-        let now = (self.clock)();
-        let state = self.state();
-        state.config.refuses(&self.version)
-            || state
-                .refused
-                .as_ref()
-                .is_some_and(|refused| now < refused.until)
+        (self.state().stop).is_some_and(|stop| stop.cause == StopCause::TooOld)
     }
-
-    pub(crate) fn refused_as_too_old(&self) {
-        let now = (self.clock)();
-        let mut state = self.state();
-        state.refused = Some(Refused {
-            min_version: state.config.min_version.clone(),
-            until: now.saturating_add(DAY),
-        });
-    }
-
-    /// Whether the relay serves `path` with `params`' names.
-    pub(crate) fn serves(&self, path: &str, params: &[(&str, String)]) -> bool {
-        let state = self.state();
-        let Some(rules) = state.config.paths() else {
-            return true;
-        };
-        let rule = (rules.iter())
-            .filter(|rule| under(path, &rule.prefix))
-            .max_by_key(|rule| rule.prefix.len());
-        rule.is_some_and(|rule| {
-            params
-                .iter()
-                .all(|(name, _)| rule.query.iter().any(|served| served == name))
-        })
-    }
-
-    pub(crate) fn timed_out(&self) {
-        let now = (self.clock)();
-        self.state().one_use_until = Some(now.saturating_add(DAY));
-    }
-
-    /// The client for the next answer: a new connection for each since a timeout,
-    /// until the daily check.
-    pub(crate) fn http(&self) -> &HttpClient {
-        let now = (self.clock)();
-        let one_use = self.state().one_use_until.is_some_and(|until| now < until);
-        if one_use { &self.one_use } else { &self.pooled }
-    }
-}
-
-fn take(state: &mut State, config: RelayConfig) {
-    let changed = |refused: &Refused| refused.min_version != config.min_version;
-    if state.refused.as_ref().is_some_and(changed) {
-        state.refused = None;
-    }
-    state.config = config;
-    state.taken = true;
 }
 
 /// `prefix` itself, or a path under it, as the relay's router reads it.
@@ -448,164 +255,35 @@ fn under(path: &str, prefix: &str) -> bool {
 mod tests {
     use std::sync::atomic::{AtomicI64, Ordering};
 
-    use serde_json::json;
-
     use super::*;
 
-    /// Each upstream without a credit gets an empty one: a relay always serves it.
-    fn address(document: serde_json::Value) -> RelayAddress {
-        address_at(document, std::sync::Arc::new(|| 0))
-    }
-
-    fn address_at(mut document: serde_json::Value, clock: Clock) -> RelayAddress {
-        for upstream in document["upstreams"].as_array_mut().unwrap() {
-            let upstream = upstream.as_object_mut().unwrap();
-            for field in ["attribution", "terms", "link"] {
-                upstream.entry(field).or_insert(json!(""));
-            }
-        }
-        let http = HttpClient::new().unwrap();
-        let address = RelayAddress::new(
-            "http://relay.example",
-            &http,
-            clock,
-            InstallId::parse("made-up-install").unwrap(),
-        )
-        .unwrap()
-        .at_version("1.4.0");
-        address.follow_fetched(serde_json::from_value(document).unwrap());
-        address
-    }
-
     #[test]
-    fn a_served_path_takes_only_its_query_names() {
-        let served = address(json!({"upstreams": [
-            {"name": "tmdb", "paths": [
-                {"prefix": "/search/film", "query": ["q", "year"]},
-                {"prefix": "/film/tmdb/", "query": []},
-            ]},
-            {"name": "tvdb", "paths": [{"prefix": "/show/tvdb/"}]},
-        ]}));
-        let take = |path: &str, params: &[(&str, &str)]| {
-            let params: Vec<_> = params.iter().map(|(n, v)| (*n, (*v).to_owned())).collect();
-            served.serves(path, &params)
-        };
-        assert!(take("/film/tmdb/1", &[]), "under a slash prefix");
-        assert!(take("/show/tvdb/1", &[]), "whichever upstream lists it");
-        assert!(
-            take("/search/film", &[("q", "a"), ("year", "2001")]),
-            "names served"
-        );
-        assert!(
-            !take("/film/tmdb/1", &[("language", "en")]),
-            "not a served name"
-        );
-        assert!(!take("/search/films", &[]), "not under a bare prefix");
-        assert!(!take("/show/slug/a", &[]), "no rule");
-    }
-
-    /// `relay_about` serves the document's credit and nothing of its rules.
-    #[test]
-    fn the_document_serializes_as_its_credit_alone() {
-        let served = address(json!({"upstreams": [{"name": "tmdb", "attribution": "A",
-            "terms": "T", "link": "L", "paths": [{"prefix": "/film/tmdb/"}]}],
-            "pace": {"per_second": 1.0, "burst": 1}, "min_version": "1.0.0", "keep_secs": 60,
-            "serves": {"films": "tmdb"}}));
-        assert_eq!(
-            serde_json::to_value(served.document()).unwrap(),
-            json!({"upstreams": [{"name": "tmdb", "attribution": "A", "terms": "T",
-                "link": "L"}]})
-        );
-    }
-
-    #[test]
-    fn each_edge_page_in_a_row_adds_five_minutes_up_to_an_hour() {
+    fn each_stop_in_a_row_adds_five_minutes_up_to_an_hour() {
         let now = Arc::new(AtomicI64::new(1_800_000_000));
         let clock = Arc::clone(&now);
-        let address = address_at(
-            json!({"upstreams": []}),
+        let address = RelayAddress::new(
+            "http://relay.example",
+            &HttpClient::new().unwrap(),
             Arc::new(move || clock.load(Ordering::SeqCst)),
+            InstallId::parse("made-up-install").unwrap(),
         );
         let minutes = |count: u64| Duration::from_secs(count * 60);
-        for (page, wait) in (1..=14).zip((5..=60).step_by(5).chain([60, 60])) {
-            assert_eq!(address.answered_as_an_edge(), minutes(wait), "page {page}");
+        let causes = [StopCause::Edge, StopCause::TooOld].into_iter().cycle();
+        for ((stop, wait), cause) in (1..=14)
+            .zip((5..=60).step_by(5).chain([60, 60]))
+            .zip(causes)
+        {
+            assert_eq!(address.stop(cause), minutes(wait), "stop {stop}");
             now.fetch_add(60, Ordering::SeqCst);
             let left = minutes(wait - 1);
-            assert_eq!(
-                address.answered_as_an_edge(),
-                left,
-                "page {page}: one during the stop adds nothing"
-            );
+            assert_eq!(address.stop(cause), left, "{stop}: one during it adds none");
             now.fetch_add(i64::try_from(left.as_secs()).unwrap() - 1, Ordering::SeqCst);
-            assert!(!address.due(), "page {page}: stopped to the end");
+            let last = Some((cause, Duration::from_secs(1)));
+            assert_eq!(address.stopped(), last, "stop {stop}: to the end");
             now.fetch_add(1, Ordering::SeqCst);
-            assert_eq!(address.behind_an_edge(), None, "page {page}: over");
+            assert_eq!(address.stopped(), None, "stop {stop}: over");
         }
-        address.follow_fetched(RelayConfig::default());
-        assert_eq!(address.answered_as_an_edge(), minutes(5), "after /about");
-    }
-
-    #[test]
-    fn a_min_version_above_this_bowerbird_refuses_it() {
-        for (min_version, too_old) in [
-            ("1.4.1", true),
-            ("2.0.0", true),
-            ("1.4.0", false),
-            ("1.3.9", false),
-            ("soon", false),
-        ] {
-            let served = address(json!({"upstreams": [], "min_version": min_version}));
-            assert_eq!(served.too_old(), too_old, "{min_version}");
-        }
-    }
-
-    /// A relay's minimum reads this build's own version; an unstamped one reads as its
-    /// `X.Y.0`.
-    #[test]
-    fn a_relay_minimum_reads_this_builds_version() {
-        let own = Version::parse(bowerbird_core::build::version())
-            .unwrap()
-            .to_string();
-        for (min_version, too_old) in [
-            ("0.0.0".to_owned(), false),
-            (own.clone(), false),
-            ("999999.0.0".to_owned(), true),
-        ] {
-            let http = HttpClient::new().unwrap();
-            let clock: Clock = std::sync::Arc::new(|| 0);
-            let address = RelayAddress::new(
-                "http://relay.example",
-                &http,
-                clock,
-                InstallId::parse("made-up-install").unwrap(),
-            )
-            .unwrap();
-            let document = json!({"upstreams": [], "min_version": min_version});
-            address.follow_fetched(serde_json::from_value(document).unwrap());
-            assert_eq!(address.too_old(), too_old, "{min_version} against {own}");
-        }
-    }
-
-    #[test]
-    fn a_served_pace_is_the_rate_limit_and_none_is_the_built_in_one() {
-        let paced = address(
-            json!({"upstreams": [], "pace": {"per_second": 0.5, "burst": 3, "per_day": 900}}),
-        );
-        let limit = paced.follow_kept(None);
-        assert_eq!(
-            limit.calls,
-            Frequency::new(30, Span::minutes(1)),
-            "kept with no new document"
-        );
-        assert_eq!(
-            (limit.at_once, limit.daily_quota()),
-            (3, Some(900)),
-            "burst and per_day"
-        );
-        assert_eq!(
-            address(json!({"upstreams": []})).follow_kept(None),
-            RELAY_RATE_LIMIT,
-            "built in"
-        );
+        address.answered_itself();
+        assert_eq!(address.stop(StopCause::Edge), minutes(5), "a first one");
     }
 }

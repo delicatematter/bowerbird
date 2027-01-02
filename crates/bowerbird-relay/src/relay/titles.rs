@@ -415,10 +415,6 @@ impl Handler {
                 return self.through(key, &own, until, upstream).await;
             }
         }
-        if let Some((_, wait)) = self.cap() {
-            let unavailable = StatusCode::SERVICE_UNAVAILABLE;
-            return Outcome::Refused(refused(unavailable, "egress_soft_cap", Some(wait)));
-        }
         let mut build = Build {
             // A second to pack and send the answer.
             end: now + self.request_timeout.saturating_sub(Duration::from_secs(1)),

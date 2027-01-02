@@ -36,7 +36,7 @@ async fn a_tmdb_link_finds_its_film_with_one_lookup_direct_and_through_the_relay
     save(&relayed, through).await;
     let found = ok(&relayed, "metadata_search", json!({"name": LINK})).await;
     assert_eq!(only(&found)["title"]["ids"]["tmdb_id"], 9300001);
-    let asked = asked(&relay);
+    let asked = relay.seen();
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert!(asked[0].contains("9300001"), "{asked:?}");
     assert_eq!(
@@ -62,7 +62,7 @@ async fn a_tvdb_id_finds_its_show_with_no_search_by_name() {
         (&json!("show"), &json!(900001))
     );
     assert_eq!(show["title"]["parts"], json!([]), "as a search answers it");
-    let asked = asked(&relay);
+    let asked = relay.seen();
     assert!(!asked.is_empty());
     assert!(
         (asked.iter()).all(|request| request.contains("900001") && !request.contains("search")),
@@ -135,13 +135,6 @@ async fn an_id_the_source_does_not_know_finds_nothing() {
 
 const SLUG_LINK: &str = "https://thetvdb.com/series/harbor-lights";
 
-/// What the relay was asked for, but its `/about`.
-fn asked(relay: &TestRelay) -> Vec<String> {
-    (relay.seen().into_iter())
-        .filter(|request| !request.contains("/about"))
-        .collect()
-}
-
 fn through(relay: &TestRelay) -> Value {
     json!({"values": {"metadata.shows": "relay", "metadata.relay_url": relay.url}})
 }
@@ -163,12 +156,12 @@ async fn a_tvdb_link_by_slug_finds_its_show_by_its_id_never_by_name() {
     )
     .await;
     assert_eq!(found["titles"], json!([]), "no title stores a slug");
-    assert_eq!(asked(&relay), Vec::<String>::new(), "local asks no one");
+    assert_eq!(relay.seen(), Vec::<String>::new(), "local asks no one");
 
     let found = ok(&app, "metadata_search", json!({"name": SLUG_LINK})).await;
     assert_eq!(only(&found)["title"]["ids"]["tvdb_id"], 900001);
     assert_eq!(only(&found)["title"]["parts"], json!([]));
-    let asked = asked(&relay);
+    let asked = relay.seen();
     assert!(asked[0].contains(" /show/slug/harbor-lights"), "{asked:?}");
     assert!(
         (asked[1..].iter())
@@ -190,7 +183,7 @@ async fn a_slug_no_show_has_finds_nothing_with_one_call() {
         .await
         .expect("an answer, not an error");
     assert_eq!(found["titles"], json!([]));
-    assert_eq!(asked(&relay).len(), 1, "{:?}", asked(&relay));
+    assert_eq!(relay.seen().len(), 1, "{:?}", relay.seen());
 }
 
 /// No Title stores its slug, so a held show costs the one call for its id and no lookup.
@@ -222,7 +215,7 @@ async fn a_held_show_is_found_by_its_slug_with_one_call() {
 
     let found = ok(&app, "metadata_search", json!({"name": SLUG_LINK})).await;
     assert_eq!(only(&found)["known"]["want_id"], added["id"], "{found}");
-    let asked = asked(&relay);
+    let asked = relay.seen();
     assert_eq!(asked.len(), 1, "{asked:?}");
     assert!(asked[0].contains(" /show/slug/harbor-lights"), "{asked:?}");
 }

@@ -1173,9 +1173,8 @@ const GUARDS: &[&str] = &[
     "crates/bowerbird-core/src/confined.rs",
     // The placing file: a hard link, or a rename out of the Unpack folder.
     "crates/bowerbird-library/src/placer/placement.rs",
-    // The relay binary's own cache and traffic count; it has no Library.
+    // The relay binary's own cache; it has no Library.
     "crates/bowerbird-relay/src/store/files.rs",
-    "crates/bowerbird-relay/src/limit.rs",
 ];
 
 /// `Files` works on the disk alone: what the records say comes to it as input, never through the

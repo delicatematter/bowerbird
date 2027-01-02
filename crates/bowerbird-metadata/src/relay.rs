@@ -1,20 +1,26 @@
 use std::future::Future;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Duration;
 
-use bowerbird_config::Live;
+use bowerbird_config::{Live, SavedSettings};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::{
     CallContext, ErrorKind, ExternalIds, Kind, Operation, OperationError, ToolClass,
 };
-use bowerbird_http::{FeedbackError, HttpError, MetadataClient, RelayAddress, RelayConfig};
+use bowerbird_http::{FeedbackError, MetadataClient, RelayAddress, RelayCredits};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::Deserialize;
 
-use crate::metadata_settings::{FilmSource, MetadataSettings, PROJECT_RELAY, ShowSource};
+use crate::metadata_settings::{
+    FilmSource, MetadataSettings, PROJECT_RELAY, RelaySettings, ShowSource,
+};
 
-/// One relay address's clients: its answers and its config document.
+/// How often the relay's Rate limit is read again.
+const DAY: Duration = Duration::from_secs(24 * 3600);
+
+/// One relay address's clients: its answers, and what it serves of itself.
 pub struct Through {
     /// [`RelayFormat`](crate::RelayFormat).
     pub format: Arc<dyn MetadataSource>,
@@ -23,7 +29,7 @@ pub struct Through {
 }
 
 /// Makes an address's clients.
-type Connect = dyn Fn(&str) -> Result<Through, HttpError> + Send + Sync;
+type Connect = dyn Fn(&str) -> Through + Send + Sync;
 
 /// Films from TMDB and shows from TheTVDB through `metadata.relay_url`. When the relay refuses or
 /// does not answer, the own key for that Kind is used if set; else the refusal stands, which
@@ -37,14 +43,12 @@ pub struct Relay {
     own_films: Arc<dyn MetadataSource>,
     /// TheTVDB with `tvdb.api_key`.
     own_shows: Arc<dyn MetadataSource>,
-    /// One fetch of a config document at a time.
-    fetching: tokio::sync::Mutex<()>,
 }
 
 impl Relay {
     pub fn new(
         settings: Live<MetadataSettings>,
-        connect: impl Fn(&str) -> Result<Through, HttpError> + Send + Sync + 'static,
+        connect: impl Fn(&str) -> Through + Send + Sync + 'static,
         own_films: Arc<dyn MetadataSource>,
         own_shows: Arc<dyn MetadataSource>,
     ) -> Self {
@@ -54,7 +58,6 @@ impl Relay {
             connected: Mutex::default(),
             own_films,
             own_shows,
-            fetching: tokio::sync::Mutex::default(),
         }
     }
 
@@ -79,7 +82,7 @@ impl Relay {
         {
             return Ok(Arc::clone(through));
         }
-        let through = Arc::new((self.connect)(&address)?);
+        let through = Arc::new((self.connect)(&address));
         *connected = Some((address, Arc::clone(&through)));
         Ok(through)
     }
@@ -92,41 +95,16 @@ impl Relay {
         }
     }
 
-    /// Reads the address's config document when due, and keeps to its pace. Fetched or
-    /// not, the address goes on with the one kept, else the built-in defaults.
-    async fn follow(&self, through: &Through) -> Result<(), OperationError> {
-        if !through.address.due() {
-            return Ok(());
-        }
-        let _one = self.fetching.lock().await;
-        if !through.address.due() {
-            return Ok(());
-        }
-        let (limit, fetched) = match through.about.relay_document().await {
-            Ok(document) => (through.address.follow_fetched(document), Ok(())),
-            Err(error) => {
-                let kept = through.about.kept_document().await;
-                (through.address.follow_kept(kept), Err(error))
-            }
-        };
-        through.about.pace(limit);
-        fetched
-    }
-
     /// The relay's answer, not found included. A refusal or no answer goes on to the own key,
     /// and the sooner Retry-After of the two stands. When both fail, a relay that was held back
     /// may still answer later, so the error stays held back; one that failed did
-    /// answer, whatever held the own key back. The document is read when due.
+    /// answer, whatever held the own key back.
     async fn first_answer<T, F, Fut>(&self, kind: Kind, call: F) -> Result<T, OperationError>
     where
         F: Fn(Arc<dyn MetadataSource>) -> Fut,
         Fut: Future<Output = Result<T, OperationError>>,
     {
         let through = self.through()?;
-        if let Err(error) = self.follow(&through).await {
-            let address = through.address.address();
-            tracing::debug!(%address, %error, "the relay's config document was not fetched");
-        }
         let refused = match call(Arc::clone(&through.format)).await {
             // Any refusal, a 400 included: the own key may answer.
             Err(error) if refusal(&error) => error,
@@ -153,11 +131,44 @@ impl Relay {
         }
     }
 
+    /// Whether films or shows are looked up through a relay.
+    fn is_on(&self) -> bool {
+        let settings = self.settings.get();
+        settings.films == FilmSource::Relay || settings.shows == ShowSource::Relay
+    }
+
     /// Whether films or shows are looked up through the project's own relay.
     pub fn is_the_projects(&self) -> bool {
-        let settings = self.settings.get();
-        let on = settings.films == FilmSource::Relay || settings.shows == ShowSource::Relay;
-        on && settings.relay_url == PROJECT_RELAY
+        self.is_on() && self.settings.get().relay_url == PROJECT_RELAY
+    }
+
+    /// Keeps to the Rate limit the relay serves, read now, each day, and after a save of
+    /// `metadata`. Lookups never wait for it: until it is read, and when it cannot be, the last
+    /// one kept in `saved` holds.
+    pub async fn follow_rate_limit(self: Arc<Self>, saved: Arc<SavedSettings>) {
+        let mut settings = self.settings.clone();
+        loop {
+            if self.is_on()
+                && let Err(error) = self.read_rate_limit(&saved).await
+            {
+                tracing::debug!(%error, "the relay's rate limit was not read");
+            }
+            if let Ok(false) = tokio::time::timeout(DAY, settings.changed()).await {
+                return;
+            }
+        }
+    }
+
+    async fn read_rate_limit(&self, saved: &Arc<SavedSettings>) -> Result<(), OperationError> {
+        let through = self.through()?;
+        let rate_limit = through.about.served_rate_limit().await?;
+        through.about.set_rate_limit(rate_limit);
+        let saved = Arc::clone(saved);
+        let internal = |error| OperationError::new(ErrorKind::Internal, error);
+        tokio::task::spawn_blocking(move || saved.keep(&RelaySettings { rate_limit }))
+            .await
+            .map_err(|error| internal(error.to_string()))?
+            .map_err(|errors| internal(format!("keeping it: {errors:?}")))
     }
 
     /// Sends an agent's `report`, as JSON.
@@ -167,23 +178,11 @@ impl Relay {
     }
 
     /// What the relay says to credit; empty with no address.
-    pub async fn about(&self) -> Result<RelayConfig, OperationError> {
+    pub async fn credits(&self) -> Result<RelayCredits, OperationError> {
         if self.settings.get().relay_url.is_empty() {
-            return Ok(RelayConfig::default());
+            return Ok(RelayCredits::default());
         }
-        let through = self.through()?;
-        let fetched = self.follow(&through).await;
-        match through.address.document() {
-            Some(document) => Ok(document),
-            None => Err(fetched.err().unwrap_or_else(|| {
-                // Not due again yet, and nothing held from before.
-                let address = through.address.address();
-                OperationError::new(
-                    ErrorKind::Unavailable,
-                    format!("{address} served no /about"),
-                )
-            })),
-        }
+        self.through()?.about.credits().await
     }
 }
 
@@ -267,13 +266,13 @@ impl Operation for RelayAbout {
     const READ_ONLY: bool = true;
     const CLASS: ToolClass = ToolClass::LiveRead;
     type Input = RelayAboutInput;
-    type Output = RelayConfig;
+    type Output = RelayCredits;
 
     async fn call(
         &self,
         _: CallContext,
         _: RelayAboutInput,
-    ) -> Result<RelayConfig, OperationError> {
-        self.relay.about().await
+    ) -> Result<RelayCredits, OperationError> {
+        self.relay.credits().await
     }
 }

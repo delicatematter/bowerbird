@@ -1,5 +1,6 @@
 use bowerbird_config::SettingsSection;
 use bowerbird_core::{ValidationError, text_enum, url_field};
+use bowerbird_http::{RELAY_RATE_LIMIT, RateLimit};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -69,6 +70,27 @@ impl SettingsSection for MetadataSettings {
             .into_iter()
             .collect()
     }
+}
+
+/// What the relay at `metadata.relay_url` asks of Bowerbird, kept here by
+/// [`Relay::follow_rate_limit`](crate::Relay::follow_rate_limit) for the next start.
+#[derive(Debug, Clone, Serialize, Deserialize, JsonSchema)]
+#[serde(default, deny_unknown_fields)]
+pub struct RelaySettings {
+    pub rate_limit: RateLimit,
+}
+
+impl Default for RelaySettings {
+    fn default() -> Self {
+        Self {
+            rate_limit: RELAY_RATE_LIMIT,
+        }
+    }
+}
+
+impl SettingsSection for RelaySettings {
+    const KEY: &'static str = "relay";
+    const SHOWN: bool = false;
 }
 
 /// The project's relay: `metadata.relay_url` by default, and where Reset puts it back. The one

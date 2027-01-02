@@ -49,7 +49,7 @@ The Risk column says who can publish it, and how many other crates or packages i
 | `rmcp` | The MCP server | The protocol still changes. This is its official Rust SDK | MCP project. New major versions come often. 70, of which 6 are its own |
 | `rusqlite` | The store, with SQLite built in | SQLite is the store. This is the safe way to call it | Two maintainers. SQLite is C. 19 |
 | `rustix` | Free disk space, filesystem type, renames that never overwrite, no core dumps | std has none of these, and calling libc needs `unsafe` | Bytecode Alliance. 4 |
-| `rustls` | TLS for Bowerbird's own HTTPS and for the relay | Never write our own TLS | rustls team. 26 |
+| `rustls` | TLS for Bowerbird's own HTTPS | Never write our own TLS | rustls team. 26 |
 | `schemars` | JSON Schemas of every operation, for agents and the UI's types | Schemas written by hand drift from the code | One maintainer. 16 |
 | `serde` | Reads and writes every stored and sent type | Everything rests on it | dtolnay and the serde team. 6. Runs code at build time |
 | `serde-saphyr` | Reads and writes YAML: `settings.yaml` and config files | YAML is a large, tricky format | One maintainer, first released September 2025; [settings.md](architecture/settings.md#yaml-through-serde-saphyr) says when to change. 26, of which 10 are its own |

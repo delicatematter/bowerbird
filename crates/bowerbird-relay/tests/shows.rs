@@ -74,21 +74,6 @@ async fn a_show_by_tvdb_id_is_the_mapping_as_json() {
         gets, 4,
         "record, two aired pages, one other order; then the cache"
     );
-    let mut received = 0;
-    for name in [
-        "tvdb-series.json",
-        "tvdb-episodes-0.json",
-        "tvdb-episodes-1.json",
-        "tvdb-dvd.json",
-    ] {
-        received += fixture_bytes(name).await.len();
-    }
-    let sent = plain.body.len() + zipped.body.len();
-    let counted = relay.metric("relay_month_egress_bytes").await;
-    assert!(
-        counted >= u64::try_from(received + sent).unwrap(),
-        "the caps count the calls a show takes"
-    );
     println!(
         "show: {} bytes gzip, {} plain",
         zipped.body.len(),

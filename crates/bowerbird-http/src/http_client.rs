@@ -19,6 +19,10 @@ use crate::rate_limiter::{
 /// Not [`RequestTimeout`]'s: only a connection that failed to open says the site was never
 /// reached, and such a call spends no quota.
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// How often an HTTP/2 connection with a request under way is pinged, and how long it has to
+/// answer.
+const PING_EVERY: Duration = Duration::from_secs(5);
+const PING_TIMEOUT: Duration = Duration::from_secs(10);
 /// What [`RequestTimeout`] is until it is set.
 pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// The longest a request waits for its turn under a Rate limit; one that would wait longer
@@ -416,14 +420,6 @@ pub struct HttpClient {
     proxy: Option<Arc<str>>,
 }
 
-/// Whether a client reuses its connections.
-#[derive(Clone, Copy)]
-enum Connections {
-    Pooled,
-    /// Each request on a new connection.
-    OneUse,
-}
-
 #[derive(Clone)]
 struct Clients {
     shared: reqwest::Client,
@@ -435,20 +431,17 @@ struct Clients {
 }
 
 /// [`HttpClient`]'s clients, through `proxy` if given.
-fn clients(
-    proxy: Option<&str>,
-    connections: Connections,
-    names: Names,
-) -> Result<Clients, HttpError> {
+fn clients(proxy: Option<&str>, names: Names) -> Result<Clients, HttpError> {
     let builder = || -> Result<reqwest::ClientBuilder, HttpError> {
-        let mut builder = client_builder()?
+        let builder = client_builder()?
             .connect_timeout(CONNECT_TIMEOUT)
             // A Referer repeats the previous address, query and all: a Tracker's key
             // would reach whatever host it redirects to.
-            .referer(false);
-        if matches!(connections, Connections::OneUse) {
-            builder = builder.pool_max_idle_per_host(0);
-        }
+            .referer(false)
+            // Requests share an HTTP/2 connection, so one that froze would hold up every later
+            // request too: it is closed when it answers no ping.
+            .http2_keep_alive_interval(PING_EVERY)
+            .http2_keep_alive_timeout(PING_TIMEOUT);
         let Some(proxy) = proxy else {
             return Ok(builder);
         };
@@ -524,7 +517,7 @@ impl HttpClient {
     }
 
     fn looking_up(names: Names) -> Result<Self, HttpError> {
-        let clients = clients(None, Connections::Pooled, names)?;
+        let clients = clients(None, names)?;
         Ok(Self {
             clients,
             rate_limiter: Arc::new(RateLimiter::new(RateLimit::TRACKER, RATE_LIMIT_MAX_WAIT)),
@@ -546,23 +539,12 @@ impl HttpClient {
         })
     }
 
-    /// A direct client under the same Rate limits that sends each request on a new connection.
-    pub(crate) fn one_use(&self) -> Result<Self, HttpError> {
-        let clients = clients(None, Connections::OneUse, Names::System)?;
-        Ok(Self {
-            clients,
-            rate_limiter: Arc::clone(&self.rate_limiter),
-            timeout: self.timeout.clone(),
-            proxy: None,
-        })
-    }
-
     /// This client with every request sent through the HTTP proxy at `proxy`, under the
     /// same Rate limits. An https request goes through a CONNECT tunnel, so TLS runs end
     /// to end with the far side. `proxy` is `http://host:port`, as
     /// `url_field::check_proxy` lets through.
     pub fn through(&self, proxy: &str) -> Result<Self, HttpError> {
-        let clients = clients(Some(proxy), Connections::Pooled, Names::System)?;
+        let clients = clients(Some(proxy), Names::System)?;
         let named = proxy.trim_start_matches("http://").trim_end_matches('/');
         Ok(Self {
             clients,
@@ -1004,19 +986,16 @@ mod tests {
         let client = HttpClient::new()
             .unwrap()
             .timing_out_after(RequestTimeout::new(move || *read.lock().unwrap()));
-        let clones = [client.clone(), client.one_use().unwrap()];
         for allowed_now in [50, 400] {
             *allowed.lock().unwrap() = Duration::from_millis(allowed_now);
-            for client in &clones {
-                let started = Instant::now();
-                let answer = client.send(client.request(Method::GET, &url)).await;
-                let error = read_body(answer.unwrap(), MAX_BODY_BYTES)
-                    .await
-                    .unwrap_err();
-                let least = Duration::from_millis(allowed_now);
-                assert!((least..least + Duration::from_secs(10)).contains(&started.elapsed()));
-                assert!(matches!(&error, HttpError::Request { error, .. } if error.is_timeout()));
-            }
+            let started = Instant::now();
+            let answer = client.send(client.request(Method::GET, &url)).await;
+            let error = read_body(answer.unwrap(), MAX_BODY_BYTES)
+                .await
+                .unwrap_err();
+            let least = Duration::from_millis(allowed_now);
+            assert!((least..least + Duration::from_secs(10)).contains(&started.elapsed()));
+            assert!(matches!(&error, HttpError::Request { error, .. } if error.is_timeout()));
         }
     }
 

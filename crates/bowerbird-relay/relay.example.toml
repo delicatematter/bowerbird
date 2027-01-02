@@ -8,20 +8,9 @@ cache_max_bytes = 1073741824   # 1 GiB on disk
 max_body_bytes = 8388608       # 8 MiB per upstream answer
 request_timeout_secs = 30
 min_version = "0.1.0"          # older Bowerbird, or none named, gets 426
-# keep_secs = 3600             # how long a client keeps /about
-# [pace]                       # served at /about; Bowerbird's own pace by default
-# per_second = 2.0
-# burst = 20
-# per_day = 50000
-# Bytes in and out. These fit a 2 TB allowance; set them from the host's plan.
-monthly_egress_soft_bytes = 1500000000000   # 1.5 TB: cache only past it
-monthly_egress_hard_bytes = 1800000000000   # 1.8 TB: 503 until the month ends
-daily_egress_soft_bytes = 50000000000       # 50 GB: cache only until 00:00 UTC
-
-# PEM files from an ACME client. Leave out for plain HTTP.
-# [tls]
-# cert_file = "/tls/fullchain.pem"
-# key_file = "/tls/privkey.pem"
+# [rate_limit]                 # what each Bowerbird is asked to keep to, served at /settings
+# calls_per_minute = 120
+# at_once = 20
 
 [[upstream]]
 name = "tmdb"

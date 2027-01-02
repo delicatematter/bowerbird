@@ -219,10 +219,9 @@ text_enum! {
         /// In Shadow, a read of Sonarr's or Radarr's history failed: one per source, named in
         /// `reason`, the cause in `message`. It takes no answer: the source's next read closes it.
         HistoryUnreadable = "history_unreadable",
-        /// Every relay address refuses this Bowerbird as too old, by its 426 or its served
-        /// `min_version`: one at a time, about the relay. It takes no answer: a call once an
-        /// address no longer refuses closes it, and so do settings that send no call to the
-        /// relay.
+        /// The relay refuses this Bowerbird as too old, by its 426: one at a time. It takes no
+        /// answer: the relay's next answer closes it, and so do settings that send no call to
+        /// the relay.
         RelayTooOld = "relay_too_old",
         /// A Media path holds a folder downloads are saved in or lies inside it (`reason`):
         /// one per Media path, checked at start, after a save and after a scan. It takes no

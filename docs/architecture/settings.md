@@ -29,6 +29,11 @@ A start builds each crate's section from the file and the defaults. A save does 
 **Over:** writing every default into the file; a table of old defaults.
 **Because:** a file that holds only choices says which are the person's, so an update never has to guess.
 
+### A section Bowerbird writes itself is on no page
+**Chose:** a section with `SettingsSection::SHOWN` false is in `settings.yaml`, and `settings_get` and `config_schema` leave it out. `settings_save` refuses its keys as unknown. Only `SavedSettings::keep` writes it: no Event, and `edited_at` stays. The one such section is `relay`, [the relay's rate limit](metadata.md#the-relays-rate-limit-is-read-daily-and-kept-in-settingsyaml).
+**Over:** a row in the store; a field a person can see and not change.
+**Because:** nobody has to act on it, and the file is where a start reads what it runs with.
+
 ### Only `settings.yaml` sets a setting
 **Chose:** no flag and no environment variable sets a setting. The flags of a start are the folders and `--listen`, the address it serves on.
 **Over:** a variable for each key, which wins over the file; the address as a setting.
