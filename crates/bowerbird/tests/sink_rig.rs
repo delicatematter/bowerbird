@@ -10,7 +10,7 @@ use bowerbird::events::{JellyfinSink, Outlets, PlexServer};
 use bowerbird_core::id::{JellyfinSinkId, JobId, PlexServerId, TitleId};
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::title::{Kind, Title};
-use bowerbird_core::{CallContext, Caller, ConfigKind as _, Event, EventBus, Registry};
+use bowerbird_core::{CallContext, Caller, ConfigKind as _, Event, Registry};
 use bowerbird_http::HttpClient;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -18,7 +18,6 @@ use tokio::sync::watch;
 /// The outlets over one Sink `home`, and the Events it is told of.
 pub(crate) struct Harness {
     store: Store,
-    bus: EventBus,
     registry: Registry,
     kind: &'static str,
     _dir: tempfile::TempDir,
@@ -48,19 +47,18 @@ pub(crate) async fn start(kind: &'static str, mut sink: Value) -> Harness {
         &[bowerbird::events::TABLES],
     )
     .unwrap();
-    let bus = EventBus::default();
     let http = HttpClient::new().unwrap();
-    let outlets = Outlets::new(jellyfin, plex, store.clone(), bus.clone(), http, secrets)
-        .with_sink_pace(bowerbird::events::SinkPace {
+    let outlets = Outlets::new(jellyfin, plex, store.clone(), http, secrets).with_sink_pace(
+        bowerbird::events::SinkPace {
             window: Duration::from_millis(200),
             first_retry: Duration::from_millis(100),
-        });
+        },
+    );
     let mut registry = Registry::default();
     bowerbird::events::register(&mut registry, &store, &outlets).unwrap();
     outlets.start_sinks().await.unwrap();
     Harness {
         store,
-        bus,
         registry,
         kind,
         _dir: dir,
@@ -96,12 +94,10 @@ impl Harness {
             files: files.iter().map(PathBuf::from).collect(),
             replaced: Vec::new(),
         };
-        let logged = self
-            .store
+        self.store
             .call(move |connection| event_log::append(connection, &event))
             .await
             .unwrap();
-        self.bus.publish(logged);
     }
 
     pub(crate) async fn call(&self, name: &str) -> Value {

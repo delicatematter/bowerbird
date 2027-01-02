@@ -7,7 +7,7 @@ use bowerbird_config::Live;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
 use bowerbird_http::TOO_OLD_HINT;
 use bowerbird_titles::warning;
 use futures::FutureExt as _;
@@ -50,29 +50,25 @@ impl Routing {
 
     /// Closes the `metadata_unavailable` of every source no call goes to now: nothing would
     /// ever close it, since only a source's answer does.
-    pub fn close_unrouted(
-        &self,
-        connection: &mut rusqlite::Connection,
-        bus: &EventBus,
-    ) -> Result<(), StoreError> {
+    pub fn close_unrouted(&self, connection: &mut rusqlite::Connection) -> Result<(), StoreError> {
         for &source in MetadataSourceName::ALL {
             if !self.routes(source) {
-                warning::source_available(connection, bus, source)?;
+                warning::source_available(connection, source)?;
             }
         }
         if !self.routes(MetadataSourceName::Relay) {
-            warning::relay_not_too_old(connection, bus)?;
+            warning::relay_not_too_old(connection)?;
         }
         Ok(())
     }
 
     /// [`Self::close_unrouted`] at start, then after each save of `metadata`.
-    pub async fn follow(self, store: Store, bus: EventBus) {
+    pub async fn follow(self, store: Store) {
         let mut chosen = self.chosen.clone();
         loop {
-            let (routing, bus) = (self.clone(), bus.clone());
+            let routing = self.clone();
             let closed = store
-                .call(move |connection| routing.close_unrouted(connection, &bus))
+                .call(move |connection| routing.close_unrouted(connection))
                 .await;
             if let Err(error) = closed {
                 tracing::warn!(%error, "metadata warnings not closed");
@@ -208,7 +204,6 @@ pub struct Watched {
     source: Arc<dyn MetadataSource>,
     routing: Routing,
     store: Store,
-    bus: EventBus,
     /// A call since the start has ended: later calls are tried once.
     first_call_done: AtomicBool,
 }
@@ -219,14 +214,12 @@ impl Watched {
         source: Arc<dyn MetadataSource>,
         routing: Routing,
         store: Store,
-        bus: EventBus,
     ) -> Self {
         Self {
             name,
             source,
             routing,
             store,
-            bus,
             first_call_done: AtomicBool::new(false),
         }
     }
@@ -266,7 +259,7 @@ impl Watched {
             };
             (error.message.clone(), message)
         });
-        let (bus, name, routing) = (self.bus.clone(), self.name, self.routing.clone());
+        let (name, routing) = (self.name, self.routing.clone());
         // Asked on the one connection, so `close_unrouted` after a settings change either
         // sees these Warnings or this sees the new routing.
         let written = self
@@ -275,24 +268,19 @@ impl Watched {
                 let routed = routing.routes(name);
                 if name == MetadataSourceName::Relay {
                     if !too_old {
-                        warning::relay_not_too_old(connection, &bus)?;
+                        warning::relay_not_too_old(connection)?;
                     } else if routed {
                         let message =
                             format!("The relay serves only a newer Bowerbird: {TOO_OLD_REASON}");
-                        warning::relay_too_old(
-                            connection,
-                            &bus,
-                            TOO_OLD_REASON.to_owned(),
-                            message,
-                        )?;
+                        warning::relay_too_old(connection, TOO_OLD_REASON.to_owned(), message)?;
                     }
                 }
                 match failed {
                     Some((reason, message)) if routed => {
-                        warning::source_unavailable(connection, &bus, name, reason, message)
+                        warning::source_unavailable(connection, name, reason, message)
                     }
                     Some(_) => Ok(()),
-                    None => warning::source_available(connection, &bus, name).map(|_| ()),
+                    None => warning::source_available(connection, name).map(|_| ()),
                 }
             })
             .await;

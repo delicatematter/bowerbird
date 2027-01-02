@@ -148,7 +148,7 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
         plugins.profiles = profiles.clone();
     });
     rig.profiles = profiles;
-    let events = rig.bus.subscribe();
+    let events = rig.store.bus().subscribe();
     let title_id = match of {
         Of::Film => {
             let (want, _) = rig
@@ -161,7 +161,6 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
             want.title.id
         }
         Of::Episode | Of::Season => {
-            let bus = rig.bus.clone();
             let want = rig
                 .store
                 .call(move |c| {
@@ -173,7 +172,7 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
                         scope: Scope::default(),
                         profile_id: ProfileId::new("up"),
                     };
-                    want::add(c, &bus, new, "local")
+                    want::add(c, new, "local")
                 })
                 .await
                 .unwrap();
@@ -1601,11 +1600,11 @@ impl Offered {
     }
 
     async fn cancel(&self) {
-        let (bus, title_id) = (self.bus.clone(), self.title_id.clone());
+        let title_id = self.title_id.clone();
         self.store
             .call(move |c| {
                 let want = want::of_title(c, &title_id)?.unwrap();
-                want::cancel(c, &bus, &want.id, "local")
+                want::cancel(c, &want.id, "local")
             })
             .await
             .unwrap();

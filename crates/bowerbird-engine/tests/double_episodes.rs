@@ -91,9 +91,8 @@ impl Show {
             scope: Scope::default(),
             profile_id: ProfileId::new("hd"),
         };
-        let bus = rig.bus.clone();
         (rig.store)
-            .call(move |c| want::add(c, &bus, input, "local"))
+            .call(move |c| want::add(c, input, "local"))
             .await
             .unwrap();
         let now = common::now();

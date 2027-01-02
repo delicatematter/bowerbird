@@ -8,7 +8,7 @@ use bowerbird_core::condition::{HeldValues, SeasonValues, gigabytes};
 use bowerbird_core::id::{AutomationId, TitleId};
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::want::season_closed;
-use bowerbird_core::{LoggedEvent, Part, Scope, date};
+use bowerbird_core::{Part, Scope, date};
 use rusqlite::Connection;
 
 use crate::automation;
@@ -175,12 +175,8 @@ impl EnumerateSteps {
     }
 
     /// Notes all `runs` of the pass at its end. Those of an Automation saved since are left out:
-    /// they were of the code from before. Publish the Events after commit.
-    pub fn note(
-        &self,
-        connection: &Connection,
-        mut runs: Vec<Run>,
-    ) -> Result<Vec<LoggedEvent>, StoreError> {
+    /// they were of the code from before.
+    pub fn note(&self, connection: &Connection, mut runs: Vec<Run>) -> Result<(), StoreError> {
         let now = automation::all(connection)?;
         runs.retain(|run| {
             let same = |one: &&(AutomationId, Automation)| one.0 == run.id;
@@ -197,8 +193,6 @@ pub struct Enumerated {
     pub marked: bool,
     /// For [`EnumerateSteps::note`] once the pass is over.
     pub runs: Vec<Run>,
-    /// To publish after commit.
-    pub logged: Vec<LoggedEvent>,
 }
 
 /// One Title's turn in a pass, in the caller's transaction. Nothing for one removed meanwhile.
@@ -222,10 +216,8 @@ pub fn enumerate(
         for (season, event) in events(connection, step.trigger(), &title, now)? {
             let runs = step.run(event, &mut title.tags);
             for run in runs.iter().filter(|run| run.cleanup_mark) {
-                let marked =
+                done.marked |=
                     cleanup::mark(connection, title_id, season, &run.name, unplaceable_of, now)?;
-                done.marked |= !marked.is_empty();
-                done.logged.extend(marked);
             }
             done.runs.extend(runs);
         }
@@ -235,7 +227,7 @@ pub fn enumerate(
     if !change.is_empty() {
         want::write_title(connection, &title)?;
         let event = automation::tags_updated(&done.runs, &before, after, &change);
-        done.logged.push(event_log::append(connection, &event)?);
+        event_log::append(connection, &event)?;
     }
     Ok(done)
 }
@@ -256,6 +248,7 @@ mod tests {
 
     use super::*;
     use crate::cleanup::tests::{DAY, GB, NOW, film, held_show, hold, marked, show, with};
+    use crate::testing::logged_since;
     use crate::warning;
 
     fn save(c: &Connection, id: &str, triggers: &[&str], code: &str) {
@@ -265,17 +258,17 @@ mod tests {
     }
 
     /// One whole pass: the Titles marked by it, and the Events logged.
-    fn pass(c: &Connection) -> (u32, Vec<LoggedEvent>) {
+    fn pass(c: &Connection) -> (u32, Vec<Event>) {
+        let last = event_log::last_id(c).unwrap();
         let steps = EnumerateSteps::read(c).unwrap();
-        let (mut titles, mut runs, mut logged) = (0, Vec::new(), Vec::new());
+        let (mut titles, mut runs) = (0, Vec::new());
         for id in title_ids(c).unwrap() {
             let done = enumerate(c, &steps, &id, &want::all_placeable(), NOW).unwrap();
             titles += u32::from(done.marked);
             runs.extend(done.runs);
-            logged.extend(done.logged);
         }
-        logged.extend(steps.note(c, runs).unwrap());
-        (titles, logged)
+        steps.note(c, runs).unwrap();
+        (titles, logged_since(c, last.as_ref()).unwrap())
     }
 
     fn marks(c: &Connection) -> Vec<(String, Option<u32>)> {
@@ -482,9 +475,8 @@ mod tests {
             );
             let logged = pass(c).1;
             assert!(
-                matches!(&logged[..], [one] if matches!(&one.event,
-                    Event::TitleTagsUpdated { change, automation: Some(name), .. }
-                        if name == "tag" && change.matches("an-episode-guide-of-more-than-forty-characters").count() == 1)),
+                matches!(&logged[..], [Event::TitleTagsUpdated { change, automation: Some(name), .. }]
+                    if name == "tag" && change.matches("an-episode-guide-of-more-than-forty-characters").count() == 1),
                 "{logged:?}"
             );
             assert_eq!(want::title(c, &id).unwrap().tags.len(), 3);
@@ -509,8 +501,8 @@ mod tests {
             }
             let logged = pass(c).1;
             assert!(
-                matches!(&logged[..], [one] if matches!(&one.event,
-                    Event::TitleTagsUpdated { automation: Some(names), .. } if names == "c, e")),
+                matches!(&logged[..], [Event::TitleTagsUpdated { automation: Some(names), .. }]
+                    if names == "c, e"),
                 "{logged:?}"
             );
         });
@@ -553,7 +545,7 @@ mod tests {
                 .runs;
             assert_eq!(runs.len(), 1);
             save(c, "bad", &["title.enumerated"], "fn run(event) { [] }");
-            assert!(steps.note(c, runs).unwrap().is_empty());
+            steps.note(c, runs).unwrap();
             assert!(
                 automation::last_runs(c)
                     .unwrap()

@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::Placer;
 use bowerbird_core::store::{StoreError, event_log};
-use bowerbird_core::{CleanupReason, Event, LibraryPath, LoggedEvent, Nudge, SizePer, date};
+use bowerbird_core::{CleanupReason, Event, LibraryPath, Nudge, SizePer, date};
 use bowerbird_library::media_file;
 use bowerbird_titles::cleaned_up::{self, Deletion};
 use bowerbird_titles::cleanup::{self, Approved, NotDeleted, Pending, Unit};
@@ -107,7 +107,7 @@ impl Engine {
                 if task::has_open(&transaction, &[TITLE_CLEAN_UP, SEASON_CLEAN_UP])? {
                     return Ok(None);
                 }
-                let logged = engine.end_cut_short(&transaction)?;
+                engine.end_cut_short(&transaction)?;
                 cleaned_up::prune(&transaction, now.at)?;
                 let mut passed = BTreeMap::new();
                 let mut queued = false;
@@ -127,16 +127,13 @@ impl Engine {
                     (passed.entry(one.unit.clone())).or_insert(NotDeleted::NotLoaded);
                 }
                 let limit = Some(limit);
-                Ok(Some((logged, queued, LastLook { passed, limit })))
+                Ok(Some((queued, LastLook { passed, limit })))
             })
             .await?;
-        let Some((logged, queued, look)) = looked else {
+        let Some((queued, look)) = looked else {
             return Ok(());
         };
         self.set_last_look(look);
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         if queued {
             self.tasks_changed();
         }
@@ -161,7 +158,7 @@ impl Engine {
         let done = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let mut logged = engine.end_cut_short(&transaction)?;
+                engine.end_cut_short(&transaction)?;
                 transaction.commit()?;
                 let transaction = c.transaction()?;
                 let limit = now.limit_used(&cleaned_up::all(&transaction)?);
@@ -170,7 +167,7 @@ impl Engine {
                 let passed = &mut BTreeMap::new();
                 let next = engine.next_to_delete(&transaction, &approved, &now, limit, passed)?;
                 let Some((one, reason)) = next else {
-                    return Ok((logged, false, Vec::new()));
+                    return Ok((false, Vec::new()));
                 };
                 let of = parts_to_clear(
                     &transaction,
@@ -180,9 +177,9 @@ impl Engine {
                 )?;
                 let Ok(of) = of else {
                     // `next_to_delete` passes over what is not loaded.
-                    return Ok((logged, false, Vec::new()));
+                    return Ok((false, Vec::new()));
                 };
-                let unselected = cleanup::unselect(&transaction, one, OWN)?;
+                cleanup::unselect(&transaction, one, OWN)?;
                 let ClearedFiles { cleared, kept, .. } =
                     let_go(&transaction, &one.unit.title_id, of)?;
                 let named = |file: &ClearedFile| (file.path.clone(), file.bytes);
@@ -203,21 +200,17 @@ impl Engine {
                 let disk = &engine.inner.files;
                 let (went, stayed) = delete_not_wanted(disk, transaction, going, TAKEN_BACK)?;
                 deletion.files = went;
-                logged.extend(unselected);
                 deletion.bytes = deletion.files.iter().map(|(_, bytes)| bytes).sum();
                 deletion.kept.extend(stayed.iter().cloned());
                 let transaction = c.transaction()?;
-                logged.extend(engine.end_deletion(&transaction, id, deletion)?);
+                engine.end_deletion(&transaction, id, deletion)?;
                 transaction.commit()?;
-                Ok((logged, true, stayed))
+                Ok((true, stayed))
             })
             .await;
-        let (logged, deleted, stayed) = done.map_err(|error| error.to_string())?;
+        let (deleted, stayed) = done.map_err(|error| error.to_string())?;
         if deleted {
             self.settle(folders).await;
-        }
-        for event in logged {
-            self.inner.bus.publish(event);
         }
         if !stayed.is_empty() {
             return Err(not_deleted(&stayed));
@@ -368,8 +361,7 @@ impl Engine {
 
     /// Ends what a restart cut short between the commit that let files go and their delete: what
     /// is still on disk stays, for the next scan to take in, and the limit counts what went.
-    fn end_cut_short(&self, transaction: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
-        let mut logged = Vec::new();
+    fn end_cut_short(&self, transaction: &Connection) -> Result<(), StoreError> {
         for (id, mut deletion) in cleaned_up::all(transaction)? {
             if deletion.ended {
                 continue;
@@ -384,9 +376,9 @@ impl Engine {
                 }
             }
             deletion.bytes = deletion.files.iter().map(|(_, bytes)| bytes).sum();
-            logged.extend(self.end_deletion(transaction, id, deletion)?);
+            self.end_deletion(transaction, id, deletion)?;
         }
-        Ok(logged)
+        Ok(())
     }
 
     /// Logs what `deletion` took off the disk and what stays, and removes a Title it left with no file and
@@ -396,7 +388,7 @@ impl Engine {
         transaction: &Connection,
         id: i64,
         deletion: Deletion,
-    ) -> Result<Vec<LoggedEvent>, StoreError> {
+    ) -> Result<(), StoreError> {
         let ended = Deletion {
             files: Vec::new(),
             kept: Vec::new(),
@@ -404,7 +396,6 @@ impl Engine {
             ..deletion.clone()
         };
         cleaned_up::write(transaction, id, &ended)?;
-        let mut logged = Vec::new();
         let whole = deletion.kept.is_empty() && !deletion.files.is_empty();
         let title_id = deletion.title_id.clone();
         if !deletion.files.is_empty() || !deletion.kept.is_empty() {
@@ -430,12 +421,12 @@ impl Engine {
                     reason,
                 },
             };
-            logged.push(event_log::append(transaction, &event)?);
+            event_log::append(transaction, &event)?;
         }
         if whole {
-            logged.extend(self.remove_emptied(transaction, &title_id)?);
+            self.remove_emptied(transaction, &title_id)?;
         }
-        Ok(logged)
+        Ok(())
     }
 
     /// Removes a film or show whose last file Cleanup has just deleted, when nothing more of it
@@ -449,15 +440,15 @@ impl Engine {
         &self,
         transaction: &Connection,
         title_id: &TitleId,
-    ) -> Result<Vec<LoggedEvent>, StoreError> {
+    ) -> Result<(), StoreError> {
         if want::title(transaction, title_id)?.removed
             || !media_file::live_of_title(transaction, title_id)?.is_empty()
             || !cleanup::wants_nothing(transaction, title_id)?
             || !want::moving(transaction, &self.unplaceable_of(), title_id)?.is_empty()
         {
-            return Ok(Vec::new());
+            return Ok(());
         }
-        let (title, mut logged) = want::remove_title(transaction, title_id, OWN)?;
+        let title = want::remove_title(transaction, title_id, OWN)?;
         // Its files are in the Event before.
         let event = Event::TitleRemoved {
             by: OWN.to_owned(),
@@ -466,8 +457,8 @@ impl Engine {
             files: Vec::new(),
             kept: Vec::new(),
         };
-        logged.push(event_log::append(transaction, &event)?);
-        Ok(logged)
+        event_log::append(transaction, &event)?;
+        Ok(())
     }
 
     fn last_look(&self) -> std::sync::MutexGuard<'_, LastLook> {
@@ -479,7 +470,7 @@ impl Engine {
             return;
         }
         *self.last_look() = look;
-        self.inner.bus.nudge(Nudge::Cleanup);
+        self.inner.store.bus().nudge(Nudge::Cleanup);
     }
 
     /// Notes on each row why the last look left it, and answers how much of the limit was used.

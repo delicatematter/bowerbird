@@ -7,9 +7,7 @@ use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{MediaFileId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata};
 use bowerbird_core::store::Store;
-use bowerbird_core::{
-    EventBus, ExternalIds, Kind, Part, Scope, Selection, WarningAnswer, WarningKind,
-};
+use bowerbird_core::{ExternalIds, Kind, Part, Scope, Selection, WarningAnswer, WarningKind};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_metadata::tvdb::testing::{self, KEY};
@@ -20,7 +18,6 @@ use bowerbird_titles::warning;
 struct World {
     tvdb: Tvdb,
     store: Store,
-    bus: EventBus,
     _dirs: (tempfile::TempDir, tempfile::TempDir, tempfile::TempDir),
 }
 
@@ -37,7 +34,6 @@ async fn world() -> World {
     World {
         tvdb: Tvdb::new(live, &url, HttpClient::new().unwrap(), &caches, secrets).unwrap(),
         store: bowerbird_titles::testing::store(&dir),
-        bus: EventBus::default(),
         _dirs: (dir, secrets_dir, settings_dir),
     }
 }
@@ -116,13 +112,12 @@ async fn switching_a_show_between_sources_keeps_its_title_and_says_what_it_canno
     };
 
     // Wanted and matched under TMDB, two episodes held.
-    let (bus, metadata) = (world.bus.clone(), tmdb_show.clone());
+    let metadata = tmdb_show.clone();
     let wanted = world
         .store
         .call(move |connection| {
             let want = want::add(
                 connection,
-                &bus,
                 NewWant {
                     kind: Kind::Show,
                     name: "Harbor Lights".into(),
@@ -139,7 +134,6 @@ async fn switching_a_show_between_sources_keeps_its_title_and_says_what_it_canno
             )?;
             want::match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -160,10 +154,9 @@ async fn switching_a_show_between_sources_keeps_its_title_and_says_what_it_canno
     hold(&world.store, &late).await;
 
     // Shows switch to TheTVDB: the same Title gains its two extra episodes.
-    let refreshed =
-        bowerbird_metadata::refresh(&world.tvdb, &world.store, &world.bus, title_id.clone())
-            .await
-            .unwrap();
+    let refreshed = bowerbird_metadata::refresh(&world.tvdb, &world.store, title_id.clone())
+        .await
+        .unwrap();
     assert_eq!(refreshed.refreshed[0].added.len(), 2);
     assert!(refreshed.refreshed[0].unlisted.is_empty());
     let after = parts(&world.store, &title_id).await;
@@ -192,7 +185,7 @@ async fn switching_a_show_between_sources_keeps_its_title_and_says_what_it_canno
     // An episode only TheTVDB numbers is held, and shows switch back to TMDB.
     let only_tvdb = numbered(&after, 1, 3);
     hold(&world.store, &only_tvdb).await;
-    let back = bowerbird_metadata::refresh(&tmdb, &world.store, &world.bus, title_id.clone())
+    let back = bowerbird_metadata::refresh(&tmdb, &world.store, title_id.clone())
         .await
         .unwrap();
     assert_eq!(back.refreshed[0].unlisted, std::slice::from_ref(&only_tvdb));
@@ -211,20 +204,19 @@ async fn switching_a_show_between_sources_keeps_its_title_and_says_what_it_canno
     assert!(kept.iter().any(|p| p.id == only_tvdb), "never dropped");
 
     // Asking again raises nothing new.
-    bowerbird_metadata::refresh(&tmdb, &world.store, &world.bus, title_id.clone())
+    bowerbird_metadata::refresh(&tmdb, &world.store, title_id.clone())
         .await
         .unwrap();
     let open = world.store.call(|c| warning::list(c)).await.unwrap();
     assert_eq!(open.len(), 1);
 
     // Answered keep, it stays answered.
-    let (bus, id) = (world.bus.clone(), open[0].id.clone());
+    let id = open[0].id.clone();
     world
         .store
         .call(move |c| {
             warning::answer(
                 c,
-                &bus,
                 &id,
                 WarningAnswer::Keep,
                 None,
@@ -236,7 +228,7 @@ async fn switching_a_show_between_sources_keeps_its_title_and_says_what_it_canno
         })
         .await
         .unwrap();
-    let again = bowerbird_metadata::refresh(&tmdb, &world.store, &world.bus, title_id)
+    let again = bowerbird_metadata::refresh(&tmdb, &world.store, title_id)
         .await
         .unwrap();
     assert!(again.refreshed[0].unlisted.is_empty());

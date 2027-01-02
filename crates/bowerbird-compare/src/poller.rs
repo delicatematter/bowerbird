@@ -6,7 +6,7 @@ use bowerbird_config::Live;
 use bowerbird_core::start::{self, START_WAITS};
 use bowerbird_core::store::Store;
 use bowerbird_core::words::UNAUTHORIZED;
-use bowerbird_core::{ErrorKind, EventBus, Nudge, Reached, date};
+use bowerbird_core::{ErrorKind, Nudge, Reached, date};
 use bowerbird_engine::Engine;
 use bowerbird_http::HttpClient;
 use bowerbird_profiles::Profiles;
@@ -39,7 +39,6 @@ pub struct Poller {
     http: HttpClient,
     secrets: Secrets,
     store: Store,
-    bus: EventBus,
     importer: Importer,
     engine: Engine,
     profiles: Profiles,
@@ -59,7 +58,6 @@ impl Poller {
         http: &HttpClient,
         secrets: &Secrets,
         store: &Store,
-        bus: &EventBus,
         importer: Importer,
         engine: &Engine,
         profiles: &Profiles,
@@ -69,7 +67,6 @@ impl Poller {
             http: http.clone(),
             secrets: secrets.clone(),
             store: store.clone(),
-            bus: bus.clone(),
             importer,
             engine: engine.clone(),
             profiles: profiles.clone(),
@@ -121,7 +118,7 @@ impl Poller {
             }
         }
         // Kept, quiet or failed: an open Compare page's last read and Late follow each round.
-        self.bus.nudge(Nudge::Compare);
+        self.store.bus().nudge(Nudge::Compare);
         let sources: Vec<ImportSource> = read.iter().map(|(source, _)| *source).collect();
         let since = (read.iter())
             .map(|(source, _)| self.imported.get(source).copied())
@@ -136,7 +133,7 @@ impl Poller {
         }
         let began = self.begin(sources).await;
         if self.search().await > 0 || began {
-            self.bus.nudge(Nudge::Compare);
+            self.store.bus().nudge(Nudge::Compare);
         }
     }
 
@@ -215,20 +212,15 @@ impl Poller {
             };
             format!("{}'s history: {why}", source.display_name())
         });
-        let logged = self
+        let kept = self
             .store
             .call(move |connection| match message {
                 Some(message) => warning::history_unreadable(connection, source.as_str(), message),
                 None => warning::history_read(connection, source.as_str()),
             })
             .await;
-        match logged {
-            Ok(logged) => logged
-                .into_iter()
-                .for_each(|logged| self.bus.publish(logged)),
-            Err(error) => {
-                tracing::error!(%error, source = source.as_str(), "keeping the history warning");
-            }
+        if let Err(error) = kept {
+            tracing::error!(%error, source = source.as_str(), "keeping the history warning");
         }
     }
 

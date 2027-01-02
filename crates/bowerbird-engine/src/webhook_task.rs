@@ -224,12 +224,9 @@ impl Engine {
             tracing::warn!(automation = %webhook.automation_id, "{error}");
         }
         let (id, said) = (webhook.id.clone(), error.clone());
-        let logged = store
+        store
             .call(move |c| automation::webhook_tried(c, &webhook, said.as_deref()))
             .await?;
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         let Some(error) = error else {
             return store
                 .call(move |c| {

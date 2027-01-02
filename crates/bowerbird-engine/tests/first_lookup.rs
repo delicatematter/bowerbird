@@ -58,7 +58,6 @@ impl Lookups {
     }
 
     async fn film(&self, name: &'static str, from: From) -> TitleId {
-        let bus = self.rig.bus.clone();
         self.rig
             .store
             .call(move |c| {
@@ -80,7 +79,7 @@ impl Lookups {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                 };
-                let want = want::add(c, &bus, new, "local")?;
+                let want = want::add(c, new, "local")?;
                 match from {
                     From::Import => want::set_imported(c, &want.id)?,
                     From::Folder => want::set_from_disk(c, &want.id)?,

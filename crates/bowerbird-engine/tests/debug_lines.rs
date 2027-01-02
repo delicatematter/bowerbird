@@ -85,7 +85,6 @@ async fn one_want_from_ask_to_placed_writes_tens_of_debug_lines() {
     )
     .unwrap();
 
-    let bus = world.bus.clone();
     let asked = world
         .store
         .call(move |c| {
@@ -97,7 +96,7 @@ async fn one_want_from_ask_to_placed_writes_tens_of_debug_lines() {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
             };
-            want::add(c, &bus, new, "local")
+            want::add(c, new, "local")
         })
         .await
         .unwrap();

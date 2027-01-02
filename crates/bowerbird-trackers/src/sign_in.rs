@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use bowerbird_core::id::{AdapterId, TrackerId};
 use bowerbird_core::store::{Store, event_log};
-use bowerbird_core::{Access, Caller, ErrorKind, Event, LoggedEvent, OperationError};
+use bowerbird_core::{Access, Caller, ErrorKind, Event, OperationError};
 use bowerbird_secrets::Secrets;
 use reqwest::header::{HeaderMap, SET_COOKIE};
 use serde::{Deserialize, Serialize};
@@ -305,7 +305,7 @@ impl SiteSessions {
         &self,
         tracker_id: &TrackerId,
         by: &Caller,
-    ) -> Result<(SignInHold, LoggedEvent), OperationError> {
+    ) -> Result<SignInHold, OperationError> {
         let session = self.of(tracker_id);
         let mut session = session.lock().await;
         let id = tracker_id.clone();
@@ -323,9 +323,9 @@ impl SiteSessions {
                 let Some(hold) = in_memory.or_else(|| stored.map(|stored| stored.hold())) else {
                     return Ok(None);
                 };
-                let logged = event_log::append(&tx, &event)?;
+                event_log::append(&tx, &event)?;
                 tx.commit()?;
-                Ok(Some((hold.served(), logged)))
+                Ok(Some(hold.served()))
             })
             .await?;
         session.held = None;

@@ -423,7 +423,7 @@ fn count(n: usize, what: &str) -> String {
 mod tests {
     use bowerbird_core::id::ProfileId;
     use bowerbird_core::plugin::{PartMetadata, TitleMetadata};
-    use bowerbird_core::{EventBus, ExternalIds, Kind, Scope, date};
+    use bowerbird_core::{ExternalIds, Kind, Scope, date};
     use bowerbird_engine::Polls;
     use bowerbird_titles::want::{self, NewWant};
     use serde_json::{Value, json};
@@ -619,7 +619,6 @@ mod tests {
         let app = crate::app_offline(dir.path());
         let matched = |name: &'static str, tmdb: u64, days: i64| {
             app.store.call(move |c| {
-                let bus = EventBus::default();
                 let ids = ExternalIds {
                     tmdb_id: Some(tmdb),
                     ..ExternalIds::default()
@@ -632,7 +631,7 @@ mod tests {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("any"),
                 };
-                let id = want::add(c, &bus, new, "local")?.id;
+                let id = want::add(c, new, "local")?.id;
                 let metadata = TitleMetadata {
                     ids,
                     parts: vec![PartMetadata::default()],
@@ -640,8 +639,7 @@ mod tests {
                 };
                 let (today, now) = (date::today(), date::now_seconds());
                 let adopts = want::adopts_nothing();
-                let film =
-                    want::match_title(c, &bus, &id, &metadata, None, &today, now, &adopts, None)?;
+                let film = want::match_title(c, &id, &metadata, None, &today, now, &adopts, None)?;
                 want::set_looked_up(c, &film.title.id, now - days * 86_400, true)
             })
         };

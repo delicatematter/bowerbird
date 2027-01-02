@@ -105,7 +105,6 @@ async fn wanted(world: &World) -> TitleId {
 
 /// A Want matched to `metadata` under `scope`.
 async fn wanted_listing(world: &World, metadata: TitleMetadata, scope: Scope) -> TitleId {
-    let bus = world.bus.clone();
     world
         .store
         .call(move |c| {
@@ -117,11 +116,10 @@ async fn wanted_listing(world: &World, metadata: TitleMetadata, scope: Scope) ->
                 scope,
                 profile_id: ProfileId::new("any"),
             };
-            let want = want::add(c, &bus, new, "local")?;
+            let want = want::add(c, new, "local")?;
             let today = bowerbird_core::date::today();
             let matched = want::match_title(
                 c,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -235,13 +233,12 @@ async fn a_refresh_merges_the_title_that_holds_the_id() {
 
 /// Refreshes the Title from the source, as a `title_refresh` does.
 async fn refresh_again(world: &World, wanted: &TitleId) {
-    let bus = world.bus.clone();
     let wanted = wanted.clone();
     world
         .store
         .call(move |c| {
             let today = bowerbird_core::date::today();
-            want::refresh_title(c, &bus, &wanted, &show(true), &today)
+            want::refresh_title(c, &wanted, &show(true), &today)
         })
         .await
         .unwrap();
@@ -529,12 +526,12 @@ async fn match_scanned(
     world: &World,
     scanned: &TitleId,
 ) -> Result<(), bowerbird_core::store::StoreError> {
-    let (bus, id) = (world.bus.clone(), scanned.clone());
+    let id = scanned.clone();
     world
         .store
         .call(move |c| {
             let today = bowerbird_core::date::today();
-            want::match_adopted(c, &bus, &id, &show(false), None, &today, None).map(|_| ())
+            want::match_adopted(c, &id, &show(false), None, &today, None).map(|_| ())
         })
         .await
 }
@@ -618,7 +615,7 @@ async fn a_moved_episode_the_want_takes_is_missing_and_an_unlisted_one_stays_ski
     let rig = asking(world, listing(4, Some(TMDB), Some(TVDB)));
     rig.engine.scan_library().await.unwrap().unwrap();
     let [scanned]: [TitleId; 1] = holders(&rig).await.try_into().unwrap();
-    let (bus, id) = (rig.bus.clone(), scanned.clone());
+    let id = scanned.clone();
     (rig.store)
         .call(move |c| {
             let metadata = TitleMetadata {
@@ -626,7 +623,7 @@ async fn a_moved_episode_the_want_takes_is_missing_and_an_unlisted_one_stays_ski
                 ..listing(5, None, Some(TVDB))
             };
             let today = bowerbird_core::date::today();
-            want::match_adopted(c, &bus, &id, &metadata, None, &today, None)
+            want::match_adopted(c, &id, &metadata, None, &today, None)
         })
         .await
         .unwrap();

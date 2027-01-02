@@ -11,9 +11,9 @@ use bowerbird::server_settings::ServerSettings;
 use bowerbird_auth::{Auth, AuthSettings, SignInProvider};
 use bowerbird_config::SettingsSection;
 use bowerbird_config::config::{Joint, JointCheck, JointSave, SaveFieldError};
+use bowerbird_core::Caller;
 use bowerbird_core::config::changed_values;
 use bowerbird_core::store::Store;
-use bowerbird_core::{Caller, EventBus};
 use bowerbird_titles::warning;
 use serde_json::{Map, Value};
 
@@ -192,28 +192,26 @@ pub(crate) fn joint_check(auth: Auth) -> JointCheck {
 pub(crate) struct PasswordSignIn {
     pub(crate) auth: Auth,
     pub(crate) store: Store,
-    pub(crate) bus: EventBus,
 }
 
 impl PasswordSignIn {
     pub(crate) async fn check(&self) -> anyhow::Result<()> {
         let no_one = self.auth.provider_allows_no_one();
         let both = self.auth.provider_running() && !no_one && self.auth.password_sign_in();
-        warning_checks::store_and_publish(&self.store, &self.bus, move |c| {
-            let mut logged = warning::password_sign_in(c, both)?;
-            logged.extend(warning::provider_allows_no_one(c, no_one)?);
-            Ok(logged)
+        warning_checks::in_transaction(&self.store, move |c| {
+            warning::password_sign_in(c, both)?;
+            warning::provider_allows_no_one(c, no_one)
         })
         .await
     }
 
     pub(crate) async fn start(self) {
-        let bus = self.bus.clone();
+        let store = self.store.clone();
         let check = move || {
             let this = self.clone();
             async move { this.check().await }
         };
-        warning_checks::check_each_save(&bus, "password sign-in", check).await;
+        warning_checks::check_each_save(&store, "password sign-in", check).await;
     }
 }
 
@@ -527,7 +525,6 @@ mod tests {
         let check = PasswordSignIn {
             auth: app.auth.clone(),
             store: app.store.clone(),
-            bus: bowerbird_core::EventBus::default(),
         };
         check.check().await.expect("checked");
         check.check().await.expect("checked again");
@@ -577,7 +574,6 @@ mod tests {
         let check = PasswordSignIn {
             auth: app.auth.clone(),
             store: app.store.clone(),
-            bus: bowerbird_core::EventBus::default(),
         };
         check.check().await.expect("checked");
         check.check().await.expect("checked again");
@@ -598,7 +594,6 @@ mod tests {
         let check = PasswordSignIn {
             auth: app.auth.clone(),
             store: app.store.clone(),
-            bus: bowerbird_core::EventBus::default(),
         };
         check.check().await.expect("checked");
         assert_eq!(kinds(&app).await, ["password_sign_in"]);

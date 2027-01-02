@@ -5,7 +5,7 @@ use std::str::FromStr;
 
 use bowerbird_core::id::{ProfileId, UserId};
 use bowerbird_core::store::{StoreError, event_log, record};
-use bowerbird_core::{Caller, Event, LoggedEvent, date};
+use bowerbird_core::{Caller, Event, date};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -379,11 +379,7 @@ pub fn rename_new_want_profile(
 /// gone, that Event is where their name is kept. The last user stays: with none left, setup
 /// lets anyone on the network take the instance. The email is kept, so the sign-in provider does not add
 /// them again.
-pub fn remove(
-    connection: &mut Connection,
-    email: &Email,
-    by: &Caller,
-) -> Result<(User, LoggedEvent), StoreError> {
+pub fn remove(connection: &mut Connection, email: &Email, by: &Caller) -> Result<User, StoreError> {
     let transaction = connection.transaction()?;
     let user = read_by_email(&transaction, email)?.ok_or_else(no_such_email)?;
     let users: i64 = transaction.query_row("SELECT COUNT(*) FROM user", [], |row| row.get(0))?;
@@ -397,7 +393,7 @@ pub fn remove(
         "INSERT OR IGNORE INTO removed_user (email) VALUES (?1)",
         [user.email.as_str()],
     )?;
-    let logged = event_log::append(
+    event_log::append(
         &transaction,
         &Event::UserRemoved {
             by: by.to_string(),
@@ -406,7 +402,7 @@ pub fn remove(
         },
     )?;
     transaction.commit()?;
-    Ok((user.into(), logged))
+    Ok(user.into())
 }
 
 pub fn any(connection: &Connection) -> Result<bool, StoreError> {

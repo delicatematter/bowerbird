@@ -377,7 +377,11 @@ impl Engine {
                     Err(failed) => all.insert(id.clone(), TunerSearching::Failed(failed)),
                 };
             }
-            engine.inner.bus.nudge(Nudge::TunerSearch { title_id: id });
+            engine
+                .inner
+                .store
+                .bus()
+                .nudge(Nudge::TunerSearch { title_id: id });
         });
         Ok(())
     }

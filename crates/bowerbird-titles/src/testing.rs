@@ -7,21 +7,33 @@ use std::path::Path;
 
 #[cfg(any(test, feature = "testing"))]
 use bowerbird_automations::Automation;
+#[cfg(test)]
+use bowerbird_core::date;
 #[cfg(any(test, feature = "testing"))]
 use bowerbird_core::id::AutomationId;
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
 use bowerbird_core::id::EventId;
 #[cfg(any(test, feature = "testing"))]
 use bowerbird_core::store::StoreError;
-#[cfg(test)]
-use bowerbird_core::{Event, date};
-#[cfg(test)]
+#[cfg(any(test, feature = "testing"))]
+use bowerbird_core::{Event, store::event_log};
+#[cfg(any(test, feature = "testing"))]
 use rusqlite::Connection;
 
 use std::sync::{Arc, OnceLock};
 
 use crate::warning::KeepReadOnly;
 use bowerbird_core::store::{Store, Tables};
+
+/// The Events logged since `last`, oldest first: [`event_log::last_id`] before the work names it.
+#[cfg(any(test, feature = "testing"))]
+pub fn logged_since(
+    connection: &Connection,
+    last: Option<&EventId>,
+) -> Result<Vec<Event>, StoreError> {
+    let logged = event_log::after(connection, last, u32::MAX)?;
+    Ok(logged.into_iter().map(|one| one.event).collect())
+}
 
 /// Stores no `keep`: for a test that answers no `read_only` Warning.
 pub fn keep_nowhere() -> KeepReadOnly {

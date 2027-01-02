@@ -43,7 +43,7 @@ impl Harness {
         let tracker = FakeFeed::new(has_feed);
         *tracker.down.lock().unwrap() = true;
         let rig = Rig::new(json!({ "hd": levels(&["any"]) }), &tracker);
-        let events = rig.bus.subscribe();
+        let events = rig.store.bus().subscribe();
         Self {
             rig,
             tracker,

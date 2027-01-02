@@ -162,7 +162,7 @@ async fn run(rig: &Rig, at: i64) {
 }
 
 async fn wanted_film(world: &World, metadata: &TitleMetadata) -> TitleId {
-    let (bus, metadata) = (world.bus.clone(), metadata.clone());
+    let metadata = metadata.clone();
     world
         .store
         .call(move |c| {
@@ -174,10 +174,9 @@ async fn wanted_film(world: &World, metadata: &TitleMetadata) -> TitleId {
                 scope: Scope::default(),
                 profile_id: bowerbird_core::id::ProfileId::new("any"),
             };
-            let want = want::add(c, &bus, new, "local")?;
+            let want = want::add(c, new, "local")?;
             let matched = want::match_title(
                 c,
-                &bus,
                 &want.id,
                 &metadata,
                 None,

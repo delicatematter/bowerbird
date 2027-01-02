@@ -8,8 +8,8 @@ use bowerbird_config::config::{Config, ConfigError, Item};
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::store::{Store, StoreError, Tables, event_log};
 use bowerbird_core::{
-    CallContext, ConfigKind, Event, EventBus, Library, NoInput, Operation, OperationError,
-    Registry, RegistryError, ToolClass,
+    CallContext, ConfigKind, Event, Library, NoInput, Operation, OperationError, Registry,
+    RegistryError, ToolClass,
 };
 use bowerbird_library::{onboarding, warn_not_imported};
 use rusqlite::Connection;
@@ -25,13 +25,11 @@ pub const TABLES: Tables = Tables {
 pub fn register(
     registry: &mut Registry,
     store: &Store,
-    bus: &EventBus,
     config: &Config,
     metadata_source: &Arc<dyn MetadataSource>,
 ) -> Result<(), RegistryError> {
     let onboarding = Onboarding {
         store: store.clone(),
-        bus: bus.clone(),
         config: config.clone(),
         metadata_source: Arc::clone(metadata_source),
     };
@@ -44,7 +42,6 @@ pub fn register(
 #[derive(Clone)]
 struct Onboarding {
     store: Store,
-    bus: EventBus,
     config: Config,
     metadata_source: Arc<dyn MetadataSource>,
 }
@@ -222,7 +219,6 @@ impl Operation for OnboardingSkip {
             });
         }
         let by = context.caller.to_string();
-        let bus = self.0.bus.clone();
         let skipped = self
             .0
             .store
@@ -235,14 +231,10 @@ impl Operation for OnboardingSkip {
                 if added == 0 {
                     return Ok(false);
                 }
-                let logged = event_log::append(&transaction, &Event::OnboardingSkipped { by })?;
+                event_log::append(&transaction, &Event::OnboardingSkipped { by })?;
                 // What waits for import is a Warning from here on.
-                let mut logged = vec![logged];
-                logged.extend(warn_not_imported(&transaction)?);
+                warn_not_imported(&transaction)?;
                 transaction.commit()?;
-                for event in logged {
-                    bus.publish(event);
-                }
                 Ok::<_, StoreError>(true)
             })
             .await?;

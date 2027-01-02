@@ -13,7 +13,7 @@ use bowerbird_config::Live;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::store::Store;
-use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
+use bowerbird_core::{CallContext, Caller, ErrorKind, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_metadata::tmdb::{Tmdb, TmdbSettings};
@@ -74,13 +74,11 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     let http = HttpClient::new().unwrap();
     let caches = Caches::new(dir.path().join("cache"));
     let store = bowerbird_titles::testing::store(&dir);
-    let bus = EventBus::default();
     let mut registry = Registry::default();
     let profiles = bowerbird_profiles::Profiles::shipped();
     bowerbird_titles::register(
         &mut registry,
         &store,
-        &bus,
         &profiles,
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         &bowerbird_titles::want::Served {
@@ -108,7 +106,6 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &mut registry,
         &source,
         &store,
-        &bus,
         &no_library(),
         &caches,
         &bowerbird_titles::testing::served(),
@@ -155,7 +152,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
     assert_eq!(same["id"], want["id"]);
     let id = serde_json::from_value(want["id"].clone()).unwrap();
     store
-        .call(move |c| want::cancel(c, &bus, &id, "local"))
+        .call(move |c| want::cancel(c, &id, "local"))
         .await
         .unwrap();
     let second = call(&registry, "title_create", add).await.unwrap();
@@ -189,7 +186,6 @@ async fn without_a_key_it_says_what_to_set() {
         &mut registry,
         &source,
         &store,
-        &EventBus::default(),
         &no_library(),
         &caches,
         &bowerbird_titles::testing::served(),

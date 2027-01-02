@@ -16,7 +16,7 @@ use bowerbird_config::config::{Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_config::{Live, SettingsSection as _};
 use bowerbird_core::certificate::{self, Validity};
 use bowerbird_core::store::Store;
-use bowerbird_core::{Caller, EventBus, Nudge, OperationError, date};
+use bowerbird_core::{Caller, Nudge, OperationError, date};
 use bowerbird_titles::warning;
 use rustls::crypto::CryptoProvider;
 use rustls::pki_types::pem::PemObject as _;
@@ -334,14 +334,13 @@ pub(crate) struct CustomCertificate(Arc<Inner>);
 struct Inner {
     certificates: Arc<Certificates>,
     store: Store,
-    bus: EventBus,
     /// The files last read, `None` while it is off, and what came of it.
     last: Mutex<(Option<CertificateFiles>, Said)>,
 }
 
 impl CustomCertificate {
     /// Serves the files from the start. Blocks on file I/O.
-    pub(crate) fn new(settings: Live<ServerSettings>, store: Store, bus: EventBus) -> Self {
+    pub(crate) fn new(settings: Live<ServerSettings>, store: Store) -> Self {
         let certificates = Arc::new(Certificates {
             settings,
             served: RwLock::default(),
@@ -349,7 +348,6 @@ impl CustomCertificate {
         let custom = Self(Arc::new(Inner {
             certificates,
             store,
-            bus,
             last: Mutex::default(),
         }));
         custom.load(date::now_seconds());
@@ -426,7 +424,7 @@ impl CustomCertificate {
         let ended = self.ends();
         bowerbird_core::blocking(move || custom.load(date::now_seconds())).await?;
         if self.ends() != ended {
-            self.0.bus.nudge(Nudge::Certificate);
+            self.0.store.bus().nudge(Nudge::Certificate);
         }
         Ok(())
     }
@@ -435,7 +433,7 @@ impl CustomCertificate {
     async fn warn(&self) -> anyhow::Result<()> {
         let Said { failed, ending } = self.last().1;
         let failed = failed.map(|Failure { reason, effect, .. }| format!("{effect}; {reason}"));
-        warning_checks::store_and_publish(&self.0.store, &self.0.bus, move |connection| {
+        warning_checks::in_transaction(&self.0.store, move |connection| {
             warning::certificate(connection, failed.as_deref(), ending.as_deref())
         })
         .await

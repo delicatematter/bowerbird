@@ -85,12 +85,10 @@ async fn started(late: &Arc<Late>) -> (Rig, Want) {
             ..MetadataSettings::default()
         })),
         world.store.clone(),
-        world.bus.clone(),
     );
     let rig = Rig::with(world, json!({}), |plugins| {
         plugins.metadata_source = Arc::new(watched);
     });
-    let bus = rig.bus.clone();
     let want = rig
         .store
         .call(move |c| {
@@ -102,7 +100,7 @@ async fn started(late: &Arc<Late>) -> (Rig, Want) {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
             };
-            want::add(c, &bus, new, "local")
+            want::add(c, new, "local")
         })
         .await
         .unwrap();

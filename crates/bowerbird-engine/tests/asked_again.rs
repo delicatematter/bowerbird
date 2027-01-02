@@ -157,10 +157,7 @@ async fn done_season_1(rig: &Rig) -> Value {
     let added = rig
         .call("title_create", harbour_lights(seasons(&[1]), "hd"))
         .await;
-    let (bus, id) = (
-        rig.bus.clone(),
-        serde_json::from_value::<WantId>(added["id"].clone()).unwrap(),
-    );
+    let id = serde_json::from_value::<WantId>(added["id"].clone()).unwrap();
     let held = rig.path("films/Harbour Lights/S01E01.mkv");
     std::fs::create_dir_all(held.parent().unwrap()).unwrap();
     std::fs::write(&held, b"").unwrap();
@@ -168,7 +165,6 @@ async fn done_season_1(rig: &Rig) -> Value {
         .call(move |c| {
             let want = want::match_title(
                 c,
-                &bus,
                 &id,
                 &listed(),
                 None,
@@ -182,7 +178,7 @@ async fn done_season_1(rig: &Rig) -> Value {
             let quality = json!({"source": "web_dl", "resolution": "1080p", "three_d": false, "interlaced": false}).to_string();
             let path = "Harbour Lights/S01E01.mkv";
             common::hold(c, &s01e01, "films", path, 2_000_000_000, &quality)?;
-            want::fulfill_all(c, &bus)?;
+            want::fulfill_all(c)?;
             Ok(())
         })
         .await

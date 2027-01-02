@@ -1,10 +1,10 @@
 //! Recording a match attempt, here so `title_refresh` and the worker record alike. The
 //! `match_attempt` table is the engine area's, which the binary always creates.
 
+use bowerbird_core::date;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{EventBus, date};
 use bowerbird_titles::want;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
@@ -136,7 +136,6 @@ pub fn clear_attempt(connection: &Connection, title_id: &TitleId) -> Result<(), 
 /// nothing to pick from, and the worker never tries it again. `now` is Unix seconds.
 pub fn leave_adopted_unmatched(
     connection: &mut Connection,
-    bus: &EventBus,
     title_id: &TitleId,
     miss: &NoMatch,
     now: i64,
@@ -144,16 +143,10 @@ pub fn leave_adopted_unmatched(
 ) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     record_attempt(&transaction, title_id, miss, now)?;
-    let logged = if miss.needs_pick {
-        want::mark_adopted_needs_pick_in(&transaction, title_id, by)?
-    } else {
-        None
-    };
-    transaction.commit()?;
-    if let Some(logged) = logged {
-        bus.publish(logged);
+    if miss.needs_pick {
+        want::mark_adopted_needs_pick_in(&transaction, title_id, by)?;
     }
-    Ok(())
+    Ok(transaction.commit()?)
 }
 
 #[cfg(test)]

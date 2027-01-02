@@ -13,7 +13,7 @@ use std::task::Poll;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::WantId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
-use bowerbird_core::{ErrorKind, EventBus, Mode, OperationError, PartState, Span};
+use bowerbird_core::{ErrorKind, Mode, OperationError, PartState, Span};
 use common::{Rig, now, release_from};
 use serde_json::{Value, json};
 use tokio::sync::broadcast::error::TryRecvError;
@@ -67,14 +67,13 @@ impl Harness {
         );
     }
 
-    /// The app stops and starts again in `mode` on the same folder: a new store, bus and
+    /// The app stops and starts again in `mode` on the same folder: a new store and
     /// Engine. The client and the Tracker are outside the app and keep what they hold.
     async fn restart(&mut self, mode: Mode) {
         // A store call the killed round left running ends before the new store opens.
         let world = &mut self.rig.world;
         world.store.call(|_| Ok(())).await.unwrap();
         world.store = bowerbird_titles::testing::store(world.dir.path());
-        world.bus = EventBus::default();
         self.start(mode);
     }
 
@@ -90,7 +89,7 @@ impl Harness {
     async fn run_until_logged(&self, now: i64, name: &str) {
         self.engine.follow(now).await;
         self.engine.pace_at(now).await;
-        let mut events = self.bus.subscribe();
+        let mut events = self.store.bus().subscribe();
         let mut tick = std::pin::pin!(self.engine.tick_at(now));
         loop {
             // A store call can finish before its first poll, so an unheld round may run past

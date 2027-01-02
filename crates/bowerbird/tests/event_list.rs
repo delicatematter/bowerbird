@@ -8,7 +8,7 @@ use std::sync::Arc;
 use bowerbird::events::Outlets;
 use bowerbird_core::id::UserId;
 use bowerbird_core::store::{Store, event_log};
-use bowerbird_core::{CallContext, Caller, Event, EventBus, Registry};
+use bowerbird_core::{CallContext, Caller, Event, Registry};
 use bowerbird_http::HttpClient;
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -21,7 +21,6 @@ fn open(path: &Path) -> (Store, Registry) {
         sinks,
         watch::channel(Arc::default()).1,
         store.clone(),
-        EventBus::default(),
         HttpClient::new().unwrap(),
         secrets,
     );

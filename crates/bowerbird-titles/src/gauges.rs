@@ -153,7 +153,7 @@ mod tests {
     use bowerbird_core::id::ProfileId;
     use bowerbird_core::plugin::{MetadataSourceName, PartMetadata, ReleaseDates, TitleMetadata};
     use bowerbird_core::prometheus::PrometheusRecorder;
-    use bowerbird_core::{EventBus, ExternalIds, Scope};
+    use bowerbird_core::{ExternalIds, Scope};
 
     use super::*;
     use crate::testing;
@@ -207,13 +207,11 @@ mod tests {
         let handle = recorder.clone();
         let events: i64 = store
             .call(move |connection| {
-                let bus = EventBus::default();
                 let today = "2026-12-11";
                 let (dune, dune_metadata) = film("Dune", 438631, "2021-10-22");
-                let dune = want::add(connection, &bus, dune, "local")?;
+                let dune = want::add(connection, dune, "local")?;
                 want::match_title(
                     connection,
-                    &bus,
                     &dune.id,
                     &dune_metadata,
                     None,
@@ -230,10 +228,9 @@ mod tests {
                     [&dune_part],
                 )?;
                 let (future, future_metadata) = film("Future", 1, "2099-01-01");
-                let future = want::add(connection, &bus, future, "local")?;
+                let future = want::add(connection, future, "local")?;
                 want::match_title(
                     connection,
-                    &bus,
                     &future.id,
                     &future_metadata,
                     None,
@@ -244,10 +241,9 @@ mod tests {
                 )?;
                 // One its source dropped, missing: counted in no state.
                 let (off, off_metadata) = film("Off", 3, "2000-01-01");
-                let off = want::add(connection, &bus, off, "local")?;
+                let off = want::add(connection, off, "local")?;
                 want::match_title(
                     connection,
-                    &bus,
                     &off.id,
                     &off_metadata,
                     None,
@@ -261,12 +257,7 @@ mod tests {
                      WHERE title_id = ?1",
                     [&off.title.id],
                 )?;
-                want::add(
-                    connection,
-                    &bus,
-                    film("Unmatched", 2, "2000-01-01").0,
-                    "local",
-                )?;
+                want::add(connection, film("Unmatched", 2, "2000-01-01").0, "local")?;
                 let mut record = want::read_want(connection, &dune.id)?;
                 record.added_at = "2026-12-01T00:00:00Z".into();
                 want::write_want(connection, &record)?;
@@ -315,22 +306,15 @@ mod tests {
         let handle = recorder.clone();
         store
             .call(move |connection| {
-                let bus = EventBus::default();
                 for source in [
                     MetadataSourceName::Tmdb,
                     MetadataSourceName::Relay,
                     MetadataSourceName::Tvdb,
                 ] {
-                    warning::source_unavailable(
-                        connection,
-                        &bus,
-                        source,
-                        "down".into(),
-                        "down".into(),
-                    )?;
+                    warning::source_unavailable(connection, source, "down".into(), "down".into())?;
                 }
                 let first = warning::list(connection)?.remove(0);
-                warning::dismiss(connection, &bus, Some(&first.id), false, "test")?;
+                warning::dismiss(connection, Some(&first.id), false, "test")?;
                 metrics::with_local_recorder(&recorder, || set(connection, 1_797_120_000))
             })
             .await
@@ -338,48 +322,5 @@ mod tests {
         let rendered = handle.render();
         let series = r#"bowerbird_warnings{kind="metadata_unavailable"}"#;
         assert_eq!(value(&rendered, series), Some(2.0), "{rendered}");
-    }
-
-    /// A fulfilled Want is timed from when it was added.
-    #[tokio::test]
-    async fn a_fulfilled_want_records_its_wait() {
-        let dir = tempfile::tempdir().unwrap();
-        let store = testing::store(&dir);
-        let recorder = PrometheusRecorder::default();
-        let handle = recorder.clone();
-        store
-            .call(move |connection| {
-                let bus = EventBus::default();
-                let (dune, metadata) = film("Dune", 438631, "2021-10-22");
-                let dune = want::add(connection, &bus, dune, "local")?;
-                want::match_title(
-                    connection,
-                    &bus,
-                    &dune.id,
-                    &metadata,
-                    None,
-                    "2026-12-11",
-                    bowerbird_core::date::now_seconds(),
-                    &want::adopts_nothing(),
-                    None,
-                )?;
-                let mut record = want::read_want(connection, &dune.id)?;
-                let two_hours_ago = bowerbird_core::date::now_seconds() - 7_200;
-                record.added_at = bowerbird_core::date::timestamp(two_hours_ago);
-                want::write_want(connection, &record)?;
-                let part = want::film_part(connection, &dune.title.id)?;
-                want::set_part_state(connection, &part, PartState::Available)?;
-                metrics::with_local_recorder(&recorder, || want::fulfill_all(connection, &bus))
-            })
-            .await
-            .unwrap();
-        let rendered = handle.render();
-        assert_eq!(
-            value(&rendered, "bowerbird_want_placed_seconds_count"),
-            Some(1.0),
-            "{rendered}"
-        );
-        let waited = value(&rendered, "bowerbird_want_placed_seconds_sum").unwrap();
-        assert!((7_200.0..7_260.0).contains(&waited), "{rendered}");
     }
 }

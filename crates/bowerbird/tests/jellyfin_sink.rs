@@ -13,7 +13,7 @@ use axum::routing::post;
 use bowerbird::events::{JellyfinSink, Outlets};
 use bowerbird_core::id::JellyfinSinkId;
 use bowerbird_core::store::Store;
-use bowerbird_core::{CallContext, Caller, ConfigKind as _, EventBus, Registry};
+use bowerbird_core::{CallContext, Caller, ConfigKind as _, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, REFUSING, replay};
 use serde_json::{Value, json};
@@ -193,7 +193,6 @@ async fn a_test_reads_each_server_in_the_client_state_words() {
         sinks,
         watch::channel(Arc::default()).1,
         store.clone(),
-        EventBus::default(),
         HttpClient::new().unwrap(),
         secrets,
     );

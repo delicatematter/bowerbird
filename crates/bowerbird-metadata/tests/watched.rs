@@ -9,7 +9,7 @@ use std::time::Duration;
 use bowerbird_config::Live;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::store::Store;
-use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError, WarningKind};
+use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, WarningKind};
 use bowerbird_metadata::{MetadataSettings, Routing, ShowSource, Watched};
 use bowerbird_titles::warning;
 use futures::FutureExt as _;
@@ -73,7 +73,6 @@ async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
         Arc::clone(&flaky) as Arc<dyn MetadataSource>,
         Routing::new(tvdb_chosen()),
         store.clone(),
-        EventBus::default(),
     );
     let query = TitleQuery {
         kind: Kind::Show,
@@ -100,7 +99,6 @@ async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
 async fn a_warning_closes_once_no_call_goes_to_its_source() {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_titles::TABLES]).unwrap();
-    let bus = EventBus::default();
     let chosen = MetadataSettings {
         shows: ShowSource::Tvdb,
         ..MetadataSettings::default()
@@ -112,7 +110,6 @@ async fn a_warning_closes_once_no_call_goes_to_its_source() {
         Arc::new(Flaky::default()),
         routing.clone(),
         store.clone(),
-        bus.clone(),
     );
     let query = TitleQuery {
         kind: Kind::Show,
@@ -120,8 +117,8 @@ async fn a_warning_closes_once_no_call_goes_to_its_source() {
         year: None,
     };
     let close = || {
-        let (routing, bus) = (routing.clone(), bus.clone());
-        store.call(move |c| routing.close_unrouted(c, &bus))
+        let routing = routing.clone();
+        store.call(move |c| routing.close_unrouted(c))
     };
 
     assert!(watched.search(&query).await.is_err());
@@ -195,7 +192,6 @@ async fn after_searches(error: OperationError, unusable: bool, searches: usize) 
         Arc::clone(&failing) as Arc<dyn MetadataSource>,
         Routing::new(tvdb_chosen()),
         store.clone(),
-        EventBus::default(),
     );
     let query = TitleQuery {
         kind: Kind::Show,

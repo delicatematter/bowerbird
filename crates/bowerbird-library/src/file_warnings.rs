@@ -6,9 +6,7 @@ use std::collections::{BTreeSet, HashMap, HashSet, hash_map};
 
 use bowerbird_core::id::{MediaPathId, PartId, TitleId, WantId};
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{
-    Announced, LoggedEvent, PartState, Want, WantState, WarningCause, WarningKind,
-};
+use bowerbird_core::{Announced, PartState, Want, WantState, WarningCause, WarningKind};
 use bowerbird_titles::want;
 use bowerbird_titles::warning::{self, HeldFileWarning, NewWarning, Subject};
 use rusqlite::Connection;
@@ -21,11 +19,10 @@ use crate::media_file::{self, JudgedFile, LongerFile};
 pub(crate) fn warn_incomplete(
     connection: &Connection,
     media_path_id: &MediaPathId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let kind = WarningKind::FileIncomplete;
     let found = media_file::incomplete(connection, media_path_id)?;
     let settled = close_settled(connection, media_path_id, kind, &found)?;
-    let mut logged = settled.logged;
     let mut changed = BTreeSet::new();
     // The file stays and is whole: the Part its Warning made missing is held again.
     for warning in settled.closed {
@@ -66,26 +63,25 @@ pub(crate) fn warn_incomplete(
             new.push((file, want.as_ref().map(|want| want.id.clone())));
         }
     }
-    logged.extend(raise(connection, kind, new, |why| {
+    raise(connection, kind, new, |why| {
         (why.words(), Some(why.cause()))
-    })?);
+    })?;
     for title_id in changed {
-        logged.extend(want::fulfill(connection, &title_id)?);
+        want::fulfill(connection, &title_id)?;
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// One `file_longer` per [`media_file::longer`] file of the Media path while it stays that long.
 pub(crate) fn warn_longer(
     connection: &Connection,
     media_path_id: &MediaPathId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let found = media_file::longer(connection, media_path_id)?;
     let settled = close_settled(connection, media_path_id, WarningKind::FileLonger, &found)?;
-    let mut logged = settled.logged;
     let new = (found.into_iter()).filter(|file| !settled.open.contains(&key(file)));
-    logged.extend(raise_longer(connection, new)?);
-    Ok(logged)
+    raise_longer(connection, new)?;
+    Ok(())
 }
 
 /// After a placement: the Title's `file_longer` about the `placed` Parts' old files close,
@@ -94,25 +90,21 @@ pub fn warn_placed(
     connection: &Connection,
     title_id: &TitleId,
     placed: &[PartId],
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let subject = Subject::Title(title_id.clone());
-    let mut logged = Vec::new();
     for open in warning::open_about(connection, &subject, WarningKind::FileLonger)? {
         if open.parts.iter().all(|part| placed.contains(&part.id)) {
-            logged.push(warning::close(connection, &open.id)?);
+            warning::close(connection, &open.id)?;
         }
     }
-    logged.extend(raise_longer(
-        connection,
-        media_file::longer_at(connection, placed)?,
-    )?);
-    Ok(logged)
+    raise_longer(connection, media_file::longer_at(connection, placed)?)?;
+    Ok(())
 }
 
 fn raise_longer(
     connection: &Connection,
     files: impl IntoIterator<Item = LongerFile>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let files = files.into_iter().map(|file| (file, None));
     raise(connection, WarningKind::FileLonger, files, |why| {
         (why.words(), None)
@@ -129,7 +121,6 @@ struct Settled {
     closed: Vec<HeldFileWarning>,
     /// The files a Warning left open names.
     open: HashSet<Key>,
-    logged: Vec<LoggedEvent>,
 }
 
 /// Closes each Warning of `kind` whose file is not among `found`, all the Media path has now. An
@@ -147,7 +138,6 @@ fn close_settled<T>(
     let mut settled = Settled {
         closed: Vec::new(),
         open: HashSet::new(),
-        logged: Vec::new(),
     };
     for warning in warning::open_about_held_files(connection, kind)? {
         // Another Media path's file: its own scan judges it.
@@ -157,9 +147,7 @@ fn close_settled<T>(
         });
         let keys = (warning.paths.iter()).map(|path| (warning.title_id.clone(), path.clone()));
         if here && !keys.clone().any(|key| found.contains(&key)) {
-            settled
-                .logged
-                .push(warning::close(connection, &warning.id)?);
+            warning::close(connection, &warning.id)?;
             settled.closed.push(warning);
         } else {
             settled.open.extend(keys);
@@ -174,8 +162,7 @@ fn raise<T>(
     kind: WarningKind,
     files: impl IntoIterator<Item = (JudgedFile<T>, Option<WantId>)>,
     says: impl Fn(&T) -> (String, Option<WarningCause>),
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut logged = Vec::new();
+) -> Result<(), StoreError> {
     // One read per Title, not per file: one show may hold thousands.
     let mut titles = HashMap::new();
     for (file, want_id) in files {
@@ -192,7 +179,7 @@ fn raise<T>(
         }
         let path = file.path.as_str().to_owned();
         let (found, cause) = says(&file.why);
-        logged.push(raise(
+        raise(
             connection,
             &NewWarning {
                 kind,
@@ -209,7 +196,7 @@ fn raise<T>(
                 release_name: None,
                 message: format!("{}: {path} · {found}", title.name),
             },
-        )?);
+        )?;
     }
-    Ok(logged)
+    Ok(())
 }

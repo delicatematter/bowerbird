@@ -10,8 +10,8 @@ use std::sync::{Arc, Mutex};
 use bowerbird_core::id::{JobId, MediaPathId, ProfileId, TitleId, TokenId, UserId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    CallContext, Caller, Event, EventBus, ExternalIds, Kind, LibraryPath, Quality, Revision, Scope,
-    Tag, TagOrigin,
+    CallContext, Caller, Event, ExternalIds, Kind, LibraryPath, Quality, Revision, Scope, Tag,
+    TagOrigin,
 };
 use bowerbird_library::media_file;
 use bowerbird_titles::tag;
@@ -550,7 +550,7 @@ async fn every_page_finds_its_rows_through_an_index() {
             };
             // Events by a User and by a Token, so the Events screen reads both names.
             let ada = UserId::generate();
-            let want = want::add(connection, &EventBus::default(), dune, ada.as_str())?;
+            let want = want::add(connection, dune, ada.as_str())?;
             let (title_id, want_id) = (want.title.id, want.id);
             let tag = Tag::new("x").expect("a tag");
             tag::set(connection, &title_id, &tag, TagOrigin::Added)?;

@@ -845,7 +845,7 @@ impl Event {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::id::TitleId;
     use crate::title::{Kind, Title};
@@ -858,7 +858,7 @@ mod tests {
         }
     }
 
-    fn want() -> Want {
+    pub(crate) fn want() -> Want {
         Want {
             id: WantId::generate(),
             title: dune(),

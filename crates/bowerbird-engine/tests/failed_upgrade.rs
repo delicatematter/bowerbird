@@ -183,7 +183,6 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         Live::fixed(world.schedule_settings.clone()),
         Live::fixed(Default::default()),
         world.store.clone(),
-        world.bus.clone(),
         plugins,
         world.live_library.clone(),
         Default::default(),
@@ -227,7 +226,6 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
 
 /// Severance S01E01, aired, matched, `available`.
 async fn episode(world: &World) -> (TitleId, PartId) {
-    let bus = world.bus.clone();
     world
         .store
         .call(move |c| {
@@ -242,7 +240,7 @@ async fn episode(world: &World) -> (TitleId, PartId) {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("up"),
             };
-            let want = want::add(c, &bus, new, "local")?;
+            let want = want::add(c, new, "local")?;
             c.execute(
                 "UPDATE want SET body = json_set(body, '$.matched_at', '2026-12-11T00:00:00Z')
                  WHERE id = ?1",

@@ -9,8 +9,7 @@ use std::time::Duration;
 use bowerbird_core::id::{MediaFileId, MediaPathId, ProfileId, TaskId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    CallContext, ErrorKind, LoggedEvent, Nudge, Operation, OperationError, Part, Title, TokenScope,
-    ToolClass,
+    CallContext, ErrorKind, Nudge, Operation, OperationError, Part, Title, TokenScope, ToolClass,
 };
 use bowerbird_library::doctor;
 use bowerbird_library::gauges;
@@ -362,7 +361,7 @@ async fn set_and_wait(
 /// Waits while any search of the Title runs.
 async fn searched(engine: &Engine, title_id: TitleId) -> Result<Option<String>, String> {
     // The bar reads Searching now, not at the next alive mark.
-    engine.inner.bus.nudge(Nudge::Task);
+    engine.inner.store.bus().nudge(Nudge::Task);
     loop {
         let id = title_id.clone();
         let searching = (engine.inner.store.call(move |c| job::searching(c, &id)))
@@ -743,7 +742,7 @@ async fn replace_searches(
         .call(move |c| {
             // Dropping the transaction rolls it back.
             let transaction = c.transaction()?;
-            let (title_id, _, _) = want_again(
+            let (title_id, _) = want_again(
                 &transaction,
                 &profiles,
                 &unplaceable_of,
@@ -762,14 +761,14 @@ async fn replace_searches(
     Ok(u32::try_from(searches).unwrap_or(u32::MAX))
 }
 
-/// The Title of the file, its Parts wanted again, and what that logged.
+/// The Title of the file and its Parts, wanted again.
 fn want_again(
     connection: &Connection,
     profiles: &Profiles,
     unplaceable_of: &want::UnplaceableOf,
     media_file_id: &MediaFileId,
     by: &str,
-) -> Result<(TitleId, Vec<Part>, Vec<LoggedEvent>), StoreError> {
+) -> Result<(TitleId, Vec<Part>), StoreError> {
     let (title_id, rows) = doctor::held_file(connection, media_file_id)?;
     doctor::ask_replace(connection, &rows)?;
     let title = want::title(connection, &title_id)?;
@@ -781,8 +780,8 @@ fn want_again(
         fallback: profiles.default_profile(),
         by,
     };
-    let (_, logged) = warning::want_parts_again(connection, &title, &parts, asked, unplaceable_of)?;
-    Ok((title_id, parts, logged))
+    warning::want_parts_again(connection, &title, &parts, asked, unplaceable_of)?;
+    Ok((title_id, parts))
 }
 
 /// The file's Parts wanted again under the Title's Profile, else the default one, the file
@@ -797,10 +796,10 @@ async fn replace(
     let unplaceable_of = unplaceable_of(inner.live_library.clone(), inner.mode);
     let (by, unsearched) = (task.by.clone(), task.unsearched);
     let profiles = inner.plugins.profiles.clone();
-    let (title_id, logged) = (inner.store)
+    let title_id = (inner.store)
         .call(move |c| {
             let transaction = c.transaction()?;
-            let (title_id, parts, logged) = want_again(
+            let (title_id, parts) = want_again(
                 &transaction,
                 &profiles,
                 &unplaceable_of,
@@ -811,12 +810,9 @@ async fn replace(
                 want::found_missing(&transaction, parts.iter().map(|part| &part.id))?;
             }
             transaction.commit()?;
-            Ok((title_id, logged))
+            Ok(title_id)
         })
         .await?;
-    for event in logged {
-        inner.bus.publish(event);
-    }
     Ok(title_id)
 }
 
@@ -1106,7 +1102,6 @@ impl TaskHandler for TitleRefreshTask {
             bowerbird_metadata::refresh_cached(
                 inner.plugins.metadata_source.as_ref(),
                 &inner.store,
-                &inner.bus,
                 refreshing.title_id,
             )
             .await

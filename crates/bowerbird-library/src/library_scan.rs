@@ -13,8 +13,8 @@ use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Event, EventBus, ExternalIds, Library, LibraryPath, Limit,
-    LoggedEvent, MediaPath, Nudge, Numbering, Offset, Operation, OperationError, Page,
-    ParsedRelease, PartState, ReplacedFile, Resolution, WarningKind,
+    MediaPath, Nudge, Numbering, Offset, Operation, OperationError, Page, ParsedRelease, PartState,
+    ReplacedFile, Resolution, WarningKind,
 };
 use bowerbird_profiles::parser::ShowParser;
 use bowerbird_titles::warning::{self, NewWarning, Subject};
@@ -128,7 +128,6 @@ pub struct LibraryScanStarted {
 #[derive(Clone)]
 pub struct LibraryScan {
     pub(crate) store: Store,
-    bus: EventBus,
     live_library: LiveLibrary,
     /// Reads what a file says about itself when its name places nothing.
     reader: Arc<dyn ContainerReader>,
@@ -242,15 +241,9 @@ pub(crate) fn no_media_path(library: &Library, id: &MediaPathId) -> OperationErr
 }
 
 impl LibraryScan {
-    pub fn new(
-        store: Store,
-        bus: EventBus,
-        live_library: LiveLibrary,
-        reader: Arc<dyn ContainerReader>,
-    ) -> Self {
+    pub fn new(store: Store, live_library: LiveLibrary, reader: Arc<dyn ContainerReader>) -> Self {
         Self {
             store,
-            bus,
             live_library,
             reader,
             reads: ReadCount::default(),
@@ -315,20 +308,17 @@ impl LibraryScan {
             return;
         };
         let configured: BTreeSet<MediaPathId> = library.media_path_ids().cloned().collect();
-        let bus = self.bus.clone();
+        let bus = self.store.bus().clone();
         let closed = self
             .store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                let mut logged = scan_refusal::close_gone_media_paths(&transaction, &configured)?;
+                scan_refusal::close_gone_media_paths(&transaction, &configured)?;
                 let unlisted = unmatched::unlist_all_but(&transaction, &configured)?;
                 if !unlisted.is_empty() {
-                    logged.extend(unmatched::warn_not_imported(&transaction)?);
+                    unmatched::warn_not_imported(&transaction)?;
                 }
                 transaction.commit()?;
-                for event in logged {
-                    bus.publish(event);
-                }
                 for media_path_id in unlisted {
                     bus.nudge(Nudge::Scan {
                         media_path_id,
@@ -393,7 +383,6 @@ impl LibraryScan {
         let reader = self.reader.as_ref();
         let followed = moved::follow(
             &self.store,
-            &self.bus,
             reader,
             &self.reads,
             &library,
@@ -423,7 +412,7 @@ impl LibraryScan {
                 confirm_gone,
                 by: by.clone(),
             };
-            let in_scan = InScan::start(&self.bus, &self.scanning, &media_path_id);
+            let in_scan = InScan::start(self.store.bus(), &self.scanning, &media_path_id);
             let stopped = match overlaps.get(&media_path_id) {
                 Some(why) => Err(Stopped::Refused(ScanRefusal::overlap(why.clone()))),
                 None => {
@@ -443,8 +432,7 @@ impl LibraryScan {
             if scanned_media_path
                 .as_ref()
                 .is_ok_and(|scan| scan.adopted > 0)
-                && let Err(error) =
-                    unmatched::settle_same_files(&self.store, &self.bus, &library).await
+                && let Err(error) = unmatched::settle_same_files(&self.store, &library).await
             {
                 tracing::error!(%error, "taking files a title holds off the Import tab");
             }
@@ -489,17 +477,14 @@ impl LibraryScan {
     ) {
         let id = media_path_id.clone();
         let refusal = refusal.clone();
-        let (bus, live_library) = (self.bus.clone(), self.live_library.clone());
+        let live_library = self.live_library.clone();
         let recorded = self
             .store
             .call(move |connection| {
                 if removed(&live_library, &id) {
                     return Ok(());
                 }
-                for event in scan_refusal::refused(connection, &id, &path, &refusal)? {
-                    bus.publish(event);
-                }
-                Ok(())
+                scan_refusal::refused(connection, &id, &path, &refusal).map(drop)
             })
             .await;
         if let Err(error) = recorded {
@@ -649,7 +634,7 @@ impl LibraryScan {
             Ok(walked) => walked,
             Err(absent) => {
                 (self.live_library.looks()).not_loaded(media_path_config, absent.clone());
-                let (id, bus) = (media_path_id.clone(), self.bus.clone());
+                let id = media_path_id.clone();
                 let live_library = self.live_library.clone();
                 let refusal = absent_refusal(&absent);
                 self.store
@@ -657,11 +642,7 @@ impl LibraryScan {
                         if removed(&live_library, &id) {
                             return Ok(());
                         }
-                        for event in
-                            scan_refusal::refuse_absent(connection, &id, &media_path, &absent)?
-                        {
-                            bus.publish(event);
-                        }
+                        scan_refusal::refuse_absent(connection, &id, &media_path, &absent)?;
                         Ok(())
                     })
                     .await?;
@@ -733,7 +714,6 @@ impl LibraryScan {
             }
         }
         let id = media_path_id.clone();
-        let bus = self.bus.clone();
         let live_library = self.live_library.clone();
         let committed = self
             .store
@@ -756,7 +736,6 @@ impl LibraryScan {
                 }
                 Ok(commit_scan(
                     connection,
-                    &bus,
                     &id,
                     &media_path,
                     walked,
@@ -1507,7 +1486,6 @@ fn unmatched_page(
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn commit_scan(
     connection: &mut Connection,
-    bus: &EventBus,
     media_path_id: &MediaPathId,
     media_path: &Path,
     mut walked: Walked,
@@ -1539,7 +1517,6 @@ fn commit_scan(
     walked.leave_out(&(&replaced & known));
     let outcome = record_scan(
         connection,
-        bus,
         media_path_id,
         media_path,
         walked,
@@ -1550,11 +1527,7 @@ fn commit_scan(
     match outcome {
         Ok(adoption) => Ok((adoption, gone)),
         Err(absent) => {
-            for event in
-                scan_refusal::refuse_absent(connection, media_path_id, media_path, &absent)?
-            {
-                bus.publish(event);
-            }
+            scan_refusal::refuse_absent(connection, media_path_id, media_path, &absent)?;
             Err(Stopped::Recorded(absent_refusal(&absent)))
         }
     }
@@ -1585,7 +1558,6 @@ fn one_stood_in(
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 fn record_scan(
     connection: &mut Connection,
-    bus: &EventBus,
     media_path_id: &MediaPathId,
     media_path: &Path,
     mut walked: Walked,
@@ -1657,11 +1629,11 @@ fn record_scan(
         return Ok(Err(absent::none_found(media_path, recorded)));
     }
     media_file::set_not_found(&transaction, media_path_id, &HashSet::new())?;
-    let mut logged = warn_gone(&transaction, lost)?;
-    logged.extend(warning::close_back(&transaction, None)?);
-    logged.extend(file_warnings::warn_incomplete(&transaction, media_path_id)?);
-    logged.extend(file_warnings::warn_longer(&transaction, media_path_id)?);
-    logged.extend(scan_refusal::close(&transaction, media_path_id)?);
+    warn_gone(&transaction, lost)?;
+    warning::close_back(&transaction, None)?;
+    file_warnings::warn_incomplete(&transaction, media_path_id)?;
+    file_warnings::warn_longer(&transaction, media_path_id)?;
+    scan_refusal::close(&transaction, media_path_id)?;
     let listed_before = listed_unmatched(&transaction, media_path_id)?;
     transaction.execute(
         "DELETE FROM library_unmatched WHERE media_path_id = ?1",
@@ -1719,14 +1691,11 @@ fn record_scan(
         || listed_before != listed_unmatched(&transaction, media_path_id)?
         || !scan_logged(&transaction, media_path_id)?;
     if changed {
-        logged.push(event_log::append(&transaction, &event)?);
+        event_log::append(&transaction, &event)?;
     }
-    logged.extend(unmatched::warn_not_imported(&transaction)?);
+    unmatched::warn_not_imported(&transaction)?;
     transaction.commit()?;
     // After the commit: subscribers must never see an Event the log rolled back.
-    for event in logged {
-        bus.publish(event);
-    }
     Ok(Ok(adoption))
 }
 
@@ -1917,10 +1886,7 @@ fn leave_out_settled(
 /// A Part left without a live file is no longer wanted until a person answers: `skipped`,
 /// not `missing`, so nothing is fetched by itself (BEHAVIORS.md 8.4), and its Want reads Needs
 /// help instead of Done. One `file_gone` Warning per Title; a removed Title's files raise none.
-fn warn_gone(
-    connection: &Connection,
-    lost: Vec<(PartId, LibraryPath)>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+fn warn_gone(connection: &Connection, lost: Vec<(PartId, LibraryPath)>) -> Result<(), StoreError> {
     let mut by_title: BTreeMap<TitleId, (Vec<PartId>, Vec<LibraryPath>)> = BTreeMap::new();
     for (part_id, path) in lost {
         let part = want::part(connection, &part_id)?;
@@ -1939,7 +1905,6 @@ fn warn_gone(
             paths.push(path);
         }
     }
-    let mut logged = Vec::new();
     for (title_id, (part_ids, paths)) in by_title {
         cleanup::settle(connection, &title_id)?;
         let title = want::title(connection, &title_id)?;
@@ -1953,7 +1918,7 @@ fn warn_gone(
         };
         let paths: Vec<String> = paths.iter().map(|p| p.as_str().to_owned()).collect();
         let message = format!("{}: {what} gone · {}", title.name, paths.join(", "));
-        logged.push(warning::raise(
+        warning::raise(
             connection,
             &NewWarning {
                 part_ids,
@@ -1964,11 +1929,11 @@ fn warn_gone(
                     message,
                 )
             },
-        )?);
+        )?;
         // After the Warning: a gone Part it names keeps a done Want from being `available`.
-        logged.extend(want::fulfill(connection, &title_id)?);
+        want::fulfill(connection, &title_id)?;
     }
-    Ok(logged)
+    Ok(())
 }
 
 #[derive(Debug, Default)]
@@ -3110,8 +3075,8 @@ mod tests {
     use bowerbird_core::plugin::{
         Container, PartMetadata, Picture, ReleaseDates, TitleMetadata, Unchecked,
     };
-    use bowerbird_core::{EventBus, Kind, PartNumber, PartState, Scope, Tag};
     use bowerbird_core::{ExternalIds, FileNumbering, WarningCause};
+    use bowerbird_core::{Kind, PartNumber, PartState, Scope, Tag};
     use bowerbird_titles::want::{self, NewWant};
 
     use std::sync::Mutex;
@@ -3138,8 +3103,8 @@ mod tests {
         walk(media_path, top, &reads, Progress::default())
     }
 
-    async fn scan(store: &Store, bus: &EventBus, media_path: &Path) -> (Adoption, Vec<Unmatched>) {
-        let (mut adoption, mut unmatched) = scan_only(store, bus, media_path).await;
+    async fn scan(store: &Store, media_path: &Path) -> (Adoption, Vec<Unmatched>) {
+        let (mut adoption, mut unmatched) = scan_only(store, media_path).await;
         let taken = store
             .call(|c| crate::testing::take_found(c, &MediaPathId::new("films")))
             .await
@@ -3162,11 +3127,7 @@ mod tests {
 
     /// A scan without looking inside files: what the names place, and no guard. What it found is
     /// left to import.
-    async fn scan_only(
-        store: &Store,
-        bus: &EventBus,
-        media_path: &Path,
-    ) -> (Adoption, Vec<Unmatched>) {
+    async fn scan_only(store: &Store, media_path: &Path) -> (Adoption, Vec<Unmatched>) {
         let mut walked = walk_all(media_path);
         settle_unread(&mut walked);
         for unplaced in std::mem::take(&mut walked.unplaced) {
@@ -3176,7 +3137,6 @@ mod tests {
             });
         }
         let media_path_id = MediaPathId::new("films");
-        let bus = bus.clone();
         let media_path = media_path.to_owned();
         store
             .call(move |connection| {
@@ -3188,7 +3148,6 @@ mod tests {
                 };
                 let adoption = record_scan(
                     connection,
-                    &bus,
                     &media_path_id,
                     &media_path,
                     walked,
@@ -3235,8 +3194,7 @@ mod tests {
         let new = "Dune (2021)/Dune (2021) [Bluray-1080p].mkv";
         touch(&media_path, old, 1000);
         let store = store_in(dir.path());
-        let bus = EventBus::default();
-        let (adopted, _) = scan(&store, &bus, &media_path).await;
+        let (adopted, _) = scan(&store, &media_path).await;
         let part_id = adopted.adopted[0].part_id.clone();
 
         let media_path_id = MediaPathId::new("films");
@@ -3281,16 +3239,14 @@ mod tests {
         }
 
         let missing = missing_from_disk(&media_path, recorded);
-        let mut events = bus.subscribe();
+        let mut events = store.bus().subscribe();
         let options = ScanOptions {
             ..ScanOptions::default()
         };
-        let commit_bus = bus.clone();
         let (_, gone) = store
             .call(move |connection| {
                 Ok(commit_scan(
                     connection,
-                    &commit_bus,
                     &media_path_id,
                     &media_path,
                     walked,
@@ -3382,7 +3338,7 @@ mod tests {
         let new = "Paper Lantern (2011)/Paper Lantern (2011) [Bluray-1080p].mkv";
         touch(&media_path, old, 1000);
         let store = store_in(dir.path());
-        scan(&store, &EventBus::default(), &media_path).await;
+        scan(&store, &media_path).await;
 
         let reader = UpgradeOnRead {
             store: store.clone(),
@@ -3622,7 +3578,7 @@ mod tests {
         touch(&media_path, "Bare (2004)/Sample/bare-sample.mkv", 10);
 
         let store = bowerbird_titles::testing::store(&dir);
-        let (adoption, unmatched) = scan(&store, &EventBus::default(), &media_path).await;
+        let (adoption, unmatched) = scan(&store, &media_path).await;
         assert_eq!(adoption.adopted, Vec::new());
         let unmatched: Vec<(&str, Unmatchable)> = unmatched
             .iter()
@@ -3721,14 +3677,13 @@ mod tests {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                 };
-                want::add(connection, &EventBus::default(), input, "local")
+                want::add(connection, input, "local")
             })
             .await
             .unwrap();
 
-        let bus = EventBus::default();
-        let mut events = bus.subscribe();
-        let (adoption, unmatched) = scan(&store, &bus, &media_path).await;
+        let mut events = store.bus().subscribe();
+        let (adoption, unmatched) = scan(&store, &media_path).await;
         let adopted: Vec<(&str, bool)> = adoption
             .adopted
             .iter()
@@ -3785,10 +3740,10 @@ mod tests {
             replaced: Vec::new(),
         };
         assert_eq!(events.try_recv().unwrap().event, summary);
-        scan(&store, &bus, &media_path).await;
+        scan(&store, &media_path).await;
         while events.try_recv().is_ok() {}
 
-        let (again, _) = scan(&store, &bus, &media_path).await;
+        let (again, _) = scan(&store, &media_path).await;
         assert_eq!(again.adopted, Vec::new());
         assert_eq!(again.known, 5);
         assert!(
@@ -3815,7 +3770,7 @@ mod tests {
 
         assert_eq!(listed(&store).await.len(), 5);
         fs::remove_dir_all(media_path.join("Empty (2020)")).unwrap();
-        scan(&store, &bus, &media_path).await;
+        scan(&store, &media_path).await;
         assert_eq!(
             listed(&store).await,
             vec![
@@ -4120,8 +4075,7 @@ mod tests {
         touch(&media_path, double, 900);
         touch(&media_path, single, 1000);
         let store = store_in(dir.path());
-        let bus = EventBus::default();
-        let (adoption, _) = scan(&store, &bus, &media_path).await;
+        let (adoption, _) = scan(&store, &media_path).await;
         let part_of = |path: &str| {
             let adopted = adoption.adopted.iter().filter(|a| a.path.as_str() == path);
             adopted.map(|a| a.part_id.clone()).collect::<Vec<_>>()
@@ -4130,11 +4084,11 @@ mod tests {
         ids.extend(part_of(double));
         ids.extend(part_of(single));
 
-        let mut events = bus.subscribe();
+        let mut events = store.bus().subscribe();
         for path in [dune, double] {
             fs::remove_file(media_path.join(path)).unwrap();
         }
-        let (gone, _) = scan(&store, &bus, &media_path).await;
+        let (gone, _) = scan(&store, &media_path).await;
         assert!(gone.adopted.is_empty());
         use PartState::{Available, Skipped};
         assert_eq!(
@@ -4173,12 +4127,12 @@ mod tests {
             ["warning.raised", "warning.raised", "media_path.scanned"]
         );
 
-        let (again, _) = scan(&store, &bus, &media_path).await;
+        let (again, _) = scan(&store, &media_path).await;
         assert!(again.adopted.is_empty(), "gone stays gone");
         assert_eq!(open_warnings(&store).await.len(), 2, "asked once per file");
 
         touch(&media_path, dune, 2000);
-        let (back, _) = scan(&store, &bus, &media_path).await;
+        let (back, _) = scan(&store, &media_path).await;
         let paths: Vec<&str> = back.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(paths, [dune], "a file that is back is adopted again");
         assert_eq!(part_states(&store, &ids).await[0], Available);
@@ -4201,10 +4155,9 @@ mod tests {
         let double = "Fargo/Season 01/Fargo.S01E01E02.720p.mkv";
         touch(&media_path, double, 900);
         let store = store_in(dir.path());
-        let bus = EventBus::default();
-        scan(&store, &bus, &media_path).await;
+        scan(&store, &media_path).await;
         fs::remove_file(media_path.join(double)).unwrap();
-        scan(&store, &bus, &media_path).await;
+        scan(&store, &media_path).await;
         let warnings = open_warnings(&store).await;
         let raised: Vec<(WarningKind, usize, &[String])> = warnings
             .iter()
@@ -4229,10 +4182,9 @@ mod tests {
         touch(&media_path, dune, 2000);
         touch(&media_path, &fargo[0], 900);
         let store = store_in(dir.path());
-        let bus = EventBus::default();
-        scan(&store, &bus, &media_path).await;
+        scan(&store, &media_path).await;
         fs::remove_file(media_path.join(dune)).unwrap();
-        scan_only(&store, &bus, &media_path).await;
+        scan_only(&store, &media_path).await;
         touch(&media_path, dune, 2000);
         touch(&media_path, heat, 2000);
         touch(&media_path, &fargo[1], 900);
@@ -4241,7 +4193,7 @@ mod tests {
             touch(&media_path, &path, 900);
         }
 
-        let (scanned, unmatched) = scan_only(&store, &bus, &media_path).await;
+        let (scanned, unmatched) = scan_only(&store, &media_path).await;
         let adopted: Vec<&str> = scanned.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(adopted, [dune, &fargo[1]]);
         let listed: Vec<(&str, Unmatchable)> = unmatched
@@ -4281,8 +4233,7 @@ mod tests {
         touch(&media_path, dune, 2000);
         touch(&media_path, episode, 900);
         let store = store_in(dir.path());
-        let bus = EventBus::default();
-        let (adoption, _) = scan(&store, &bus, &media_path).await;
+        let (adoption, _) = scan(&store, &media_path).await;
         let titles: Vec<TitleId> = adoption
             .adopted
             .iter()
@@ -4306,7 +4257,7 @@ mod tests {
         touch(&media_path, other, 3000);
         touch(&media_path, "Fargo/Season 01/Fargo.S01E02.720p.mkv", 900);
 
-        let (again, unmatched) = scan(&store, &bus, &media_path).await;
+        let (again, unmatched) = scan(&store, &media_path).await;
         assert_eq!(again.adopted, Vec::new(), "nothing revived or adopted");
         assert_eq!(again.known, 0, "Fargo's first episode is listed");
         let listed: Vec<(&str, Unmatchable)> = unmatched
@@ -4511,7 +4462,7 @@ mod tests {
         imported(&store, Kind::Show, "Fargo").await;
         imported(&store, Kind::Film, "Pig").await;
 
-        unmatched::judge_again(&store, &EventBus::default(), &scanner.live_library)
+        unmatched::judge_again(&store, &scanner.live_library)
             .await
             .unwrap();
         let page = store
@@ -4709,12 +4660,7 @@ mod tests {
         let items = BTreeMap::from([(bowerbird_core::id::LibraryId::new(Library::ID), library)]);
         let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
         let live_library = LiveLibrary::new(receiver);
-        LibraryScan::new(
-            store.clone(),
-            EventBus::default(),
-            live_library,
-            Arc::new(reader),
-        )
+        LibraryScan::new(store.clone(), live_library, Arc::new(reader))
     }
 
     /// A video no name places is a film without a year only where films may go.
@@ -5197,7 +5143,6 @@ mod tests {
         import(&store, &pictures, &media_path, "Imported").await;
         let adopt = LibraryAdopt {
             store: store.clone(),
-            bus: EventBus::default(),
             live_library: scanner.live_library.clone(),
             profiles: shipped(),
             reader: scanner.reader(),
@@ -5835,7 +5780,7 @@ mod tests {
 
             let id = warned[0].0.clone();
             store
-                .call(move |c| warning::dismiss(c, &EventBus::default(), Some(&id), false, "local"))
+                .call(move |c| warning::dismiss(c, Some(&id), false, "local"))
                 .await
                 .unwrap();
             for _ in 0..3 {
@@ -6004,7 +5949,7 @@ mod tests {
         let open = open_warnings(&store).await;
         let id = open[0].id.clone();
         store
-            .call(move |c| warning::dismiss(c, &EventBus::default(), Some(&id), false, "local"))
+            .call(move |c| warning::dismiss(c, Some(&id), false, "local"))
             .await
             .unwrap();
         scan.scan_taking(LibraryScanInput::default())
@@ -6356,7 +6301,7 @@ mod tests {
         touch(&films, "Heat (1995).mkv", 2000);
         let store = store_in(dir.path());
         let scan = scanner(&store, &[("films", films.clone())], Tagged(BTreeMap::new()));
-        let mut events = scan.bus.subscribe();
+        let mut events = scan.store.bus().subscribe();
         let user = bowerbird_core::id::UserId::generate();
         let by = Caller::User(user.clone()).to_string();
         (scan.scan_by(LibraryScanInput::default(), Some(by)))
@@ -6482,7 +6427,6 @@ mod tests {
         let without = LiveLibrary::new(receiver);
         LibraryScan::new(
             store.clone(),
-            EventBus::default(),
             without.clone(),
             Arc::new(Tagged(BTreeMap::new())),
         )
@@ -6606,7 +6550,6 @@ mod tests {
                 let (placeable, adopts) = (want::all_placeable(), want::adopts_nothing());
                 want::add_picked(
                     connection,
-                    &EventBus::default(),
                     input,
                     &want::Picked::default(),
                     &placeable,
@@ -6964,8 +6907,7 @@ mod tests {
             100,
         );
         let store = bowerbird_titles::testing::store(&dir);
-        let bus = EventBus::default();
-        let (adoption, unmatched) = scan(&store, &bus, &media_path).await;
+        let (adoption, unmatched) = scan(&store, &media_path).await;
         assert_eq!(unmatched, []);
         assert_eq!(
             adoption.adopted.len(),
@@ -7036,16 +6978,14 @@ mod tests {
                     (show_want("Frieren", 2023), frieren, Some("anime")),
                     (show_want("The Daily Show", 1996), daily, Some("daily")),
                 ] {
-                    let want = want::add(connection, &EventBus::default(), want, "local")?;
+                    let want = want::add(connection, want, "local")?;
                     assert!(
                         adopted.contains(&want.title.id),
                         "{} reuses",
                         want.title.name
                     );
-                    let bus = EventBus::default();
                     let want = want::match_title(
                         connection,
-                        &bus,
                         &want.id,
                         &metadata,
                         None,
@@ -7160,7 +7100,7 @@ mod tests {
         );
 
         // A rescan finds every file known and adds no Part.
-        let (again, _) = scan(&store, &bus, &media_path).await;
+        let (again, _) = scan(&store, &media_path).await;
         assert_eq!((again.adopted.len(), again.known), (0, 4));
         let count = store
             .call(|connection| {
@@ -7178,7 +7118,7 @@ mod tests {
             "Frieren (2023)/Season 01/[SubsPlease] Sousou no Frieren - 05 (1080p).mkv",
             100,
         );
-        let (late, _) = scan(&store, &bus, &media_path).await;
+        let (late, _) = scan(&store, &media_path).await;
         let [new] = late.adopted.as_slice() else {
             panic!("{:?}", late.adopted);
         };
@@ -7279,7 +7219,6 @@ mod tests {
 
         let adopt = LibraryAdopt {
             store: store.clone(),
-            bus: EventBus::default(),
             live_library: scanner.live_library.clone(),
             profiles: shipped(),
             reader: scanner.reader(),
@@ -7340,7 +7279,6 @@ mod tests {
             };
             let operation = LibraryIgnore {
                 store: store.clone(),
-                bus: EventBus::default(),
                 live_library: scanner.live_library.clone(),
             };
             let caller = Caller::User(bowerbird_core::id::UserId::generate());
@@ -7361,7 +7299,7 @@ mod tests {
             [(vec![file(films[0]), file(films[1])], false)]
         );
         let id = open_warnings(&store).await.remove(0).id;
-        (store.call(move |c| warning::dismiss(c, &EventBus::default(), Some(&id), false, "local")))
+        (store.call(move |c| warning::dismiss(c, Some(&id), false, "local")))
             .await
             .unwrap();
         ignore(films[0]).await;
@@ -7413,7 +7351,6 @@ mod tests {
             };
             let operation = LibraryAdopt {
                 store: store.clone(),
-                bus: EventBus::default(),
                 live_library: scanner.live_library.clone(),
                 profiles: shipped(),
                 reader: scanner.reader(),
@@ -7492,7 +7429,6 @@ mod tests {
         };
         let adopt = LibraryAdopt {
             store: store.clone(),
-            bus: EventBus::default(),
             live_library: scanner.live_library.clone(),
             profiles: shipped(),
             reader: scanner.reader(),
@@ -7522,7 +7458,6 @@ mod tests {
         assert_eq!(adopted.adopted.len(), 1);
         let ignore = LibraryIgnore {
             store: store.clone(),
-            bus: EventBus::default(),
             live_library: scanner.live_library.clone(),
         };
         ignore
@@ -7567,7 +7502,6 @@ mod tests {
         let media = MediaPathId::new("media");
         let adopt = LibraryAdopt {
             store: store.clone(),
-            bus: EventBus::default(),
             live_library: scanner.live_library.clone(),
             profiles: shipped(),
             reader: scanner.reader(),
@@ -7640,7 +7574,6 @@ mod tests {
 
         let adopt = LibraryAdopt {
             store: store.clone(),
-            bus: EventBus::default(),
             live_library: scanner.live_library.clone(),
             profiles: shipped(),
             reader: scanner.reader(),
@@ -7711,7 +7644,6 @@ mod tests {
             .unwrap();
         let ignore = LibraryIgnore {
             store: store.clone(),
-            bus: EventBus::default(),
             live_library: scanner.live_library.clone(),
         };
         let call = |path: &str, undo: bool| {
@@ -7965,9 +7897,8 @@ mod tests {
         touch(&media_path, "Heat (1995)/Heat (1995) cd2.avi", 690);
         touch(&media_path, "Heat (1995)/Heat (1995)-trailer.avi", 50);
         let store = bowerbird_titles::testing::store(&dir);
-        let bus = EventBus::default();
 
-        let (adoption, _) = scan(&store, &bus, &media_path).await;
+        let (adoption, _) = scan(&store, &media_path).await;
 
         let paths: Vec<&str> = adoption.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(
@@ -7986,7 +7917,7 @@ mod tests {
             .unwrap();
         assert_eq!(file.bytes, 1390, "the set's size");
 
-        let (again, _) = scan(&store, &bus, &media_path).await;
+        let (again, _) = scan(&store, &media_path).await;
         assert!(again.adopted.is_empty(), "{:?}", again.adopted);
     }
 
@@ -8002,8 +7933,7 @@ mod tests {
         touch(&media_path, pieces[0], 700);
         touch(&media_path, pieces[1], 690);
         let store = bowerbird_titles::testing::store(&dir);
-        let bus = EventBus::default();
-        let (taken, unmatched) = scan(&store, &bus, &media_path).await;
+        let (taken, unmatched) = scan(&store, &media_path).await;
         let paths: Vec<&str> = taken.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(paths, pieces, "{unmatched:?}");
     }
@@ -8021,15 +7951,14 @@ mod tests {
         touch(&media_path, pieces[0], 700);
         touch(&media_path, pieces[1], 690);
         let store = bowerbird_titles::testing::store(&dir);
-        let bus = EventBus::default();
-        scan(&store, &bus, &media_path).await;
+        scan(&store, &media_path).await;
         let aside = dir.path().join("aside");
         std::fs::rename(media_path.join("Heat (1995)"), &aside).unwrap();
         touch(&media_path, "Arrival (2016)/Arrival (2016).mkv", 10);
-        scan(&store, &bus, &media_path).await;
+        scan(&store, &media_path).await;
 
         std::fs::rename(&aside, media_path.join("Heat (1995)")).unwrap();
-        let (back, unmatched) = scan(&store, &bus, &media_path).await;
+        let (back, unmatched) = scan(&store, &media_path).await;
 
         let paths: Vec<&str> = back.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(paths, pieces, "{unmatched:?}");
@@ -8052,16 +7981,15 @@ mod tests {
         touch(&media_path, pieces[0], 700);
         touch(&media_path, pieces[1], 690);
         let store = bowerbird_titles::testing::store(&dir);
-        let bus = EventBus::default();
-        scan(&store, &bus, &media_path).await;
+        scan(&store, &media_path).await;
         let aside = dir.path().join("aside.avi");
         std::fs::rename(media_path.join(pieces[1]), &aside).unwrap();
-        scan(&store, &bus, &media_path).await;
+        scan(&store, &media_path).await;
         let live = || store.call(|c| media_file::live_paths(c, &MediaPathId::new("films")));
         assert_eq!(live().await.unwrap().len(), 1);
 
         std::fs::rename(&aside, media_path.join(pieces[1])).unwrap();
-        let (back, unmatched) = scan(&store, &bus, &media_path).await;
+        let (back, unmatched) = scan(&store, &media_path).await;
 
         let paths: Vec<&str> = back.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(paths, [pieces[1]], "{unmatched:?}");
@@ -8077,7 +8005,7 @@ mod tests {
         touch(&media_path, "Heat (1995)/Heat (1995) cd1.avi", 700);
         touch(&media_path, "Heat (1995)/Heat (1995) cd2.avi", 690);
         let store = bowerbird_titles::testing::store(&dir);
-        let (adoption, _) = scan(&store, &EventBus::default(), &media_path).await;
+        let (adoption, _) = scan(&store, &media_path).await;
         let part_id = adoption.adopted[0].part_id.clone();
 
         let stood_in = store
@@ -8123,7 +8051,6 @@ mod tests {
         touch(&media_path, one, 700);
         touch(&media_path, two, 690);
         let store = bowerbird_titles::testing::store(&dir);
-        let bus = EventBus::default();
         let extra = |unmatched: &[Unmatched]| {
             unmatched
                 .iter()
@@ -8132,7 +8059,7 @@ mod tests {
                 .collect::<Vec<_>>()
         };
 
-        let (adoption, unmatched) = scan(&store, &bus, &media_path).await;
+        let (adoption, unmatched) = scan(&store, &media_path).await;
         let paths: Vec<&str> = adoption.adopted.iter().map(|a| a.path.as_str()).collect();
         assert_eq!(paths, [one], "the largest is the film");
         assert_eq!(extra(&unmatched), [two]);
@@ -8174,7 +8101,7 @@ mod tests {
             .await
             .unwrap();
 
-        let (again, unmatched) = scan(&store, &bus, &media_path).await;
+        let (again, unmatched) = scan(&store, &media_path).await;
         assert!(again.adopted.is_empty(), "{:?}", again.adopted);
         assert_eq!(extra(&unmatched), [""; 0]);
         assert_eq!(held().await, Some(1390), "both pieces");
@@ -8192,7 +8119,6 @@ mod tests {
         touch(&media_path, "Fargo/Season 01/Fargo.S01E01E02.720p.mkv", 900);
         touch(&media_path, "Fargo/Season 01/Fargo.S01E03.720p.mkv", 450);
         touch(&media_path, "Home Videos/birthday.mp4", 100);
-        let bus = EventBus::default();
         let files = |store: Store, adopted: Vec<Adopted>| async move {
             store
                 .call(move |connection| {
@@ -8207,13 +8133,13 @@ mod tests {
         };
 
         let store = store_in(dir.path());
-        let (first, unmatched) = scan(&store, &bus, &media_path).await;
+        let (first, unmatched) = scan(&store, &media_path).await;
         assert_eq!(first.adopted.len(), 4, "a film and three episodes");
         let before = files(store.clone(), first.adopted.clone()).await;
         drop(store);
 
         let store = store_in(dir.path());
-        let (again, unmatched_again) = scan(&store, &bus, &media_path).await;
+        let (again, unmatched_again) = scan(&store, &media_path).await;
         assert!(again.adopted.is_empty(), "{:?}", again.adopted);
         assert_eq!(again.known, 3, "one per file");
         assert_eq!(unmatched_again, unmatched);
@@ -8312,7 +8238,7 @@ mod tests {
             gate: Arc::new(tokio::sync::Semaphore::new(0)),
         };
         let scan = scanner(&store, &[("media", media_path)], gated.clone());
-        let mut nudges = scan.bus.subscribe_nudges();
+        let mut nudges = scan.store.bus().subscribe_nudges();
         let (progress, id) = (scan.scanning(), MediaPathId::new("media"));
         assert_eq!(progress.progress(&id), None, "no scan yet");
 
@@ -8370,7 +8296,6 @@ mod tests {
         };
         let ignore = LibraryIgnore {
             store: store.clone(),
-            bus: EventBus::default(),
             live_library: scanner.live_library.clone(),
         };
         let call = |undo: bool| {
@@ -8445,7 +8370,6 @@ mod tests {
         };
         let ignore = LibraryIgnore {
             store: store.clone(),
-            bus: EventBus::default(),
             live_library: scanner.live_library.clone(),
         };
         let call = |path: &str, undo: bool| {
@@ -8533,7 +8457,6 @@ mod tests {
         };
         LibraryIgnore {
             store: store.clone(),
-            bus: EventBus::default(),
             live_library: before.live_library.clone(),
         }
         .call(
@@ -8627,15 +8550,7 @@ mod tests {
                     ..want::Picked::default()
                 };
                 let (placeable, adopts) = (want::all_placeable(), want::adopts_nothing());
-                want::add_picked(
-                    connection,
-                    &EventBus::default(),
-                    input,
-                    &picked,
-                    &placeable,
-                    &adopts,
-                    "local",
-                )
+                want::add_picked(connection, input, &picked, &placeable, &adopts, "local")
             })
             .await
             .unwrap();
@@ -8854,7 +8769,6 @@ mod tests {
         for (id, path) in [("shows", film), ("downloads", linked)] {
             let adopt = LibraryAdopt {
                 store: store.clone(),
-                bus: EventBus::default(),
                 live_library: scanner.live_library.clone(),
                 profiles: shipped(),
                 reader: scanner.reader(),
@@ -9004,7 +8918,6 @@ mod tests {
         let without = after.live_library.config().borrow().clone();
         let running = LibraryScan::new(
             store.clone(),
-            EventBus::default(),
             LiveLibrary::new(receiver),
             Arc::new(RemoveOnRead(config, without)),
         );

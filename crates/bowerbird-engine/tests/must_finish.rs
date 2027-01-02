@@ -153,7 +153,7 @@ async fn a_feeds_better_release_replaces_only_a_download_its_tracker_lets_go() {
         ("most of one episode of a pack", Some("10%"), 96, 7.9, true),
     ] {
         let d = Downloading::new(share, whole_gb, done_gb, false).await;
-        let mut events = d.bus.subscribe();
+        let mut events = d.store.bus().subscribe();
         d.feed(BETTER).await;
         if replaced {
             assert_eq!(d.taken(), [FIRST, BETTER], "{case}");

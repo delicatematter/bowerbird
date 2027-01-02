@@ -16,7 +16,7 @@ use bowerbird_core::id::{LibraryId, ProfileId, UserId};
 use bowerbird_core::plugin::{Container, ContainerReader, Picture, ReadFailure};
 use bowerbird_core::store::Store;
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, EventBus, Library, Nudge, OperationError, Profile, Registry,
+    CallContext, Caller, ErrorKind, Library, Nudge, OperationError, Profile, Registry,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
@@ -40,7 +40,6 @@ const MASK: &str = "********";
 struct World {
     dir: tempfile::TempDir,
     store: Store,
-    bus: EventBus,
     importer: Importer,
     registry: Registry,
     live_library: LiveLibrary,
@@ -66,12 +65,11 @@ impl World {
         let library: Library =
             serde_json::from_value(json!({"media_paths": media_paths.to_vec()})).unwrap();
         let libraries = BTreeMap::from([(LibraryId::new(Library::ID), library)]);
-        let bus = EventBus::default();
         let (libraries, read) = tokio::sync::watch::channel(Arc::new(libraries));
         let live_library = LiveLibrary::new(read);
         let (profiles, read) = tokio::sync::watch::channel(Arc::new(shipped_profiles()));
         let profiles_config = Profiles::new(read);
-        let (importer, registry) = started(&store, &bus, &live_library, &profiles_config);
+        let (importer, registry) = started(&store, &live_library, &profiles_config);
         let begin = |c: &mut rusqlite::Connection| bowerbird_library::onboarding::begin(c, Some(0));
         store.call(begin).await.unwrap();
         let (films, shows) = (films.to_vec(), shows.to_vec());
@@ -87,7 +85,6 @@ impl World {
         Self {
             dir,
             store,
-            bus,
             importer,
             registry,
             live_library,
@@ -102,14 +99,9 @@ impl World {
     /// A new process on the same store, with Radarr and Sonarr gone; the state once it settles.
     async fn restart(&mut self) -> Value {
         self.url = "http://127.0.0.1:9".to_owned();
-        self.bus = EventBus::default();
-        (self.importer, self.registry) = started(
-            &self.store,
-            &self.bus,
-            &self.live_library,
-            &self.profiles_config,
-        );
-        let mut nudges = self.bus.subscribe_nudges();
+        (self.importer, self.registry) =
+            started(&self.store, &self.live_library, &self.profiles_config);
+        let mut nudges = self.store.bus().subscribe_nudges();
         self.importer.resume().await.unwrap();
         let state = self.call("import_get", json!({})).await.unwrap();
         if state["running"] == true {
@@ -145,7 +137,7 @@ impl World {
 
     /// Makes the call, then waits until the import it starts ends or waits.
     async fn settled(&self, name: &str, input: Value) -> Value {
-        let mut nudges = self.bus.subscribe_nudges();
+        let mut nudges = self.store.bus().subscribe_nudges();
         let answer = self.call(name, input).await.unwrap();
         if answer["running"] == true {
             while nudges.recv().await.unwrap() != (Nudge::Import { running: false }) {}
@@ -200,16 +192,10 @@ impl ContainerReader for Pictures {
     }
 }
 
-fn started(
-    store: &Store,
-    bus: &EventBus,
-    library: &LiveLibrary,
-    profiles: &Profiles,
-) -> (Importer, Registry) {
+fn started(store: &Store, library: &LiveLibrary, profiles: &Profiles) -> (Importer, Registry) {
     let importer = Importer::new(
         &HttpClient::new().unwrap(),
         store,
-        bus,
         profiles,
         library,
         Arc::new(Pictures),
@@ -798,7 +784,7 @@ async fn an_import_that_waits_comes_in_once_a_media_path_is_added_after_setup() 
     world
         .run_sql("INSERT INTO onboarding_skipped (id) VALUES (1)")
         .await;
-    let mut nudges = world.bus.subscribe_nudges();
+    let mut nudges = world.store.bus().subscribe_nudges();
     world.libraries.send_replace(saved);
     let ended =
         async { while nudges.recv().await.unwrap() != (Nudge::Import { running: false }) {} };

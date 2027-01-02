@@ -751,7 +751,6 @@ mod tests {
     use axum::body::Body;
     use axum::extract::Extension;
     use axum::middleware;
-    use bowerbird_core::EventBus;
     use bowerbird_core::Registry;
     use bowerbird_core::date::{self, now_seconds};
     use bowerbird_core::id::{SessionId, UserId};
@@ -797,7 +796,6 @@ mod tests {
             live,
             public_url,
             store(dir),
-            EventBus::default(),
             secrets(dir),
             Arc::new(|_| Ok(false)),
         )
@@ -1046,16 +1044,9 @@ mod tests {
         secrets.set(session_key(), short).await.unwrap();
         let (_settings, _saved, live) =
             bowerbird_config::testing::started(&AuthSettings::default());
-        let error = Auth::new(
-            live,
-            None,
-            store(&dir),
-            EventBus::default(),
-            secrets,
-            Arc::new(|_| Ok(false)),
-        )
-        .unwrap_err()
-        .to_string();
+        let error = Auth::new(live, None, store(&dir), secrets, Arc::new(|_| Ok(false)))
+            .unwrap_err()
+            .to_string();
         assert!(
             error.contains("auth.session_signing_key"),
             "names it: {error}"
@@ -1379,7 +1370,6 @@ mod tests {
             live,
             Some(OIDC_PUBLIC_URL),
             store(&dir),
-            EventBus::default(),
             secrets(&dir),
             Arc::new(|_| Ok(false)),
         )
@@ -1437,7 +1427,6 @@ mod tests {
             live,
             Some(OIDC_PUBLIC_URL),
             store(&dir),
-            EventBus::default(),
             secrets(&dir),
             Arc::new(|_| Ok(false)),
         )
@@ -1519,7 +1508,6 @@ mod tests {
                     live,
                     Some(OIDC_PUBLIC_URL),
                     store(&dir),
-                    EventBus::default(),
                     secrets(&dir),
                     Arc::new(move |_| Ok(unfinished)),
                 )
@@ -1840,7 +1828,6 @@ mod tests {
                 live,
                 None,
                 store(&dir),
-                EventBus::default(),
                 secrets(&dir),
                 Arc::new(|_| Ok(true)),
             )
@@ -1862,7 +1849,6 @@ mod tests {
             live,
             None,
             store(&dir),
-            EventBus::default(),
             secrets(&dir),
             Arc::new(|_| Ok(false)),
         )
@@ -1934,7 +1920,6 @@ mod tests {
             live,
             Some(PUBLIC_URL),
             store(dir),
-            EventBus::default(),
             secrets(dir),
             Arc::new(|_| Ok(false)),
             Arc::new(move || ticks.load(Ordering::Relaxed)),

@@ -315,7 +315,7 @@ async fn a_restart_mid_search_runs_the_task_again_and_loses_no_search() {
         json!({"changes": set_uhd(&titles), "search": true}),
     )
     .await;
-    let mut nudges = lib.bus.subscribe_nudges();
+    let mut nudges = lib.store.bus().subscribe_nudges();
     let first = lib.engine.clone();
     // No worker runs, so the search does not end.
     let running = tokio::spawn(async move { first.run_tasks().await });
@@ -376,7 +376,7 @@ async fn a_move_asked_behind_20_profile_changes_waits_only_for_the_search_runnin
     let moved = lib.held("Amber Field", 100).await;
     let removed = lib.held("Birch Lane", 101).await;
     lib.tracker.shut();
-    let mut events = lib.bus.subscribe();
+    let mut events = lib.store.bus().subscribe();
     lib.call(
         "task_add",
         json!({"changes": set_uhd(&titles), "search": true}),

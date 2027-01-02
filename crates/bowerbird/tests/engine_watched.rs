@@ -183,7 +183,6 @@ async fn library(sync: bool, plex: bool) -> (Synced, BTreeMap<&'static str, Titl
         sinks,
         watch::channel(Arc::new(servers)).1,
         world.store.clone(),
-        world.bus.clone(),
         HttpClient::new().unwrap(),
         secrets,
     );

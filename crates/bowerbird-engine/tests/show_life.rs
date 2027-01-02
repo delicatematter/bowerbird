@@ -221,9 +221,8 @@ impl Show {
             },
             profile_id: ProfileId::new("hd"),
         };
-        let bus = rig.bus.clone();
         let want = (rig.store)
-            .call(move |c| want::add(c, &bus, input, "local"))
+            .call(move |c| want::add(c, input, "local"))
             .await
             .unwrap();
         let show = Self {

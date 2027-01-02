@@ -1,9 +1,9 @@
 //! The append-only `event` table; triggers reject updates, and deletes of rows younger than
 //! a day. Append in the same transaction as the change the Event describes, so the log
-//! never disagrees with the state, and publish the returned [`LoggedEvent`] on the bus
-//! after commit. The Event of a delete comes after it, as it names the files that went.
+//! never disagrees with the state; the [`Store`](super::Store) tells its listeners after the
+//! commit. The Event of a delete comes after it, as it names the files that went.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use crate::id::{EventId, TitleId};
 use crate::page::{Offset, Page};
@@ -15,25 +15,31 @@ use serde_json::Value;
 use crate::store::database::StoreError;
 use crate::store::record;
 
-/// Logs `event` without its Titles' [`DESCRIBED`] fields, and answers it as logged.
-pub fn append(connection: &Connection, event: &Event) -> Result<LoggedEvent, StoreError> {
+/// Logs `event` without its Titles' [`DESCRIBED`] fields.
+pub fn append(connection: &Connection, event: &Event) -> Result<(), StoreError> {
     let mut payload = serde_json::to_value(event)?;
     forget_described(&mut payload);
-    let event: Event = serde_json::from_value(payload.clone())?;
-    let payload = payload.to_string();
-    let id = EventId::generate();
-    let happened_at = connection.query_row(
+    connection.execute(
         "INSERT INTO event (id, seq, name, payload)
-         VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), ?2, ?3)
-         RETURNING happened_at",
-        (&id, event.name(), payload),
-        |row| row.get(0),
+         VALUES (?1, (SELECT coalesce(max(seq), 0) + 1 FROM event), ?2, ?3)",
+        (EventId::generate(), event.name(), payload.to_string()),
     )?;
-    Ok(LoggedEvent {
-        id,
-        happened_at,
-        event,
-    })
+    Ok(())
+}
+
+/// The Events at `rowids`, oldest first; one rolled back has no row.
+pub(super) fn committed(
+    connection: &Connection,
+    rowids: &[i64],
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let mut statement =
+        connection.prepare("SELECT id, happened_at, payload, name FROM event WHERE rowid = ?1")?;
+    let mut events = Vec::new();
+    for rowid in rowids.iter().collect::<BTreeSet<_>>() {
+        let row = statement.query_row([rowid], read).optional()?;
+        events.extend(row.and_then(|row| row.event));
+    }
+    Ok(events)
 }
 
 /// Drops [`DESCRIBED`] from each Title the payload holds, wherever an Event kind keeps one:
@@ -306,6 +312,16 @@ mod tests {
         Event::OnboardingSkipped { by: by.into() }
     }
 
+    /// `event` as the log then holds it.
+    fn logged(connection: &Connection, event: &Event) -> LoggedEvent {
+        append(connection, event).unwrap();
+        let newest = Recent {
+            limit: 1,
+            ..Recent::default()
+        };
+        recent(connection, &newest).unwrap().items.remove(0)
+    }
+
     fn undecodable(connection: &Connection) {
         connection
             .execute(
@@ -322,10 +338,10 @@ mod tests {
         connection
             .execute_batch(include_str!("tables.sql"))
             .unwrap();
-        let before = append(&connection, &skipped("user_a")).unwrap();
+        let before = logged(&connection, &skipped("user_a"));
         undecodable(&connection);
         undecodable(&connection);
-        let later = append(&connection, &skipped("user_b")).unwrap();
+        let later = logged(&connection, &skipped("user_b"));
 
         let page = |offset: &str| Recent {
             offset: serde_json::from_str(offset).unwrap(),
@@ -367,9 +383,9 @@ mod tests {
         connection
             .execute_batch(include_str!("tables.sql"))
             .unwrap();
-        let skip = append(&connection, &skipped("user_a")).unwrap();
+        let skip = logged(&connection, &skipped("user_a"));
         let pruned = Event::HistoryPruned { events: 1, jobs: 0 };
-        let pruned = append(&connection, &pruned).unwrap();
+        let pruned = logged(&connection, &pruned);
         append(
             &connection,
             &Event::SecretRemoved {
@@ -524,12 +540,12 @@ mod tests {
             .unwrap();
         let dune = title("Dune");
         let alien = title("Alien");
-        let mut logged = Vec::new();
+        let mut all = Vec::new();
         for (a, b) in about(&dune).iter().zip(about(&alien).iter()) {
-            logged.push(append(&connection, a).unwrap());
-            logged.push(append(&connection, b).unwrap());
+            all.push(logged(&connection, a));
+            all.push(logged(&connection, b));
         }
-        let dunes: Vec<&str> = logged.iter().step_by(2).map(|l| l.id.as_str()).collect();
+        let dunes: Vec<&str> = all.iter().step_by(2).map(|l| l.id.as_str()).collect();
         let query = |change: &dyn Fn(&mut Recent)| {
             let mut query = Recent {
                 limit: 10,
@@ -545,19 +561,16 @@ mod tests {
 
         let read = query(&|q| {
             q.title_id = Some(dune.id.clone());
-            q.before = Some(logged[4].id.clone());
+            q.before = Some(all[4].id.clone());
         });
         assert_eq!(
             (ids(&read.items), read.total),
             (vec![dunes[1], dunes[0]], 2)
         );
 
-        let read = query(&|q| q.after = Some(logged[3].id.clone()));
+        let read = query(&|q| q.after = Some(all[3].id.clone()));
         assert_eq!(read.total, 2, "oldest first");
-        assert_eq!(
-            ids(&read.items),
-            [logged[4].id.as_str(), logged[5].id.as_str()]
-        );
+        assert_eq!(ids(&read.items), [all[4].id.as_str(), all[5].id.as_str()]);
 
         let gone = Recent {
             before: Some(EventId::generate()),

@@ -2,9 +2,9 @@
 //! is written. None holds a step: a script answers at once, or is ended at its limit.
 
 use bowerbird_automations::{ReleaseValues, Trigger};
+use bowerbird_core::Event;
 use bowerbird_core::id::JobId;
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{Event, LoggedEvent};
 use bowerbird_titles::automation;
 use rusqlite::Connection;
 
@@ -33,26 +33,20 @@ impl Reached {
         }
     }
 
-    pub(crate) fn fire(
-        self,
-        transaction: &Connection,
-        job: &Job,
-    ) -> Result<Vec<LoggedEvent>, StoreError> {
-        let mut logged = Vec::new();
+    pub(crate) fn fire(self, transaction: &Connection, job: &Job) -> Result<(), StoreError> {
         if let Some(release) = self.chosen {
             let trigger = Trigger::TitleMatched;
-            let ran = automation::fire(transaction, trigger, &job.title_id, Some(release))?;
-            logged.extend(ran);
+            automation::fire(transaction, trigger, &job.title_id, Some(release))?;
         }
         for (reached, trigger) in [
             (self.grabbed, Trigger::TitleDownloadStarted),
             (self.placed, Trigger::TitlePlaced),
         ] {
             if reached {
-                logged.extend(download(transaction, trigger, &job.id)?);
+                download(transaction, trigger, &job.id)?;
             }
         }
-        Ok(logged)
+        Ok(())
     }
 }
 
@@ -61,7 +55,7 @@ pub(crate) fn download(
     transaction: &Connection,
     trigger: Trigger,
     job_id: &JobId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let running = job::get(transaction, job_id)?;
     let read = (running.release.as_ref())
         .map(|release| ReleaseValues::new(release, running.job.part_ids.len()));

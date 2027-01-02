@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 
 use bowerbird_core::id::{TokenId, UserId};
 use bowerbird_core::store::{StoreError, event_log};
-use bowerbird_core::{Caller, Event, LoggedEvent, TokenScope, date};
+use bowerbird_core::{Caller, Event, TokenScope, date};
 use rusqlite::{Connection, OptionalExtension, Row};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -107,18 +107,14 @@ impl NewToken {
 }
 
 /// Records a Token and its scopes, and logs `token.added`.
-pub fn add(
-    connection: &mut Connection,
-    new: &NewToken,
-    now: i64,
-) -> Result<(Token, LoggedEvent), StoreError> {
+pub fn add(connection: &mut Connection, new: &NewToken, now: i64) -> Result<Token, StoreError> {
     let transaction = connection.transaction()?;
     credential::add(&transaction, &new.claims(), Some(&new.name), now)?;
     for scope in &new.scopes {
         add_scope(&transaction, &new.id, *scope)?;
     }
     let token = get(&transaction, &new.id)?;
-    let logged = event_log::append(
+    event_log::append(
         &transaction,
         &Event::TokenAdded {
             by: Caller::User(new.user.clone()).to_string(),
@@ -129,7 +125,7 @@ pub fn add(
         },
     )?;
     transaction.commit()?;
-    Ok((token, logged))
+    Ok(token)
 }
 
 fn add_scope(connection: &Connection, id: &TokenId, scope: TokenScope) -> Result<(), StoreError> {
@@ -150,7 +146,8 @@ pub fn scopes(connection: &Connection, id: &TokenId) -> Result<BTreeSet<TokenSco
     Ok(listed)
 }
 
-/// Gives the Token exactly `scopes` and logs `token.changed`; `None` when it had them. With
+/// Gives the Token exactly `scopes` and logs `token.changed`. Answers what changed in words;
+/// `None` when it had them. With
 /// `was`, the scopes the edit began with, only what differs from it changes. One that never
 /// ends keeps to `metrics`: with more, a leaked value would work for good.
 pub fn set_scopes(
@@ -160,7 +157,7 @@ pub fn set_scopes(
     was: Option<&BTreeSet<TokenScope>>,
     by: &Caller,
     now: i64,
-) -> Result<(Token, Option<LoggedEvent>), StoreError> {
+) -> Result<(Token, Option<String>), StoreError> {
     let transaction = connection.transaction()?;
     let before = valid(&transaction, id, now)?;
     let scopes = &match was {
@@ -191,8 +188,12 @@ pub fn set_scopes(
             (id, scope.as_str()),
         )?;
     }
+    let words = (added.iter().map(|scope| format!("{scope} on")))
+        .chain(removed.iter().map(|scope| format!("{scope} off")))
+        .collect::<Vec<_>>()
+        .join(" · ");
     let token = get(&transaction, id)?;
-    let logged = event_log::append(
+    event_log::append(
         &transaction,
         &Event::TokenChanged {
             by: by.to_string(),
@@ -204,7 +205,7 @@ pub fn set_scopes(
         },
     )?;
     transaction.commit()?;
-    Ok((token, Some(logged)))
+    Ok((token, Some(words)))
 }
 
 /// Every valid Token at `now`, newest first.
@@ -239,12 +240,12 @@ pub fn revoke(
     id: &TokenId,
     by: &Caller,
     now: i64,
-) -> Result<(Token, LoggedEvent), StoreError> {
+) -> Result<Token, StoreError> {
     let transaction = connection.transaction()?;
     let token = valid(&transaction, id, now)?;
-    let logged = mark_revoked(&transaction, &token, &by.to_string(), now)?;
+    mark_revoked(&transaction, &token, &by.to_string(), now)?;
     transaction.commit()?;
-    Ok((token, logged))
+    Ok(token)
 }
 
 /// Revokes every Token of `user` valid at `now`, as [`revoke`] does each. One that only reads
@@ -254,7 +255,7 @@ pub fn revoke_all(
     user: &UserId,
     by: &Caller,
     now: i64,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let mut statement = connection.prepare(&format!(
         "{SELECT} AND credential.user_id = ?1 AND credential.expires_at > ?2"
     ))?;
@@ -264,8 +265,7 @@ pub fn revoke_all(
     tokens
         .iter()
         .filter(|token| !metrics_alone(&token.scopes))
-        .map(|token| mark_revoked(connection, token, &by.to_string(), now))
-        .collect()
+        .try_for_each(|token| mark_revoked(connection, token, &by.to_string(), now))
 }
 
 /// One that never ended ends at `now`, so retention forgets it in time.
@@ -274,7 +274,7 @@ fn mark_revoked(
     token: &Token,
     by: &str,
     now: i64,
-) -> Result<LoggedEvent, StoreError> {
+) -> Result<(), StoreError> {
     connection.execute(
         "UPDATE credential
          SET revoked = 1, expires_at = CASE expires_at WHEN ?2 THEN ?3 ELSE expires_at END

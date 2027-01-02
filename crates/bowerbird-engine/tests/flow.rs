@@ -184,9 +184,8 @@ impl Harness {
 
     /// A Want no metadata source has matched yet.
     async fn add(&self, new: NewWant) -> Want {
-        let bus = self.bus.clone();
         self.store
-            .call(move |c| want::add(c, &bus, new, "local"))
+            .call(move |c| want::add(c, new, "local"))
             .await
             .unwrap()
     }
@@ -216,9 +215,9 @@ impl Harness {
     }
 
     async fn cancel(&self, want: &Want) {
-        let (bus, want_id) = (self.bus.clone(), want.id.clone());
+        let want_id = want.id.clone();
         self.store
-            .call(move |c| want::cancel(c, &bus, &want_id, "local"))
+            .call(move |c| want::cancel(c, &want_id, "local"))
             .await
             .unwrap();
     }
@@ -298,7 +297,6 @@ impl Harness {
             &mut registry,
             &self.plugins.metadata_source,
             &self.store,
-            &self.bus,
             &self.live_library,
             &bowerbird_http::cache::Caches::new(self.path("cache")),
             &bowerbird_titles::testing::served(),
@@ -377,7 +375,7 @@ async fn a_film_goes_from_wanted_to_placed_across_a_restart() {
     let processor = Arc::new(FakeProcessor::default());
     h.plugins.processor = Some(processor.clone());
     h.restart();
-    let mut events = h.bus.subscribe();
+    let mut events = h.store.bus().subscribe();
     let listed = h.call("download_list", json!({})).await;
     assert_eq!(listed["client"], "ready", "before: {listed}");
     assert_eq!(listed["items"], json!([]), "before");
@@ -517,7 +515,7 @@ async fn a_turned_down_link_marks_the_tracker_failing_until_it_is_removed() {
     ] {
         let feed = FakeFeed::finding(vec![release("Dune.2021.CAM-X"), release(FILM)]);
         let mut h = Harness::over(of_feed(&feed));
-        let mut events = h.bus.subscribe();
+        let mut events = h.store.bus().subscribe();
         let error = OperationError::new(kind, "fake.test answered 403");
         *feed.link_error.lock().unwrap() = Some(error);
         let want_id = h.matched_want().await;
@@ -1719,7 +1717,6 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
         bowerbird_titles::register(
             &mut registry,
             &h.store,
-            &h.bus,
             &h.profiles,
             h.live_library.config(),
             &h.engine.served(),

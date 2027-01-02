@@ -76,7 +76,6 @@ impl Harness {
             &mut registry,
             &(metadata_source as Arc<dyn bowerbird_core::plugin::MetadataSource>),
             &rig.store,
-            &rig.bus,
             &rig.live_library,
             &bowerbird_http::cache::Caches::new(rig.path("cache")),
             &served,

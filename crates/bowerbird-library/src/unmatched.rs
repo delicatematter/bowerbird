@@ -10,9 +10,9 @@ use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
-    Announced, CallContext, ErrorKind, Event, EventBus, ExternalIds, FileNumbering, Kind, Library,
-    LibraryPath, LoggedEvent, MatchedFile, Operation, OperationError, PartNumber, PartState, Scope,
-    TagOrigin, Title, ToolClass,
+    Announced, CallContext, ErrorKind, Event, ExternalIds, FileNumbering, Kind, Library,
+    LibraryPath, MatchedFile, Operation, OperationError, PartNumber, PartState, Scope, TagOrigin,
+    Title, ToolClass,
 };
 use bowerbird_profiles::Profiles;
 use bowerbird_titles::want::{self, NewWant};
@@ -129,7 +129,6 @@ pub struct LibraryAdoptOutput {
 
 pub struct LibraryAdopt {
     pub(crate) store: Store,
-    pub(crate) bus: EventBus,
     pub(crate) live_library: LiveLibrary,
     pub(crate) profiles: Profiles,
     pub(crate) reader: Arc<dyn ContainerReader>,
@@ -182,7 +181,7 @@ impl Operation for LibraryAdopt {
         };
         // A listed file that is one held now is no second copy, nor is its hard link elsewhere.
         if let Some(library) = self.live_library.library() {
-            settle_same_files(&self.store, &self.bus, &library).await?;
+            settle_same_files(&self.store, &library).await?;
         }
         Ok(output)
     }
@@ -200,7 +199,6 @@ impl LibraryAdopt {
             return Ok(None);
         }
         let (by, input) = (context.caller.to_string(), input.clone());
-        let bus = self.bus.clone();
         let profiles = self.profiles.clone();
         self.store
             .call(move |connection| {
@@ -211,11 +209,8 @@ impl LibraryAdopt {
                 if held.iter().all(|file| file.path == input.path) {
                     return Ok(None);
                 }
-                let (title, logged) = ask_for(&transaction, &input, &title_id, by)?;
+                let title = ask_for(&transaction, &input, &title_id, by)?;
                 transaction.commit()?;
-                for event in logged {
-                    bus.publish(event);
-                }
                 let adopted = (held.into_iter())
                     .map(|file| Adopted {
                         path: file.path,
@@ -279,7 +274,6 @@ impl LibraryAdopt {
             .to_owned();
         let parsed = bowerbird_profiles::parser::for_kind(input.kind).parse_file(&file_name);
         let by = context.caller.to_string();
-        let bus = self.bus.clone();
         let profiles = self.profiles.clone();
         self.store
             .call(move |connection| {
@@ -366,12 +360,9 @@ impl LibraryAdopt {
                 if adopted.is_empty() {
                     list_beside(&transaction, media_path_id, &input.path, held)?;
                 }
-                let (title, mut logged) = ask_for(&transaction, &input, &title_id, by)?;
-                logged.extend(warn_not_imported(&transaction)?);
+                let title = ask_for(&transaction, &input, &title_id, by)?;
+                warn_not_imported(&transaction)?;
                 transaction.commit()?;
-                for event in logged {
-                    bus.publish(event);
-                }
                 Ok(Ok(LibraryAdoptOutput { title, adopted }))
             })
             .await
@@ -407,7 +398,6 @@ impl LibraryAdopt {
             .with_hint("scan the media path again"));
         }
         let by = context.caller.to_string();
-        let bus = self.bus.clone();
         let profiles = self.profiles.clone();
         self.store
             .call(move |connection| {
@@ -437,12 +427,9 @@ impl LibraryAdopt {
                     row.held_parts = adoption.held_parts.remove(&left.path).unwrap_or_default();
                     write_unmatched(&transaction, &row)?;
                 }
-                let (title, mut logged) = ask_for(&transaction, &input, &title_id, by)?;
-                logged.extend(warn_not_imported(&transaction)?);
+                let title = ask_for(&transaction, &input, &title_id, by)?;
+                warn_not_imported(&transaction)?;
                 transaction.commit()?;
-                for event in logged {
-                    bus.publish(event);
-                }
                 Ok(LibraryAdoptOutput {
                     title,
                     adopted: adoption.adopted,
@@ -488,9 +475,9 @@ fn ask_for(
     input: &LibraryAdoptInput,
     title_id: &TitleId,
     by: String,
-) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
+) -> Result<Title, StoreError> {
     let title = want::title(connection, title_id)?;
-    let mut logged = vec![event_log::append(
+    event_log::append(
         connection,
         &Event::TitleFileMatched {
             by: Some(by.clone()),
@@ -501,10 +488,10 @@ fn ask_for(
             }),
             change: None,
         },
-    )?];
+    )?;
     let decided = title.profile_id.is_some();
     if title.locked || (decided && !title.kind.is_show()) {
-        return Ok((title, logged));
+        return Ok(title);
     }
     let new_episodes = input.new_episodes.unwrap_or(true);
     let scope = match &input.seasons {
@@ -525,16 +512,14 @@ fn ask_for(
     let scope = cleanup::without_marked(connection, title_id, &scope)?;
     if want::of_title(connection, title_id)?.is_some() {
         let today = bowerbird_core::date::today();
-        logged.extend(want::widen_from_disk(
-            connection, title_id, &scope, &today, &by,
-        )?);
-        return Ok((want::title(connection, title_id)?, logged));
+        want::widen_from_disk(connection, title_id, &scope, &today, &by)?;
+        return want::title(connection, title_id);
     }
     if scope.is_empty() {
         if !decided {
             want::set_profile_in(connection, title_id, &input.profile_id)?;
         }
-        return Ok((want::title(connection, title_id)?, logged));
+        return want::title(connection, title_id);
     }
     let new = NewWant {
         kind: title.kind,
@@ -547,7 +532,7 @@ fn ask_for(
     let id = Some(title_id.clone());
     // `picked` refused a removed Title: nothing kept to adopt.
     let adopts = want::adopts_nothing();
-    let (want_id, added) = want::add_in(
+    let asked = want::add_in(
         connection,
         new,
         id,
@@ -555,16 +540,15 @@ fn ask_for(
         &adopts,
         Some(&by),
     )?;
-    want::set_from_disk(connection, &want_id)?;
-    logged.extend(added);
-    Ok((want::title(connection, title_id)?, logged))
+    want::set_from_disk(connection, &asked.want_id)?;
+    want::title(connection, title_id)
 }
 
 /// Makes the one `not_imported` Warning name every film and show listed for import. Setup asks
 /// about them itself, so none opens until it ends.
-pub fn warn_not_imported(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn warn_not_imported(connection: &Connection) -> Result<(), StoreError> {
     if crate::onboarding::asking(connection)? {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let mut statement = connection.prepare(&format!(
         "SELECT path FROM library_unmatched
@@ -751,7 +735,6 @@ pub(crate) fn unlist_all_but(
 /// kept file stays.
 pub(crate) async fn settle_same_files(
     store: &Store,
-    bus: &EventBus,
     library: &Library,
 ) -> Result<(), OperationError> {
     let rows = store
@@ -775,13 +758,12 @@ pub(crate) async fn settle_same_files(
                 .map(|path| (row.media_path_id.clone(), path))
         })
         .collect();
-    settle_held_elsewhere(store, bus, library, files).await
+    settle_held_elsewhere(store, library, files).await
 }
 
 /// [`settle`] for those of `files` a Title holds elsewhere.
 async fn settle_held_elsewhere(
     store: &Store,
-    bus: &EventBus,
     library: &Library,
     files: Vec<same_file::At>,
 ) -> Result<(), OperationError> {
@@ -791,20 +773,16 @@ async fn settle_held_elsewhere(
     if same.is_empty() {
         return Ok(());
     }
-    let logged = store
+    store
         .call(move |connection| {
             let transaction = connection.transaction()?;
             for (media_path_id, path) in same.keys() {
                 settle(&transaction, media_path_id, path)?;
             }
-            let logged = warn_not_imported(&transaction)?;
-            transaction.commit()?;
-            Ok(logged)
+            warn_not_imported(&transaction)?;
+            Ok(transaction.commit()?)
         })
         .await?;
-    for event in logged {
-        bus.publish(event);
-    }
     Ok(())
 }
 
@@ -814,11 +792,7 @@ const JUDGED_AT_ONCE: usize = 300;
 /// Looks once more for the Title of each film and show the last scans listed as in none: an
 /// import may have made it since. Each file then joins it or is listed as a second copy, as at a
 /// scan.
-pub async fn judge_again(
-    store: &Store,
-    bus: &EventBus,
-    live_library: &LiveLibrary,
-) -> Result<(), OperationError> {
+pub async fn judge_again(store: &Store, live_library: &LiveLibrary) -> Result<(), OperationError> {
     let Some(library) = live_library.library() else {
         return Ok(());
     };
@@ -862,18 +836,14 @@ pub async fn judge_again(
             })
             .await?;
     }
-    settle_same_files(store, bus, &configured).await?;
-    let logged = store
+    settle_same_files(store, &configured).await?;
+    store
         .call(|connection| {
             let transaction = connection.transaction()?;
-            let logged = warn_not_imported(&transaction)?;
-            transaction.commit()?;
-            Ok(logged)
+            warn_not_imported(&transaction)?;
+            Ok(transaction.commit()?)
         })
         .await?;
-    for event in logged {
-        bus.publish(event);
-    }
     Ok(())
 }
 
@@ -890,7 +860,7 @@ pub(crate) fn take_waiting(
     connection: &Connection,
     library: &Library,
     title_id: &TitleId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let is_it = want::told_by_name(connection, title_id)?;
     let mut statement = connection.prepare(&format!(
         "SELECT media_path_id, path, body -> '$.stored' FROM library_unmatched
@@ -923,10 +893,9 @@ pub(crate) fn take_waiting(
         }
     }
     if taken {
-        warn_not_imported(connection)
-    } else {
-        Ok(Vec::new())
+        warn_not_imported(connection)?;
     }
+    Ok(())
 }
 
 /// Dates listed files by their time on disk as they are adopted: nothing read them, so no
@@ -1037,7 +1006,6 @@ pub struct LibraryIgnoreOutput {
 
 pub struct LibraryIgnore {
     pub(crate) store: Store,
-    pub(crate) bus: EventBus,
     pub(crate) live_library: LiveLibrary,
 }
 
@@ -1059,7 +1027,6 @@ impl Operation for LibraryIgnore {
         check_path(&input.path)?;
         media_path_dir(&self.live_library, &input.media_path_id)?;
         let by = context.caller.to_string();
-        let bus = self.bus.clone();
         self.store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
@@ -1115,12 +1082,9 @@ impl Operation for LibraryIgnore {
                         path,
                     }
                 };
-                let mut logged = vec![event_log::append(&transaction, &event)?];
-                logged.extend(warn_not_imported(&transaction)?);
+                event_log::append(&transaction, &event)?;
+                warn_not_imported(&transaction)?;
                 transaction.commit()?;
-                for event in logged {
-                    bus.publish(event);
-                }
                 Ok(output)
             })
             .await

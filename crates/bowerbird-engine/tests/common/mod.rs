@@ -1,4 +1,4 @@
-//! The engine tests' World: a store, a bus, the fakes, and Engines over them.
+//! The engine tests' World: a store, a the fakes, and Engines over them.
 #![allow(
     clippy::unwrap_used,
     dead_code,
@@ -28,8 +28,8 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{
-    Caller, DownloadLink, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, OperationError,
-    PartState, Profile, Registry, Release, Scope, Span, Want, Warning, WarningKind,
+    Caller, DownloadLink, ExternalIds, Kind, Library, MediaPath, Mode, OperationError, PartState,
+    Profile, Registry, Release, Scope, Span, Want, Warning, WarningKind,
 };
 use bowerbird_engine::{
     CleanupSettings, DownloadClientNow, DownloadSettings, Engine, EngineSettings, Job,
@@ -53,7 +53,6 @@ pub use rig::*;
 pub struct World {
     pub dir: TempDir,
     pub store: Store,
-    pub bus: EventBus,
     pub client: Arc<FakeDownloadClient>,
     /// The client chosen now, when it is no longer `client`.
     pub switched_to: Arc<Mutex<Option<Arc<FakeDownloadClient>>>>,
@@ -111,7 +110,6 @@ impl World {
         Self {
             dir,
             store,
-            bus: EventBus::default(),
             client: Arc::new(FakeDownloadClient::default()),
             switched_to: Arc::default(),
             placer: Arc::new(FakePlacer::default()),
@@ -257,7 +255,6 @@ impl World {
             Live::fixed(self.schedule_settings.clone()),
             Live::fixed(self.cleanup.clone()),
             self.store.clone(),
-            self.bus.clone(),
             plugins,
             live_library,
             Default::default(),
@@ -292,7 +289,6 @@ impl World {
             settings.section(),
             settings.section(),
             self.store.clone(),
-            self.bus.clone(),
             plugins,
             self.live_library.clone(),
             Default::default(),
@@ -361,7 +357,6 @@ impl World {
         bowerbird_titles::register(
             &mut registry,
             &self.store,
-            &self.bus,
             profiles,
             self.live_library.config(),
             &bowerbird_titles::want::Served {
@@ -463,7 +458,7 @@ impl World {
         state: PartState,
         running: Option<u32>,
     ) -> (Want, PartId) {
-        let (bus, name, profile) = (self.bus.clone(), name.to_owned(), ProfileId::new(profile));
+        let (name, profile) = (name.to_owned(), ProfileId::new(profile));
         self.store
             .call(move |c| {
                 let new = NewWant {
@@ -474,7 +469,7 @@ impl World {
                     scope: Scope::default(),
                     profile_id: profile,
                 };
-                let want = want::add(c, &bus, new, "local")?;
+                let want = want::add(c, new, "local")?;
                 c.execute(
                     "UPDATE want SET body = json_set(body, '$.matched_at', '2026-12-11T00:00:00Z')
                      WHERE id = ?1",
@@ -562,14 +557,13 @@ impl World {
         metadata: TitleMetadata,
         kept: &[(u32, u32)],
     ) {
-        let (bus, want_id, kept) = (self.bus.clone(), want_id.clone(), kept.to_vec());
+        let (want_id, kept) = (want_id.clone(), kept.to_vec());
         self.store
             .call(move |c| {
                 let today = bowerbird_core::date::today();
                 let (now, adopts) = (bowerbird_core::date::now_seconds(), want::adopts_nothing());
-                let want = want::match_title(
-                    c, &bus, &want_id, &metadata, None, &today, now, &adopts, None,
-                )?;
+                let want =
+                    want::match_title(c, &want_id, &metadata, None, &today, now, &adopts, None)?;
                 for part in want::parts(c, &want.title.id)? {
                     let at = part.part_number().map(|at| (at.season, at.number));
                     if !at.is_some_and(|at| kept.contains(&at)) {
@@ -584,7 +578,7 @@ impl World {
 
     /// A Want for the show `metadata` gives, under `profile`, matched to it.
     pub async fn matched_metadata(&self, metadata: TitleMetadata, profile: &str) -> Want {
-        let (bus, profile) = (self.bus.clone(), ProfileId::new(profile));
+        let profile = ProfileId::new(profile);
         let (name, year) = (metadata.name.clone(), metadata.year);
         self.store
             .call(move |c| {
@@ -596,11 +590,10 @@ impl World {
                     scope: Scope::default(),
                     profile_id: profile,
                 };
-                let want = want::add(c, &bus, new, "local")?;
+                let want = want::add(c, new, "local")?;
                 let today = bowerbird_core::date::today();
                 want::match_title(
                     c,
-                    &bus,
                     &want.id,
                     &metadata,
                     None,
@@ -977,7 +970,7 @@ impl World {
         profile: &str,
         scope: Scope,
     ) -> TitleId {
-        let (bus, metadata) = (self.bus.clone(), metadata.clone());
+        let metadata = metadata.clone();
         let profile_id = ProfileId::new(profile);
         self.store
             .call(move |c| {
@@ -989,11 +982,10 @@ impl World {
                     scope,
                     profile_id,
                 };
-                let want = want::add(c, &bus, new, "local")?;
+                let want = want::add(c, new, "local")?;
                 let today = bowerbird_core::date::today();
                 let matched = want::match_title(
                     c,
-                    &bus,
                     &want.id,
                     &metadata,
                     None,

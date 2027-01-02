@@ -14,7 +14,7 @@ use axum::routing::get;
 use bowerbird_core::id::{AdapterId, TrackerId, UserId};
 use bowerbird_core::plugin::{DropReason, FetchedLink, TrackerProtocol};
 use bowerbird_core::store::Store;
-use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
+use bowerbird_core::{CallContext, Caller, ErrorKind, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_trackers::script::{ScriptHost, ScriptLimits};
@@ -149,7 +149,6 @@ async fn a_key_under_an_unlisted_name_is_never_stored_and_a_path_key_is_marked()
     bowerbird_trackers::register(
         &mut registry,
         &trackers,
-        &EventBus::default(),
         10,
         Arc::new(|_| Box::pin(async {})),
         bowerbird_config::config::no_source(),

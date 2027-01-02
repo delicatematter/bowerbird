@@ -327,7 +327,6 @@ impl Show {
 
     /// The Want, matched, with its Job started: the first Engine's.
     async fn wanted(&self) -> Engine {
-        let bus = self.bus.clone();
         self.store
             .call(move |c| {
                 let new = NewWant {
@@ -338,7 +337,7 @@ impl Show {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                 };
-                want::add(c, &bus, new, "local")
+                want::add(c, new, "local")
             })
             .await
             .unwrap();

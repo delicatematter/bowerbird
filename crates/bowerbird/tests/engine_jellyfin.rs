@@ -93,7 +93,6 @@ async fn told(url: &str) -> Told {
         sinks,
         watch::channel(Arc::default()).1,
         world.store.clone(),
-        world.bus.clone(),
         http,
         secrets,
     )

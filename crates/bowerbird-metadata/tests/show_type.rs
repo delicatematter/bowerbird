@@ -9,7 +9,7 @@ use std::sync::Arc;
 use bowerbird_config::Live;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::{MetadataSource, Parser as _};
-use bowerbird_core::{CallContext, Caller, EventBus, Kind, Part, Registry, Title};
+use bowerbird_core::{CallContext, Caller, Kind, Part, Registry, Title};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_library::NamingSettings;
@@ -37,13 +37,11 @@ async fn surface() -> Surface {
     let caches = Caches::new(dir.path().join("cache"));
     let http = HttpClient::new().unwrap();
     let store = bowerbird_titles::testing::store_with_automations(&dir);
-    let bus = EventBus::default();
     let mut registry = Registry::default();
     let libraries = tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1;
     bowerbird_titles::register(
         &mut registry,
         &store,
-        &bus,
         &bowerbird_profiles::Profiles::shipped(),
         &libraries,
         &bowerbird_titles::want::Served {
@@ -72,7 +70,6 @@ async fn surface() -> Surface {
         &mut registry,
         &source,
         &store,
-        &bus,
         &live_library,
         &caches,
         &bowerbird_titles::testing::served(),

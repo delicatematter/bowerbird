@@ -747,14 +747,14 @@ impl Adoption {
 pub fn adopt_kept_of(live_library: LiveLibrary) -> want::AdoptKeptOf {
     Arc::new(move |connection, title_id| {
         let Some(library) = live_library.library() else {
-            return Ok(Vec::new());
+            return Ok(());
         };
         if !want::title(connection, title_id)?.removed {
             return unmatched::take_waiting(connection, &library, title_id);
         }
         let guard = Guard::new(connection, library, &live_library)?;
         adopt_kept(connection, &guard, title_id)?;
-        Ok(Vec::new())
+        Ok(())
     })
 }
 

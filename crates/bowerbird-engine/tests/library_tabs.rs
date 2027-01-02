@@ -110,7 +110,6 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
             picked: Some("gone"),
         },
     ];
-    let bus = rig.bus.clone();
     rig.store
         .call(move |c| {
             for (n, made) in made.into_iter().enumerate() {
@@ -122,7 +121,7 @@ async fn a_title_is_under_the_media_path_it_belongs_to() {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                 };
-                let title = want::add(c, &bus, new, "local")?.title.id;
+                let title = want::add(c, new, "local")?.title.id;
                 for name in made.tags {
                     tag::set(c, &title, &Tag::new(name).unwrap(), TagOrigin::Added)?;
                 }
@@ -259,7 +258,6 @@ async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
             resolution: Some(Resolution::P720),
         },
     ];
-    let bus = rig.bus.clone();
     rig.store
         .call(move |c| {
             for held in held {
@@ -330,7 +328,7 @@ async fn the_library_narrows_by_every_filter_together_and_sorts_four_ways() {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
             };
-            want::add(c, &bus, wanted, "local")?;
+            want::add(c, wanted, "local")?;
             Ok(())
         })
         .await

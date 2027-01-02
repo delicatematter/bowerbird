@@ -745,7 +745,7 @@ impl Engine {
         (self.inner.store)
             .call(move |c| goes_on(c, &job, &download, stand, step.as_ref()))
             .await?;
-        self.inner.bus.nudge(Nudge::Job { job_id });
+        self.inner.store.bus().nudge(Nudge::Job { job_id });
         Ok(())
     }
 
@@ -842,7 +842,7 @@ impl Engine {
         (self.inner.store)
             .call(move |c| settle(c, (&job_id, &release_id), settled, step.as_ref()))
             .await?;
-        self.inner.bus.nudge(Nudge::Job {
+        self.inner.store.bus().nudge(Nudge::Job {
             job_id: next.job_id.clone(),
         });
         Ok(())

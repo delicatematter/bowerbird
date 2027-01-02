@@ -15,9 +15,7 @@ use axum::{Extension, Router};
 use bowerbird_auth::Auth;
 use bowerbird_core::id::EventId;
 use bowerbird_core::store::{Store, StoreError, event_log};
-use bowerbird_core::{
-    Caller, ErrorKind, EventBus, LoggedEvent, OperationError, TokenScope, shown_text,
-};
+use bowerbird_core::{Caller, ErrorKind, LoggedEvent, OperationError, TokenScope, shown_text};
 use bowerbird_http::rest::ApiError;
 use serde::Deserialize;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore, broadcast, mpsc, watch};
@@ -32,14 +30,13 @@ const MAX_BEHIND: u32 = 200;
 /// Messages queued per stream while the socket is slow; Events wait, a Nudge that finds it
 /// full becomes a `reload`.
 const QUEUE: usize = 32;
-/// Ends a stream whose Session or Token stopped being valid (no Event says so), and reads
-/// the log again for an Event committed but never published: its caller hung up first.
+/// How often a stream's Session or Token is checked again: no Event says that it stopped
+/// being valid.
 const TICK: Duration = Duration::from_secs(10);
 
 #[derive(Clone)]
 pub(crate) struct Live {
     store: Store,
-    bus: EventBus,
     slots: Arc<Semaphore>,
     closed: Arc<watch::Sender<bool>>,
 }
@@ -51,10 +48,9 @@ struct LiveQuery {
 }
 
 impl Live {
-    pub(crate) fn new(store: Store, bus: EventBus) -> Self {
+    pub(crate) fn new(store: Store) -> Self {
         Self {
             store,
-            bus,
             slots: Arc::new(Semaphore::new(MAX_STREAMS)),
             closed: Arc::new(watch::Sender::new(false)),
         }
@@ -128,9 +124,9 @@ async fn run(
     _permit: OwnedSemaphorePermit,
 ) {
     // While any is open, the engine reads running Downloads every few seconds.
-    let _open = live.bus.open_live_stream();
-    let mut events = live.bus.subscribe();
-    let mut nudges = live.bus.subscribe_nudges();
+    let _open = live.store.bus().open_live_stream();
+    let mut events = live.store.bus().listen(|_| true);
+    let mut nudges = live.store.bus().subscribe_nudges();
     let mut closed = live.closed.subscribe();
     let Ok(mut cursor) = start(&live.store, after, &sender).await else {
         return;
@@ -141,19 +137,22 @@ async fn run(
         if *closed.borrow() {
             return;
         }
-        // Drops wake-ups for Events the read below covers.
-        events = events.resubscribe();
         match catch_up(&live.store, &mut cursor, &sender).await {
             Ok(true) => continue,
             Ok(false) => {}
             Err(CatchUp::Gone) => return,
             Err(CatchUp::Store(error)) => {
+                // Ending the stream makes the browser reconnect, after a pause.
                 tracing::warn!(%error, "reading the event log for a live stream");
+                return;
             }
         }
         loop {
             tokio::select! {
-                _ = events.recv() => break,
+                heard = events.heard() => match heard {
+                    Some(()) => break,
+                    None => return,
+                },
                 nudge = nudges.recv() => {
                     // A Nudge lost to a lag or a full queue may be the only one for its
                     // change, so the browser re-reads instead.
@@ -175,7 +174,6 @@ async fn run(
                     if !still_valid(&auth, &headers).await {
                         return;
                     }
-                    break;
                 }
                 _ = closed.changed() => return,
                 () = sender.closed() => return,
@@ -329,7 +327,6 @@ mod tests {
     struct Fixture {
         _dir: tempfile::TempDir,
         store: Store,
-        bus: EventBus,
         live: Live,
         router: Router,
         session: TokenValue,
@@ -345,22 +342,13 @@ mod tests {
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
         let (_settings, _saved, live) =
             bowerbird_config::testing::started(&bowerbird_auth::AuthSettings::default());
-        let auth = Auth::new(
-            live,
-            None,
-            store.clone(),
-            EventBus::default(),
-            secrets,
-            Arc::new(|_| Ok(false)),
-        )
-        .unwrap();
+        let auth = Auth::new(live, None, store.clone(), secrets, Arc::new(|_| Ok(false))).unwrap();
         let session = auth
             .setup("ada@example.com".parse().unwrap(), None, "root".into())
             .await
             .unwrap()
             .unwrap();
-        let bus = EventBus::default();
-        let live = Live::new(store.clone(), bus.clone());
+        let live = Live::new(store.clone());
         let router = live
             .router(auth.clone())
             .layer(axum::middleware::from_fn_with_state(
@@ -370,7 +358,6 @@ mod tests {
         Fixture {
             _dir: dir,
             store,
-            bus,
             live,
             router,
             session,
@@ -385,21 +372,17 @@ mod tests {
     }
 
     impl Fixture {
-        /// Logs `count` Events and publishes them, as the engine does after commit.
+        /// Logs `count` Events.
         async fn append(&self, first: u32, count: u32) -> Vec<LoggedEvent> {
-            let logged = self
-                .store
+            (self.store)
                 .call(move |connection| {
+                    let last = event_log::last_id(connection)?;
                     (first..first + count)
-                        .map(|pages| event_log::append(connection, &gap(pages)))
-                        .collect::<Result<Vec<_>, _>>()
+                        .try_for_each(|pages| event_log::append(connection, &gap(pages)))?;
+                    event_log::after(connection, last.as_ref(), count)
                 })
                 .await
-                .unwrap();
-            for event in &logged {
-                self.bus.publish(event.clone());
-            }
-            logged
+                .unwrap()
         }
 
         async fn open(&self, after: Option<&EventId>) -> Stream {
@@ -511,11 +494,10 @@ mod tests {
             sink_id: bowerbird_core::id::ConfigItemId::try_new("shelf").unwrap(),
             reason: "no\u{200b} an\u{202e}swer".to_owned(),
         };
-        let logged = (fixture.store)
+        (fixture.store)
             .call(move |connection| event_log::append(connection, &failed))
             .await
             .unwrap();
-        fixture.bus.publish(logged);
         assert_eq!(stream.event().await.data["reason"], "no answer");
     }
 
@@ -573,7 +555,7 @@ mod tests {
         assert!(receiver.try_recv().is_ok(), "a reload was sent");
     }
 
-    /// A browser that went away must not hold a slot until the next Event or poll: the
+    /// A browser that went away must not hold a slot until the next Event or tick: the
     /// limit would fill with dead streams and refuse live tabs.
     #[tokio::test]
     async fn a_dropped_client_frees_its_slot_at_once_and_a_full_server_answers_503() {
@@ -609,7 +591,7 @@ mod tests {
     async fn a_reconnect_says_reload_for_the_nudges_sent_while_it_was_away() {
         let fixture = fixture().await;
         let logged = fixture.append(0, 1).await;
-        fixture.bus.nudge(feed_nudge());
+        fixture.store.bus().nudge(feed_nudge());
         let mut stream = fixture.open(Some(&logged[0].id)).await;
         let first = stream.next().await.unwrap();
         assert_eq!(first.name, "reload");
@@ -624,7 +606,7 @@ mod tests {
         let mut stream = fixture.open(None).await;
         assert_eq!(stream.next().await.unwrap().name, "reload");
         for _ in 0..=64 {
-            fixture.bus.nudge(feed_nudge());
+            fixture.store.bus().nudge(feed_nudge());
         }
         assert_eq!(stream.next().await.unwrap().name, "reload");
     }
@@ -635,7 +617,7 @@ mod tests {
         let mut stream = fixture.open(None).await;
         assert_eq!(stream.next().await.unwrap().name, "reload");
         for _ in 0..=QUEUE {
-            fixture.bus.nudge(feed_nudge());
+            fixture.store.bus().nudge(feed_nudge());
         }
         for _ in 0..QUEUE {
             assert_eq!(stream.next().await.unwrap().name, "nudge");
@@ -649,7 +631,7 @@ mod tests {
         let mut stream = fixture.open(None).await;
         assert_eq!(stream.next().await.unwrap().name, "reload");
         // The task subscribes before its first read, so once reload arrived it hears this.
-        fixture.bus.nudge(Nudge::Feed {
+        fixture.store.bus().nudge(Nudge::Feed {
             tracker_id: TrackerId::new("tracker"),
         });
         let nudge = stream.next().await.unwrap();

@@ -6,14 +6,13 @@ use std::collections::BTreeSet;
 use bowerbird_automations::Trigger;
 use bowerbird_core::id::{ListId, TitleId};
 use bowerbird_core::store::StoreError;
-use bowerbird_core::{EventBus, ExternalIds, Kind};
+use bowerbird_core::{ExternalIds, Kind};
 use rusqlite::{Connection, OptionalExtension as _};
 
 use crate::automation;
 use crate::by_ids::ByIds;
 use crate::want::{
     self, AdoptKeptOf, Named, NewWant, Picked, UnplaceableOf, add_in, canceled_want, in_library,
-    publish,
 };
 
 /// A Title Bowerbird has, as a List's reading sees it.
@@ -143,13 +142,8 @@ fn still_reads(connection: &Connection, list: &ListId, place: &str) -> Result<bo
 /// Asks for a Title List `list` has, as title_create does for a person. False when Bowerbird has
 /// one of its ids by now: that one is left as it is. False too when `list` is another list by now. A Title of its name with no id stays apart
 /// until a match gives it one.
-#[expect(
-    clippy::too_many_arguments,
-    reason = "placing and adoption are the library area's, passed in as handles"
-)]
 pub fn ask(
     connection: &mut Connection,
-    bus: &EventBus,
     input: NewWant,
     (list, place): (&ListId, &str),
     picked: &Picked,
@@ -171,7 +165,7 @@ pub fn ask(
         ids: &input.ids,
     };
     let title_id = want::insert_title(&transaction, &named, BTreeSet::from([list.clone()]))?;
-    let (id, mut logged) = add_in(
+    let asked = add_in(
         &transaction,
         input,
         Some(title_id),
@@ -179,12 +173,10 @@ pub fn ask(
         adopt_kept_of,
         Some(by),
     )?;
-    let title_id = want::read_want(&transaction, &id)?.title_id;
-    let ran = automation::fire(&transaction, Trigger::TitleRequested, &title_id, None)?;
-    logged.extend(ran);
+    let title_id = want::read_want(&transaction, &asked.want_id)?.title_id;
+    automation::fire(&transaction, Trigger::TitleRequested, &title_id, None)?;
     want::refuse_unplaceable_add(&transaction, unplaceable_of, &title_id, picked)?;
     transaction.commit()?;
-    publish(bus, logged);
     Ok(true)
 }
 
@@ -245,7 +237,6 @@ mod tests {
         settle(connection, list, "/a").unwrap();
         ask(
             connection,
-            &EventBus::default(),
             input,
             (list, "/a"),
             &Picked::default(),
@@ -265,7 +256,6 @@ mod tests {
         };
         want::match_title(
             connection,
-            &EventBus::default(),
             &id.unwrap().unwrap(),
             &metadata,
             None,
@@ -285,8 +275,7 @@ mod tests {
             ids: input.ids.clone(),
             ..TitleMetadata::new(input.kind, &input.name, Some(2000))
         };
-        let bus = EventBus::default();
-        want::refresh_title(connection, &bus, &id, &metadata, "2026-01-01").unwrap();
+        want::refresh_title(connection, &id, &metadata, "2026-01-01").unwrap();
     }
 
     fn tagged(connection: &Connection, input: &NewWant) -> bool {
@@ -314,7 +303,7 @@ mod tests {
                     ids: ids(Some(1), Some("tt9000001"), Some(2)),
                     ..film("Lantern", 1)
                 };
-                want::add(connection, &EventBus::default(), input, "test")?;
+                want::add(connection, input, "test")?;
                 let had = HadByIds::read(connection)?;
                 for (ids, found) in [
                     (ids(Some(1), None, None), true),
@@ -378,7 +367,7 @@ mod tests {
                 let (friends, critics) = (ListId::new("friends"), ListId::new("critics"));
                 let (new, before) = (film("Harbor", 1), film("Quay", 2));
                 let (elsewhere, on_both) = (film("Pier", 3), film("Mole", 4));
-                want::add(connection, &EventBus::default(), before.clone(), "test")?;
+                want::add(connection, before.clone(), "test")?;
                 matched(connection, &before);
                 assert!(!tagged(connection, &before));
                 assert!(on_a_list(connection, new.clone(), &friends));
@@ -418,7 +407,7 @@ mod tests {
             store
                 .call_at_start(|connection| {
                     let (list, film) = (ListId::new("friends"), film("Harbor", 1));
-                    want::add(connection, &EventBus::default(), film.clone(), "test")?;
+                    want::add(connection, film.clone(), "test")?;
                     matched(connection, &film);
                     let had = HadByIds::read(connection)?;
                     let id = [had.get(film.kind, &film.ids).unwrap().title_id.clone()];
@@ -460,19 +449,18 @@ mod tests {
     }
 
     fn adds_fire(c: &mut Connection) {
-        let bus = EventBus::default();
         let (none, places, adopts) = (Picked::default(), all_placeable(), adopts_nothing());
         tell(c, "title.requested", "fn run(event) { [webhook_send()] }");
         let list = ListId::new("mine");
         settle(c, &list, "https://a.test").unwrap();
 
-        want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
+        want::add_picked(c, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
         assert_eq!(told(c), 1, "a person's");
-        want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
+        want::add_picked(c, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
         assert_eq!(told(c), 1, "asked for twice");
         let whose = (&list, "https://a.test");
         let sand = film("Sand", 2);
-        assert!(ask(c, &bus, sand, whose, &none, &places, &adopts, "list").unwrap());
+        assert!(ask(c, sand, whose, &none, &places, &adopts, "list").unwrap());
         assert_eq!(told(c), 2, "a list's");
 
         let remove = |c: &Connection| {
@@ -481,7 +469,7 @@ mod tests {
             c.execute(sql, []).unwrap();
         };
         remove(c);
-        want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
+        want::add_picked(c, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
         assert_eq!(told(c), 3, "added back");
         remove(c);
         let held = want::want_of_named(c, Kind::Film, "Salt", None, &film("Salt", 1).ids)
@@ -498,7 +486,7 @@ mod tests {
         assert_eq!(told(c), 4, "asked for again");
 
         tell(c, "title.requested", "fn run(event) { oops() }");
-        want::add_picked(c, &bus, film("Silt", 3), &none, &places, &adopts, "a").unwrap();
+        want::add_picked(c, film("Silt", 3), &none, &places, &adopts, "a").unwrap();
         let failed = [bowerbird_core::WarningKind::AutomationFailed];
         assert_eq!(crate::warning::open_of_kinds(c, &failed).unwrap().len(), 1);
         assert_eq!(told(c), 4);
@@ -534,7 +522,6 @@ mod tests {
     }
 
     fn webhooks_wait(c: &mut Connection) {
-        let bus = EventBus::default();
         let (none, places, adopts) = (Picked::default(), all_placeable(), adopts_nothing());
         let id = bowerbird_core::id::AutomationId::new("one");
         let save = |c: &Connection, name: &str, webhook: serde_json::Value| {
@@ -547,8 +534,8 @@ mod tests {
         };
         let first = serde_json::json!({"url": "https://one.example/"});
         save(c, "Tell", first);
-        want::add_picked(c, &bus, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
-        want::add_picked(c, &bus, film("Sand", 2), &none, &places, &adopts, "a").unwrap();
+        want::add_picked(c, film("Salt", 1), &none, &places, &adopts, "a").unwrap();
+        want::add_picked(c, film("Sand", 2), &none, &places, &adopts, "a").unwrap();
         let unsent = |c: &Connection| -> Vec<_> {
             (automation::unsent_webhooks(c).unwrap().into_iter())
                 .map(|new| new.id)
@@ -579,13 +566,13 @@ mod tests {
         assert_eq!((error(c).as_deref(), open(c)), (Some("500"), 1));
         assert!(read(c, 0).is_some(), "it is tried again");
         // A run that goes well says nothing of a webhook.
-        want::add_picked(c, &bus, film("Silt", 3), &none, &places, &adopts, "a").unwrap();
+        want::add_picked(c, film("Silt", 3), &none, &places, &adopts, "a").unwrap();
         assert_eq!((error(c).as_deref(), open(c)), (Some("500"), 1));
         automation::webhook_tried(c, &sand, None).unwrap();
         assert_eq!((error(c), open(c)), (None, 0), "a later one was sent");
         assert!(read(c, 1).is_none());
 
-        want::add_picked(c, &bus, film("Reed", 4), &none, &places, &adopts, "a").unwrap();
+        want::add_picked(c, film("Reed", 4), &none, &places, &adopts, "a").unwrap();
         let reed = unsent(c).pop().unwrap();
         let mut off = automation::all(c).unwrap().pop().unwrap().1;
         off.enabled = false;
@@ -593,15 +580,14 @@ mod tests {
         assert!(automation::webhook(c, &reed).unwrap().is_none(), "off");
         let third = serde_json::json!({"url": "https://two.example/"});
         save(c, "Tell", third);
-        want::add_picked(c, &bus, film("Rush", 5), &none, &places, &adopts, "a").unwrap();
+        want::add_picked(c, film("Rush", 5), &none, &places, &adopts, "a").unwrap();
         let rush = unsent(c).pop().unwrap();
         let rush = automation::webhook(c, &rush).unwrap().unwrap();
         automation::webhook_tried(c, &rush, Some("500")).unwrap();
         crate::testing::delete_automation(c, &id).unwrap();
         assert!(automation::webhook(c, &rush.id).unwrap().is_none() && unsent(c).is_empty());
-        let logged = automation::webhook_tried(c, &rush, Some("500")).unwrap();
-        assert!(logged.is_empty(), "nobody has it any more");
-        assert_eq!(open(c), 0);
+        automation::webhook_tried(c, &rush, Some("500")).unwrap();
+        assert_eq!(open(c), 0, "nobody has it any more");
         assert!(automation::last_runs(c).unwrap().is_empty());
     }
 
@@ -627,9 +613,8 @@ mod tests {
                     tags: vec![(tag, bowerbird_core::TagOrigin::Added)],
                     ..Picked::default()
                 };
-                let (bus, places, adopts) =
-                    (EventBus::default(), all_placeable(), adopts_nothing());
-                want::add_picked(c, &bus, film("Salt", 1), &picked, &places, &adopts, "a").unwrap();
+                let (places, adopts) = (all_placeable(), adopts_nothing());
+                want::add_picked(c, film("Salt", 1), &picked, &places, &adopts, "a").unwrap();
                 let sent = tags_sent(c);
                 let tags = vec!["movie-night".to_owned()];
                 assert_eq!(
@@ -668,9 +653,8 @@ mod tests {
                     "code": r#"fn run(event) { if event.title.name == "Salt" { throw "no" } [] }"#});
                 let one = serde_json::from_value(item).unwrap();
                 crate::testing::save_automation(c, &id, &one).unwrap();
-                let bus = EventBus::default();
                 for (name, tmdb_id) in [("Salt", 1), ("Sand", 2)] {
-                    want::add(c, &bus, film(name, tmdb_id), "a").unwrap();
+                    want::add(c, film(name, tmdb_id), "a").unwrap();
                 }
                 let failed = |c: &Connection| automation::last_runs(c).unwrap()[&id].error.is_some();
                 let open = |c: &Connection| {
@@ -709,10 +693,10 @@ mod tests {
                     described: Some(Box::new(metadata.clone())),
                     ..Picked::default()
                 };
-                let (bus, places, adopts) = (EventBus::default(), all_placeable(), adopts_nothing());
-                let want = want::add_picked(c, &bus, input, &picked, &places, &adopts, "a").unwrap();
+                let (places, adopts) = (all_placeable(), adopts_nothing());
+                let want = want::add_picked(c, input, &picked, &places, &adopts, "a").unwrap();
                 assert!(automation::last_runs(c).unwrap().is_empty(), "no details yet");
-                want::match_title(c, &bus, &want.id, &metadata, None, "2026-01-01", 1_767_225_600, &adopts, None)
+                want::match_title(c, &want.id, &metadata, None, "2026-01-01", 1_767_225_600, &adopts, None)
                     .unwrap();
                 assert_eq!(told(c), 1);
                 let runs = automation::last_runs(c).unwrap();
@@ -779,7 +763,6 @@ mod tests {
         use bowerbird_automations::Trigger;
         use bowerbird_core::{Tag, TagOrigin};
         let trigger = Trigger::TitleRequested;
-        let bus = EventBus::default();
         let actions = serde_json::json!({"tag_add_facts": ["genre"]});
         saved(c, "genre", serde_json::json!([]), actions);
         let add = |c: &mut Connection, name: &str, tmdb_id| {
@@ -798,7 +781,7 @@ mod tests {
                 ..Picked::default()
             };
             let (places, adopts) = (all_placeable(), adopts_nothing());
-            let asked = want::add_picked(c, &bus, input, &picked, &places, &adopts, "a");
+            let asked = want::add_picked(c, input, &picked, &places, &adopts, "a");
             (asked, metadata)
         };
 
@@ -808,7 +791,6 @@ mod tests {
         let adopts = adopts_nothing();
         want::match_title(
             c,
-            &bus,
             &want.id,
             &metadata,
             None,
@@ -857,7 +839,6 @@ mod tests {
     fn fires_by_the_way_it_was_matched(c: &mut Connection) {
         const DAY: &str = "2026-01-01";
         let (none, places, adopts) = (Picked::default(), all_placeable(), adopts_nothing());
-        let bus = EventBus::default();
         let one = serde_json::from_value(serde_json::json!({
             "name": "Tell", "triggers": ["title.identified", "title.metadata_refreshed"],
             "actions": {"webhook_send": true}, "webhook": {"url": "https://one.example/"},
@@ -892,20 +873,9 @@ mod tests {
             if !by_ids {
                 input.ids = ExternalIds::default();
             }
-            let want = want::add_picked(c, &bus, input, &none, &places, &adopts, "a").unwrap();
+            let want = want::add_picked(c, input, &none, &places, &adopts, "a").unwrap();
             let entry = entry(tmdb_id);
-            want::match_title(
-                c,
-                &bus,
-                &want.id,
-                &entry,
-                None,
-                DAY,
-                1_767_225_600,
-                &adopts,
-                by,
-            )
-            .unwrap();
+            want::match_title(c, &want.id, &entry, None, DAY, 1_767_225_600, &adopts, by).unwrap();
             assert_eq!(
                 fired(c),
                 expected,
@@ -917,11 +887,11 @@ mod tests {
             let (id, _) = want::title_for(c, Kind::Film, &input.name, None, &input.ids)
                 .unwrap()
                 .unwrap();
-            want::match_adopted(c, &bus, &id, &entry(tmdb_id), None, DAY, by).unwrap();
+            want::match_adopted(c, &id, &entry(tmdb_id), None, DAY, by).unwrap();
             assert_eq!(fired(c), expected, "a scanned film's match by {by:?}");
-            want::add_picked(c, &bus, input, &none, &places, &adopts, "a").unwrap();
+            want::add_picked(c, input, &none, &places, &adopts, "a").unwrap();
             assert!(fired(c).is_empty(), "wanted with its details");
-            want::refresh_title(c, &bus, &id, &entry(tmdb_id), DAY).unwrap();
+            want::refresh_title(c, &id, &entry(tmdb_id), DAY).unwrap();
             assert_eq!(fired(c), [refreshed], "looked up again");
             want::rematch(c, &id, &entry(tmdb_id + 10), DAY, Some("a")).unwrap();
             assert_eq!(fired(c), [identified], "another entry picked");
@@ -957,18 +927,18 @@ mod tests {
                     };
                     std::sync::Arc::new(refused) as UnplaceableOf
                 };
-                let (bus, none, adopts) = (EventBus::default(), Picked::default(), adopts_nothing());
+                let (none, adopts) = (Picked::default(), adopts_nothing());
                 for (tmdb_id, year, tagged) in [(1, 1998, false), (2, 1999, true)] {
                     let input = || NewWant {
                         year: Some(year),
                         ..film("Salt", tmdb_id)
                     };
-                    let refused = want::add_picked(c, &bus, input(), &none, &nowhere, &adopts, "a");
+                    let refused = want::add_picked(c, input(), &none, &nowhere, &adopts, "a");
                     assert_eq!(refused.is_err(), tagged, "{year}: judged with it");
                     if !tagged {
                         continue;
                     }
-                    let want = want::add_picked(c, &bus, input(), &none, &all_placeable(), &adopts, "a")
+                    let want = want::add_picked(c, input(), &none, &all_placeable(), &adopts, "a")
                         .unwrap();
                     assert!(want.title.tags.contains(&kids));
                     let logged: Vec<String> = c

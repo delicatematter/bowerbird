@@ -17,7 +17,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{LibraryId, MediaPathId, TrackerId};
 use bowerbird_core::plugin::TrackerProtocol;
 use bowerbird_core::store::Store;
-use bowerbird_core::{EventBus, ExternalIds, Kind, Library, Scope, Selection, WarningKind};
+use bowerbird_core::{ExternalIds, Kind, Library, Scope, Selection, WarningKind};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, replay};
 use bowerbird_library::LiveLibrary;
@@ -115,7 +115,6 @@ impl World {
         let importer = Importer::new(
             &HttpClient::new().unwrap(),
             &store,
-            &EventBus::default(),
             &bowerbird_profiles::Profiles::shipped(),
             &LiveLibrary::new(libraries),
             std::sync::Arc::new(bowerbird_core::fake::FakeContainerReader),

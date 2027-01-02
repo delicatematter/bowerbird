@@ -224,7 +224,6 @@ impl Lib {
         let (dune, _) = self
             .matched_film("Dune", 2021, "up", PartState::Missing, None)
             .await;
-        let bus = self.bus.clone();
         let severance = self
             .store
             .call(move |c| {
@@ -239,7 +238,7 @@ impl Lib {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("up"),
                 };
-                let want = want::add(c, &bus, new, "local")?;
+                let want = want::add(c, new, "local")?;
                 c.execute(
                     "UPDATE want SET body = json_set(body, '$.matched_at', '2026-12-11T00:00:00Z')
                      WHERE id = ?1",

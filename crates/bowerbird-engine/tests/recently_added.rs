@@ -198,7 +198,6 @@ async fn an_imported_file_has_its_time_on_disk_at_once() {
     bowerbird_library::register(
         &mut registry,
         &rig.store,
-        &rig.bus,
         &rig.live_library,
         &rig.profiles,
         scan,

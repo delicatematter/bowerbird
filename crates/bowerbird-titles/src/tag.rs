@@ -3,7 +3,7 @@
 
 use bowerbird_core::id::TitleId;
 use bowerbird_core::store::{StoreError, event_log};
-use bowerbird_core::{Event, LoggedEvent, Tag, TagOrigin};
+use bowerbird_core::{Event, Tag, TagOrigin};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -62,15 +62,15 @@ pub fn set(
     Ok(visible(before) != visible(Some(origin)))
 }
 
-/// [`set`] by a person: what it changed in words, and its `title.tags_updated` to publish
-/// after commit; none when the Title's visible Tags stay.
+/// [`set`] by a person: logs `title.tags_updated` and answers what it changed in words; none
+/// when the Title's visible Tags stay.
 pub fn change(
     connection: &Connection,
     title_id: &TitleId,
     tag: &Tag,
     origin: TagOrigin,
     by: &str,
-) -> Result<Option<(String, LoggedEvent)>, StoreError> {
+) -> Result<Option<String>, StoreError> {
     if !set(connection, title_id, tag, origin)? {
         return Ok(None);
     }
@@ -86,5 +86,6 @@ pub fn change(
         title: want::title(connection, title_id)?,
         change: logged,
     };
-    Ok(Some((change, event_log::append(connection, &event)?)))
+    event_log::append(connection, &event)?;
+    Ok(Some(change))
 }

@@ -4,7 +4,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use bowerbird_core::id::ListId;
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_core::{ConfigKind as _, EventBus, Kind, KindReceiver, Scope, TagOrigin};
+use bowerbird_core::{ConfigKind as _, Kind, KindReceiver, Scope, TagOrigin};
 use bowerbird_profiles::Profiles;
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
 use bowerbird_titles::listed::{self, HadByIds};
@@ -24,7 +24,6 @@ const NOTED_AT_ONCE: usize = 200;
 #[derive(Clone)]
 pub struct Handles {
     pub store: Store,
-    pub bus: EventBus,
     pub secrets: Secrets,
     pub profiles: Profiles,
     pub unplaceable_of: UnplaceableOf,
@@ -249,7 +248,6 @@ impl Lists {
                 recheck_profile(&handles.profiles, &input.profile_id)?;
                 listed::ask(
                     connection,
-                    &handles.bus,
                     input,
                     (&id, &place),
                     &picked,

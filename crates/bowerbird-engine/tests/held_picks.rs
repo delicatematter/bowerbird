@@ -510,7 +510,7 @@ async fn a_list_asked_with_progress_lists_each_trackers_releases_as_they_come() 
         })
     });
     let lib = lib_beside(true, vec![("slow", slow.clone())]).await;
-    let mut nudges = lib.bus.subscribe_nudges();
+    let mut nudges = lib.store.bus().subscribe_nudges();
     let ask = || {
         lib.call(
             "title_list_releases",
@@ -555,7 +555,7 @@ async fn a_release_is_picked_while_another_tracker_is_still_asked() {
         std::future::pending().boxed()
     });
     let lib = lib_beside(true, vec![("silent", silent.clone())]).await;
-    let mut nudges = lib.bus.subscribe_nudges();
+    let mut nudges = lib.store.bus().subscribe_nudges();
     let input = json!({ "title_id": lib.title, "progress": true });
     lib.call("title_list_releases", input.clone()).await;
     while nudges.recv().await.unwrap() != Nudge::ReleaseList {}
@@ -586,7 +586,7 @@ async fn a_list_asked_anew_asks_only_the_trackers_that_failed_again() {
         .boxed()
     });
     let lib = lib_beside(true, vec![("flaky", flaky.clone())]).await;
-    let mut nudges = lib.bus.subscribe_nudges();
+    let mut nudges = lib.store.bus().subscribe_nudges();
     let failed = lib.list().await;
     assert_eq!(failed["unsearched"], json!(["flaky"]), "{failed:#}");
     row(&failed, HELD);

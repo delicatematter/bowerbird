@@ -102,7 +102,6 @@ impl Lib {
         bowerbird_library::register(
             &mut registry,
             &self.store,
-            &self.bus,
             &self.live_library,
             &self.profiles,
             self.engine.library_scan(),

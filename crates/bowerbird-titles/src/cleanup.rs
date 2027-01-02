@@ -8,7 +8,7 @@ use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::ShowStatus;
 use bowerbird_core::store::{StoreError, event_log, record};
 use bowerbird_core::want::{Announced, SeasonChange};
-use bowerbird_core::{Event, LibraryPath, LoggedEvent, Scope, Title, date, text_enum};
+use bowerbird_core::{Event, LibraryPath, Scope, Title, date, text_enum};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -208,33 +208,29 @@ pub fn next<'a, E>(
 }
 
 /// Wants nothing of the unit any more, whatever wanted it since its mark. Runs in the caller's
-/// transaction, which publishes the Events.
-pub fn unselect(
-    connection: &Connection,
-    approved: &Approved,
-    by: &str,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+/// transaction.
+pub fn unselect(connection: &Connection, approved: &Approved, by: &str) -> Result<(), StoreError> {
     let Unit { title_id, season } = &approved.unit;
     let today = date::today();
     let is_show = want::title(connection, title_id)?.kind.is_show();
-    let (_, logged) = if let Some(season) = season {
+    if let Some(season) = season {
         let change = SeasonChange {
             unwanted: BTreeSet::from([*season]),
             new_episodes: approved.by_show.then_some(false),
             ..SeasonChange::default()
         };
-        want::change_seasons(connection, title_id, &change, &today, by)?
+        want::change_seasons(connection, title_id, &change, &today, by)?;
     } else if is_show {
         let Some(want) = want::of_title(connection, title_id)? else {
-            return Ok(Vec::new());
+            return Ok(());
         };
         let parts = want::parts(connection, title_id)?;
         let scope = want.scope.without_seasonless(&parts);
-        want::ask_scope(connection, title_id, &scope, &today, by)?
+        want::ask_scope(connection, title_id, &scope, &today, by)?;
     } else {
-        want::ask_scope(connection, title_id, &Scope::nothing(), &today, by)?
-    };
-    Ok(logged)
+        want::ask_scope(connection, title_id, &Scope::nothing(), &today, by)?;
+    }
+    Ok(())
 }
 
 /// Whether a Download with a Part of the unit moves into the Library.
@@ -475,8 +471,8 @@ pub(crate) fn can_mark(
 
 /// Marks the film, show or season for `automation`, by its name, and wants nothing of it any more.
 /// Nothing where [`can_mark`] says no, or while a Download of it moves into the Library, which
-/// nothing stops: the next pass marks it. Runs in the caller's transaction, which publishes the
-/// Events.
+/// nothing stops: the next pass marks it. Runs in the caller's transaction. Answers whether it
+/// marked it.
 pub(crate) fn mark(
     connection: &Connection,
     title_id: &TitleId,
@@ -484,9 +480,9 @@ pub(crate) fn mark(
     automation: &str,
     unplaceable_of: &UnplaceableOf,
     now: i64,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<bool, StoreError> {
     if !can_mark(connection, title_id, season)? {
-        return Ok(Vec::new());
+        return Ok(false);
     }
     let parts = want::parts(connection, title_id)?;
     let of_it = |id: &PartId| {
@@ -494,7 +490,7 @@ pub(crate) fn mark(
     };
     let moving = want::moving(connection, unplaceable_of, title_id)?;
     if (moving.iter()).any(|job| job.part_ids.iter().any(of_it)) {
-        return Ok(Vec::new());
+        return Ok(false);
     }
     let marked = Cleanup {
         marked_at: Some(now),
@@ -517,15 +513,15 @@ pub(crate) fn mark(
             automation,
         },
     };
-    let mut logged = vec![event_log::append(connection, &event)?];
+    event_log::append(connection, &event)?;
     let rows = rows_of(connection, title_id)?;
     let seasons = parts.iter().filter_map(|part| part.season);
     let kept: BTreeSet<u32> = (seasons.clone())
         .filter(|season| is_kept(&rows, Some(*season)))
         .collect();
     let today = date::today();
-    let (_, changed) = if season.is_none() && kept.is_empty() {
-        want::ask_scope(connection, title_id, &Scope::nothing(), &today, by)?
+    if season.is_none() && kept.is_empty() {
+        want::ask_scope(connection, title_id, &Scope::nothing(), &today, by)?;
     } else {
         let change = SeasonChange {
             unwanted: match season {
@@ -535,10 +531,9 @@ pub(crate) fn mark(
             new_episodes: season.is_none().then_some(false),
             ..SeasonChange::default()
         };
-        want::change_seasons(connection, title_id, &change, &today, by)?
-    };
-    logged.extend(changed);
-    Ok(logged)
+        want::change_seasons(connection, title_id, &change, &today, by)?;
+    }
+    Ok(true)
 }
 
 /// Refuses `scope` for the Title's Want where it takes in what is marked: Keep comes first.
@@ -617,14 +612,14 @@ pub fn refuse_marked(
 }
 
 /// A person's approval of a mark, a whole show's of its seasons' marks too; nothing where it is
-/// approved already. Runs in the caller's transaction, which publishes the Event.
+/// approved already. Runs in the caller's transaction. Answers whether it approved it.
 pub fn approve(
     connection: &Connection,
     title_id: &TitleId,
     season: Option<u32>,
     now: i64,
     by: &str,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<bool, StoreError> {
     let title = want::title(connection, title_id)?;
     let rows = rows_of(connection, title_id)?;
     let row = rows.get(&season).copied().unwrap_or_default();
@@ -632,9 +627,10 @@ pub fn approve(
         return Err(not_marked(&title, season));
     }
     if approved_at(&rows, season).is_some() {
-        return Ok(None);
+        return Ok(false);
     }
-    approve_row(connection, title, season, row, now, Some(by)).map(Some)
+    approve_row(connection, title, season, row, now, Some(by))?;
+    Ok(true)
 }
 
 fn not_marked(title: &Title, season: Option<u32>) -> StoreError {
@@ -644,14 +640,8 @@ fn not_marked(title: &Title, season: Option<u32>) -> StoreError {
     ))
 }
 
-/// The timer: approves each mark at least `after` seconds old. Runs in the caller's transaction,
-/// which publishes the Events.
-pub fn approve_older(
-    connection: &Connection,
-    now: i64,
-    after: i64,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut logged = Vec::new();
+/// The timer: approves each mark at least `after` seconds old. Runs in the caller's transaction.
+pub fn approve_older(connection: &Connection, now: i64, after: i64) -> Result<(), StoreError> {
     for (title_id, mut rows) in all(connection)? {
         // The whole show first: its approval is of its seasons too.
         for season in rows.keys().copied().collect::<Vec<_>>() {
@@ -659,13 +649,13 @@ pub fn approve_older(
             let due = (row.marked_at).is_some_and(|at| now.saturating_sub(at) >= after);
             if due && approved_at(&rows, season).is_none() {
                 let title = want::title(connection, &title_id)?;
-                logged.push(approve_row(connection, title, season, row, now, None)?);
+                approve_row(connection, title, season, row, now, None)?;
                 let approved_at = Some(now);
                 rows.insert(season, Cleanup { approved_at, ..row });
             }
         }
     }
-    Ok(logged)
+    Ok(())
 }
 
 fn approve_row(
@@ -675,7 +665,7 @@ fn approve_row(
     row: Cleanup,
     now: i64,
     by: Option<&str>,
-) -> Result<LoggedEvent, StoreError> {
+) -> Result<(), StoreError> {
     let approved = Cleanup {
         approved_at: Some(now),
         ..row
@@ -692,18 +682,18 @@ fn approve_row(
 /// Keeps the marked film, show or season: its marks and approvals end, no automation marks it
 /// again, and it is wanted, a show by the seasons that have files. A Title with no Profile, or
 /// with no Want and no match, wants nothing yet. Refused with no mark on it, and nothing where it is kept already.
-/// Runs in the caller's transaction, which publishes the Events; answers whether it is wanted
-/// anew.
+/// Runs in the caller's transaction; answers whether it is wanted anew, and
+/// `None` where it is kept already.
 pub fn keep(
     connection: &Connection,
     title_id: &TitleId,
     season: Option<u32>,
     by: &str,
-) -> Result<(Vec<LoggedEvent>, bool), StoreError> {
+) -> Result<Option<bool>, StoreError> {
     let title = want::title(connection, title_id)?;
     let rows = rows_of(connection, title_id)?;
     if is_kept(&rows, season) {
-        return Ok((Vec::new(), false));
+        return Ok(None);
     }
     if !is_marked(&rows, season) {
         return Err(not_marked(&title, season));
@@ -729,14 +719,14 @@ pub fn keep(
             season,
         },
     };
-    let mut logged = vec![event_log::append(connection, &event)?];
+    event_log::append(connection, &event)?;
     let unknown =
         want::of_title(connection, title_id)?.is_none() && want::has_no_id(connection, title_id)?;
     if !wantable || unknown {
-        return Ok((logged, false));
+        return Ok(Some(false));
     }
     let today = date::today();
-    let (_, wanted) = if is_show {
+    let changed = if is_show {
         let files = held(connection, &[title_id])?.remove(title_id);
         let change = SeasonChange {
             wanted: match season {
@@ -751,9 +741,7 @@ pub fn keep(
     } else {
         want::ask_scope(connection, title_id, &Scope::default(), &today, by)?
     };
-    let anew = !wanted.is_empty();
-    logged.extend(wanted);
-    Ok((logged, anew))
+    Ok(Some(changed.is_some()))
 }
 
 /// Ends the marks and approvals of what has no file any more; Keep stays. For the transaction in
@@ -941,13 +929,13 @@ fn named(title: &Title, season: Option<u32>) -> String {
 
 #[cfg(test)]
 pub(crate) mod tests {
-    use bowerbird_core::EventBus;
     use bowerbird_core::id::{JobId, MediaFileId, ProfileId};
     use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata};
     use bowerbird_core::want::Selection;
     use bowerbird_core::{ExternalIds, Kind, Scope};
 
     use super::*;
+    use crate::testing::logged_since;
     use crate::want::{NewWant, Picked};
 
     pub(crate) const DAY: i64 = 86_400;
@@ -1007,13 +995,11 @@ pub(crate) mod tests {
             scope,
             profile_id: ProfileId::new("any"),
         };
-        let bus = EventBus::default();
         let (places, adopts) = (want::all_placeable(), want::adopts_nothing());
         let picked = Picked::default();
-        let want = want::add_picked(c, &bus, input, &picked, &places, &adopts, "a").unwrap();
+        let want = want::add_picked(c, input, &picked, &places, &adopts, "a").unwrap();
         want::match_title(
             c,
-            &bus,
             &want.id,
             metadata,
             None,
@@ -1091,13 +1077,12 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn marked(c: &Connection, title: &TitleId, season: Option<u32>, at: i64) -> bool {
-        let marked = mark(c, title, season, "Old", &want::all_placeable(), at).unwrap();
-        !marked.is_empty()
+        mark(c, title, season, "Old", &want::all_placeable(), at).unwrap()
     }
 
     /// Whether anything of it is wanted anew.
     fn keeps(c: &Connection, title: &TitleId, season: Option<u32>) -> bool {
-        keep(c, title, season, "a").unwrap().1
+        keep(c, title, season, "a").unwrap() == Some(true)
     }
 
     /// The seasons wanted, and whether new episodes are.
@@ -1214,12 +1199,16 @@ pub(crate) mod tests {
                 "Marrow season 1 is not marked for cleanup",
                 "it is kept"
             );
-            assert!(approve(c, &title, Some(2), NOW, "a").unwrap().is_some());
-            assert!(
-                approve(c, &title, Some(2), NOW, "a").unwrap().is_none(),
-                "twice"
-            );
+            assert!(approve(c, &title, Some(2), NOW, "a").unwrap());
+            assert!(!approve(c, &title, Some(2), NOW, "a").unwrap(), "twice");
         });
+    }
+
+    /// What the timer approves at `now`, after 14 days.
+    fn timer(c: &Connection, now: i64) -> Vec<Event> {
+        let last = event_log::last_id(c).unwrap();
+        approve_older(c, now, 14 * DAY).unwrap();
+        logged_since(c, last.as_ref()).unwrap()
     }
 
     #[test]
@@ -1231,16 +1220,15 @@ pub(crate) mod tests {
             marked(c, &title, Some(1), NOW - 14 * DAY + 1);
             marked(c, &title, Some(2), NOW - 20 * DAY);
             keeps(c, &title, Some(2));
-            let approved = |c: &Connection, now| approve_older(c, now, 14 * DAY).unwrap();
-            let first = approved(c, NOW);
+            let first = timer(c, NOW);
             assert!(
-                matches!(&first[..], [logged] if matches!(&logged.event,
-                    Event::TitleCleanupApproved { by: None, title } if title.id == film)),
+                matches!(&first[..], [Event::TitleCleanupApproved { by: None, title }]
+                    if title.id == film),
                 "{first:?}"
             );
-            assert_eq!(approved(c, NOW).len(), 0, "once");
-            assert_eq!(approved(c, NOW + 1).len(), 1);
-            assert_eq!(approved(c, NOW + 90 * DAY).len(), 0, "season 2 is kept");
+            assert_eq!(timer(c, NOW).len(), 0, "once");
+            assert_eq!(timer(c, NOW + 1).len(), 1);
+            assert_eq!(timer(c, NOW + 90 * DAY).len(), 0, "season 2 is kept");
         });
     }
 
@@ -1256,10 +1244,10 @@ pub(crate) mod tests {
             };
             let due = Some(date::timestamp(NOW));
             assert_eq!(approves(c), [due]);
-            assert_eq!(approve_older(c, NOW, 14 * DAY).unwrap().len(), 1);
+            assert_eq!(timer(c, NOW).len(), 1);
             marked(c, &title, Some(2), NOW);
             assert_eq!(approves(c), [None], "one marked since is in it");
-            assert_eq!(approve_older(c, NOW + 90 * DAY, 14 * DAY).unwrap().len(), 0);
+            assert_eq!(timer(c, NOW + 90 * DAY).len(), 0);
         });
     }
 
@@ -1384,7 +1372,7 @@ pub(crate) mod tests {
             let mut later = seasons();
             later.parts.push(part(Some(2), Some(3), "2020-01-01"));
             later.parts.push(part(Some(4), Some(1), "2020-01-01"));
-            want::refresh_title(c, &EventBus::default(), &title, &later, "2026-01-01").unwrap();
+            want::refresh_title(c, &title, &later, "2026-01-01").unwrap();
             assert_eq!(
                 wants(c, &title),
                 (vec![Some(1), Some(3), Some(4)], true),

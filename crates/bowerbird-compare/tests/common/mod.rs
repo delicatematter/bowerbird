@@ -22,8 +22,8 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{PartMetadata, TitleMetadata, TrackerProtocol};
 use bowerbird_core::store::Store;
 use bowerbird_core::{
-    CallContext, Caller, Event, EventBus, ExternalIds, Kind, Library, MediaPath, Mode, Quality,
-    Registry, Scope, date,
+    CallContext, Caller, Event, ExternalIds, Kind, Library, MediaPath, Mode, Quality, Registry,
+    Scope, date,
 };
 use bowerbird_engine::{DownloadSettings, Engine, EngineSettings, Plugins, ScheduleSettings};
 use bowerbird_http::HttpClient;
@@ -140,7 +140,6 @@ pub struct World {
     _dirs: (tempfile::TempDir, tempfile::TempDir),
     pub store: Store,
     pub secrets: Secrets,
-    pub bus: EventBus,
     pub importer: bowerbird_compare::import::Importer,
     http: HttpClient,
     /// Bowerbird's one Tracker, which every search finds `found` on.
@@ -163,14 +162,12 @@ impl World {
             ("compare.radarr.api_key", KEY),
         ]);
         let http = HttpClient::new().unwrap();
-        let bus = EventBus::default();
         let libraries = tokio::sync::watch::channel(library(media_path)).1;
         let live_library = LiveLibrary::new(libraries);
         let profiles = Profiles::shipped();
         let importer = bowerbird_compare::import::Importer::new(
             &http,
             &store,
-            &bus,
             &profiles,
             &live_library,
             std::sync::Arc::new(bowerbird_core::fake::FakeContainerReader),
@@ -205,7 +202,6 @@ impl World {
             Live::fixed(ScheduleSettings::default()),
             Live::fixed(Default::default()),
             store.clone(),
-            bus.clone(),
             plugins,
             live_library,
             Default::default(),
@@ -215,7 +211,6 @@ impl World {
             _dirs: (store_dir, secrets_dir),
             store,
             secrets,
-            bus,
             importer,
             http,
             tracker,
@@ -241,7 +236,6 @@ impl World {
             &self.http,
             &self.secrets,
             &self.store,
-            &self.bus,
             self.importer.clone(),
             &self.engine,
             &Profiles::shipped(),
@@ -394,9 +388,7 @@ impl World {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("1080p-compressed"),
             };
-            let title = bowerbird_titles::want::add(c, &EventBus::default(), input, "test")
-                .unwrap()
-                .title;
+            let title = bowerbird_titles::want::add(c, input, "test").unwrap().title;
             bowerbird_titles::want::film_part(c, &title.id).unwrap();
             let parts = bowerbird_titles::want::parts(c, &title.id).unwrap();
             let tracker_id = TrackerId::new("tracker");

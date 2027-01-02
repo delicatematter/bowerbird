@@ -111,7 +111,6 @@ impl Harness {
             &mut registry,
             &self.world.plugins().metadata_source,
             &self.store,
-            &self.bus,
             &self.live_library,
             &bowerbird_http::cache::Caches::new(self.path("cache")),
             &bowerbird_titles::testing::served(),

@@ -11,7 +11,7 @@ use bowerbird_core::id::{
 use bowerbird_core::plugin::{ClientDownloadId, DownloadClientKind, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
-    Comparison, ErrorKind, Event, Facts, FileFault, JobStep, Kind, Languages, LoggedEvent, Missed,
+    Comparison, ErrorKind, Event, Facts, FileFault, JobStep, Kind, Languages, Missed,
     OperationError, PartState, Quality, Release, ReplacedFile, Score, SearchFailure, StepName,
     TRACKER_STEP, Title, TitleFlag, date, text_enum,
 };
@@ -1027,7 +1027,6 @@ pub const JUDGED_NOT_TAKEN: &str = "judged again: not taken";
 /// What `apply` wrote that the engine acts on after the commit.
 #[derive(Debug, Default)]
 pub(crate) struct Applied {
-    pub events: Vec<LoggedEvent>,
     /// Files of media files the new ones replaced, cleared by the Guard and still on disk, each
     /// with the new files.
     pub retired: Vec<(Cleared, Why, ReplacedFile)>,
@@ -1193,8 +1192,7 @@ pub(crate) fn start_found(
 /// A Job for the Release a person picked, running at Fetch as if Decide had chosen it, for
 /// the Parts it holds, which a person picked for. `steps` say what the pick overrules. It
 /// takes its Parts from a Job that has not chosen ([`take_from`]): a person's pick wins over
-/// an automatic search. Logs `title.matched` by the Caller who picked, `by`; publish it
-/// after commit.
+/// an automatic search. Logs `title.matched` by the Caller who picked, `by`.
 pub(crate) fn start_picked(
     transaction: &Connection,
     title_id: &TitleId,
@@ -1202,7 +1200,7 @@ pub(crate) fn start_picked(
     release: &Release,
     steps: &[NewStepResult],
     by: &str,
-) -> Result<(Job, LoggedEvent), StoreError> {
+) -> Result<Job, StoreError> {
     let id = JobId::generate();
     let now = date::now_seconds();
     for part_id in parts {
@@ -1287,9 +1285,9 @@ pub(crate) fn start_picked(
         release_name: release.name.clone(),
         why: None,
     };
-    let logged = event_log::append(transaction, &event)?;
+    event_log::append(transaction, &event)?;
     metrics::counter!("bowerbird_jobs_started_total").increment(1);
-    Ok((get(transaction, &id)?.job, logged))
+    Ok(get(transaction, &id)?.job)
 }
 
 fn live_files(connection: &Connection, parts: &[PartId]) -> Result<Vec<MediaFileId>, StoreError> {
@@ -1463,8 +1461,8 @@ pub(crate) fn apply(
     now: i64,
 ) -> Result<Applied, StoreError> {
     let reached = Reached::by(&transition);
-    let mut applied = apply_transition(transaction, job, transition, live_library, now)?;
-    applied.events.extend(reached.fire(transaction, job)?);
+    let applied = apply_transition(transaction, job, transition, live_library, now)?;
+    reached.fire(transaction, job)?;
     Ok(applied)
 }
 
@@ -1810,7 +1808,6 @@ fn apply_transition(
     } else {
         None
     };
-    let mut events = Vec::new();
     let mut placed_event = None;
     for mut event in transition.events {
         if let Event::TitlePlaced {
@@ -1823,7 +1820,7 @@ fn apply_transition(
                 continue;
             }
         }
-        events.push(event_log::append(transaction, &event)?);
+        event_log::append(transaction, &event)?;
     }
     let placed: Vec<PartId> = transition
         .media_files
@@ -1831,18 +1828,14 @@ fn apply_transition(
         .map(|file| file.part_id.clone())
         .collect();
     if !placed.is_empty() {
-        events.extend(warning::close_placed(transaction, &job.title_id, &placed)?);
-        events.extend(file_warnings::warn_placed(
-            transaction,
-            &job.title_id,
-            &placed,
-        )?);
+        warning::close_placed(transaction, &job.title_id, &placed)?;
+        file_warnings::warn_placed(transaction, &job.title_id, &placed)?;
     }
     // After closing: what this Job placed never answers the Warning it raises.
     if let Some(new) = &transition.warning {
-        events.push(warning::raise(transaction, new)?);
+        warning::raise(transaction, new)?;
     }
-    events.extend(want::fulfill(transaction, &job.title_id)?);
+    want::fulfill(transaction, &job.title_id)?;
     if ended {
         metrics::counter!(
             "bowerbird_jobs_finished_total",
@@ -1871,7 +1864,6 @@ fn apply_transition(
         None => Vec::new(),
     };
     Ok(Applied {
-        events,
         retired,
         placed: placed_event,
         kept: stays,
@@ -2161,7 +2153,7 @@ pub(crate) fn record_deleted(
     placed: Option<Event>,
     went: Vec<ReplacedFile>,
     stayed: &[String],
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     for why in stayed {
         let step = NewStepResult::new(
@@ -2178,16 +2170,13 @@ pub(crate) fn record_deleted(
         (went.iter().cloned()).for_each(|file| add_replaced(files, file));
         write(&transaction, &record)?;
     }
-    let logged = placed
-        .map(|mut event| {
-            if let Event::TitlePlaced { replaced, .. } = &mut event {
-                (went.into_iter()).for_each(|file| add_replaced(replaced, file));
-            }
-            event_log::append(&transaction, &event)
-        })
-        .transpose()?;
-    transaction.commit()?;
-    Ok(logged)
+    if let Some(mut event) = placed {
+        if let Event::TitlePlaced { replaced, .. } = &mut event {
+            (went.into_iter()).for_each(|file| add_replaced(replaced, file));
+        }
+        event_log::append(&transaction, &event)?;
+    }
+    Ok(transaction.commit()?)
 }
 
 pub(crate) fn record_step(

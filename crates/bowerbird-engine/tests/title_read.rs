@@ -10,8 +10,7 @@ use crate::common;
 use bowerbird_core::id::{MediaPathId, ProfileId};
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
 use bowerbird_core::{
-    ErrorKind, EventBus, ExternalIds, FileNumbering, Kind, LibraryPath, PartNumber, PartState,
-    Scope, date,
+    ErrorKind, ExternalIds, FileNumbering, Kind, LibraryPath, PartNumber, PartState, Scope, date,
 };
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_titles::want::{self, NewWant};
@@ -27,7 +26,6 @@ async fn title_read_serves_the_parts_and_files_of_the_seasons_asked_for() {
         .call(|connection| {
             let want = want::add(
                 connection,
-                &EventBus::default(),
                 NewWant {
                     kind: Kind::Show,
                     name: "Severance".into(),
@@ -170,10 +168,8 @@ async fn title_read_counts_as_title_list_and_its_seasons_add_up() {
     let (title_id, listed) = rig
         .store
         .call(move |connection| {
-            let bus = EventBus::default();
             let want = want::add(
                 connection,
-                &bus,
                 NewWant {
                     kind: Kind::Show,
                     name: "Severance".into(),
@@ -186,7 +182,6 @@ async fn title_read_counts_as_title_list_and_its_seasons_add_up() {
             )?;
             let want = want::match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,

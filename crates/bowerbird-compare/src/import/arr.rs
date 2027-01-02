@@ -776,7 +776,7 @@ mod tests {
 
     use bowerbird_core::plugin::TitleMetadata;
     use bowerbird_core::store::StoreError;
-    use bowerbird_core::{EventBus, Library, Scope, Selection};
+    use bowerbird_core::{Library, Scope, Selection};
     use bowerbird_titles::want;
 
     use bowerbird_core::id::{MediaPathId, ProfileId};
@@ -982,13 +982,11 @@ mod tests {
                         ids: item.ids.clone(),
                         ..TitleMetadata::new(Kind::Show, item.name.clone(), item.year)
                     };
-                    let bus = EventBus::default();
                     let day = "2026-12-13";
                     // Each is monitored, so its Want takes the first match.
                     let held = want::of_title(connection, &title.id)?.expect("its want");
                     want::match_title(
                         connection,
-                        &bus,
                         &held.id,
                         &metadata,
                         None,

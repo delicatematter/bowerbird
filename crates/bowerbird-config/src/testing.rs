@@ -5,7 +5,6 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use bowerbird_core::EventBus;
 use bowerbird_core::store::Store;
 use serde_json::{Map, Value, json};
 use tempfile::TempDir;
@@ -32,7 +31,7 @@ pub fn config_files(config: &Path, kinds: impl IntoIterator<Item = KindFile>) ->
 /// The Config of no file, for operations a test calls nothing of it through.
 pub fn no_config(store: &Store) -> Config {
     let (_dir, secrets) = bowerbird_secrets::testing::secrets();
-    Config::new(no_files(), store.clone(), EventBus::default(), secrets)
+    Config::new(no_files(), store.clone(), secrets)
 }
 
 pub fn no_files() -> ConfigFiles {

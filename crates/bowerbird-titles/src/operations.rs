@@ -5,10 +5,10 @@ use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId, WantId, Warnin
 use bowerbird_core::part;
 use bowerbird_core::title::title_name;
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput,
-    NotSearched, Nudge, Offset, Operation, OperationError, Page, Part, PartActivity, PartState,
-    Registry, RegistryError, Scope, Span, Tag, TagOrigin, Title, ToolClass, Want, WantDetail,
-    WantState, Warning, WarningDetail, date,
+    CallContext, ErrorKind, ExternalIds, Kind, KindReceiver, Library, Limit, NoInput, NotSearched,
+    Nudge, Offset, Operation, OperationError, Page, Part, PartActivity, PartState, Registry,
+    RegistryError, Scope, Span, Tag, TagOrigin, Title, ToolClass, Want, WantDetail, WantState,
+    Warning, WarningDetail, date,
 };
 use bowerbird_profiles::{LanguagesOf, ProfileSummary, Profiles};
 use rusqlite::Connection;
@@ -26,7 +26,6 @@ use bowerbird_core::store::{Store, StoreError};
 pub fn register(
     registry: &mut Registry,
     store: &Store,
-    bus: &EventBus,
     profiles: &Profiles,
     libraries: &KindReceiver<Library>,
     served: &want::Served,
@@ -43,7 +42,6 @@ pub fn register(
     registry
         .register(TitleCreate {
             store: store.clone(),
-            bus: bus.clone(),
             profiles: profiles.clone(),
             libraries: libraries.clone(),
             served: served.clone(),
@@ -59,7 +57,6 @@ pub fn register(
         })?
         .register(NewWantProfileSet {
             store: store.clone(),
-            bus: bus.clone(),
             profiles: profiles.clone(),
         })?
         .register(TitleListWanted {
@@ -83,7 +80,6 @@ pub fn register(
         })?
         .register(WarningDismiss {
             store: store.clone(),
-            bus: bus.clone(),
         })?;
     Ok(())
 }
@@ -149,7 +145,6 @@ pub struct TitleCreateOutput {
 
 pub struct TitleCreate {
     store: Store,
-    bus: EventBus,
     profiles: Profiles,
     libraries: KindReceiver<Library>,
     served: want::Served,
@@ -286,14 +281,8 @@ impl Operation for TitleCreate {
             // Checked above, so rare. A Want left open would get Best, which the
             // person did not ask for; a Title keeps its one Want, so cancel rather than delete.
             if fresh {
-                let (bus, id, by) = (
-                    self.bus.clone(),
-                    output.want.id.clone(),
-                    context.caller.to_string(),
-                );
-                self.store
-                    .call(move |c| want::cancel(c, &bus, &id, &by))
-                    .await?;
+                let (id, by) = (output.want.id.clone(), context.caller.to_string());
+                self.store.call(move |c| want::cancel(c, &id, &by)).await?;
             }
             return Err(error);
         }
@@ -373,7 +362,6 @@ impl TitleCreate {
             scope: input.scope.unwrap_or_default(),
             profile_id,
         };
-        let bus = self.bus.clone();
         let by = context.caller.to_string();
         let (unplaceable_of, adopt_kept_of, profiles) = (
             self.served.unplaceable_of.clone(),
@@ -386,7 +374,6 @@ impl TitleCreate {
                 recheck_profile(&profiles, &new.profile_id)?;
                 want::add_picked(
                     connection,
-                    &bus,
                     new,
                     &picked,
                     &unplaceable_of,
@@ -422,8 +409,7 @@ impl TitleCreate {
             media_path_id: input.media_path_id,
             tags: with_origins(input.tags, input.tags_removed),
         };
-        let (bus, unplaceable_of, adopt_kept_of, profiles, caller) = (
-            self.bus.clone(),
+        let (unplaceable_of, adopt_kept_of, profiles, caller) = (
             self.served.unplaceable_of.clone(),
             self.adopt_kept_of.clone(),
             self.profiles.clone(),
@@ -450,7 +436,7 @@ impl TitleCreate {
                     recheck_profile(&profiles, to)?;
                 }
                 again.profile_id.clone_from(&new_profile);
-                let (mut want, change, mut logged) = want::ask_again_in(
+                let (mut want, change) = want::ask_again_in(
                     &transaction,
                     &want_id,
                     &again,
@@ -469,16 +455,14 @@ impl TitleCreate {
                 let mut joined = false;
                 if let Some(asked) = asked {
                     let today = date::today();
-                    let (widened, events) =
+                    let widened =
                         want::widen_in(&transaction, &want_id, &asked, &today, Some(&by))?;
                     want::ask_look_up(&transaction, &want_id)?;
-                    logged.extend(events);
                     said.extend(widened.change());
                     joined = !widened.unskipped.is_empty();
                     want = widened.want;
                 }
                 transaction.commit()?;
-                want::publish(&bus, logged);
                 Ok((want, said, new_profile, was_canceled, was_done, joined))
             })
             .await?;
@@ -592,7 +576,6 @@ pub struct NewWantProfileSetOutput {
 
 pub struct NewWantProfileSet {
     store: Store,
-    bus: EventBus,
     profiles: Profiles,
 }
 
@@ -625,7 +608,7 @@ impl Operation for NewWantProfileSet {
             })
             .await?;
         if change.is_some() {
-            self.bus.nudge(Nudge::NewWantProfile);
+            self.store.bus().nudge(Nudge::NewWantProfile);
         }
         Ok(NewWantProfileSetOutput {
             new_want_profile_id: input.profile_id,
@@ -1005,7 +988,6 @@ pub struct WarningDismissOutput {
 
 pub struct WarningDismiss {
     store: Store,
-    bus: EventBus,
 }
 
 impl Operation for WarningDismiss {
@@ -1024,13 +1006,10 @@ impl Operation for WarningDismiss {
         input: WarningDismissInput,
     ) -> Result<WarningDismissOutput, OperationError> {
         let WarningDismissInput { warning_id, undo } = input;
-        let bus = self.bus.clone();
         let by = context.caller.to_string();
         let warnings = self
             .store
-            .call(move |connection| {
-                warning::dismiss(connection, &bus, warning_id.as_ref(), undo, &by)
-            })
+            .call(move |connection| warning::dismiss(connection, warning_id.as_ref(), undo, &by))
             .await?;
         let word = if undo { "restored" } else { "dismissed" };
         Ok(WarningDismissOutput {
@@ -1100,10 +1079,8 @@ mod tests {
         let store = testing::store(&dir);
         let (dune_want, heat) = store
             .call(|connection| {
-                let bus = EventBus::default();
                 let dune = want::add(
                     connection,
-                    &bus,
                     want::NewWant {
                         kind: Kind::Film,
                         name: "Dune".into(),
@@ -1211,7 +1188,6 @@ mod tests {
             tokio::sync::watch::channel(std::sync::Arc::new(BTreeMap::new()));
         let add = TitleCreate {
             store: store.clone(),
-            bus: EventBus::default(),
             profiles: Profiles::new(profiles),
             libraries,
             served: testing::served(),

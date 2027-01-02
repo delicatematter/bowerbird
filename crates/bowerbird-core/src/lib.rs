@@ -78,7 +78,7 @@ pub use config::{
 pub use event::{
     ChosenWhy, CleanupReason, Event, MatchedFile, ReplacedFile, WebhookSave, WebhookSaveChange,
 };
-pub use event_bus::{EventBus, LiveStreamOpen, LoggedEvent, Nudge};
+pub use event_bus::{EventBus, Listener, LiveStreamOpen, LoggedEvent, Nudge};
 pub use frequency::{Frequency, NotAFrequency};
 pub use incomplete::Incomplete;
 pub use job_step::{JobState, JobStep, Stage, StepName, TRACKER_STEP};

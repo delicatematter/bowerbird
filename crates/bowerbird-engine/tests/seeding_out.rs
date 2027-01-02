@@ -116,7 +116,6 @@ fn rig(mut world: World, setup: Setup) -> Rig {
             Live::fixed(rig.schedule_settings.clone()),
             Live::fixed(Default::default()),
             rig.store.clone(),
-            rig.bus.clone(),
             rig.plugins.clone(),
             rig.live_library.clone(),
             Default::default(),
@@ -304,10 +303,10 @@ async fn a_refused_download_shows_seeding_until_removed() {
 }
 
 async fn cancel(world: &World, want_id: &WantId) {
-    let (bus, want_id) = (world.bus.clone(), want_id.clone());
+    let want_id = want_id.clone();
     world
         .store
-        .call(move |c| want::cancel(c, &bus, &want_id, "local"))
+        .call(move |c| want::cancel(c, &want_id, "local"))
         .await
         .unwrap();
 }

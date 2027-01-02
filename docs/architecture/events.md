@@ -11,13 +11,15 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 
 ## Reading the log
 
-### The bus lives in core
-**Chose:** `EventBus` and `LoggedEvent` are in `bowerbird-core`. `bowerbird::events` holds the sinks, the live stream and `event_list`.
-**Over:** the bus in `bowerbird::events`.
-**Because:** the store and the engine publish. They would depend on `bowerbird::events`, which depends on the store: a cycle.
+### The store tells its listeners what it committed
+**Chose:** `event_log::append`, in the transaction of the change, is all that logging an event takes. The store owns the `EventBus`. After each call it sends the events that call committed, in log order, and an event rolled back is never sent. Whoever acts on events calls `store.bus().listen`, names the events it acts on, and waits for `Listener::heard`: the sinks, the live stream, the worker that searches, and the checks that follow a save.
+**Over:** each caller sending what it logged, after its commit; a reader looking at the log again on a clock.
+**Because:** about 75 places each had to remember it. A caller that hung up between the commit and the sending left an event nobody heard of, so the sinks and the live stream also read the log every 10 s. The store's task outlives the caller. The cost: each store call that logged events reads them back once.
+
+An automation is no listener. It runs inside the transaction that logs its trigger, so what it does is committed with the change or not at all.
 
 ### Sinks read the event log, the bus only wakes them
-**Chose:** each sink keeps a cursor in `sink_cursor` and reads events from the log in order. The bus and a 10 s poll wake it. Each event is delivered at least once.
+**Chose:** each sink keeps a cursor in `sink_cursor` and reads events from the log in order. The bus wakes it. Each event is delivered at least once.
 **Over:** sending straight from bus messages.
 **Because:** events written just before a restart still go out. The cost: one cursor write per batch read.
 
@@ -30,7 +32,7 @@ The log is the source; the bus only says "look again". Every reader keeps its ow
 - At most 64 streams, with 32 messages queued each.
 
 **Over:** sending bus messages straight to the browser; logging progress as events.
-**Because:** the log has an order and the bus does not quite: publishers race after their commit. Replaying a scan's worth of events costs the browser more than reading its pages again. Progress from every poll of every download would flood the log and every sink, and nothing needs it later.
+**Because:** the log still holds what was sent while the browser was away or slow. Replaying a scan's worth of events costs the browser more than reading its pages again. Progress from every poll of every download would flood the log and every sink, and nothing needs it later.
 **Revisit if:** something must react to progress after a restart, or nudges need an order.
 
 ### A live stream re-checks its credential every 10 s

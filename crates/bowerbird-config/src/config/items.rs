@@ -6,7 +6,6 @@ use crate::{
     Field, Prepared, SaveError, SavedSettings, UnknownKey, drop_unknown, fields_of, item_errors,
     message_without_value, take_own_secrets,
 };
-use bowerbird_core::EventBus;
 use bowerbird_core::config::{
     ChangedValue, ConfigUpdate, HeldBack, changed_values, foreign_secrets, nests,
 };
@@ -242,7 +241,6 @@ pub struct FailedItem {
 pub struct Config {
     pub(super) files: ConfigFiles,
     store: Store,
-    bus: EventBus,
     secrets: Secrets,
     /// In the order claimed: a kind's check may look up kinds claimed before it.
     kinds: Vec<(&'static str, Arc<dyn AnyKind>)>,
@@ -280,11 +278,10 @@ pub struct ItemSecret {
 }
 
 impl Config {
-    pub fn new(files: ConfigFiles, store: Store, bus: EventBus, secrets: Secrets) -> Self {
+    pub fn new(files: ConfigFiles, store: Store, secrets: Secrets) -> Self {
         Self {
             files,
             store,
-            bus,
             secrets,
             kinds: Vec::new(),
             in_use: BTreeMap::new(),
@@ -362,11 +359,9 @@ impl Config {
     }
 
     async fn log(&self, event: Event) -> Result<(), OperationError> {
-        let logged = self
-            .store
+        self.store
             .call(move |connection| event_log::append(connection, &event))
             .await?;
-        self.bus.publish(logged);
         Ok(())
     }
 
@@ -1241,8 +1236,7 @@ impl Config {
                 by: by.clone(),
                 secret: name.to_string(),
             };
-            let logged = event_log::append(connection, &event)?;
-            self.bus.publish(logged);
+            event_log::append(connection, &event)?;
             saved_secrets.push(name);
         }
         for (save_owned, id, item) in owned {
@@ -1263,9 +1257,8 @@ impl Config {
                 values: values.clone(),
                 update: None,
             };
-            let logged = event_log::append(&transaction, &event)?;
+            event_log::append(&transaction, &event)?;
             transaction.commit().map_err(StoreError::from)?;
-            self.bus.publish(logged);
         }
         // Last, so a failed write above leaves every Secret.
         for name in &unnamed {
@@ -1274,8 +1267,7 @@ impl Config {
                 by: by.clone(),
                 secret: name.to_string(),
             };
-            let logged = event_log::append(connection, &event)?;
-            self.bus.publish(logged);
+            event_log::append(connection, &event)?;
         }
         Ok(Saved {
             config: writes,
@@ -1380,7 +1372,7 @@ impl Config {
             values: Vec::new(),
             update: None,
         };
-        let logged = event_log::append(&transaction, &event)?;
+        event_log::append(&transaction, &event)?;
         for write in writes.iter().filter(|write| write.item.is_none()) {
             if let Some(delete_owned) = self.delete_owned.get(write.kind.as_str()) {
                 delete_owned(&transaction, &write.id, &by)?;
@@ -1400,7 +1392,6 @@ impl Config {
         // Even after a failure partway: receivers must match the files already written.
         self.publish(|kind| touched.contains(kind));
         written?;
-        self.bus.publish(logged);
         Ok(())
     }
 
@@ -1844,7 +1835,7 @@ mod tests {
                 KindFile::of::<bowerbird_core::Library>(&[], &[]),
             ],
         );
-        Config::new(files, store(dir), EventBus::default(), secrets)
+        Config::new(files, store(dir), secrets)
     }
 
     fn config(dir: &TempDir) -> (Config, KindReceiver<Library>) {

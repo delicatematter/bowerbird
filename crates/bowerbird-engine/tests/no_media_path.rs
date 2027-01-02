@@ -118,7 +118,7 @@ async fn a_film_whose_rule_is_removed_is_not_searched_and_warned_once_until_the_
     rig.matched_film("Arrival", 2016, "hd", missing, None).await;
     config.send_replace(taking(&rig, &[Kind::Show]));
 
-    let mut events = rig.bus.subscribe();
+    let mut events = rig.store.bus().subscribe();
     rig.pace(now()).await;
     assert_eq!(tracker.searches(), 0, "rule gone: nothing searched");
     let raised = rig.open_warnings(WarningKind::NoMediaPath).await;
@@ -251,12 +251,10 @@ fn library_registry(world: &World) -> Registry {
     bowerbird_library::register(
         &mut registry,
         &world.store,
-        &world.bus,
         &world.live_library,
         &profiles(hd()),
         &bowerbird_library::LibraryScan::new(
             world.store.clone(),
-            world.bus.clone(),
             world.live_library.clone(),
             Arc::new(FakeContainerReader),
         ),

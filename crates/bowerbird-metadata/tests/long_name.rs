@@ -7,7 +7,7 @@ use std::sync::atomic::Ordering;
 
 use bowerbird_core::fake::{FakeMetadataSource, LongNameMissingSource};
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata};
-use bowerbird_core::{CallContext, Caller, EventBus, ExternalIds, Kind, Mode, Registry};
+use bowerbird_core::{CallContext, Caller, ExternalIds, Kind, Mode, Registry};
 use bowerbird_http::cache::Caches;
 use serde_json::{Value, json};
 
@@ -44,7 +44,6 @@ async fn a_long_name_is_found_by_its_start_and_ranked_exact() {
         &mut registry,
         &shared,
         &store,
-        &EventBus::default(),
         &bowerbird_library::LiveLibrary::new(libraries),
         &Caches::new(dir.path().join("cache")),
         &bowerbird_titles::testing::served(),

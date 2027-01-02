@@ -668,8 +668,7 @@ async fn a_release_named_by_the_premiere_year_is_taken_when_no_other_film_has_it
         if let Some(titles) = refreshed {
             life.source.lists_all(titles);
             let id = serde_json::from_value(life.title_id.clone()).unwrap();
-            let bus = bowerbird_core::EventBus::default();
-            bowerbird_metadata::refresh_cached(life.source.as_ref(), &life.store, &bus, id)
+            bowerbird_metadata::refresh_cached(life.source.as_ref(), &life.store, id)
                 .await
                 .unwrap();
         }

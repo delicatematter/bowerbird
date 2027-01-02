@@ -2291,7 +2291,7 @@ impl Engine {
                     if let Err(error) = marked {
                         tracing::warn!(%error, "storing a task's alive mark");
                     }
-                    self.inner.bus.nudge(Nudge::Task);
+                    self.inner.store.bus().nudge(Nudge::Task);
                 }
             }
         }
@@ -2401,7 +2401,7 @@ impl Engine {
                 Ok(())
             })
             .await?;
-        self.inner.bus.nudge(Nudge::Task);
+        self.inner.store.bus().nudge(Nudge::Task);
         Ok(())
     }
 
@@ -2433,7 +2433,7 @@ impl Engine {
 
     pub(crate) fn tasks_changed(&self) {
         self.inner.tasks.notify_one();
-        self.inner.bus.nudge(Nudge::Task);
+        self.inner.store.bus().nudge(Nudge::Task);
     }
 }
 
@@ -3108,8 +3108,7 @@ mod tests {
                     scope: bowerbird_core::Scope::default(),
                     profile_id: bowerbird_core::id::ProfileId::new("hd"),
                 };
-                let bus = bowerbird_core::EventBus::default();
-                let title_id = want::add(c, &bus, new, "local")?.title.id;
+                let title_id = want::add(c, new, "local")?.title.id;
                 let tasks: Vec<TaskRecord> = (0..RUN)
                     .map(|_| {
                         let change = TaskChange {
@@ -3177,8 +3176,7 @@ mod tests {
                         scope: bowerbird_core::Scope::default(),
                         profile_id: bowerbird_core::id::ProfileId::new("hd"),
                     };
-                    let bus = bowerbird_core::EventBus::default();
-                    let added = want::add(c, &bus, new, "local").unwrap();
+                    let added = want::add(c, new, "local").unwrap();
                     let change = TaskChange {
                         kind: "title.search".into(),
                         title_id: Some(added.title.id),
@@ -3271,8 +3269,7 @@ mod tests {
                     scope: bowerbird_core::Scope::default(),
                     profile_id: bowerbird_core::id::ProfileId::new("hd"),
                 };
-                let bus = bowerbird_core::EventBus::default();
-                let title_id = want::add(c, &bus, new, "local")?.title.id;
+                let title_id = want::add(c, new, "local")?.title.id;
                 let task = |kind: &str, file: Option<&str>, queued: i64| {
                     let change = TaskChange {
                         kind: kind.into(),
@@ -3334,7 +3331,6 @@ mod tests {
         let store = bowerbird_titles::testing::store(dir.path());
         store
             .call(|c| {
-                let bus = bowerbird_core::EventBus::default();
                 let mut add = |name: &str| {
                     let new = want::NewWant {
                         kind: bowerbird_core::Kind::Film,
@@ -3344,7 +3340,7 @@ mod tests {
                         scope: bowerbird_core::Scope::default(),
                         profile_id: bowerbird_core::id::ProfileId::new("hd"),
                     };
-                    want::add(c, &bus, new, "local").map(|added| added.title.id)
+                    want::add(c, new, "local").map(|added| added.title.id)
                 };
                 let searched = add("Salt Meridian")?;
                 let quiet = add("Paper Lanterns")?;
@@ -3618,8 +3614,7 @@ mod tests {
                         scope: bowerbird_core::Scope::default(),
                         profile_id: bowerbird_core::id::ProfileId::new("hd"),
                     };
-                    let bus = bowerbird_core::EventBus::default();
-                    Ok(want::add(c, &bus, new, "local")?.title.id)
+                    Ok(want::add(c, new, "local")?.title.id)
                 })
                 .await
                 .unwrap()

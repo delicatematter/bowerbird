@@ -411,7 +411,7 @@ async fn missing_parts_wait_for_the_first_tracker_then_are_searched_one_a_minute
     for (name, year) in [("Alien", 1979), ("Dune", 2021), ("Up", 2009)] {
         wants.push(h.wanted(name, year).await);
     }
-    let mut events = h.bus.subscribe();
+    let mut events = h.store.bus().subscribe();
     let start = now();
     for offset in (0..10 * 30).step_by(30) {
         run(&engine, start + offset).await;
