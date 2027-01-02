@@ -144,6 +144,37 @@ impl Lib {
         (title, part)
     }
 
+    /// Dune (2021) whose first Job placed a 720p file at [`OLD_PATH`], open to an upgrade.
+    async fn dune_placed(&self) -> (TitleId, PartId, Job) {
+        let (want, part) = self
+            .matched_film("Dune", 2021, "up", PartState::Missing, None)
+            .await;
+        let title = want.title.id;
+        (self.feed).find(vec![release_from("fake", FIRST_RELEASE)]);
+        let first = self.engine.search_title(title.clone()).await.unwrap();
+        self.engine.tick().await.unwrap();
+        self.write("downloads/dune-720p.mkv", OLD);
+        let (first, steps) = self.complete(&first[0], &["downloads/dune-720p.mkv"]).await;
+        assert_eq!(first.state, JobState::Succeeded, "placed: {steps:#?}");
+        assert_eq!(self.live().await, [format!("films:{OLD_PATH}")], "placed");
+        // A held film's Want is done and takes no upgrade; this stands in for a Want that
+        // `want::fulfill` reopened.
+        self.store
+            .call(|c| Ok(c.execute("UPDATE want SET body = json_remove(body, '$.done_at')", [])?))
+            .await
+            .unwrap();
+        self.write("downloads/dune.mkv", NEW);
+        (title, part, first)
+    }
+
+    /// What `job_list` says became of each of the Title's Jobs, newest first.
+    async fn history(&self, title: &TitleId) -> Vec<serde_json::Value> {
+        let listed = self.call("job_list", json!({"title_id": title})).await;
+        (listed["items"].as_array().unwrap().iter())
+            .map(|job| json!([job["id"], job["placed"]]))
+            .collect()
+    }
+
     async fn upgrade_dune(&self, title_id: &TitleId) -> (Job, Vec<StepResult>) {
         self.upgrade(title_id, "Dune.2021", &["downloads/dune.mkv"])
             .await
@@ -271,6 +302,7 @@ fn guard_step(steps: &[StepResult]) -> Option<&str> {
         .map(|s| s.reason.as_str())
 }
 
+const FIRST_RELEASE: &str = "Dune.2021.720p.WEB-DL-GROUP";
 const OLD_PATH: &str = "Dune (2021)/Dune (2021) [WEBDL-720p].mkv";
 const NEW_PATH: &str = "Dune (2021)/Dune (2021) [WEBDL-1080p].mkv";
 
@@ -402,6 +434,37 @@ async fn an_old_file_the_disk_did_not_delete_ends_as_a_duplicate_file() {
     assert!(extras(&lib.scan().await).is_empty());
 }
 
+/// Keep this on the older of two files. History and the Title's file then follow the one kept: its
+/// Job holds it, with its Release, and the newer Job's file is gone.
+#[tokio::test]
+async fn an_older_file_kept_over_its_upgrade_is_its_own_releases_again() {
+    let lib = lib_with(|_| Vec::new(), true, |_| Arc::new(TurnsReadOnly));
+    let folder = lib.path("films/Dune (2021)");
+    let (title, _, first) = lib.dune_placed().await;
+    set_mode(&folder, 0o755);
+    let (second, steps) = lib.upgrade_dune(&title).await;
+    set_mode(&folder, 0o755);
+    assert_eq!(second.state, JobState::Succeeded, "{steps:#?}");
+    assert_eq!(extras(&lib.scan().await), [OLD_PATH]);
+    let upgraded = [json!([second.id, "held"]), json!([first.id, "replaced"])];
+    assert_eq!(lib.history(&title).await, upgraded);
+
+    let at = |path: &str| json!({"media_path_id": "films", "path": path});
+    let change = json!({"kind": "file.keep", "keep": at(OLD_PATH), "drop": [at(NEW_PATH)], "deletes_files": true});
+    lib.call("task_add", json!({"changes": [change], "search": true}))
+        .await;
+    lib.engine.run_tasks().await;
+    lib.scan().await;
+    assert!(!lib.exists(NEW_PATH));
+    let kept = [json!([second.id, "gone"]), json!([first.id, "held"])];
+    assert_eq!(lib.history(&title).await, kept);
+    let read = lib.call("title_read", json!({"title_id": title})).await;
+    assert_eq!(
+        read["media_files"][0]["release_name"], FIRST_RELEASE,
+        "{read}"
+    );
+}
+
 /// A placed file's source is its Release's. Renamed to a bare name outside Bowerbird, it keeps
 /// it through scans, a second read of its headers and a refresh of its Title.
 #[tokio::test]
@@ -470,34 +533,20 @@ async fn a_placed_file_keeps_its_releases_source() {
 
 /// An upgrade deletes the old file, and its row keeps the path. A file put back there is new: a
 /// scan lists it beside the held file. Once that is gone a scan adopts it under a new id, and it
-/// ends a Shadow choice waiting for the Part. The Job that placed the deleted file still reads
-/// Replaced.
+/// ends a Shadow choice waiting for the Part. The Job that placed the deleted file is held again
+/// by the same file, and reads Replaced beside another.
 #[tokio::test]
 async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
-    for choice_waits in [false, true] {
-        let case = format!("choice_waits {choice_waits}");
+    for (choice_waits, back, first_reads) in [
+        (false, OLD, "held"),
+        (false, b"another file", "replaced"),
+        (true, OLD, "held"),
+    ] {
+        let case = format!("choice_waits {choice_waits}, {first_reads}");
         let lib = films();
-        let (want, part) = lib
-            .matched_film("Dune", 2021, "up", PartState::Missing, None)
-            .await;
-        let title = want.title.id;
-        let hd = release_from("fake", "Dune.2021.720p.WEB-DL-GROUP");
-        lib.feed.find(vec![hd]);
-        let first = lib.engine.search_title(title.clone()).await.unwrap();
-        lib.engine.tick().await.unwrap();
-        lib.write("downloads/dune-720p.mkv", OLD);
-        let (first, steps) = lib.complete(&first[0], &["downloads/dune-720p.mkv"]).await;
-        assert_eq!(first.state, JobState::Succeeded, "placed: {steps:#?}");
-        assert_eq!(lib.live().await, [format!("films:{OLD_PATH}")], "placed");
+        let (title, part, first) = lib.dune_placed().await;
         let [old] = lib.ids_at_old_path().await.try_into().unwrap();
-        // A held film's Want is done and takes no upgrade; this stands in for a Want that
-        // `want::fulfill` reopened.
-        lib.store
-            .call(|c| Ok(c.execute("UPDATE want SET body = json_remove(body, '$.done_at')", [])?))
-            .await
-            .unwrap();
 
-        lib.write("downloads/dune.mkv", NEW);
         let (second, steps) = lib.upgrade_dune(&title).await;
         assert_eq!(second.state, JobState::Succeeded, "upgraded: {steps:#?}");
         assert!(!lib.exists(OLD_PATH), "{case}: upgraded");
@@ -524,7 +573,7 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
             None
         };
 
-        lib.write(&format!("films/{OLD_PATH}"), OLD);
+        lib.write(&format!("films/{OLD_PATH}"), back);
         let engine = shadow.as_ref().unwrap_or(&lib.engine);
         let scanned = engine.scan_library().await.unwrap().unwrap();
         let films = &scanned.media_paths[&MediaPathId::new("films")];
@@ -543,14 +592,10 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
             assert_eq!(newest_job(&lib).await, (1, "canceled".into()), "put back");
             continue;
         }
-        let listed = lib.call("job_list", json!({"title_id": title})).await;
-        let placed: Vec<_> = (listed["items"].as_array().unwrap().iter())
-            .map(|job| json!([job["id"], job["placed"]]))
-            .collect();
         assert_eq!(
-            placed,
-            [json!([second.id, "held"]), json!([first.id, "replaced"])],
-            "put back: {listed}"
+            lib.history(&title).await,
+            [json!([second.id, "gone"]), json!([first.id, first_reads])],
+            "{case}"
         );
     }
 }

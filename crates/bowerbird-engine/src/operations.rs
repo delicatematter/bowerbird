@@ -2060,29 +2060,29 @@ pub struct JobTakenOver {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Placed {
-    /// A part it placed has a live file and no later job placed that part: in the library.
+    /// A part still holds the file it placed: in the library.
     Held,
     /// A later job placed its parts and replaced a file of one.
     Replaced,
-    /// No part it placed has a live file: gone from disk.
+    /// No part holds its file, and no later job replaced one.
     Gone,
 }
 
-/// Per Part: a later Job placed it (replaced when that one's `replaced` names a file of
-/// it), else it has a live file, else it is gone. The Job is held while any Part is.
+/// The Job is held while any Part holds the file it placed, whatever later Jobs placed there: a
+/// person can keep the older file. Else it is replaced when a later Job replaced a file of a Part.
 fn placed(connection: &Connection, job: &Job) -> Result<Option<Placed>, StoreError> {
     if job.state != JobState::Succeeded || job.part_ids.is_empty() {
         return Ok(None);
     }
     let mut any_replaced = false;
     for part_id in &job.part_ids {
-        // Media files name no placing Job: a Part's live file is this Job's only while no
-        // later Job placed the Part.
-        if job::placed_after(connection, &job.title_id, part_id, &job.id)? {
-            any_replaced |= job::replaced_after(connection, &job.title_id, part_id, &job.id)?;
-        } else if !media_file::live(connection, part_id)?.is_empty() {
-            return Ok(Some(Placed::Held));
+        for file in media_file::live(connection, part_id)? {
+            if job::placed_by(connection, &job.title_id, &file)?.as_ref() == Some(&job.id) {
+                return Ok(Some(Placed::Held));
+            }
         }
+        any_replaced |= job::placed_after(connection, &job.title_id, part_id, &job.id)?
+            && job::replaced_after(connection, &job.title_id, part_id, &job.id)?;
     }
     Ok(Some(if any_replaced {
         Placed::Replaced

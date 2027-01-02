@@ -2926,6 +2926,28 @@ pub(crate) fn placed_after(
     Ok(found)
 }
 
+/// The Job that placed the Part's file: the newest of the Title's that placed the file's Release
+/// there. `None` for a file no Job placed.
+pub(crate) fn placed_by(
+    connection: &Connection,
+    title_id: &TitleId,
+    file: &media_file::MediaFile,
+) -> Result<Option<JobId>, StoreError> {
+    let Some(release_name) = file.held_release() else {
+        return Ok(None);
+    };
+    let found = connection.query_row(
+        "SELECT job.id FROM job JOIN job_part ON job_part.job_id = job.id
+         WHERE job.title_id = ?1 AND job_part.part_id = ?2
+             AND json_extract(job.body, '$.state') = 'succeeded'
+             AND json_extract(job.body, '$.release.name') = ?3
+         ORDER BY job.id DESC LIMIT 1",
+        (title_id, &file.part_id, release_name),
+        |row| row.get(0),
+    );
+    Ok(found.optional()?)
+}
+
 /// Whether a Job of the Title started after `id` replaced a file of the Part. A replaced row
 /// that is gone counts for each Part that Job placed: see docs/architecture/library.md.
 pub(crate) fn replaced_after(

@@ -1793,20 +1793,22 @@ pub fn is_known(
     Ok(statement.exists((media_path_id.as_str(), path.as_str()))?)
 }
 
-/// Deletes the Part's replaced row at `path`, for a file recorded there now: the table holds
-/// one row per path and Part. The upgrading Job keeps the replaced file as it was.
+/// Deletes the Part's replaced row at `path` and returns it, for a file recorded there now: the
+/// table holds one row per path and Part. The upgrading Job keeps the replaced file as it was.
 fn make_room(
     connection: &Connection,
     media_path_id: &MediaPathId,
     path: &LibraryPath,
     part_id: &PartId,
-) -> Result<(), StoreError> {
-    connection.execute(
+) -> Result<Option<MediaFile>, StoreError> {
+    let replaced = read(
+        connection,
         "DELETE FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3
-             AND json_extract(body, '$.replaced_by') IS NOT NULL",
+             AND json_extract(body, '$.replaced_by') IS NOT NULL
+         RETURNING id, body",
         (media_path_id.as_str(), path.as_str(), part_id),
     )?;
-    Ok(())
+    Ok(replaced.into_iter().next())
 }
 
 /// A file just put in a Library.
@@ -2184,6 +2186,11 @@ impl MediaFile {
         (self.release_name.as_deref()).or_else(|| Some(&self.recognized.as_ref()?.release_name))
     }
 
+    /// [`Self::from_release`], else the one placed at its path before the file there changed.
+    pub fn held_release(&self) -> Option<&str> {
+        (self.from_release()).or_else(|| Some(&self.placed_before.as_ref()?.release_name))
+    }
+
     /// The Tracker of [`MediaFile::from_release`].
     pub fn from_tracker(&self) -> Option<&IndexerId> {
         (self.indexer_id.as_ref()).or_else(|| self.recognized.as_ref()?.indexer_id.as_ref())
@@ -2280,7 +2287,7 @@ fn record_with(
 ) -> Result<MediaFileId, StoreError> {
     let placed_from = origin.map(|origin| origin.release);
     let kept = arrival_kept_by(connection, file)?;
-    make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
+    let replaced = make_room(connection, &file.media_path_id, &file.path, &file.part_id)?;
     let taken_over: Option<MediaFileId> = connection
         .query_row(
             "SELECT id FROM media_file WHERE media_path_id = ?1 AND path = ?2 AND part_id = ?3",
@@ -2338,6 +2345,23 @@ fn record_with(
         added_dub: placed_from.and_then(|release| release.added_dub),
     };
     recorded.set_resolution(file.resolution);
+    // The same file again, such as an old one kept after all: what was known of it still holds.
+    if let Some(old) = replaced.filter(|old| {
+        placed_from.is_none() && old.bytes == file.bytes && old.from_release().is_some()
+    }) {
+        recorded = MediaFile {
+            id: recorded.id,
+            added_at: recorded.added_at,
+            arrived_at: (recorded.arrived_at).or_else(|| Some(old.arrived().to_owned())),
+            arrival_kept: recorded.arrival_kept,
+            piece: recorded.piece,
+            by_hand,
+            replaced_by: None,
+            gone_at: None,
+            not_found: false,
+            ..old
+        };
+    }
     write(connection, &recorded)?;
     Ok(recorded.id)
 }
