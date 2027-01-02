@@ -44,6 +44,13 @@ pub struct Trackers {
     store: Store,
 }
 
+/// What the files say of where each saved Tracker's Secrets go, on or off.
+pub struct SavedReach {
+    pub adapters: BTreeMap<AdapterId, Adapter>,
+    /// By [`Tracker::reach`].
+    pub trackers: BTreeMap<TrackerId, Option<Tracker>>,
+}
+
 /// What a Tracker's calls reach its site with. Once it changes, what earlier calls came to says
 /// nothing of the Tracker.
 #[derive(Clone, PartialEq, Eq)]
@@ -392,7 +399,10 @@ impl Trackers {
             return Ok(Err(errors));
         }
         let withheld = match &saved {
-            Some(saved) => self.beyond(saved, &item, &adapter)?,
+            Some(saved) => {
+                let saved_adapter = self.adapters.get(&saved.adapter);
+                beyond((saved, saved_adapter.as_ref()), (&item, &adapter))
+            }
             None => Some("only a saved tracker's secrets are sent".to_owned()),
         };
         let mut values = BTreeMap::new();
@@ -438,68 +448,42 @@ impl Trackers {
         (self.built_with(id, &item, adapter, values, sessions)).map(Ok)
     }
 
-    /// The saved Trackers a save of `adapters` and `trackers` lets reach a host they do not
+    /// The `saved` Trackers a save of `adapters` and `trackers` lets reach a host they do not
     /// reach now, each with the first field whose stored Secret `given` lacks: an Adapter
     /// that gained a host, or a Tracker moved to another Adapter.
     pub fn reaching_further(
         &self,
+        saved: &SavedReach,
         adapters: &[(AdapterId, Adapter)],
         trackers: &BTreeMap<TrackerId, Option<Tracker>>,
         given: impl Fn(&SecretName) -> bool,
     ) -> Vec<(TrackerId, String)> {
         let mut further = Vec::new();
-        for (id, saved) in self.items().iter() {
-            let Some(item) = trackers.get(id).map_or(Some(saved), Option::as_ref) else {
+        for (id, was) in &saved.trackers {
+            let Some(item) = trackers.get(id).unwrap_or(was) else {
                 continue;
             };
             let written = adapters
                 .iter()
                 .find(|(adapter, _)| *adapter == item.adapter);
-            let Some(adapter) = (written.map(|(_, adapter)| adapter.clone()))
-                .or_else(|| self.adapters.get(&item.adapter))
+            let Some(adapter) =
+                (written.map(|(_, adapter)| adapter)).or_else(|| saved.adapters.get(&item.adapter))
             else {
                 // An id no Adapter has is refused by the Tracker's own check.
                 continue;
             };
             let needed =
                 (item.access.iter()).find(|(_, name)| self.secrets.is_set(name) && !given(name));
+            let within = was.as_ref().is_some_and(|was| {
+                beyond((was, saved.adapters.get(&was.adapter)), (item, adapter)).is_none()
+            });
             if let Some((field, _)) = needed
-                && !matches!(self.beyond(saved, item, &adapter), Ok(None))
+                && !within
             {
                 further.push((id.clone(), field.clone()));
             }
         }
         further
-    }
-
-    /// How `item` with `adapter` reaches past what the `saved` Tracker does.
-    fn beyond(
-        &self,
-        saved: &Tracker,
-        item: &Tracker,
-        adapter: &Adapter,
-    ) -> Result<Option<String>, OperationError> {
-        let hosts = |tracker: &Tracker, adapter: Option<&Adapter>| {
-            let site = Url::parse(&tracker.url)
-                .map_err(|error| OperationError::new(ErrorKind::InvalidInput, error.to_string()))?;
-            let more = adapter.map(|adapter| adapter.hosts.clone());
-            Ok::<_, OperationError>(Hosts::new(more.unwrap_or_default()).with_own(site))
-        };
-        let saved_adapter = self.adapters.get(&saved.adapter);
-        let beyond = hosts(item, Some(adapter))?.beyond(&hosts(saved, saved_adapter.as_ref())?);
-        Ok(if !beyond.is_empty() {
-            Some(format!(
-                "the saved tracker does not reach {}",
-                beyond.join(", ")
-            ))
-        } else if item.proxy != saved.proxy
-            && Url::parse(&item.url).is_ok_and(|url| url.scheme() == "http")
-        {
-            // Over https a proxy reads nothing.
-            Some("the saved tracker uses another proxy".to_owned())
-        } else {
-            None
-        })
     }
 
     fn built_with(
@@ -528,6 +512,35 @@ impl Trackers {
             self.responses.clone(),
             sessions.clone(),
         )
+    }
+}
+
+/// How a Tracker with its Adapter reaches past what the `saved` one does.
+fn beyond(saved: (&Tracker, Option<&Adapter>), now: (&Tracker, &Adapter)) -> Option<String> {
+    let hosts = |tracker: &Tracker, adapter: Option<&Adapter>| {
+        let more = Hosts::new(
+            adapter
+                .map(|adapter| adapter.hosts.clone())
+                .unwrap_or_default(),
+        );
+        match Url::parse(&tracker.url) {
+            Ok(site) => more.with_own(site),
+            Err(_) => more,
+        }
+    };
+    let beyond = hosts(now.0, Some(now.1)).beyond(&hosts(saved.0, saved.1));
+    if !beyond.is_empty() {
+        Some(format!(
+            "the saved tracker does not reach {}",
+            beyond.join(", ")
+        ))
+    } else if now.0.proxy != saved.0.proxy
+        && Url::parse(&now.0.url).is_ok_and(|url| url.scheme() == "http")
+    {
+        // Over https a proxy reads nothing.
+        Some("the saved tracker uses another proxy".to_owned())
+    } else {
+        None
     }
 }
 

@@ -8,7 +8,7 @@ use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 
 use bowerbird_core::{SeedingRule, UsedForRule};
 
@@ -189,6 +189,19 @@ pub(crate) const OWN_KEYS: [&str; 17] = [
 ];
 
 impl Tracker {
+    /// The part of an item, as its file has it, that says where its Secrets go: its `url`,
+    /// `proxy`, `adapter` and the Secrets it names. No other field can fail it, so a Tracker that
+    /// is off has one too. `None` without an address or an Adapter.
+    pub fn reach(item: &Value) -> Option<Self> {
+        let reach = item.as_object()?.iter().filter(|(key, value)| {
+            matches!(key.as_str(), "url" | "proxy" | "adapter")
+                || !OWN_KEYS.contains(&key.as_str())
+                    && (value.as_str()).is_some_and(|name| SecretName::try_new(name).is_ok())
+        });
+        let reach = reach.map(|(key, value)| (key.clone(), value.clone()));
+        serde_json::from_value(Value::Object(reach.collect())).ok()
+    }
+
     /// The seeding rule Bowerbird follows for this Tracker's downloads: conditions saved
     /// under Unmanaged are dropped.
     pub fn seeding_rule(&self) -> SeedingRule {

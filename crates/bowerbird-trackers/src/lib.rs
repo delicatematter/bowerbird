@@ -73,5 +73,5 @@ pub use sign_in_hold::{HoldWhy, SignInHold};
 pub use site_request::{SiteMethod, SiteRequest, SiteResponse};
 pub use stored_rate_limits::{StoredRateLimits, TABLES};
 pub use tracker_config::{CrossSeedMatch, Tracker, check_saved_tracker, validate_tracker};
-pub use trackers::{CalledWith, Trackers, TrackersOnDisk};
+pub use trackers::{CalledWith, SavedReach, Trackers, TrackersOnDisk};
 pub use variable::Variable;

@@ -17,7 +17,7 @@ use serde_json::{Map, Value};
 
 use crate::config::given_secret::{GivenSecret, NO_KEY_THERE, SecretSource, read_given};
 use crate::config::items::{
-    Change, Config, ItemError, KindItems, Saved, UNSET_SECRET, Written, fields_of_kind,
+    Change, Config, ConfigError, ItemError, KindItems, Saved, UNSET_SECRET, Written, fields_of_kind,
 };
 use crate::config::secret_address::{MOVED, moved};
 use crate::config::secret_fields::secret_fields;
@@ -502,8 +502,13 @@ impl Operation for SettingsSave {
         let (secrets, without) = read_given(source, &context.caller, input.secrets).await?;
         let mut errors: Vec<SaveFieldError> = without.iter().map(no_key_there).collect();
         let (items, changes) = (config.clone(), std::mem::take(&mut input.config));
-        let (changes, changed_since) =
-            bowerbird_core::blocking(move || items.onto_current(changes)).await??;
+        let given = setting.clone();
+        let (changes, changed_since) = bowerbird_core::blocking(move || {
+            let (mut changes, clashes) = items.onto_current(changes)?;
+            items.take_own_secrets(&mut changes, &given);
+            Ok::<_, ConfigError>((changes, clashes))
+        })
+        .await??;
         input.config = changes;
         let schema = Value::Object(settings.running().schema.clone());
         let view = settings.view()?;
@@ -720,8 +725,8 @@ mod tests {
     use tempfile::TempDir;
 
     use super::*;
+    use crate::config::KindFile;
     use crate::config::merge::CHANGED_SINCE;
-    use crate::config::{ConfigError, KindFile};
     use crate::testing::{config_files, write_settings};
 
     /// A kind that sends its Secrets to an address the caller picks.
