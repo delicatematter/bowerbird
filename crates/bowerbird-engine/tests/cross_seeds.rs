@@ -391,6 +391,28 @@ async fn a_cross_seed_short_of_a_piece_is_removed_and_its_files_kept() {
     }
 }
 
+/// A client answers an add before it lists the torrent, which then misses the check asked for:
+/// after a minute it is asked again. One still not listed then is gone.
+#[tokio::test]
+async fn a_cross_seed_not_listed_yet_is_waited_for() {
+    for listed in [true, false] {
+        let seeds = Seeds::same().await;
+        let client = &seeds.rig.client;
+        client.add_unlisted(true);
+        seeds.placed().await;
+        seeds.at(MINUTE - 1).await;
+        if listed {
+            seeds.says(DownloadState::Paused, 0.0);
+        }
+        seeds.at(MINUTE).await;
+        let checked = if listed { vec![download(2)] } else { vec![] };
+        assert_eq!(client.checked_again(), checked, "{listed}");
+        seeds.says(DownloadState::Completed, 1.0);
+        seeds.at(2 * MINUTE).await;
+        assert_eq!(client.started(), checked, "{listed}");
+    }
+}
+
 /// The client was restarted in the middle of the first check.
 #[tokio::test]
 async fn a_cross_seed_whole_at_its_second_check_seeds() {

@@ -384,10 +384,10 @@ async fn only_what_rtorrent_cannot_read_refuses_the_release() {
     }
     start.fake.lock().unwrap().limit.0 = 524_288;
 
-    // It answers an add it cannot use like any other.
+    // One it does not list after the add, as while it is busy, is followed all the same.
     start.fake.lock().unwrap().reads_adds = false;
-    let error = start.add(of(100)).await.unwrap_err();
-    assert_eq!(error.kind, ErrorKind::InvalidInput, "{error:?}");
+    let id = start.add(of(100)).await.unwrap();
+    assert_eq!(start.client.downloads(&[id]).await.unwrap(), []);
 }
 
 #[tokio::test]
@@ -764,14 +764,14 @@ async fn a_torrent_goes_over_files_stopped_and_checked() {
     let start = start_with("hunter2").await;
     let made = TorrentFile(torrent("a.mkv", &bytes("a", 100), false));
     let folder = start.downloads.join("films");
-    // The fake adds every torrent under one id, so this one is not found.
-    let refused = (start.client.add_over_files(&release(), &made, &folder)).await;
-    assert_eq!(refused.unwrap_err().kind, ErrorKind::InvalidInput);
+    // The fake adds every torrent under one id, so this one is not listed yet.
+    let added = (start.client.add_over_files(&release(), &made, &folder)).await;
+    added.unwrap();
     assert_eq!(
         (start.called("load.raw"), start.called("load.raw_start")),
         (1, 0)
     );
-    assert_eq!(start.called("d.check_hash"), 0, "none to check");
+    assert_eq!(start.called("d.check_hash"), 1, "asked, and not there yet");
 
     let Some(TorrentHashes::V1(hash)) = TorrentHashes::of(&made.0) else {
         panic!("a v1 torrent")
@@ -783,10 +783,10 @@ async fn a_torrent_goes_over_files_stopped_and_checked() {
     let added = (start.client.add_over_files(&release(), &made, &folder)).await;
     assert_eq!(added.unwrap().as_str(), hash.as_str());
     assert_eq!(start.called("load.raw"), 1, "held already");
-    assert_eq!(start.called("d.check_hash"), 1);
+    assert_eq!(start.called("d.check_hash"), 2);
 
     start.client.check_again(&id()).await.unwrap();
-    assert_eq!(start.called("d.check_hash"), 2);
+    assert_eq!(start.called("d.check_hash"), 3);
     assert_eq!(start.called("d.start"), 0);
     start.client.start(&id()).await.unwrap();
     assert_eq!(start.called("d.start"), 1);

@@ -719,7 +719,8 @@ async fn a_torrent_added_nowhere_is_the_clients_error() {
     }
 }
 
-/// Read as nothing added, the lookup would find no torrent yet and refuse it.
+/// Read as nothing added, the lookup would find no torrent yet and refuse it. The add does not
+/// wait until it is listed.
 #[tokio::test]
 async fn a_pending_add_on_5_3_is_added() {
     let (fake, client, _secrets) = start(Answers::Json).await;
@@ -738,27 +739,7 @@ async fn a_pending_add_on_5_3_is_added() {
         .await
         .unwrap();
     assert_eq!(id.as_str(), HASH);
-}
-
-/// qBittorrent answers the add before it lists the torrent.
-#[tokio::test]
-async fn an_added_torrent_is_listed_before_add_returns() {
-    for answers in [Answers::Text, Answers::Json] {
-        let (fake, client, _secrets) = start(answers).await;
-        fake.lock().unwrap().unlisted_for = 3;
-        let magnet = format!("magnet:?xt=urn:btih:{HASH}");
-        let id = client
-            .add(
-                &release(magnet.clone()),
-                fetched(&magnet),
-                Path::new(DOWNLOADS),
-            )
-            .await
-            .unwrap();
-        assert_eq!(fake.lock().unwrap().unlisted_for, 0, "{answers:?}");
-        let status = client.downloads(&[id]).await.unwrap().remove(0);
-        assert_eq!(status.state, DownloadState::Downloading, "{answers:?}");
-    }
+    assert_eq!(fake.lock().unwrap().infos, 0);
 }
 
 /// A wrong password is tried once, not at every poll, so qBittorrent never bans Bowerbird
@@ -1035,12 +1016,8 @@ async fn a_torrent_goes_over_files_stopped_and_checked() {
     for (answers, starts) in [(Answers::Json, "start"), (Answers::Text, "resume")] {
         let (fake, client, _secrets) = start(answers).await;
         let added = client.add_over_files(&release, &torrent, folder).await;
-        // The fake lists only its own torrent, so the add ends as one qBittorrent does not list.
-        assert_eq!(
-            added.unwrap_err().kind,
-            ErrorKind::Unavailable,
-            "{answers:?}"
-        );
+        let asked = ("recheck", format!("hashes={}", added.unwrap()));
+        assert_eq!(fake.lock().unwrap().posts, [asked], "{answers:?}");
         let form = String::from_utf8_lossy(&fake.lock().unwrap().added[0]).into_owned();
         for (key, value) in [
             ("stopped", "true"),
@@ -1056,10 +1033,10 @@ async fn a_torrent_goes_over_files_stopped_and_checked() {
 
         client.start(&ClientDownloadId::new(HASH)).await.unwrap();
         let posts = fake.lock().unwrap().posts.clone();
-        assert_eq!(posts, [(starts, format!("hashes={HASH}"))], "{answers:?}");
+        assert_eq!(posts[1], (starts, format!("hashes={HASH}")), "{answers:?}");
         (client.check_again(&ClientDownloadId::new(HASH)).await).unwrap();
         let posts = fake.lock().unwrap().posts.clone();
-        assert_eq!(posts[1], ("recheck", format!("hashes={HASH}")));
+        assert_eq!(posts[2], ("recheck", format!("hashes={HASH}")));
     }
 
     let (fake, client, _secrets) = start(Answers::Text).await;

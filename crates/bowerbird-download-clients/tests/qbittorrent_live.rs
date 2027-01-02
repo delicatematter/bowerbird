@@ -88,8 +88,21 @@ async fn add_to(
             folder,
         )
         .await;
-    eprintln!("add answered and listed in {:?}", started.elapsed());
-    added.map_err(|error| format!("{:?}: {}", error.kind, error.message))
+    eprintln!("add answered in {:?}", started.elapsed());
+    let id = added.map_err(|error| format!("{:?}: {}", error.kind, error.message))?;
+    listed(client, &id).await;
+    eprintln!("listed in {:?}", started.elapsed());
+    Ok(id)
+}
+
+/// qBittorrent answers an add before it lists the torrent.
+async fn listed(client: &Qbittorrent, id: &ClientDownloadId) {
+    let started = Instant::now();
+    let mut tick = tokio::time::interval(Duration::from_millis(100));
+    while (client.downloads(std::slice::from_ref(id)).await.unwrap()).is_empty() {
+        tick.tick().await;
+        assert!(started.elapsed() < DEADLINE, "never listed");
+    }
 }
 
 /// The Download once it is out of `Queued` (qBittorrent checks the files first).
@@ -312,6 +325,9 @@ async fn a_torrent_seeds_over_files_already_there_at_a_real_qbittorrent() {
         let torrent = TorrentFile(also_on("away", &torrent(&name, data, false)));
         let id = client.add_over_files(&release(), &torrent, &folder).await;
         let id = id.unwrap();
+        // As the engine does where the check came before the torrent was listed.
+        listed(&client, &id).await;
+        client.check_again(&id).await.unwrap();
         let checked = until(&client, &id, |one| {
             matches!(one.state, DownloadState::Completed | DownloadState::Paused)
                 && one.progress > 0.0

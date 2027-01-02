@@ -10,7 +10,7 @@ use crate::operation::OperationError;
 use crate::plugin::{FetchedLink, TorrentFile};
 use crate::release::Release;
 use crate::size::Percent;
-use crate::text_enum;
+use crate::{date, text_enum};
 
 text_enum! {
     /// The programs Bowerbird can hand a release to.
@@ -34,20 +34,6 @@ impl DownloadClientKind {
             Self::RTorrent => "rTorrent",
         }
     }
-}
-
-/// Downloads in progress in another client than the one a save chooses.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct ClientLeft {
-    /// The client they are in, and its address, empty when unknown.
-    pub client: DownloadClientKind,
-    pub address: String,
-    /// Those Bowerbird removes there, with their files.
-    pub removed: u32,
-    /// Those it cannot remove: they stay until a person removes them there.
-    pub stays: u32,
-    /// Finished ones not in the library yet: they stay too.
-    pub finished: u32,
 }
 
 /// Add, read, remove a Download. One value per configured client; category and save
@@ -260,10 +246,10 @@ pub struct DownloadProgress {
     /// Downloading without progress for a while.
     #[serde(default)]
     pub stuck: Option<Stuck>,
-    /// The day it is measured over for `downloads.stuck_after`. Absent while the client does
-    /// not say it downloads.
+    /// For `downloads.stuck_after`, as the last hourly check left it. Absent before the first
+    /// and while the client does not say it downloads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub slow: Option<Slow>,
+    pub slow_days: Option<SlowDays>,
     /// No part it is for is wanted any more: its job lets go of it at the worker's next round.
     pub stopping: bool,
 }
@@ -277,8 +263,7 @@ text_enum! {
     }
 }
 
-/// A download the client says is downloading that has made no progress, or less than
-/// `downloads.least_daily_progress` for `downloads.stuck_after`, since `since`.
+/// A download the client says is downloading that has made no progress since `since`.
 /// Time queued or paused in the client does not count.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Stuck {
@@ -290,13 +275,14 @@ pub struct Stuck {
     pub reason: Option<String>,
 }
 
-/// How long a download gains less than `downloads.least_daily_progress`.
+/// The days a download gained less than `downloads.least_daily_progress`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct Slow {
-    /// RFC 3339, UTC: when it last gained that much.
-    pub since: String,
+pub struct SlowDays {
+    pub in_a_row: u32,
     /// RFC 3339, UTC: when the day measured now began.
-    pub day_from: String,
+    #[serde(with = "date::stored")]
+    #[schemars(with = "String")]
+    pub day_from: i64,
     /// How far it was then: bytes, or millionths of a download whose client gives no bytes.
     pub day_done: u64,
 }
@@ -317,12 +303,12 @@ impl DownloadProgress {
             figures: download.figures.clone(),
             reported_at,
             stuck: None,
-            slow: None,
+            slow_days: None,
             stopping: false,
         }
     }
 
-    /// The same figures for the same Parts, whenever reported.
+    /// The same figures for the same Parts, whenever reported and checked.
     pub fn same_as(&self, other: &Self) -> bool {
         self.client_download_id == other.client_download_id
             && self.part_ids == other.part_ids
@@ -331,7 +317,6 @@ impl DownloadProgress {
             && self.message == other.message
             && self.figures == other.figures
             && self.stuck == other.stuck
-            && self.slow == other.slow
     }
 }
 

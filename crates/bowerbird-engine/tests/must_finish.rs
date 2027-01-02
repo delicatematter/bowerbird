@@ -316,9 +316,12 @@ async fn a_stuck_download_is_canceled_only_under_the_share() {
         tokio::time::pause();
         let running = 1 + gone.len();
         d.reaches(running, 8, done_gb).await;
-        tokio::time::advance(std::time::Duration::from_secs(7 * 24 * 3_600)).await;
-        d.tick().await;
         d.engine.give_up_stuck().await.unwrap();
+        for _ in 0..7 {
+            tokio::time::advance(std::time::Duration::from_secs(24 * 3_600)).await;
+            d.tick().await;
+            d.engine.give_up_stuck().await.unwrap();
+        }
         d.tick().await;
         if canceled {
             gone.push(id(running));

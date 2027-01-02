@@ -183,7 +183,8 @@ fn said(
 /// How long the files that were not held may take to arrive.
 const FETCHES_WITHIN: i64 = 86_400;
 
-/// How long a stopped cross-seed may still show its state from before the check it was asked for.
+/// How long a cross-seed may stay unlisted after its add, or still show its state from before the
+/// check it was asked for.
 const CHECK_STARTS_WITHIN: i64 = 60;
 
 /// Adds to the Job its Release on other Trackers as its search and the Feeds found it. Asked when
@@ -612,9 +613,11 @@ impl Engine {
         let by_hand = canceled
             .then(|| step(StepOutcome::Rejected, "removed: canceled by hand".into()))
             .flatten();
-        // Gone from the client: someone removed it there.
         let Some(download) = download else {
-            self.stop_seeding(job_id, id, seeding.hold, by_hand).await;
+            // Not listed yet, or someone removed it there.
+            if now >= seeding.since + CHECK_STARTS_WITHIN {
+                self.stop_seeding(job_id, id, seeding.hold, by_hand).await;
+            }
             return Ok(());
         };
         if canceled {

@@ -1,150 +1,51 @@
-//! When a Download counts as stuck, or vanished from the client. Pure: the clock is passed
-//! in, tokio's so a test on the paused clock moves it.
+//! When a Download counts as stuck, or vanished from the client. Pure: the clock is passed in,
+//! in Unix seconds.
 
 use std::time::Duration;
 
 use bowerbird_core::plugin::{
-    ClientDownload, DownloadProgress, DownloadState, Slow, Stuck, StuckKind,
+    ClientDownload, DownloadProgress, DownloadState, SlowDays, Stuck, StuckKind,
 };
 use bowerbird_core::{Percent, date, duration_words};
-use tokio::time::Instant;
 
 /// How long a Download the client has never listed may stay unlisted before it counts as
-/// vanished. qBittorrent lists a torrent only once libtorrent has it, which can be seconds
-/// after it answered the add.
-pub(crate) const UNLISTED_GRACE: Duration = Duration::from_secs(60);
+/// vanished. An add answers before the client lists it, and says nothing of one rTorrent
+/// cannot read.
+pub(crate) const UNLISTED_GRACE: i64 = 60;
 
 /// How long without progress before pages read a Download as stuck: a slow torrent finishes
 /// no piece between two polls, and the word would flicker.
-const SHOWN_AFTER: Duration = Duration::from_secs(10 * 60);
+const SHOWN_AFTER: i64 = 10 * 60;
 
-const DAY: Duration = Duration::from_secs(24 * 3_600);
-
-/// One moment on both clocks: waits are measured on the first, which nobody can set, and
-/// stored by the second.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct At {
-    pub instant: Instant,
-    /// Unix seconds.
-    pub wall: i64,
-}
-
-impl At {
-    /// Now, with `wall` as the wall clock.
-    pub fn now(wall: i64) -> Self {
-        Self {
-            instant: Instant::now(),
-            wall,
-        }
-    }
-
-    fn until(self, now: Self) -> Duration {
-        now.instant.saturating_duration_since(self.instant)
-    }
-
-    /// The stored `at` as seen from `now`; `None` when that is longer ago than the monotonic
-    /// clock can go back (macOS counts from boot).
-    fn stored(at: &str, now: Self) -> Option<Self> {
-        let wall = date::seconds(at)?;
-        let ago = Duration::from_secs(now.wall.saturating_sub(wall).max(0).unsigned_abs());
-        Some(Self {
-            instant: now.instant.checked_sub(ago)?,
-            wall,
-        })
-    }
-}
+const DAY: u32 = 24 * 3_600;
 
 /// What the worker remembers of a Download between polls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Watch {
     /// Never listed by the client yet.
-    Unlisted { since: Instant },
+    Unlisted {
+        since: i64,
+    },
     Listed {
         done: u64,
-        got_data: bool,
-        progressed_at: At,
-        pace: Pace,
+        progressed_at: i64,
     },
 }
 
-/// Whether the Download gains `least` a day, measured one day after another, so a trickle
-/// never adds up to progress.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct Pace {
-    /// When it last gained that much.
-    since: At,
-    /// The day measured now, and how far the Download was as it began.
-    day_from: At,
-    day_done: u64,
-    /// In the units of [`done`].
-    least: u64,
-}
-
-impl Pace {
-    fn new(done: u64, least: u64, now: At) -> Self {
-        Self {
-            since: now,
-            day_from: now,
-            day_done: done,
-            least,
-        }
-    }
-
-    /// Whether `gained` over `days` is less than its least for them.
-    fn short(self, done: u64, days: Duration) -> bool {
-        let gained = done.saturating_sub(self.day_done);
-        let asked = u128::from(self.least) * days.as_millis();
-        gained == 0 || u128::from(gained) * DAY.as_millis() < asked
-    }
-
-    fn after(self, done: u64, least: u64, now: At) -> Self {
-        let pace = Self { least, ..self };
-        let day = pace.day_from.until(now);
-        if !pace.short(done, day.max(DAY)) {
-            Self::new(done, least, now)
-        } else if day >= DAY {
-            Self {
-                day_from: now,
-                day_done: done,
-                ..pace
-            }
-        } else {
-            pace
-        }
-    }
-
-    pub fn stored(self) -> Slow {
-        Slow {
-            since: date::timestamp(self.since.wall),
-            day_from: date::timestamp(self.day_from.wall),
-            day_done: self.day_done,
-        }
-    }
-}
-
-/// When a Download is stuck: it gains less than `least` of itself a day, for `after`.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub(crate) struct Limits {
-    pub after: Duration,
-    pub least: Percent,
-}
-
-impl Limits {
-    /// `least` of the Download in the units of [`done`]; with its size unknown, any byte.
-    fn least_of(&self, status: &ClientDownload) -> u64 {
-        let figures = &status.figures;
-        let whole = match figures.bytes_done {
-            Some(_) => figures.bytes.or(figures.total_bytes).unwrap_or(0),
-            None => MILLIONTHS,
-        };
-        #[allow(
-            clippy::cast_possible_truncation,
-            clippy::cast_sign_loss,
-            reason = "a share of a size, never negative; a cast past u64 saturates"
-        )]
-        let least = (whole as f64 * self.least.value() / 100.0).ceil() as u64;
-        least.max(1)
-    }
+/// `least` of the Download in the units of [`done`]; with its size unknown, any byte.
+fn least_of(status: &ClientDownload, least: Percent) -> u64 {
+    let figures = &status.figures;
+    let whole = match figures.bytes_done {
+        Some(_) => figures.bytes.or(figures.total_bytes).unwrap_or(0),
+        None => MILLIONTHS,
+    };
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        reason = "a share of a size, never negative; a cast past u64 saturates"
+    )]
+    let least = (whole as f64 * least.value() / 100.0).ceil() as u64;
+    least.max(1)
 }
 
 const MILLIONTHS: u64 = 1_000_000;
@@ -169,43 +70,25 @@ pub(crate) fn done(status: &ClientDownload) -> u64 {
     })
 }
 
-/// The clocks run only while the client says `downloading`: a Download queued or paused
-/// in the client waits on the client, not on its peers.
-pub(crate) fn observe(
-    last: Option<Watch>,
-    status: &ClientDownload,
-    limits: &Limits,
-    now: At,
-) -> Watch {
-    let (done, least) = (done(status), limits.least_of(status));
-    let downloading = status.state == DownloadState::Downloading;
+/// The clock runs only while the client says `downloading`: a Download queued or paused in the
+/// client waits on the client, not on its peers.
+pub(crate) fn observe(last: Option<Watch>, status: &ClientDownload, now: i64) -> Watch {
+    let done = done(status);
     match last {
         Some(Watch::Listed {
             done: last_done,
-            got_data,
             progressed_at,
-            pace,
-        }) if downloading => Watch::Listed {
-            done: last_done.max(done),
-            got_data: got_data || done > 0,
-            progressed_at: if done > last_done { now } else { progressed_at },
-            pace: pace.after(done, least, now),
-        },
-        Some(Watch::Listed {
-            done: last_done,
-            got_data,
-            ..
         }) => Watch::Listed {
             done: last_done.max(done),
-            got_data: got_data || done > 0,
-            progressed_at: now,
-            pace: Pace::new(done, least, now),
+            progressed_at: if done > last_done || status.state != DownloadState::Downloading {
+                now
+            } else {
+                progressed_at
+            },
         },
         Some(Watch::Unlisted { .. }) | None => Watch::Listed {
             done,
-            got_data: done > 0,
             progressed_at: now,
-            pace: Pace::new(done, least, now),
         },
     }
 }
@@ -213,104 +96,85 @@ pub(crate) fn observe(
 /// The client does not list the Download: `None` once it counts as vanished, else what to
 /// remember while waiting for the first listing. One listed before in this run is vanished
 /// at once.
-pub(crate) fn unlisted(last: Option<Watch>, now: Instant) -> Option<Watch> {
+pub(crate) fn unlisted(last: Option<Watch>, now: i64) -> Option<Watch> {
     let since = match last {
         Some(Watch::Listed { .. }) => return None,
         Some(Watch::Unlisted { since }) => since,
         None => now,
     };
-    (now.saturating_duration_since(since) < UNLISTED_GRACE).then_some(Watch::Unlisted { since })
+    (now - since < UNLISTED_GRACE).then_some(Watch::Unlisted { since })
 }
 
-/// How a Download makes no progress, and since when.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(crate) struct StuckFor {
-    pub kind: StuckKind,
-    since: At,
-    pub waited: Duration,
-    /// Stuck as [`Limits`] says, not only without a byte for a while.
-    pub up: bool,
-}
-
-impl StuckFor {
-    /// Whether pages read it: see [`SHOWN_AFTER`].
-    pub fn shown(&self) -> bool {
-        self.up || self.waited >= SHOWN_AFTER
-    }
-
-    pub fn served(&self, reason: Option<String>) -> Stuck {
-        Stuck {
-            kind: self.kind,
-            since: date::timestamp(self.since.wall),
-            reason,
-        }
+fn kind(done: u64) -> StuckKind {
+    match done {
+        0 => StuckKind::NotStarted,
+        _ => StuckKind::Stalled,
     }
 }
 
-/// How long the Download has gone without a byte while downloading, however short, or without
-/// enough of them once that is past the limit.
-pub(crate) fn waiting(watch: &Watch, limits: &Limits, now: At) -> Option<StuckFor> {
-    let Watch::Listed {
-        done,
-        got_data,
-        progressed_at,
-        pace,
-    } = *watch
-    else {
-        return None;
-    };
-    // The day not over yet counts by its pace so far: one that came back after an outage is
-    // not given up on for the days before.
-    let up = pace.since.until(now) >= limits.after && pace.short(done, pace.day_from.until(now));
-    let since = if up { pace.since } else { progressed_at };
-    let waited = since.until(now);
-    let kind = if got_data {
-        StuckKind::Stalled
-    } else {
-        StuckKind::NotStarted
-    };
-    (up || !waited.is_zero()).then_some(StuckFor {
-        kind,
-        since,
-        waited,
-        up,
-    })
-}
-
-/// The pace to store: only while it downloads, as its clock starts again at every other poll.
-pub(crate) fn slow(watch: &Watch, status: &ClientDownload) -> Option<Slow> {
-    match watch {
-        Watch::Listed { pace, .. } if status.state == DownloadState::Downloading => {
-            Some(pace.stored())
-        }
+/// How pages read a Download without a byte for [`SHOWN_AFTER`].
+pub(crate) fn shown(watch: &Watch, now: i64) -> Option<Stuck> {
+    match *watch {
+        Watch::Listed {
+            done,
+            progressed_at,
+        } if now - progressed_at >= SHOWN_AFTER => Some(Stuck {
+            kind: kind(done),
+            since: date::timestamp(progressed_at),
+            reason: None,
+        }),
         _ => None,
     }
 }
 
-/// The Watch a restart picks up from the `stored` progress, so its time keeps counting; `None`
-/// starts the clocks again. With no `slow`, `stuck` stands in.
-pub(crate) fn resumed(stored: &DownloadProgress, done: u64, now: At) -> Option<Watch> {
-    let stuck = stored.stuck.as_ref();
-    let stuck_at = stuck.and_then(|stuck| At::stored(&stuck.since, now));
-    let pace = match (&stored.slow, stuck_at) {
-        (Some(slow), _) => Pace {
-            since: At::stored(&slow.since, now)?,
-            day_from: At::stored(&slow.day_from, now)?,
-            day_done: slow.day_done,
-            least: 1,
-        },
-        (None, at) => Pace::new(done, 1, at?),
-    };
+/// The Watch a restart picks up from the `stored` progress, so one already stuck does not get
+/// stuck again.
+pub(crate) fn resumed(stored: &DownloadProgress, done: u64) -> Option<Watch> {
+    let progressed_at = date::seconds(&stored.stuck.as_ref()?.since)?;
     Some(Watch::Listed {
         done,
-        got_data: stuck.is_some_and(|stuck| stuck.kind == StuckKind::Stalled) || done > 0,
-        progressed_at: stuck_at.unwrap_or(now),
-        pace,
+        progressed_at,
     })
 }
 
-/// The Refusal's reason once it is given up on.
-pub(crate) fn reason(kind: StuckKind, waited: Duration) -> String {
+/// What the hourly check stores of the Download: its days in a row under `least`, each measured
+/// from the check that found the last one over. Time Bowerbird was off makes that day longer, so
+/// it counts once. `None` while the client does not say it downloads.
+pub(crate) fn checked(
+    last: Option<&SlowDays>,
+    status: &ClientDownload,
+    least: Percent,
+    now: i64,
+) -> Option<SlowDays> {
+    if status.state != DownloadState::Downloading {
+        return None;
+    }
+    let done = done(status);
+    let day = |in_a_row| SlowDays {
+        in_a_row,
+        day_from: now,
+        day_done: done,
+    };
+    Some(match last {
+        None => day(0),
+        Some(last) if done.saturating_sub(last.day_done) >= least_of(status, least) => day(0),
+        Some(last) if now - last.day_from >= i64::from(DAY) => day(last.in_a_row + 1),
+        Some(last) => last.clone(),
+    })
+}
+
+/// The Refusal's kind and reason once the Download was slow for `after`, in whole days.
+pub(crate) fn given_up(
+    slow: &SlowDays,
+    status: &ClientDownload,
+    after: Duration,
+) -> Option<(StuckKind, String)> {
+    let waited = Duration::from_secs(u64::from(slow.in_a_row) * u64::from(DAY));
+    let kind = kind(done(status));
+    (waited >= after).then(|| (kind, reason(kind, waited)))
+}
+
+fn reason(kind: StuckKind, waited: Duration) -> String {
     match kind {
         StuckKind::NotStarted => format!("did not start in {}", duration_words(waited)),
         StuckKind::Stalled => format!("stalled for {}", duration_words(waited)),
@@ -324,21 +188,9 @@ mod tests {
     use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures};
 
     const GB: u64 = 1_000_000_000;
-    const LIMITS: Limits = Limits {
-        after: Duration::from_secs(7 * 24 * 3_600),
-        least: Percent::whole(1),
-    };
-
-    fn hours(hours: u64) -> Duration {
-        Duration::from_secs(hours * 3_600)
-    }
-
-    fn at(start: Instant, after: Duration) -> At {
-        At {
-            instant: start + after,
-            wall: 1_800_000_000 + i64::try_from(after.as_secs()).unwrap(),
-        }
-    }
+    const START: i64 = 1_800_000_000;
+    const HOUR: i64 = 3_600;
+    const AFTER: Duration = Duration::from_secs(7 * 24 * 3_600);
 
     /// A Download of 10 GB: 1% is 100 MB.
     fn status(state: DownloadState, done: u64) -> ClientDownload {
@@ -356,18 +208,18 @@ mod tests {
         }
     }
 
-    /// Polls once an hour through `history` (state, done): the last poll's stuck state as
-    /// pages read it, and whether it is up.
-    fn run(history: &[(DownloadState, u64)]) -> Option<(StuckKind, bool)> {
-        let start = Instant::now();
-        let mut watch = None;
-        let mut now = at(start, Duration::ZERO);
-        for (hour, &(state, done)) in history.iter().enumerate() {
-            now = at(start, hours(hour as u64));
-            watch = Some(observe(watch, &status(state, done), &LIMITS, now));
+    /// Checks once an hour through `history` (state, done): why the last one gives up on it.
+    fn run(history: &[(DownloadState, u64)]) -> Option<String> {
+        let (mut slow, mut given_up_on) = (None, None);
+        for (hour, &(state, done)) in (0..).zip(history) {
+            let status = status(state, done);
+            let now = START + hour * HOUR;
+            slow = checked(slow.as_ref(), &status, Percent::whole(1), now);
+            given_up_on = slow
+                .as_ref()
+                .and_then(|slow| given_up(slow, &status, AFTER));
         }
-        let stuck = waiting(&watch.unwrap(), &LIMITS, now).filter(StuckFor::shown)?;
-        Some((stuck.kind, stuck.up))
+        given_up_on.map(|(_, reason)| reason)
     }
 
     /// `done` after each hour of `days`, gaining `a_day` evenly from `from`.
@@ -379,135 +231,87 @@ mod tests {
 
     /// BEHAVIORS 5.2: stuck is less than 1% of the download a day, for 7 days.
     #[test]
-    fn a_download_is_up_after_seven_days_under_its_least_a_day() {
-        use StuckKind::{NotStarted, Stalled};
-        let up = |kind| Some((kind, true));
-        let not_yet = |kind| Some((kind, false));
+    fn a_download_is_given_up_after_seven_days_under_its_least_a_day() {
+        let not_started = Some("did not start in 7 days".to_owned());
+        let stalled = Some("stalled for 7 days".to_owned());
         let mb = GB / 1_000;
         for (case, history, expected) in [
-            ("no byte, 6 days", downloading(6, 0, 0), not_yet(NotStarted)),
-            ("no byte, 7 days", downloading(7, 0, 0), up(NotStarted)),
-            ("stopped, 6 days", downloading(6, GB, 0), not_yet(Stalled)),
-            ("stopped, 7 days", downloading(7, GB, 0), up(Stalled)),
-            ("under 1% a day", downloading(7, GB, 90 * mb), up(Stalled)),
+            ("no byte, 6 days", downloading(6, 0, 0), None),
+            ("no byte, 7 days", downloading(7, 0, 0), not_started),
+            ("stopped, 6 days", downloading(6, GB, 0), None),
+            ("stopped, 7 days", downloading(7, GB, 0), stalled.clone()),
+            (
+                "under 1% a day",
+                downloading(7, GB, 90 * mb),
+                stalled.clone(),
+            ),
             ("over 1% a day", downloading(30, GB, 110 * mb), None),
             (
                 "queued, then 6 days",
                 [vec![(Queued, 0); 200], downloading(6, 0, 0)].concat(),
-                not_yet(NotStarted),
+                None,
             ),
             (
-                "paused, then 7 days",
-                [vec![(Paused, GB); 200], downloading(7, GB, 0)].concat(),
-                up(Stalled),
+                "6 days, paused, then 6 days",
+                [
+                    downloading(6, GB, 0),
+                    vec![(Paused, GB); 2],
+                    downloading(6, GB, 0),
+                ]
+                .concat(),
+                None,
             ),
             (
                 "5% on day 6, then nothing",
                 [downloading(6, GB, 0), downloading(3, GB + 500 * mb, 0)].concat(),
-                not_yet(Stalled),
+                None,
             ),
         ] {
             assert_eq!(run(&history), expected, "{case}");
         }
     }
 
-    /// A trickling Download that gained enough lately is not up, however long before it did not:
-    /// the days an outage took say nothing of the Download.
+    /// A day without a check, such as with Bowerbird off, is not several.
     #[test]
-    fn a_download_back_at_pace_after_an_outage_is_not_up() {
-        let start = Instant::now();
-        let first = observe(
-            None,
-            &status(Downloading, GB),
-            &LIMITS,
-            at(start, Duration::ZERO),
-        );
-        let back = at(start, hours(9 * 24));
-        let watch = observe(Some(first), &status(Downloading, GB), &LIMITS, back);
-        assert!(waiting(&watch, &LIMITS, back).unwrap().up);
-        let later = at(start, hours(9 * 24 + 1));
-        let watch = observe(
-            Some(watch),
-            &status(Downloading, GB + GB / 100),
-            &LIMITS,
-            later,
-        );
-        let stuck = waiting(&watch, &LIMITS, later);
-        assert!(stuck.is_none_or(|stuck| !stuck.up), "{stuck:?}");
+    fn a_long_outage_counts_as_one_day() {
+        let (status, least) = (status(Downloading, GB), Percent::whole(1));
+        let first = checked(None, &status, least, START).unwrap();
+        let back = checked(Some(&first), &status, least, START + 20 * 24 * HOUR).unwrap();
+        assert_eq!(back.in_a_row, 1);
+        assert_eq!(given_up(&back, &status, AFTER), None);
     }
 
-    /// BEHAVIORS 5.32: the word stays Downloading for the first
-    /// 10 minutes, so a torrent between two pieces does not flicker.
+    /// BEHAVIORS 5.32: the word stays Downloading for the first 10 minutes, so a torrent between
+    /// two pieces does not flicker. A restart keeps the time of one that reads stuck.
     #[test]
     fn a_download_reads_stuck_only_after_ten_minutes_without_a_byte() {
-        let start = Instant::now();
-        let minutes = |minutes: u64| at(start, Duration::from_secs(minutes * 60));
-        let watch = observe(None, &status(Downloading, 0), &LIMITS, minutes(0));
-        let shown = |now| waiting(&watch, &LIMITS, now).filter(StuckFor::shown);
-        assert_eq!(shown(minutes(9)), None, "9 minutes");
-        let stuck = shown(minutes(10)).unwrap();
+        let polled = status(Downloading, 0);
+        let watch = observe(None, &polled, START);
+        assert_eq!(shown(&watch, START + SHOWN_AFTER - 1), None);
+        let stuck = shown(&watch, START + SHOWN_AFTER).unwrap();
         assert_eq!(
-            (stuck.kind, stuck.waited),
-            (StuckKind::NotStarted, Duration::from_secs(600))
+            (stuck.kind, &stuck.since),
+            (StuckKind::NotStarted, &date::timestamp(START))
         );
-    }
 
-    /// Also with no `slow`: from `stuck` alone.
-    #[test]
-    fn a_restart_keeps_counting_from_the_stored_time() {
-        let start = Instant::now();
-        let polled = status(Downloading, GB);
-        let first = observe(None, &polled, &LIMITS, at(start, Duration::ZERO));
-        let stopped = at(start, hours(150));
-        let watch = observe(Some(first), &polled, &LIMITS, stopped);
         let mut stored = DownloadProgress::new(Vec::new(), &polled, String::new());
-        stored.stuck = waiting(&watch, &LIMITS, stopped).map(|stuck| stuck.served(None));
-        stored.slow = slow(&watch, &polled);
-        let mut without = stored.clone();
-        without.slow = None;
-        for (case, stored) in [("slow", stored), ("no slow", without)] {
-            let resumed = resumed(&stored, GB, at(start, hours(151))).unwrap();
-            for (hour, up) in [(167, false), (168, true)] {
-                let now = at(start, hours(hour));
-                let watch = observe(Some(resumed), &polled, &LIMITS, now);
-                let stuck = waiting(&watch, &LIMITS, now).unwrap();
-                assert_eq!((stuck.kind, stuck.up), (StuckKind::Stalled, up), "{case}");
-            }
-            let now = at(start, hours(152));
-            let moved = observe(
-                Some(resumed),
-                &status(Downloading, GB + GB / 100),
-                &LIMITS,
-                now,
-            );
-            assert_eq!(waiting(&moved, &LIMITS, now), None, "{case}");
-        }
-    }
-
-    #[test]
-    fn a_reason_says_how_long() {
-        assert_eq!(
-            reason(StuckKind::NotStarted, hours(24)),
-            "did not start in 1 day"
-        );
-        assert_eq!(
-            reason(StuckKind::Stalled, hours(7 * 24)),
-            "stalled for 7 days"
-        );
+        assert_eq!(resumed(&stored, 0), None);
+        stored.stuck = Some(stuck);
+        let later = START + 2 * SHOWN_AFTER;
+        let watch = observe(resumed(&stored, 0), &polled, later);
+        assert_eq!(shown(&watch, later), stored.stuck);
+        let moved = observe(Some(watch), &status(Downloading, 1), later);
+        assert_eq!(shown(&moved, later + 1), None);
+        let queued = observe(Some(watch), &status(Queued, 0), later);
+        assert_eq!(shown(&queued, later + 1), None);
     }
 
     #[test]
     fn a_download_never_listed_vanishes_after_the_grace_one_listed_at_once() {
-        let start = Instant::now();
-        let waiting = unlisted(None, start);
-        assert!(unlisted(waiting, start + Duration::from_secs(59)).is_some());
-        assert_eq!(unlisted(waiting, start + UNLISTED_GRACE), None);
-        let listed = observe(
-            waiting,
-            &status(Downloading, 0),
-            &LIMITS,
-            at(start, Duration::ZERO),
-        );
-        assert_eq!(unlisted(Some(listed), start), None);
+        let waiting = unlisted(None, START);
+        assert!(unlisted(waiting, START + UNLISTED_GRACE - 1).is_some());
+        assert_eq!(unlisted(waiting, START + UNLISTED_GRACE), None);
+        let listed = observe(waiting, &status(Downloading, 0), START);
+        assert_eq!(unlisted(Some(listed), START), None);
     }
 }

@@ -15,7 +15,7 @@ use bowerbird_core::id::{
 use bowerbird_core::part;
 use bowerbird_core::plugin::{
     ClientDownloadId, DownloadProgress, DownloadState, EpisodeOrder, PartMetadata, Rating,
-    ReleaseDates, ShowStatus, ShowType, TitleFacts, TitleMetadata, Unchecked,
+    ReleaseDates, ShowStatus, ShowType, SlowDays, TitleFacts, TitleMetadata, Unchecked,
 };
 use bowerbird_core::title::{
     LanguageName, METADATA_LIMIT, METADATA_UNREFRESHED_LIMIT, comparable, comparable_without_year,
@@ -7707,12 +7707,12 @@ pub fn set_download(
             known.client_download_id == progress.client_download_id && known.stuck.is_some()
         });
         if held && !same {
-            // The client never says stopping: a canceled Want's upgrade keeps the mark.
-            let stopping = part.download.as_ref().is_some_and(|known| {
-                known.stopping && known.client_download_id == progress.client_download_id
-            });
+            // The client says neither: a canceled Want's upgrade keeps its mark.
+            let known = (part.download.take())
+                .filter(|known| known.client_download_id == progress.client_download_id);
             part.download = Some(DownloadProgress {
-                stopping,
+                stopping: known.as_ref().is_some_and(|known| known.stopping),
+                slow_days: known.and_then(|known| known.slow_days),
                 ..progress.clone()
             });
             write_part(connection, &part)?;
@@ -7723,6 +7723,28 @@ pub fn set_download(
         changed,
         now_stuck: changed && progress.stuck.is_some() && !was_stuck,
     })
+}
+
+/// Keeps what the hourly check found of the Download on each of its Parts.
+pub fn set_slow_days(
+    connection: &Connection,
+    part_ids: &[PartId],
+    id: &ClientDownloadId,
+    slow_days: Option<&SlowDays>,
+) -> Result<(), StoreError> {
+    for part_id in part_ids {
+        let Some(mut part) = read_part_if_any(connection, part_id)? else {
+            continue;
+        };
+        if let Some(download) = &mut part.download
+            && download.client_download_id == *id
+            && download.slow_days.as_ref() != slow_days
+        {
+            download.slow_days = slow_days.cloned();
+            write_part(connection, &part)?;
+        }
+    }
+    Ok(())
 }
 
 /// The Download progress of each Title's Parts, one per Download, by the first episode

@@ -1,6 +1,5 @@
 use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use std::{fs, io};
 
 use bowerbird_config::SettingsSection;
@@ -38,11 +37,6 @@ pub enum RTorrentError {
 
 /// The label of a torrent, which its web pages show too.
 const LABEL: &str = "d.custom1";
-
-/// An add answers before the torrent is there, and says nothing of one rTorrent cannot use: how
-/// often to look for it, and how long between two looks.
-const LOOKS: usize = 10;
-const BETWEEN_LOOKS: Duration = Duration::from_millis(200);
 
 /// With every file of each, an answer about all torrents could pass [`MAX_LIST_BYTES`]. A question
 /// about more would pass 512 KB, the most an older rTorrent takes unless told otherwise.
@@ -381,23 +375,14 @@ impl RTorrent {
             Param::Text(&folder),
         ];
         match self.try_call(method, &params).await? {
-            Ok(_) => {}
+            Ok(_) => Ok(id),
             // The fault of this torrent file alone: the other adds go on.
             Err(fault) if fault.too_large() => {
-                return Err(refused("the torrent file is larger than rTorrent takes")
-                    .with_hint("raise network.xmlrpc.size_limit in rtorrent.rc"));
+                Err(refused("the torrent file is larger than rTorrent takes")
+                    .with_hint("raise network.xmlrpc.size_limit in rtorrent.rc"))
             }
-            Err(fault) => return Err(fault.of(method)),
+            Err(fault) => Err(fault.of(method)),
         }
-        for look in 0..LOOKS {
-            if look > 0 {
-                tokio::time::sleep(BETWEEN_LOOKS).await;
-            }
-            if self.label(&id).await?.is_some() {
-                return Ok(id);
-            }
-        }
-        Err(refused(unreadable))
     }
 
     async fn add_to_check(
@@ -407,8 +392,11 @@ impl RTorrent {
     ) -> Result<ClientDownloadId, OperationError> {
         let upload = FetchedLink::Torrent(torrent.clone());
         let id = self.add_fetched(upload, folder, true).await?;
-        self.on_one("d.check_hash", &id).await?;
-        Ok(id)
+        match self.on_one("d.check_hash", &id).await {
+            // Not listed yet: the engine asks for the check again.
+            Err(error) if error.kind != ErrorKind::NotFound => Err(error),
+            _ => Ok(id),
+        }
     }
 
     /// A command that takes the torrent alone.

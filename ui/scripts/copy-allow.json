@@ -46,53 +46,8 @@
   },
   {
     "file": "src/download-client.ts",
-    "text": "1 download in progress is lost: Bowerbird permanently removes it and its files from x .",
-    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
-  },
-  {
-    "file": "src/download-client.ts",
-    "text": "x downloads in progress are lost: Bowerbird permanently removes them and their files from x .",
-    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
-  },
-  {
-    "file": "src/download-client.ts",
-    "text": "Remove x there, unless it is the same x at a new address.",
-    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
-  },
-  {
-    "file": "src/download-client.ts",
-    "text": "Remove x there.",
-    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
-  },
-  {
-    "file": "src/download-client.ts",
-    "text": "x x , because Bowerbird cannot remove x . x",
-    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
-  },
-  {
-    "file": "src/download-client.ts",
-    "text": "1 finished download not in the library yet stays x .",
-    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
-  },
-  {
-    "file": "src/download-client.ts",
-    "text": "x finished downloads not in the library yet stay x .",
-    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
-  },
-  {
-    "file": "src/download-client.ts",
-    "text": "Bowerbird no longer removes the finished downloads x .",
-    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
-  },
-  {
-    "file": "src/download-client.ts",
-    "text": "In shadow, Bowerbird does not queue x again.",
-    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
-  },
-  {
-    "file": "src/download-client.ts",
-    "text": "Bowerbird queues x again x .",
-    "reason": "A destructive action's consequence, kept as a sentence: what is removed, what a person must remove, and what starts again."
+    "text": "x x in progress will be lost.",
+    "reason": "A destructive action's consequence, kept as a sentence (docs/architecture/ui.md)."
   },
   {
     "file": "src/pages/Warnings.tsx",

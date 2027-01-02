@@ -394,13 +394,10 @@ async fn stall(rig: &Rig, done: u64) {
     };
     let part = done as f32 / 100.0;
     (rig.client).set_status(&id(), DownloadState::Downloading, part, figures);
-    // The first tick starts the clock; the check finds it past the zero limit.
-    tokio::time::pause();
+    // The first check finds it past the zero limit.
     rig.engine.tick_at(common::now()).await.unwrap();
-    tokio::time::advance(std::time::Duration::from_secs(60)).await;
     rig.engine.give_up_stuck().await.unwrap();
     rig.engine.tick_at(common::now()).await.unwrap();
-    tokio::time::resume();
 }
 
 /// Canceled, or stuck at nothing or part way: an incomplete Download cannot seed,

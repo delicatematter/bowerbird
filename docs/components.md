@@ -178,7 +178,7 @@ Mark the button with `confirm`. The dialog comes with it, and `onClick` runs onl
 | Signed out at the proxy | The card in place of any page once the proxy's sign-in ended. It shows by itself; a page adds nothing | `ProxySignedOut` from `proxy-signed-out.tsx`, once in `main.tsx` |
 | Shell | Only to build a new kind of dialog | `Modal` from `modal.tsx` |
 | Preview | What a save would change, estimated, asked before it is saved. Only the tuner's button opens it | `previewed` from `preview-dialog.tsx`; rows from `preview.ts` |
-| Client switch | Asked before a save that chooses another download client, or gives it another address, while downloads are in progress in the one before | `useClientSwitch` from `client-switch.tsx` |
+| Client switch | Asked before a save that chooses another download client, or gives it another address, while downloads are in progress | `useClientSwitch` from `client-switch.tsx` |
 | Start searches switch | Whether a change of many titles starts its searches and replacements; on when its dialog opens | `StartSearches` from `start-searches.tsx` |
 | Rule conditions | What a rule tests, edited: All conditions or Any condition, then a fact, a test and values each; `only` holds it to one fact | `Conditions`, `Part` from `rule-fields.tsx` |
 | Values from a fixed list | Several picked from a fixed list, such as the triggers of When: a tag each, and a menu that adds one | `WordChips` from `rule-fields.tsx` |

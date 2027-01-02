@@ -34,8 +34,6 @@ use futures::future::BoxFuture;
 const OLD: &[u8] = b"the 720p copy, on disk before the upgrade";
 const SAMPLE: &[u8] = include_bytes!("fixtures/recorded/sample-1m00s-1280x720.mkv");
 const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
-/// A setting's shortest Span.
-const STALL_LIMIT: std::time::Duration = std::time::Duration::from_secs(1);
 
 #[derive(Debug, Clone, Copy)]
 enum Failure {
@@ -168,9 +166,9 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
     };
     world.storage.allow_unchecked_files = false;
     let settings = world.settings();
-    // The stall check reads the real clock, so the stall case waits out a short limit.
+    // The stall case is past it at its first check.
     let downloads = DownloadSettings {
-        stuck_after: "1s".parse().unwrap(),
+        stuck_after: bowerbird_core::Span::from_seconds(0),
         ..DownloadSettings::default()
     };
     let engine = Engine::new(
@@ -305,12 +303,9 @@ impl Lib {
             Failure::Stall => {
                 self.client
                     .set_status(&id, DownloadState::Downloading, 0.0, Default::default());
-                let deadline = std::time::Instant::now() + 20 * STALL_LIMIT;
-                while self.client.added().len() == 1 {
-                    assert!(std::time::Instant::now() < deadline, "never given up on");
-                    self.engine.tick().await.unwrap();
-                    self.engine.give_up_stuck().await.unwrap();
-                }
+                self.engine.tick().await.unwrap();
+                let given_up = self.engine.give_up_stuck().await.unwrap();
+                assert_eq!(given_up, Some(1), "not given up");
             }
             Failure::Full | Failure::ReadOnly => {
                 let video = self.download(&format!("{name}/{name}.avi"), FILM);

@@ -6,7 +6,7 @@ use std::sync::Arc;
 use crate::{Field, NO_SUCH_SETTING, Prepared, SavedSettings};
 use bowerbird_core::config::ChangedValue;
 use bowerbird_core::id::ConfigItemId;
-use bowerbird_core::plugin::{ClientLeft, ClientState};
+use bowerbird_core::plugin::ClientState;
 use bowerbird_core::{
     CallContext, Caller, FieldCause, Operation, OperationError, Registry, RegistryError, TokenScope,
 };
@@ -79,8 +79,8 @@ pub struct Joint {
     pub unknown: u32,
     /// [`SettingsSaveOutput::client`].
     pub client: Option<ClientTest>,
-    /// [`SettingsSaveOutput::left_behind`].
-    pub left_behind: Vec<ClientLeft>,
+    /// [`SettingsSaveOutput::lost_downloads`].
+    pub lost_downloads: u32,
     /// Run once the save is written; never for a plan or a refused save.
     pub then: Vec<Pin<Box<dyn Future<Output = ()> + Send>>>,
 }
@@ -381,10 +381,10 @@ pub struct SettingsSaveOutput {
     /// Running downloads its profiles rule out, each replaced once another that fits is found.
     #[serde(skip_serializing_if = "is_zero")]
     pub ruled_out: u32,
-    /// With `plan`: downloads in progress in another client than the one the save chooses, or at
-    /// another address. Each is queued again in the chosen one.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    pub left_behind: Vec<ClientLeft>,
+    /// With `plan`: downloads in progress lost to the download client or address it changes.
+    /// Each starts again in the one it chooses.
+    #[serde(skip_serializing_if = "is_zero")]
+    pub lost_downloads: u32,
     /// With `test_client`; absent when a value was refused, since nothing was asked then.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub client: Option<ClientTest>,
@@ -584,7 +584,7 @@ impl Operation for SettingsSave {
         let (mut notes, mut then) = (Vec::<ItemNote>::new(), Vec::new());
         let (mut searches, mut missing_searches, mut unknown) = (0_u32, 0_u32, 0_u32);
         let mut replacements = Vec::new();
-        let (mut client, mut left_behind) = (None, Vec::new());
+        let (mut client, mut lost_downloads) = (None, 0_u32);
         if prepared.is_some()
             || !input.config.is_empty()
             || !setting.is_empty()
@@ -611,7 +611,7 @@ impl Operation for SettingsSave {
                     replacements: replaces,
                     unknown: unsearched,
                     client: tested,
-                    left_behind: left,
+                    lost_downloads: lost,
                     then: after,
                 } = joint(save.clone()).await?;
                 searches = searches.saturating_add(queues);
@@ -620,7 +620,7 @@ impl Operation for SettingsSave {
                 unknown = unknown.saturating_add(unsearched);
                 then.extend(after);
                 client = client.or(tested);
-                left_behind.extend(left);
+                lost_downloads = lost_downloads.saturating_add(lost);
                 for refusal in refused {
                     let item = refusal
                         .kind
@@ -688,7 +688,7 @@ impl Operation for SettingsSave {
             replacements,
             unknown,
             ruled_out: if counted { ruled_out } else { 0 },
-            left_behind,
+            lost_downloads,
             client,
         })
     }

@@ -9,10 +9,10 @@ This doc records how Bowerbird works with rTorrent, and what rTorrent really ans
 **Over:** a field of our own through `d.custom.set`.
 **Because:** rTorrent has no categories. `d.custom1` is kept over a restart, and its web pages show it as the label. The add takes commands to run on the new torrent, so no torrent is ever there without its mark.
 
-### The add is checked by looking for the torrent
-**Chose:** Bowerbird works out the info hash from the link, asks for its `d.custom1` first, adds, and asks again until the torrent is there. A torrent that does not show up within two seconds refuses the release.
-**Over:** the add's own answer.
-**Because:** rTorrent answers 0 for every add: for a torrent it has, which stays as it is, and for a file it cannot read.
+### The add says nothing of a file rTorrent cannot read
+**Chose:** Bowerbird works out the info hash from the link, asks for its `d.custom1` first, and adds. A torrent that rTorrent does not list within 60 seconds refuses the release, [as in every client](downloads.md#one-request-per-round-for-every-running-download).
+**Over:** the add's own answer; looking for the torrent right after the add.
+**Because:** rTorrent answers 0 for every add: for a torrent it has, which stays as it is, and for a file it cannot read. The reason then reads that the download is gone, not that the file is unreadable.
 
 ### A torrent file larger than rTorrent takes refuses the release
 **Chose:** only that release is refused, whether rTorrent says so or the web server does with a 413. The error names the setting to raise.

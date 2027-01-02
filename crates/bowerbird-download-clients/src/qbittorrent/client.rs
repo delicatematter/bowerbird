@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 
 use bowerbird_config::SettingsSection;
 use bowerbird_core::plugin::{
@@ -387,22 +386,8 @@ impl Qbittorrent {
                 id.await?.ok_or_else(not_a_torrent)?
             }
         };
-        let response = self
-            .send_unchecked(|c| {
-                c.request(Method::POST, "torrents/add")
-                    .multipart(c.add_form(&id, &upload, &folder))
-            })
-            .await?;
-        // 5.2 on answers 409 when nothing was added.
-        let added = if response.status() == StatusCode::CONFLICT {
-            false
-        } else {
-            let response = self.check(response)?;
-            let body = read_body(response, MAX_BODY_BYTES).await?;
-            added_by(&String::from_utf8_lossy(&body))?
-        };
-        if added {
-            self.until_listed(&id).await?;
+        let form = |c: &Self| c.add_form(&id, &upload, &folder);
+        if self.send_add(form).await? {
             return Ok(id);
         }
         // Nothing added also means qBittorrent already has it: ours only if it is in our
@@ -416,20 +401,17 @@ impl Qbittorrent {
         }
     }
 
-    /// qBittorrent answers the add before libtorrent has the torrent, and lists it only
-    /// then; a status call in between would find nothing and the engine would take the
-    /// Download for gone. Waits up to about 2.5 s, then leaves it to the next status.
-    async fn until_listed(&self, id: &ClientDownloadId) -> Result<(), OperationError> {
-        let mut wait = Duration::from_millis(10);
-        for _ in 0..8 {
-            if self.info(id).await?.is_some() {
-                return Ok(());
-            }
-            tokio::time::sleep(wait).await;
-            wait *= 2;
+    /// Whether it was added. It is listed a moment later.
+    async fn send_add(&self, form: impl Fn(&Self) -> Form) -> Result<bool, OperationError> {
+        let response = self
+            .send_unchecked(|c| c.request(Method::POST, "torrents/add").multipart(form(c)))
+            .await?;
+        // 5.2 on answers 409 when nothing was added.
+        if response.status() == StatusCode::CONFLICT {
+            return Ok(false);
         }
-        tracing::warn!(%id, "added, not listed after 2.5 s");
-        Ok(())
+        let body = read_body(self.check(response)?, MAX_BODY_BYTES).await?;
+        added_by(&String::from_utf8_lossy(&body))
     }
 
     /// With a download path qBittorrent moves what a check finds incomplete there, so the add
@@ -460,21 +442,19 @@ impl Qbittorrent {
             Some(_) => {}
             None => {
                 let upload = FetchedLink::Torrent(torrent.clone());
-                self.send(|c| {
-                    let form = (c.add_form(&id, &upload, &folder))
+                let form = |c: &Self| {
+                    (c.add_form(&id, &upload, &folder))
                         .text("stopped", "true")
                         .text("paused", "true")
                         .text("useDownloadPath", "false")
-                        .text("contentLayout", "Original");
-                    c.request(Method::POST, "torrents/add").multipart(form)
-                })
-                .await?;
-                self.until_listed(&id).await?;
-                if self.info(&id).await?.is_none() {
+                        .text("contentLayout", "Original")
+                };
+                if !self.send_add(form).await? {
                     return Err(did_not_add());
                 }
             }
         }
+        // Does nothing to one not listed yet: the engine asks for the check again.
         self.check_files(&id).await?;
         Ok(id)
     }

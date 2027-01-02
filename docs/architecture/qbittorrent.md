@@ -30,10 +30,10 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 **Because:** a later remove with files would delete data that a person or another tool owns. A file qBittorrent cannot read gets a 415, which refuses the release. Any other failed add is qBittorrent's own trouble, such as still starting, and refusing then would use up every release.
 **Revisit if:** qBittorrent answers a duplicate differently from a refusal.
 
-### Bowerbird waits for an added torrent to be listed
-**Chose:** after an add, the client waits up to 2.5 s for the torrent to be listed. Past that, a download never seen listed counts as vanished only after a minute. One listed before in the same run is vanished at once.
-**Over:** trusting the first read after an add.
-**Because:** qBittorrent answers before libtorrent has the torrent, so an early read made a good download look vanished.
+### An added torrent is listed a moment later
+**Chose:** an add returns without looking for the torrent. A download never seen listed is gone only after 60 seconds, [as in every client](downloads.md#one-request-per-round-for-every-running-download).
+**Over:** a wait inside the add.
+**Because:** qBittorrent answers before libtorrent has the torrent. The engine has to wait out a longer gap either way, so one wait is enough.
 
 ## Reading answers
 
@@ -97,5 +97,5 @@ Bowerbird knows a torrent's id before it adds it, so it never has to search for 
 ### Added stopped with no download path, then checked
 **Chose:** `torrents/add` with `stopped`, `paused` and `useDownloadPath=false`, then `torrents/recheck`; `torrents/start` once it says all is there, or `torrents/resume` on a 404. Web API 2.8.4 (4.4) is required.
 **Over:** `skip_checking`.
-**Because:** `skip_checking` trusts the files. With a download path on, qBittorrent moves files it finds incomplete there. Each version leaves out the parameter it does not know, so both words for stopped go.
+**Because:** `skip_checking` trusts the files. With a download path on, qBittorrent moves files it finds incomplete there. Each version leaves out the parameter it does not know, so both words for stopped go. A recheck of a torrent not listed yet does nothing. The torrent then stays stopped at 0%, and the engine asks for the check again after a minute.
 **Revisit if:** the oldest version in use is past 5.0.

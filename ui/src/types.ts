@@ -827,19 +827,6 @@ export type CleanupState = {
 /** The client's own id for a download, e.g. a torrent's info hash. */
 export type ClientDownloadId = string;
 
-/** Downloads in progress in another client than the one a save chooses. */
-export type ClientLeft = {
-  address: string;
-  /** The client they are in, and its address, empty when unknown. */
-  client: DownloadClientKind;
-  /** Finished ones not in the library yet: they stay too. */
-  finished: number;
-  /** Those Bowerbird removes there, with their files. */
-  removed: number;
-  /** Those it cannot remove: they stay until a person removes them there. */
-  stays: number;
-};
-
 export type ClientOffer = {
   from: ImportSource[];
   /** For `downloads.client`. */
@@ -1229,10 +1216,10 @@ export type DownloadProgress = {
   /** Connected peers that have every piece. */
   seeders: number | null;
   /**
-   * The day it is measured over for `downloads.stuck_after`. Absent while the client does
-   * not say it downloads.
+   * For `downloads.stuck_after`, as the last hourly check left it. Absent before the first
+   * and while the client does not say it downloads.
    */
-  slow?: Slow | null;
+  slow_days?: SlowDays | null;
   /** `queued` waits in the client's queue; the parts are `downloading` either way. */
   state: DownloadState;
   /** No part it is for is wanted any more: its job lets go of it at the worker's next round. */
@@ -4692,14 +4679,13 @@ export type SkippedItem = {
   year: number | null;
 };
 
-/** How long a download gains less than `downloads.least_daily_progress`. */
-export type Slow = {
+/** The days a download gained less than `downloads.least_daily_progress`. */
+export type SlowDays = {
   /** How far it was then: bytes, or millionths of a download whose client gives no bytes. */
   day_done: number;
   /** RFC 3339, UTC: when the day measured now began. */
   day_from: string;
-  /** RFC 3339, UTC: when it last gained that much. */
-  since: string;
+  in_a_row: number;
 };
 
 export type Source = "cam" | "telesync" | "telecine" | "workprint" | "dvd" | "tv" | "web_dl" | "web_rip" | "blu_ray";
@@ -4946,8 +4932,7 @@ export type StorageProbe = {
 };
 
 /**
- * A download the client says is downloading that has made no progress, or less than
- * `downloads.least_daily_progress` for `downloads.stuck_after`, since `since`.
+ * A download the client says is downloading that has made no progress since `since`.
  * Time queued or paused in the client does not count.
  */
 export type Stuck = {
@@ -7162,10 +7147,10 @@ export type SettingsSaveOutput = {
   /** Nothing was written while any are here. */
   errors: SaveFieldError[];
   /**
-   * With `plan`: downloads in progress in another client than the one the save chooses, or at
-   * another address. Each is queued again in the chosen one.
+   * With `plan`: downloads in progress lost to the download client or address it changes.
+   * Each starts again in the one it chooses.
    */
-  left_behind?: ClientLeft[];
+  lost_downloads?: number;
   /**
    * Searches for what is missing that start once the feed of a tracker it saves is read for the
    * first time, one a minute.
