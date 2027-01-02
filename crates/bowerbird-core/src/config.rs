@@ -86,6 +86,7 @@ pub struct ValidationError {
     /// What the field takes, with its bound, as its form says it: "an absolute path, like
     /// /media/films", "at least one media path". Never "must": a page shows it beside the
     /// form's own refusals.
+    #[schemars(with = "crate::FreeText")]
     pub message: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cause: Option<FieldCause>,

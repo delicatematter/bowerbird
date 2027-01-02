@@ -6,6 +6,7 @@ import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ColumnTable, type Columns, WHEN_WIDTH } from "../columns";
 import { anyLoading, Empty, ErrorBox, ItemTrouble, Loading, readBack, Spinner, toOperationError, useLoad, When, type Loaded } from "../common";
 import { DraftProvider, useDraft } from "../fields";
+import { freeText, joinedText } from "../free-text";
 import { Help } from "../help";
 import { configApplied } from "../live";
 import { MoveArrows, type Moved } from "../move-arrows";
@@ -26,14 +27,14 @@ import { SettingValues } from "./SettingsBlocks";
 let brought: Automation | undefined;
 export const broughtAutomation = () => brought;
 
-const NOT_EXPORTED: OperationError = { kind: "invalid_input", message: "Not an exported automation" };
+const NOT_EXPORTED: OperationError = { kind: "invalid_input", message: freeText("Not an exported automation") };
 
 /** The keys of an exported file that no Automation has, as one in automations.yaml is refused. */
 async function unknownKeys(text: string): Promise<OperationError | undefined> {
   const config = [{ kind: AUTOMATION, id: "import", item: JSON.parse(text) as unknown }];
   const { errors } = await call<SettingsSaveOutput>("settings_save", { config, plan: true });
   const unknown = errors.filter((error) => error.cause?.code === "unknown_key");
-  return unknown.length > 0 ? { kind: "invalid_input", message: unknown.map((error) => `\`${error.field}\` ${error.message}`).join("; ") } : undefined;
+  return unknown.length > 0 ? { kind: "invalid_input", message: joinedText(unknown.map((error) => joinedText([`\`${error.field}\``, error.message], " ")), "; ") } : undefined;
 }
 
 /** Picks the file of an exported Automation and opens the add page for it. */

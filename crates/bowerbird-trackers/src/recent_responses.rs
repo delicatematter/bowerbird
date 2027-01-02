@@ -27,6 +27,7 @@ pub struct RecentResponse {
     /// `feed_request`, `search_request` or `login`; a look's is `feed_request`.
     pub function: String,
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub at: String,
     pub request: SiteRequest,
     pub response: SiteResponse,

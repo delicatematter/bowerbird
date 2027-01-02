@@ -1,5 +1,6 @@
 // Settings > Tuner: what is tried, held in memory until Apply. The engine ranks; nothing here scores or orders.
 import { same } from "./draft.ts";
+import { type FreeText, freeText, joinedText } from "./free-text.ts";
 import { at } from "./tree.ts";
 import { A_NUMBER, percentValue, rateBytes, REQUIRED } from "./words.ts";
 import type { Change, Item, Level, Profile, ProfileListOutput, ReleaseRankInput, SaveFieldError, TrackerPoints } from "./types";
@@ -150,7 +151,7 @@ export function rankInput(titleId: string, draft: Draft, saved: Saved): ReleaseR
 export const refusalKey = (error: SaveFieldError) => (error.kind ? `${error.kind}/${error.id}/${error.field}` : error.field);
 
 /** A refusal no field shows, led by what it is about: `tracker.alpha.url: required`. */
-export const refusalLine = (error: SaveFieldError) => `\`${[error.kind, error.id, error.field].filter(Boolean).join(".")}\` ${error.message}`;
+export const refusalLine = (error: SaveFieldError) => joinedText([`\`${[error.kind, error.id, error.field].filter(Boolean).join(".")}\``, error.message], " ");
 
 /** The draft's sizes that are no number or out of order, by refusal key: `Profile::validate`'s rules and words, before the server is asked. */
 export function levelRefusals(draft: Draft): Record<string, string> {
@@ -181,10 +182,10 @@ export function refusedValue(draft: Draft, { kind, id, field }: SaveFieldError):
 }
 
 /** What a Profile's head offers: one in use says why it stays. */
-export function removalOf(id: string, draft: Draft, saved: Saved, refused: string[]): "nothing" | "remove" | { why: string[] } {
+export function removalOf(id: string, draft: Draft, saved: Saved, refused: FreeText[]): "nothing" | "remove" | { why: FreeText[] } {
   if (draft.profiles[id] === null) return "nothing";
   const isDefault = draft.default === id || saved.draft.default === id;
-  const why = [...(isDefault ? ["the default profile"] : []), ...refused];
+  const why = [...(isDefault ? [freeText("the default profile")] : []), ...refused];
   return why.length > 0 ? { why } : "remove";
 }
 

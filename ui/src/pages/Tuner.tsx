@@ -6,6 +6,7 @@ import { ApiError, call } from "../api";
 import { ErrorBox, ItemTrouble, Loading, Spinner, announceChange, failedRead, readBack, refusalWords, toOperationError, useChoices, useLoad, useSettled, whyWords } from "../common";
 import { same } from "../draft";
 import { FormHold, SubmitButton, useFormHold, useRefusal } from "../form-hold";
+import { type AnyText, type FreeText, joinedText } from "../free-text";
 import { outOfRange, refusalsIn, standing } from "../refusals";
 import { FieldError, FieldKey, Input, RequiredMark, SaveBar, UnitInput, stopAt, useLeaveGuard } from "../fields";
 import { GB_PER_HOUR, PERCENT, timeAmount } from "../units";
@@ -99,7 +100,7 @@ export function Tuner() {
 /** Each Tracker and Profile as Config lists it, one that does not load too. */
 type Files = { trackers: Item[]; profiles: Item[] };
 
-type BoardProps = { live: Saved; files: Files; fields: Field[]; tolerance: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> };
+type BoardProps = { live: Saved; files: Files; fields: Field[]; tolerance: Field | undefined; removeRefused: Record<string, FreeText[]>; shipped: Record<string, Profile> };
 
 function Board({ live, files, fields, tolerance, removeRefused, shipped }: BoardProps) {
   const loadedSearch = useLibrarySearch(false);
@@ -145,7 +146,7 @@ function Board({ live, files, fields, tolerance, removeRefused, shipped }: Board
       if (draft.default !== saved.draft.default) {
         await call("new_want_profile_set", { profile_id: nameOf(draft.default, draft) }).catch((error: unknown) => {
           const failure = toOperationError(error);
-          throw new ApiError({ ...failure, message: `${DEFAULT_NOT_SAVED}: ${failure.message}` });
+          throw new ApiError({ ...failure, message: joinedText([DEFAULT_NOT_SAVED, failure.message], ": ") });
         });
       }
       // The edits stand until the page shows them saved; one made since stays.
@@ -213,7 +214,7 @@ function Board({ live, files, fields, tolerance, removeRefused, shipped }: Board
         {leaving}
         {search && <LibrarySearchLine search={search} />}
         {failed && <ErrorBox error={failed} />}
-        {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: elsewhere.map(refusalLine).join("; ") }} />}
+        {elsewhere.length > 0 && <ErrorBox error={{ kind: "invalid_input", message: joinedText(elsewhere.map(refusalLine), "; ") }} />}
         {sections}
         <Fitting
           draft={ranking.current}
@@ -261,7 +262,7 @@ function shownKeys(draft: Draft, fields: Field[]): Set<string> {
 
 
 /** One setting's row, marked as every Settings row is when edited or refused. */
-function Row(props: { name: string; tip?: string; changed: boolean; /** Its Field and value, refused before any save. */ judge?: { field: Field; value: unknown }; refused?: string; children: ReactNode }) {
+function Row(props: { name: string; tip?: string; changed: boolean; /** Its Field and value, refused before any save. */ judge?: { field: Field; value: unknown }; refused?: AnyText; children: ReactNode }) {
   const { judge } = props;
   const [known, leave] = useRefusal(judge && props.changed ? refusalsIn(judge.field, judge.value)[0]?.message : undefined, judge?.value);
   const refused = known ?? props.refused;
@@ -280,7 +281,7 @@ function Row(props: { name: string; tip?: string; changed: boolean; /** Its Fiel
 }
 
 /** A whole number, its refusal under it; `signs`, it reads `+200` once left. A half-typed one (`-`) waits for its digits. */
-function NumberBox({ label, value, field = {}, signs, refused, onChange }: { label: string; value: number; field?: Partial<Field>; signs?: boolean; refused?: string; onChange: (value: number) => void }) {
+function NumberBox({ label, value, field = {}, signs, refused, onChange }: { label: string; value: number; field?: Partial<Field>; signs?: boolean; refused?: AnyText; onChange: (value: number) => void }) {
   const shown = (n: number) => (signs ? signed(n) : String(n));
   const [text, setText] = useState(shown(value));
   useEffect(() => setText((now) => (Number(now) === value ? now : shown(value))), [value]);
@@ -446,7 +447,7 @@ function Profiles({
   shipped,
   edit,
   refusalAt,
-}: SectionProps & { files: Item[]; tolerance: Field | undefined; removeRefused: Record<string, string[]>; shipped: Record<string, Profile> }) {
+}: SectionProps & { files: Item[]; tolerance: Field | undefined; removeRefused: Record<string, FreeText[]>; shipped: Record<string, Profile> }) {
   const [adding, setAdding] = useState(false);
   const troubled = files.filter((file) => itemTroubleWord(file) !== null);
   const profiles = Object.keys(draft.profiles).filter((id) => !troubled.some((file) => file.id === id)).sort();

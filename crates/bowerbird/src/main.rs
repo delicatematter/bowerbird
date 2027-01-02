@@ -1,6 +1,8 @@
 mod adapter_save;
 #[cfg(test)]
 mod adding_an_adapter;
+#[cfg(test)]
+mod answers;
 mod appearance;
 mod arguments;
 #[cfg(test)]

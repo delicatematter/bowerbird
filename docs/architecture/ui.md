@@ -37,6 +37,12 @@ A page never works out new data from a message. It checks if the message names s
 **Because:** CI's `cargo test` catches a forgotten update, the UI build needs no binary, and no npm package is added. The generator handles only what schemars writes, so its output stays readable: one name per Rust type.
 **Revisit if:** the schemas use keywords it does not handle (`allOf`, `prefixItems`), or two Rust types share a name across crates.
 
+### An answer's text is a type no page can read
+**Chose:** a string with the schema format `free-text` is a `FreeText` in `types.ts` ([E17](../engineering-principles.md#e17-answers-hold-constants-pages-write-the-words)). JSX shows it, and TypeScript refuses to match, cut, compare or join it. `ui/src/free-text.ts` holds all that looks inside one: `shownError`, `joinedText`, and `quoted` for an attribute. Where a page still reads one it says `readToday`, and `ui/scripts/text-breaks.json` counts those.
+**Over:** a lint for `.includes` and regexes; a class around the string.
+**Because:** a lint sees no types, so it cannot tell a name from a sentence. A class would need wrapping at every read of an answer.
+**Revisit if:** `text-breaks.json` is empty: `readToday` and the file then go.
+
 ### Fonts ship in the binary
 **Chose:** Inter Tight, Inter and JetBrains Mono, the latin subset of each variable font. The files and their licenses are in `ui/src/fonts/`, copied from fontsource 5.3. All three are under the SIL Open Font License 1.1, which allows shipping them with any software.
 **Over:** a font CDN; the system's fonts; the fontsource packages.

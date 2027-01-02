@@ -94,6 +94,7 @@ pub struct AdapterFixture {
     pub expect: Option<FixtureExpect>,
     /// RFC 3339, UTC. Absent for one that came with the adapter.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub kept_at: Option<String>,
     /// Absent for one that came with the adapter.
     #[serde(skip_serializing_if = "Option::is_none")]

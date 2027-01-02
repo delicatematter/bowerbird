@@ -2,6 +2,7 @@
 // SaveButton and SubmitButton in it, so no page keeps count (design language rule 60). One anywhere in a step of setup
 // holds its Next too (rule 72).
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type FocusEvent, type ReactNode } from "react";
+import type { AnyText } from "./free-text";
 import { afterPress } from "./press";
 import { refusalShows } from "./refusals";
 
@@ -91,7 +92,7 @@ export function useHold(refused: boolean) {
  * A field's own refusal: it holds the form at once, and comes back once it is time to say it (`refusalShows`), never
  * at the first key. `typed` is what the field holds. The second value goes on the field's `onBlur`.
  */
-export function useRefusal(refusal: string | undefined, typed: unknown): [string | undefined, (event: FocusEvent) => void] {
+export function useRefusal<Refusal extends AnyText>(refusal: Refusal | undefined, typed: unknown): [Refusal | undefined, (event: FocusEvent) => void] {
   useHold(refusal !== undefined);
   const tried = useContext(TriedContext);
   const [left, setLeft] = useState(false);

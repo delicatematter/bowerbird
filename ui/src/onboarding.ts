@@ -1,4 +1,5 @@
 // Kept apart from pages/Onboarding.tsx so node --test can import it without JSX.
+import type { FreeText } from "./free-text.ts";
 import type { ClientState, ImportGetOutput, Mode, OnboardingGetOutput, OnboardingStep } from "./types";
 import { CLIENT_STATE_WORDS, FOLDERS_TO_CONFIRM, STEP_MARK_WORDS } from "./words.ts";
 
@@ -58,7 +59,7 @@ export const isConnected = ({ answer, edited = false }: Connection): boolean => 
 export const importGiven = ({ connected, kept, typed, imported }: { connected: boolean; kept: Connection[]; typed: boolean; imported: boolean }): boolean =>
   connected || (!typed && (kept.length > 0 ? kept.some((app) => app.answer === undefined || isConnected(app)) : imported));
 
-type FolderNow = { folder: boolean; overlaps?: string | null; failed?: boolean };
+type FolderNow = { folder: boolean; overlaps?: FreeText | null; failed?: boolean };
 
 /** Whether a folder can be a Media path. */
 export const folderTaken = ({ folder, overlaps }: FolderNow): boolean => folder && !overlaps;

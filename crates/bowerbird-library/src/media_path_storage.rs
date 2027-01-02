@@ -37,8 +37,10 @@ pub struct MediaPathProbe {
     pub found: Option<StorageProbe>,
     /// Why the probe could not write in the media path.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub error: Option<String>,
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub probed_at: String,
     /// A person answered `keep` to its `read_only` warning; a probe that can write there
     /// clears it. Set by [`keep_read_only`].
@@ -394,6 +396,7 @@ impl MediaPathListOutput {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct LastScan {
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub at: String,
     pub adopted: u32,
     pub known: u32,

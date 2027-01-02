@@ -1,5 +1,6 @@
 // What the library's Settings pages read in place of a server: `answerCalls` answers their calls from the samples here.
 // settings-sample.json is a fresh bowerbird's `settings_get` and `config_schema` without descriptions and empty keys.
+import { freeText } from "../free-text.ts";
 import type {
   SessionState,
   AdapterContractAdapter,
@@ -51,7 +52,7 @@ const whole = ({ fields = [], item, ...rest }: Slim): Field => ({
   default: null,
   description: null,
   example: null,
-  expects: "",
+  expects: freeText(""),
   key: "",
   maximum: null,
   minimum: null,
@@ -137,7 +138,7 @@ const run = (outcome: string, more?: Partial<ScheduleRun>): ScheduleRun => ({
   cause: null,
   failed: false,
   finished_at: AGO,
-  outcome,
+  outcome: freeText(outcome),
   started_at: AGO,
   ...more,
 });
@@ -146,7 +147,7 @@ const schedule = (name: ScheduleName, when: string, last: ScheduleRun | undefine
   id: `schedule_${name}`,
   name,
   when,
-  description: "",
+  description: freeText(""),
   enabled: true,
   follows: false,
   fixed: name === "metadata_refresh",
@@ -168,7 +169,7 @@ const warning = (kind: WarningDetail["kind"], more: Partial<WarningDetail>): War
   id: `warning_${kind}`,
   kind,
   answers: [],
-  message: "",
+  message: freeText(""),
   parts: [],
   paths: [],
   raised_at: AGO,
@@ -179,8 +180,8 @@ const warning = (kind: WarningDetail["kind"], more: Partial<WarningDetail>): War
 });
 
 export const WARNINGS: WarningDetail[] = [
-  warning("scan_refused", { media_path_id: "standup", reason: "/library/standup does not exist", cause: "not_loaded" }),
-  warning("client_unavailable", { client: "off", reason: "no download client configured" }),
+  warning("scan_refused", { media_path_id: "standup", reason: freeText("/library/standup does not exist"), cause: "not_loaded" }),
+  warning("client_unavailable", { client: "off", reason: freeText("no download client configured") }),
 ];
 
 const CHECK = { passes: true, total: 4 };
@@ -222,8 +223,8 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; files?: bo
     code: draft?.code ?? 'fn run(it) {\n    [tag_add("family")]\n}\n',
     error: null,
     events: [
-      { trigger: "title.identified", kind: "film", name: "Metropolis", year: 1927, season: null, detail: "Drama", plays_unknown: false, actions: [] },
-      { trigger: "title.metadata_refreshed", kind: "show", name: "Copper Street", year: 2012, season: null, detail: "Family", plays_unknown: false, actions: [{ action: "tag_add", tag: "family" }] },
+      { trigger: "title.identified", kind: "film", name: "Metropolis", year: 1927, season: null, detail: freeText("Drama"), plays_unknown: false, actions: [] },
+      { trigger: "title.metadata_refreshed", kind: "show", name: "Copper Street", year: 2012, season: null, detail: freeText("Family"), plays_unknown: false, actions: [{ action: "tag_add", tag: "family" }] },
     ],
     functions: [],
   }),
@@ -255,7 +256,7 @@ const ANSWERS: Record<string, (input: { kind?: string; path?: string; files?: bo
   system_info: (): SystemInfoOutput => ({
     scopes: ["read", "request", "manage", "delete", "metrics"],
     certificate: { state: "active", ended: false, expires_at: "2027-03-01T00:00:00Z" },
-    runs_as: "1000:1000",
+    runs_as: freeText("1000:1000"),
     container: true,
     commit: "0123456789abcdef",
     films_source: "relay",

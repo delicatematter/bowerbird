@@ -90,6 +90,7 @@ pub struct Joint {
 pub struct ClientTest {
     pub state: ClientState,
     /// Why, when it is not `ready`.
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub error: Option<String>,
 }
 
@@ -286,6 +287,7 @@ pub struct SaveFieldError {
     pub id: Option<ConfigItemId>,
     /// Dotted path, or a secret's name; empty for the whole item.
     pub field: String,
+    #[schemars(with = "bowerbird_core::FreeText")]
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cause: Option<FieldCause>,
@@ -332,6 +334,7 @@ pub struct LikelyReplacement {
     pub held: Option<ReplacementFile>,
     pub release: ReplacementFile,
     /// RFC 3339, UTC: the search the release is from.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub searched_at: String,
 }
 

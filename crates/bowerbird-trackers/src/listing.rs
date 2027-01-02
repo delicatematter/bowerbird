@@ -39,6 +39,7 @@ pub struct Listing {
     pub leechers: Option<i64>,
     /// RFC 3339. Required on a feed page: the cursor stops on it.
     #[serde(default)]
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub published_at: Option<String>,
     #[serde(default)]
     pub ids: Option<ListingIds>,

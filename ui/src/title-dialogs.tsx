@@ -4,6 +4,7 @@ import { call } from "./api";
 import { ButtonPrimary, ButtonSecondary } from "./button";
 import { ErrorBox, Loading, PathName, toOperationError, useAction, useMediaPaths } from "./common";
 import { ConfirmDialog } from "./confirm";
+import { type FreeText, shownError } from "./free-text";
 import { HitAndRuns } from "./hit-and-runs";
 import { MatchList, useMatchSearch } from "./match-list";
 import { Modal } from "./modal";
@@ -12,7 +13,7 @@ import { navigate } from "./router";
 import { movedAs, seasonsSaid } from "./title-draft";
 import { placesOf } from "./title-places";
 import type { Found, OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleDeleteOutput, TitleUpdateOutput } from "./types";
-import { DELETING_LABEL, countOf, filesDeleted, filesMoved, isShow, saveRefusalWords, removeWords, seasonLabel, sizeLabel, withoutYear, shownError } from "./words";
+import { DELETING_LABEL, countOf, filesDeleted, filesMoved, isShow, saveRefusalWords, removeWords, seasonLabel, sizeLabel, withoutYear } from "./words";
 
 type Taking = { /** While the choice is being taken. */ busy?: boolean; error?: OperationError; onClose: () => void };
 
@@ -84,10 +85,10 @@ export function MoveDialog({ title, busy, error, onChoose, onClose }: Taking & {
               Needs {sizeLabel(shown.needs_bytes)}, {shown.free_bytes == null ? "free space unknown" : `${sizeLabel(shown.free_bytes)} free`}
             </p>
           )}
-          {shown?.refused.map((refusal) => {
+          {shown?.refused.map((refusal, index) => {
             const { word, says } = saveRefusalWords(refusal);
             return (
-              <p key={`${refusal.cause}:${refusal.reason}`} className="tone-info">
+              <p key={index} className="tone-info">
                 <strong className="tone-error">{word}</strong> {says}
               </p>
             );
@@ -150,7 +151,7 @@ const TRANSIENT: OperationError["kind"][] = ["unavailable", "internal"];
  * Removes at once, once it has said what that does to the files and the Want, from `title_delete`'s plan. A refused plan
  * (Shadow while removing deletes files) says why and leaves the button off. Files it did not delete go to `onLeft`, each with why.
  */
-export function RemoveDialog({ title, files, wanted, onLeft, onClose }: { title: Title; files: TitleFile[]; wanted: boolean; onLeft: (reasons: string[]) => void; onClose: () => void }) {
+export function RemoveDialog({ title, files, wanted, onLeft, onClose }: { title: Title; files: TitleFile[]; wanted: boolean; onLeft: (reasons: FreeText[]) => void; onClose: () => void }) {
   const [plan, setPlan] = useState<TitleDeleteOutput>();
   const [refused, setRefused] = useState<OperationError>();
   const roots = useRoots();
@@ -196,8 +197,8 @@ export function RemoveDialog({ title, files, wanted, onLeft, onClose }: { title:
         <div>
           Not deleted:
           <ul>
-            {plan.kept.map((reason) => (
-              <li key={reason}>{shownError(reason)}</li>
+            {plan.kept.map((reason, index) => (
+              <li key={index}>{shownError(reason)}</li>
             ))}
           </ul>
         </div>

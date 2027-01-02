@@ -6,6 +6,7 @@ import { isTitleKept, titleMark } from "./cleanup-state";
 import { PathName, ReleaseName, Spinner, WantLine, WantPill, When, Why, useSettled } from "./common";
 import { useHold } from "./form-hold";
 import { Help } from "./help";
+import type { FreeText } from "./free-text";
 import { HitAndRuns } from "./hit-and-runs";
 import { ProfileSelect } from "./profile-select";
 import { fetching } from "./live-downloads";
@@ -18,7 +19,7 @@ import { SettingLine } from "./setting-line";
 import { useSizeBrief } from "./size-slider";
 import { Checkbox } from "./checkbox";
 import { useRoots } from "./title-dialogs";
-import { draftedWords, needsProfile, newEpisodesOn, searchesSaid, type EditKey, type TitleEdits } from "./title-draft";
+import { draftedWords, needsProfile, newEpisodesOn, searchesSaid, type EditKey, type Refused, type TitleEdits } from "./title-draft";
 import { ChangeMatch, MediaPathLine, SearchNow, TagEditor, missedLines, useAttempt, titleAt, useSearchPlan, useTagOrder, type HeadPanel } from "./title-head";
 import { movingPlaces } from "./title-places";
 import type { Planned } from "./title-save";
@@ -36,7 +37,7 @@ export function TitleLines(props: {
   edits: TitleEdits;
   /** What they would have it look for (`useLooks`). */
   looks: SaveLooks | null | undefined;
-  refused: Partial<Record<EditKey, string>>;
+  refused: Refused;
   planned: Planned;
   again: Map<string, Warning>;
   onEdit: (change: TitleEdits) => void;
@@ -179,7 +180,7 @@ function NoMatchYet({ got: { want, want_state: state, look_up } }: { got: TitleR
 }
 
 /** What it looks for or downloads, or the Release picked for a film. */
-function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; again: Map<string, Warning>; changed: boolean; error?: string; undo: ReactNode; onPanel: (panel: HeadPanel) => void }) {
+function ReleaseLine(props: { got: TitleReadOutput; edits: TitleEdits; looks: SaveLooks | null | undefined; again: Map<string, Warning>; changed: boolean; error?: FreeText; undo: ReactNode; onPanel: (panel: HeadPanel) => void }) {
   const { got, edits, looks, again, changed, error, undo, onPanel } = props;
   const { title, want, downloads, jobs, media_files: files } = got;
   const show = isShow(title.kind);

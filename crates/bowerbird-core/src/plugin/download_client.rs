@@ -176,6 +176,7 @@ pub struct ClientDownload {
     /// engine clamps.
     pub progress: f32,
     /// A short word where the client says more than `state`, e.g. `stalled`; pages show it as is.
+    #[schemars(with = "Option<crate::FreeText>")]
     pub message: Option<String>,
     #[serde(flatten)]
     pub figures: DownloadFigures,
@@ -186,6 +187,7 @@ pub struct ClientDownload {
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DownloadFigures {
     /// The client's own word for the download's state, e.g. qBittorrent's `stalledDL`.
+    #[schemars(with = "Option<crate::FreeText>")]
     pub reported_state: Option<String>,
     pub bytes: Option<u64>,
     pub bytes_done: Option<u64>,
@@ -251,11 +253,13 @@ pub struct DownloadProgress {
     pub state: DownloadState,
     /// 0.0 to 1.0.
     pub progress: f32,
+    #[schemars(with = "Option<crate::FreeText>")]
     pub message: Option<String>,
     #[serde(flatten)]
     pub figures: DownloadFigures,
     /// RFC 3339, UTC: when the client first gave these figures. Pages show them as of
     /// then.
+    #[schemars(with = "crate::Timestamp")]
     pub reported_at: String,
     /// Downloading without progress for a while.
     #[serde(default)]
@@ -284,9 +288,11 @@ text_enum! {
 pub struct Stuck {
     pub kind: StuckKind,
     /// RFC 3339, UTC.
+    #[schemars(with = "crate::Timestamp")]
     pub since: String,
     /// Why, in the download client's words, such as its tracker's error.
     #[serde(default)]
+    #[schemars(with = "Option<crate::FreeText>")]
     pub reason: Option<String>,
 }
 
@@ -294,6 +300,7 @@ pub struct Stuck {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Slow {
     /// RFC 3339, UTC: when it last gained that much.
+    #[schemars(with = "crate::Timestamp")]
     pub since: String,
     /// RFC 3339, UTC: when the day measured now began.
     pub day_from: String,

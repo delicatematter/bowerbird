@@ -2,6 +2,7 @@
 import { useRef } from "react";
 import { call } from "./api";
 import { toOperationError, useLoad } from "./common";
+import { freeText } from "./free-text.ts";
 import { named } from "./live";
 import { changesOf, looksInput, needsProfile, refusedKeys, saveInput, stillRefused, type Refused, type TitleEdits } from "./title-draft";
 import type { OperationError, SaveLooks, SaveRefusal, TitleReadOutput, TitleUpdateOutput } from "./types";
@@ -25,7 +26,7 @@ export function useLooks({ title }: TitleReadOutput, edits: TitleEdits): SaveLoo
 const TRANSIENT: SaveRefusal["cause"][] = ["unavailable", "internal"];
 
 const refusals = (edits: TitleEdits, refused: SaveRefusal[]): Refused =>
-  Object.fromEntries(refused.flatMap((one) => refusedKeys(edits, one.part).map((key) => [key, saveRefusalLine(one)])));
+  Object.fromEntries(refused.flatMap((one) => refusedKeys(edits, one.part).map((key) => [key, freeText(saveRefusalLine(one))])));
 
 /** A refusal about no part of it stands under the first edit. */
 const whole = (edits: TitleEdits, { message }: OperationError): Refused => Object.fromEntries(changesOf(edits).slice(0, 1).map((key) => [key, message]));

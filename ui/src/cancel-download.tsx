@@ -4,6 +4,7 @@ import { call } from "./api";
 import { AskingButton } from "./button";
 import { ErrorBox, useAction } from "./common";
 import { ConfirmDialog } from "./confirm";
+import type { FreeText } from "./free-text";
 import { HitAndRuns } from "./hit-and-runs";
 import { pickAtParts } from "./release-pick";
 import { navigate } from "./router";
@@ -30,7 +31,7 @@ function Lost({ tracker, download }: { tracker: string; download?: Figures }) {
 
 /** A cross-seed being checked or downloading, as `download_list` serves it. Its Job placed its own Download, and goes on. */
 export function CancelCrossSeed({ jobId, name, download }: { jobId: string; name: string; download: DownloadSummary }) {
-  const [asked, setAsked] = useState<{ hitAndRun: string | null }>();
+  const [asked, setAsked] = useState<{ hitAndRun: FreeText | null }>();
   const planning = useAction();
   const cancel = (plan: boolean) => call<TitleCancelDownloadOutput>("title_cancel_download", { job_id: jobId, cross_seed: download.client_download_id, plan });
   const ask = () => planning.run(async () => ({ hitAndRun: (await cancel(true)).hit_and_run }), setAsked);
@@ -77,7 +78,7 @@ function choosePath(titleId: string, parts: PartNumber[]) {
  * there is nothing to cancel, and no button.
  */
 export function CancelDownload({ jobId, titleId, download }: { jobId?: string; titleId: string; download?: Figures & DownloadWordOf }) {
-  const [asked, setAsked] = useState<{ job: JobSummary; tracker: string; hitAndRun: string | null }>();
+  const [asked, setAsked] = useState<{ job: JobSummary; tracker: string; hitAndRun: FreeText | null }>();
   const reading = useAction();
   // A Job missing from the list has ended: nothing to cancel, so nothing to ask.
   const ask = () =>

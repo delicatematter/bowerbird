@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { call, sessionValue, type OperationError } from "../api";
+import type { AnyText } from "../free-text";
 import { ListHead, PageHead } from "../page-head";
 import { anyLoading, Empty, ErrorBox, Loading, When, useAction, useCopy, useLoad } from "../common";
 import { BinButton } from "../bin";
@@ -76,7 +77,7 @@ function OwnRow(props: {
   changed: boolean;
   required?: boolean;
   refusal?: string;
-  refused?: string;
+  refused?: AnyText;
   children: ReactNode;
 }) {
   const { required = false } = props;
@@ -185,7 +186,7 @@ function Password({ user, onChanged }: { user: User; onChanged: () => void }) {
 }
 
 /** One labeled row of a dialog, its refusal beside the input. */
-function Row(props: { id: string; label: string; typed: string; required?: boolean; refusal?: string; children: ReactNode }) {
+function Row(props: { id: string; label: string; typed: string; required?: boolean; refusal?: AnyText; children: ReactNode }) {
   const { id, label, required = false, children } = props;
   const [refusal, leave] = useRefusal(props.typed === "" && required ? REQUIRED : props.refusal, props.typed);
   return (

@@ -26,6 +26,7 @@ pub struct Refusal {
     pub reason: String,
     pub cause: RefusalCause,
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub refused_at: String,
     /// Blocked: who canceled its download, or picked another over it; `bowerbird` when stuck. Best skips it
     /// for the whole title, and a pick may still take it.

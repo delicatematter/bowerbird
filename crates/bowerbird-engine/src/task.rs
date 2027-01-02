@@ -264,6 +264,7 @@ impl Failures {
 pub struct TaskWait {
     pub why: NotSearched,
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub until: String,
 }
 
@@ -384,9 +385,12 @@ pub struct Task {
     /// A move's file.
     pub file: Option<LibraryPath>,
     pub state: TaskState,
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub queued_at: String,
     /// When its handler last worked on it.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub last_alive_at: Option<String>,
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub ended_at: Option<String>,
     /// Why it failed, or what a done one kept.
     pub reason: Option<String>,
@@ -395,6 +399,7 @@ pub struct Task {
     /// Queued until its trackers take a search again.
     pub waits: Option<TaskWait>,
     /// RFC 3339, UTC: it starts no sooner.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub not_before: Option<String>,
     /// Of a queued `title.lookup`: what its last run came to, which it waits out.
     pub look_up: Option<AttemptOutcome>,
@@ -2920,6 +2925,7 @@ pub struct TasksWaiting {
     /// Those of no title, such as webhooks and scans, the most first.
     pub untitled: Vec<UntitledTasks>,
     /// When the last one starts; null when each may start now.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub last: Option<String>,
     /// They are of these kinds, first by name.
     pub kinds: Vec<String>,

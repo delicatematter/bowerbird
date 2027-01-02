@@ -119,6 +119,7 @@ pub struct Unmatched {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct LibraryScanStarted {
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub started_at: String,
     /// The media paths it scans.
     pub media_paths: Vec<MediaPathId>,

@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { type FailedRead, type Loaded, toOperationError } from "./common";
+import { readToday } from "./free-text";
 import { onChange } from "./live";
 import { trackerAnswers } from "./tracker-answers";
 import { TrackerName } from "./tracker-names";
@@ -75,7 +76,7 @@ export function useReleaseList(of: ListFor, at: PickAt | undefined, on: boolean)
 }
 
 /** The best one can be the running Download's: it reads Recommended, and why it cannot be chosen. */
-const isRuledOut = (release: ListedRelease) => !(release.best && release.pickable) && release.ruled_out != null && release.ruled_out !== RELEASE_ROW_LABEL.maybe;
+const isRuledOut = (release: ListedRelease) => !(release.best && release.pickable) && release.ruled_out != null && readToday(release.ruled_out) !== RELEASE_ROW_LABEL.maybe;
 
 /** Why Choose lists nothing, in a word or two; null over a list, whose rows say it all, and while Trackers are asked. */
 export function headWords(list: TitleListReleases): string | null {
@@ -111,7 +112,7 @@ function listedRow(release: ListedRelease, picked: boolean, onToggle: () => void
   const better = notBetter(release);
   const reason = isRuledOut(release) && !(better && release.pickable);
   const { chosen, best, same, maybe } = RELEASE_ROW_LABEL;
-  const is = release.best ? best : release.held ? same : release.ruled_out === maybe && maybe;
+  const is = release.best ? best : release.held ? same : readToday(release.ruled_out) === maybe && maybe;
   return {
     name: release.name,
     tracker: <TrackerName id={release.tracker_id} />,

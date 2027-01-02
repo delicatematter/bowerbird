@@ -1,5 +1,6 @@
 // A show's comparisons read as one per season, averaged over the whole season, and a
 // comparison table shows only the facts that differ.
+import { freeText, readToday } from "./free-text.ts";
 import type { Comparison, Fact, Facts } from "./types";
 import { FACTS, factCell } from "./words.ts";
 
@@ -76,7 +77,7 @@ export function bySeason(compared: Comparison[]): Comparison[] {
   const seasons = new Map<string, Comparison[]>();
   const kept: (Comparison | string)[] = [];
   for (const comparison of compared) {
-    const season = comparison.reason === "file_shared" ? null : seasonsOf(comparison.parts);
+    const season = comparison.reason === "file_shared" ? null : seasonsOf(readToday(comparison.parts));
     if (season == null) {
       kept.push(comparison);
       continue;
@@ -88,13 +89,13 @@ export function bySeason(compared: Comparison[]): Comparison[] {
     if (typeof item !== "string") return item;
     const members = seasons.get(item) ?? [];
     if (members.length === 1) return members[0];
-    const weighted = members.map((member) => ({ value: member, weight: episodesIn(member.parts) }));
+    const weighted = members.map((member) => ({ value: member, weight: episodesIn(readToday(member.parts)) }));
     const reason = most(weighted.map(({ value, weight }) => ({ value: value.reason, weight })));
     const leading = members.find((member) => member.reason === reason) ?? members[0];
     return {
       ...leading,
       // Its numbers are no one episode's.
-      parts: `${item} average`,
+      parts: freeText(`${item} average`),
       held: averaged(weighted.map(({ value, weight }) => ({ value: value.held, weight }))),
       release: averaged(weighted.map(({ value, weight }) => ({ value: value.release, weight }))),
     };

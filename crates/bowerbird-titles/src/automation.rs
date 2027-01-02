@@ -61,11 +61,14 @@ impl By<'_> {
 /// When an automation last ran, and what its open warnings say.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct LastRun {
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub at: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub error: Option<String>,
     /// Why its last webhook was not sent. It is tried again.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub webhook_error: Option<String>,
 }
 

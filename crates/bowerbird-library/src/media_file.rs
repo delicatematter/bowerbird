@@ -1993,6 +1993,7 @@ pub struct MediaFile {
     /// RFC 3339, UTC: when it arrived; an upgrade has the time of the file it replaced.
     // That is what `title_read` serves ([`Self::arrived`]). In the store it is when the file was
     // recorded, or last recorded again at its path.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub added_at: String,
     /// RFC 3339, UTC: when its film or episode arrived, where that is not `added_at`: an adopted
     /// file's time on disk, or when Radarr or Sonarr took it in. A file that takes another's place
@@ -2080,6 +2081,7 @@ pub struct MediaFile {
     pub recognized: Option<Recognized>,
     /// RFC 3339, UTC: when its job, or Radarr or Sonarr, sent its release to the download client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub grabbed_at: Option<String>,
     /// That release's `category_language`: a bare-named dub stays a dub once placed.
     #[serde(default, skip_serializing_if = "Option::is_none")]

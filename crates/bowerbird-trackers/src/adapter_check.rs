@@ -63,18 +63,22 @@ pub struct AdapterProblem {
     /// `response 0`.
     pub at: String,
     pub kind: AdapterProblemKind,
+    #[schemars(with = "bowerbird_core::FreeText")]
     pub message: String,
     /// The likely fix.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub hint: Option<String>,
     /// The source line `at` names, as written.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub line: Option<String>,
     /// What a fixture or response should yield.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub expected: Option<String>,
     /// What it yielded.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub got: Option<String>,
     /// The fixture whose run found it.
     #[serde(skip_serializing_if = "Option::is_none")]

@@ -1,3 +1,4 @@
+import { freeText, quoted } from "./free-text.ts";
 import { noteServed } from "./newer-ui.ts";
 import { NO_ANSWER, signedOutAt } from "./words.ts";
 import { READ_OPERATIONS, type OperationError } from "./types.ts";
@@ -12,7 +13,7 @@ export const MAX_PAGE = 500;
 export class ApiError extends Error {
   readonly error: OperationError;
   constructor(error: OperationError) {
-    super(error.message);
+    super(quoted(error.message));
     this.error = error;
   }
 }
@@ -42,7 +43,7 @@ export const fromProxySignIn = ({ type, status, headers }: Pick<Response, "type"
 /** The browser's own words for no answer, such as "Failed to fetch", name nothing a person knows. */
 const answer = (path: string, init: RequestInit) =>
   fetch(path, init).catch((error: unknown) => {
-    throw init.signal?.aborted ? error : new ApiError({ kind: "unavailable", message: NO_ANSWER });
+    throw init.signal?.aborted ? error : new ApiError({ kind: "unavailable", message: freeText(NO_ANSWER) });
   });
 
 /** `fetch` for Bowerbird's own addresses. Its Session is kept when only the proxy's sign-in ended. */
@@ -53,7 +54,7 @@ export async function ask(path: string, init: RequestInit = {}): Promise<Respons
   const response = await answer(path, { ...init, headers, redirect: "manual" });
   if (!fromProxySignIn(response)) return response;
   window.dispatchEvent(new CustomEvent<string>(PROXY_SIGNED_OUT, { detail: proxy }));
-  throw new ApiError({ kind: "unauthenticated", message: signedOutAt(proxy) });
+  throw new ApiError({ kind: "unauthenticated", message: freeText(signedOutAt(proxy)) });
 }
 
 /** The Session's JWT in local storage; other tabs see it change through the storage event. */
@@ -99,7 +100,7 @@ export async function refused(response: Response): Promise<never> {
   const { status, statusText } = response;
   const code = `HTTP ${status}${statusText ? ` ${statusText}` : ""}`;
   throw new ApiError(
-    unanswered(response) ? { kind: "unavailable", message: `Unavailable: ${code}` } : { kind: "internal", message: code },
+    unanswered(response) ? { kind: "unavailable", message: freeText(`Unavailable: ${code}`) } : { kind: "internal", message: freeText(code) },
   );
 }
 

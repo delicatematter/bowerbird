@@ -82,7 +82,9 @@ pub struct LibrarySearchOutput {
     /// `profile.hd`, `tracker.example`.
     pub changed: Vec<String>,
     /// RFC 3339, UTC: the last such save.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub changed_at: Option<String>,
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub started_at: Option<String>,
     /// The titles it searches.
     pub titles: u32,

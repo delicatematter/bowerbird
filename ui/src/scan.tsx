@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { call } from "./api";
 import { When, useAction, useMediaPaths } from "./common";
 import { ButtonSecondary } from "./button";
+import { joinedText, type AnyText } from "./free-text";
 import { onChange } from "./live";
 import { scansReached } from "./scan-progress";
 import type { LibraryScanOutput, MediaPathStatus, ScanProgress, ScanRefusal } from "./types";
@@ -22,18 +23,18 @@ export function useScanProgress(): ReadonlyMap<string, ScanProgress> {
 }
 
 /** Why a scan changed nothing in a place: "None of 6 files found". */
-export function refusalWords(refused: ScanRefusal): string {
+export function refusalWords(refused: ScanRefusal): AnyText {
   switch (refused.cause) {
     case "none_found":
       return refused.recorded === 1 ? "Its one file not found" : `None of ${countOf(refused.recorded, "file")} found`;
     case "missing":
       return "Folder missing";
     case "unreadable":
-      return `Unreadable: ${refused.reason}`;
+      return joinedText(["Unreadable", refused.reason], ": ");
     case "overlap":
-      return `Overlap: ${refused.reason}`;
+      return joinedText(["Overlap", refused.reason], ": ");
     case "failed":
-      return `Failed: ${refused.reason}`;
+      return joinedText(["Failed", refused.reason], ": ");
   }
 }
 

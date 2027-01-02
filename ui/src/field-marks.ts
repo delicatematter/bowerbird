@@ -1,3 +1,4 @@
+import type { AnyText } from "./free-text.ts";
 import type { Field, GivenSecret } from "./types";
 
 /** A Field that one input holds. */
@@ -11,7 +12,7 @@ export const scalar = (field: Field) =>
 export const mustGive = (field: Field): boolean => field.required && field.default == null && !field.nullable && scalar(field) && field.shape !== "switch";
 
 /** One state a row or group head has: its word, and the fact its question mark says. */
-export type StateWord = { word: "Prowlarr" | "Restarts"; why: string };
+export type StateWord = { word: "Prowlarr" | "Restarts"; why: AnyText };
 
 /** Why a save of a Field restarts Bowerbird, if it does. A group's is not repeated on its keys. */
 export const restartsMark = (field: Field, above?: Field): StateWord | undefined =>

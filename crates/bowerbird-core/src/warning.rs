@@ -57,6 +57,7 @@ pub struct Warning {
     /// What `warning_answer` takes for this kind.
     pub answers: Vec<WarningAnswer>,
     /// RFC 3339, UTC.
+    #[schemars(with = "crate::Timestamp")]
     pub raised_at: String,
     /// Left out of the warnings count, still open; raising it again clears this.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -119,6 +120,7 @@ pub struct Dismissal {
     /// The caller, as `Caller` displays.
     pub by: String,
     /// RFC 3339, UTC.
+    #[schemars(with = "crate::Timestamp")]
     pub at: String,
 }
 

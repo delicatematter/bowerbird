@@ -2,6 +2,7 @@
 import { Fragment, useState, type ReactNode } from "react";
 import { ButtonCopy, ButtonLink } from "./button";
 import { useCopy } from "./common";
+import { readToday } from "./free-text";
 import { Modal } from "./modal";
 import { PLACEHOLDER, tailscaleSetup } from "./tailscale-setup";
 import type { SystemInfoOutput } from "./types";
@@ -23,7 +24,7 @@ export function TailscaleSetup(props: Install) {
 }
 
 function SetupDialog({ info, publicUrl, onClose }: Install & { onClose: () => void }) {
-  const setup = tailscaleSetup({ runsAs: info.runs_as, container: info.container, publicUrl, port: window.location.port });
+  const setup = tailscaleSetup({ runsAs: readToday(info.runs_as), container: info.container, publicUrl, port: window.location.port });
   return (
     <Modal label={SET_UP_WITH_TAILSCALE} className="guide-dialog" onClose={onClose}>
       <div className="dialog-head">

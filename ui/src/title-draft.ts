@@ -1,5 +1,6 @@
 // What a Title's page has changed and not saved: every edit, what `title_update` is asked, and what may not be saved.
 import { same } from "./draft.ts";
+import type { FreeText } from "./free-text.ts";
 import { hasTag } from "./placement-rules.ts";
 import { asks } from "./scope-adding.ts";
 import { STATES } from "./states.ts";
@@ -71,7 +72,7 @@ export function changesOf(edits: TitleEdits): EditKey[] {
 const editAt = (edits: TitleEdits, key: EditKey) => (key.startsWith("season.") ? edits.seasons?.[Number(key.slice("season.".length))] : edits[key as keyof TitleEdits]);
 
 /** What the server refused, under the line it was edited on. */
-export type Refused = Partial<Record<EditKey, string>>;
+export type Refused = Partial<Record<EditKey, FreeText>>;
 
 /** `refused` of the edits `of`, without those edited since: a refusal is about the value it was given. */
 export const stillRefused = (refused: Refused, of: TitleEdits, now: TitleEdits): Refused =>

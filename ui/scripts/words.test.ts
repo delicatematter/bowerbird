@@ -77,7 +77,6 @@ import {
   sharedWords,
   shortQuality,
   filesLeft,
-  shownError,
   warningReason,
   sizeBytes,
   sizeLabel,
@@ -107,6 +106,7 @@ import {
   withoutYear,
   litFact,
 } from "../src/words.ts";
+import { shownError } from "../src/free-text.ts";
 import { HINTS } from "../src/hints.ts";
 import { STATES } from "../src/states.ts";
 import { numbersIn } from "./numbers-in.ts";

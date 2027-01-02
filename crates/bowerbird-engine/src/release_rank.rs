@@ -68,6 +68,7 @@ pub struct ReleaseRankOutput {
     /// The profile it is ranked under.
     pub profile_id: ProfileId,
     /// RFC 3339, UTC: when the search ran; null when the title was never searched.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub searched_at: Option<String>,
     /// A job's or the tuner's search of the title runs now; a `tuner_search` nudge tells
     /// when the tuner's ends.

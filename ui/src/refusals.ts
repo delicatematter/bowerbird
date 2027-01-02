@@ -1,6 +1,7 @@
 // Why a value is refused before any save, and when a form says so. Its fields draw it (`useRefusal`, form-hold.tsx).
 // node --test runs this file, and node needs the extension on a runtime import.
 import { mustGive } from "./field-marks.ts";
+import type { AnyText } from "./free-text.ts";
 import { at } from "./tree.ts";
 import type { Field, SaveFieldError } from "./types";
 import { A_NUMBER, durationLabel, isFrequency, percentValue, rateBytes, sizePerBytes, REQUIRED, sizeBytes, spanSeconds } from "./words.ts";
@@ -13,7 +14,7 @@ export function outOfRange(number: number, { minimum, maximum }: Partial<Pick<Fi
 }
 
 /** Why a simple field refuses `value`: what it takes. A value left out follows its default. */
-export function valueRefusal(field: Field, value: unknown): string | undefined {
+export function valueRefusal(field: Field, value: unknown): AnyText | undefined {
   if (value === undefined) return undefined;
   if (value === null) return field.nullable ? undefined : field.required ? REQUIRED : field.expects;
   // As settings_save refuses it: an emptied required text is missing, not text.
@@ -56,7 +57,7 @@ export function valueRefusal(field: Field, value: unknown): string | undefined {
   return ["size", "rate", "size_per"].includes(field.shape) ? A_NUMBER : field.expects;
 }
 
-export type Refusal = { field: string; message: string };
+export type Refusal = { field: string; message: AnyText };
 
 /**
  * Every refusal in `value`, keyed as settings_save keys its own: a list's row under its place, a map's entry under its
@@ -74,7 +75,7 @@ export function refusalsIn(field: Field, value: unknown, whole = false, key = fi
 }
 
 /** Whether a refusal shows: an empty value's once its field is left or a save tried, a wrong one's also once typing `paused`. */
-export const refusalShows = (refusal: string | undefined, { left, paused, tried }: { left: boolean; paused: boolean; tried: boolean }) =>
+export const refusalShows = (refusal: AnyText | undefined, { left, paused, tried }: { left: boolean; paused: boolean; tried: boolean }) =>
   refusal !== undefined && (left || tried || (paused && refusal !== REQUIRED));
 
 const near = (a: string, b: string) => a === b || a.startsWith(`${b}.`) || b.startsWith(`${a}.`);

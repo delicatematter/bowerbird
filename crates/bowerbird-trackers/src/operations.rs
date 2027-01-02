@@ -124,6 +124,7 @@ pub struct ListedAdapter {
     pub by: Option<CallerName>,
     /// RFC 3339, UTC: when `by` saved it.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub saved_at: Option<String>,
     /// The trackers naming it, on or off.
     pub used_by: Vec<TrackerId>,
@@ -149,6 +150,7 @@ pub struct ListedTracker {
     pub sign_in_hold: Option<SignInHold>,
     /// The site asked Bowerbird to wait (a 429 or a 503): no call goes to it until then.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub refused_until: Option<String>,
     /// The rule Bowerbird follows: its own, else unmanaged.
     pub remove_seeded: SeedingRule,

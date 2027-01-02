@@ -1,11 +1,12 @@
 // What a folder check came to, as the mark after its field.
 import type { Asked } from "./button";
 import type { Check } from "./folder-check";
+import { capitalText, type FreeText, joinedText, shownError } from "./free-text.ts";
 import type { FolderLooked } from "./types";
-import { capitalized, FOLDER_REASON, shownError, WILL_BE_COPIED } from "./words.ts";
+import { FOLDER_REASON, WILL_BE_COPIED } from "./words.ts";
 
 /** Why nothing can be put in a folder that is there: read-only, or the check failed; `why` is the cause it gave. */
-export const folderReason = (reason: keyof typeof FOLDER_REASON, why?: string | null) => (why ? `${FOLDER_REASON[reason]}: ${shownError(why)}` : FOLDER_REASON[reason]);
+export const folderReason = (reason: keyof typeof FOLDER_REASON, why?: FreeText | null) => (why ? joinedText([FOLDER_REASON[reason], shownError(why)], ": ") : FOLDER_REASON[reason]);
 
 /** What a Media path at the folder would overlap, as its field takes it. A saved folder overlaps nothing it is already beside. */
 export const overlapOf = (check: Check | undefined, saved: boolean) => (saved ? undefined : (check?.overlaps ?? undefined));
@@ -16,7 +17,7 @@ export function folderAsked(folder: string, check: Check | undefined, saved: boo
   if (!check) return "asking";
   if (overlapOf(check, saved)) return { ok: false };
   if (check.failed) return { ok: false, reason: folderReason("failed", check.error) };
-  if (!check.folder) return { ok: false, reason: check.error ? capitalized(shownError(check.error)) : FOLDER_REASON.missing };
+  if (!check.folder) return { ok: false, reason: check.error ? capitalText(shownError(check.error)) : FOLDER_REASON.missing };
   if (check.found?.read_only) return { ok: false, reason: folderReason("read_only", check.found.denied) };
   if (check.error) return { ok: false, reason: folderReason("failed", check.error) };
   return { ok: true };

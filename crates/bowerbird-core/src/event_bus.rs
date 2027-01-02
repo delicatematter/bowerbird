@@ -14,6 +14,7 @@ use crate::refusal_cause::RefusalCause;
 pub struct LoggedEvent {
     pub id: EventId,
     /// RFC 3339, UTC.
+    #[schemars(with = "crate::Timestamp")]
     pub happened_at: String,
     #[serde(flatten)]
     pub event: Event,

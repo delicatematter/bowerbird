@@ -27,6 +27,7 @@ bowerbird_core::text_enum! {
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error, Serialize, JsonSchema)]
 pub struct ScriptError {
     pub kind: ScriptErrorKind,
+    #[schemars(with = "bowerbird_core::FreeText")]
     pub message: String,
     /// 1-based.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -36,6 +37,7 @@ pub struct ScriptError {
     pub column: Option<usize>,
     /// The likely fix, for an agent.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub hint: Option<String>,
     /// What the script threw, for a host that reads typed failures out of it.
     #[serde(skip)]

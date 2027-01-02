@@ -81,6 +81,7 @@ pub struct TestedResponse {
     pub yields: Yield,
     /// What the adapter said as it threw the failure.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub message: Option<String>,
     /// The contract check's word on each listing of the page: the fields read, and for a
     /// dropped one the reason, field and value.

@@ -4,11 +4,12 @@ import { call } from "./api";
 import { ButtonLink, ButtonPrimary, ButtonSecondary } from "./button";
 import { Loading, Retry, toOperationError } from "./common";
 import { folderAbove, folderIn, foldersTo, nearestFolder } from "./folder-path";
+import { capitalText, joinedText, shownError } from "./free-text";
 import { FileIcon, FolderIcon, OpensIcon } from "./icons";
 import { Modal } from "./modal";
 import { MoreOnScroll, usePagedList } from "./paged-list";
 import type { FolderListOutput } from "./types";
-import { LOADING_FAILED, capitalized, dotJoined, shownError } from "./words";
+import { LOADING_FAILED } from "./words";
 
 const PAGE = 100;
 
@@ -160,10 +161,10 @@ function FolderColumn(props: { path: string; lit?: string; through?: string; onO
           </button>
         );
       })}
-      {why != null && <p className="tone-error">{capitalized(shownError(why))}</p>}
+      {why != null && <p className="tone-error">{capitalText(shownError(why))}</p>}
       {list.items?.length === 0 && !refused && <p className="tone-info">{files ? "No files" : "No folders"}</p>}
       {!drawn && !refused && <Loading />}
-      {unread && <p className="tone-error">{dotJoined([LOADING_FAILED, capitalized(shownError(unread.message))])}</p>}
+      {unread && <p className="tone-error">{joinedText([LOADING_FAILED, capitalText(shownError(unread.message))], " · ")}</p>}
       {failed && <div className="more-on-scroll"><Retry read={failed} /></div>}
       <MoreOnScroll list={list.scroll} root={box} plain />
     </div>

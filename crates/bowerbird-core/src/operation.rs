@@ -196,8 +196,10 @@ pub async fn blocking<T: Send + 'static>(
 #[error("{kind}: {message}")]
 pub struct OperationError {
     pub kind: ErrorKind,
+    #[schemars(with = "crate::FreeText")]
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<crate::FreeText>")]
     pub hint: Option<String>,
     /// Set by a tracker for a fault that marks it failing besides `forbidden`, which
     /// always does. Never shown: the message says it.

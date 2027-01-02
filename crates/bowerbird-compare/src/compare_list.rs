@@ -91,6 +91,7 @@ pub enum BowerbirdNothing {
         /// When it was judged, RFC 3339. A feed's is judged now, by today's rules; one its
         /// tracker was not used for, or naming an episode the source did not list, when the
         /// feed showed it.
+        #[schemars(with = "bowerbird_core::Timestamp")]
         judged_at: String,
         /// Why it lost: a job's rule, `release_explain`'s answer for a feed's, that its
         /// tracker is not used for the title, or that the source did not list its episode.
@@ -183,6 +184,7 @@ pub enum RuledOutBy {
     Feed {
         tracker_id: TrackerId,
         /// When the feed showed it, RFC 3339.
+        #[schemars(with = "bowerbird_core::Timestamp")]
         seen_at: String,
     },
     /// Compare's own search for their grab, which would have taken nothing.
@@ -232,8 +234,10 @@ pub struct CompareReads {
 #[derive(Debug, PartialEq, Eq, Serialize, JsonSchema)]
 pub struct CompareRead {
     /// When its history last answered, RFC 3339; absent until it first does.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub read_at: Option<String>,
     /// Its newest record kept, or when reading began, RFC 3339; absent until a poll reaches it.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub read_to: Option<String>,
     /// Not read for over two polls: it does not answer or refuses the key.
     pub late: bool,
@@ -264,6 +268,7 @@ pub struct BowerbirdLine {
     pub hdr: Option<Hdr>,
     pub tracker_id: Option<TrackerId>,
     /// RFC 3339.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub at: String,
     /// Absent for a search's.
     pub job_id: Option<JobId>,
@@ -322,6 +327,7 @@ pub struct TheirLine {
     /// A grab's release size, or the file imported or deleted.
     pub bytes: Option<u64>,
     /// RFC 3339.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub at: String,
     /// Compare's search for this grab saw their release on Bowerbird's trackers; absent
     /// when it did not search, or no tracker answered.

@@ -400,7 +400,9 @@ pub struct ImportState {
     /// `import_get` in setup alone: the download client and trackers Radarr and Sonarr use, to
     /// offer to the person.
     pub offers: Option<ImportOffers>,
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub started_at: Option<String>,
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub finished_at: Option<String>,
     /// Why the run stopped short, its message led by the input field to fix.
     pub error: Option<OperationError>,

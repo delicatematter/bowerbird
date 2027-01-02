@@ -165,6 +165,7 @@ pub fn register(
 pub struct DownloadListOutput {
     pub client: ClientState,
     /// Why the client is `down`, `refused` or `off` with a url set.
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub error: Option<String>,
     /// Empty unless `ready`. By name.
     pub items: Vec<DownloadSummary>,
@@ -196,6 +197,7 @@ pub struct DownloadSummary {
     pub release_name: Option<String>,
     /// RFC 3339, UTC: when it began seeding for its job, placed from or let go of once
     /// complete.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub seeding_since: Option<String>,
     /// While it seeds for its job: its tracker's rule, which removes it.
     pub remove_seeded: Option<SeedingRule>,
@@ -1313,6 +1315,7 @@ pub struct ListedTitle {
     /// The media path `media_paths` counts it under.
     pub media_path_id: Option<MediaPathId>,
     /// RFC 3339, UTC: when its newest file arrived; null when it holds none.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub added_at: Option<String>,
     /// Of its files on disk: `unread` when one is, else `sdr` when one has none; null with
     /// none on disk.

@@ -1,4 +1,5 @@
 // The Compare page's logic, apart from its JSX so node --test can import it.
+import { readToday } from "./free-text.ts";
 import type {
   BowerbirdNothing,
   CompareConnected,
@@ -100,7 +101,7 @@ export function appOf(row: CompareRow): string {
 }
 
 /** The row covers several episodes, so several files. */
-export const yourFileWords = (row: CompareRow) => (/[–,]/.test(row.parts ?? "") ? YOUR_FILES : YOUR_FILE);
+export const yourFileWords = (row: CompareRow) => (/[–,]/.test(readToday(row.parts) ?? "") ? YOUR_FILES : YOUR_FILE);
 
 /** What a row shows of one side: its score, or its file's where it took nothing. */
 export type Side = { facts?: Facts | null; score?: number; /** Its file's, the side having taken nothing. */ kept: boolean; words: string };
@@ -131,16 +132,16 @@ function ruledOut(nothing: BowerbirdNothing | null): string | undefined {
     case "refused":
       return COMPARE_WHY.refused;
     case "ruled_out":
-      return nothing.reason != null ? ruledOutWords(nothing.reason) : undefined;
+      return nothing.reason != null ? ruledOutWords(readToday(nothing.reason)) : undefined;
     case "not_seen": {
       const { verdict } = nothing;
       switch (verdict?.verdict) {
         case "turned_down":
-          return verdict.by === "upgrade" ? undefined : ruledOutWords(verdict.reason);
+          return verdict.by === "upgrade" ? undefined : ruledOutWords(readToday(verdict.reason));
         case "other_title":
-          return ruledOutWords(verdict.reason);
+          return ruledOutWords(readToday(verdict.reason));
         case "other_part":
-          return COMPARE_WHY.otherPart(verdict.named);
+          return COMPARE_WHY.otherPart(readToday(verdict.named));
         case "size_unknown":
           return COMPARE_WHY.sizeUnknown;
       }
@@ -176,7 +177,7 @@ function gap(ours: Facts | null | undefined, theirs: Facts | null | undefined): 
 /** Why the side with no score has none: Bowerbird's first, as its choice is what the page judges. */
 function notScored(row: CompareRow): string {
   const why = row.bowerbird.not_scored ?? row.theirs.not_scored;
-  return why ? ruledOutWords(why) : row.title_id ? COMPARE_WHY.noProfile : COMPARE_WHY.notInBowerbird;
+  return why ? ruledOutWords(readToday(why)) : row.title_id ? COMPARE_WHY.noProfile : COMPARE_WHY.notInBowerbird;
 }
 
 /** The one Tracker that failed and why, or how many did, so the row stays one line. */
@@ -226,7 +227,7 @@ export function whyOf(row: CompareRow, tracker: (id: string) => string): string 
 }
 
 /** "Another episode in its name: S03E01": a line's name gives another episode than the row's. */
-export const namedWords = (line: TheirLine) => (line.named_differs && line.named ? COMPARE_WHY.otherPart(line.named) : undefined);
+export const namedWords = (line: TheirLine) => (line.named_differs && line.named ? COMPARE_WHY.otherPart(readToday(line.named)) : undefined);
 
 /** What found a grab, and its score when not 0: their history's why. */
 export function theirWhy(line: TheirLine): string[] {

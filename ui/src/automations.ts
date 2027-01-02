@@ -2,6 +2,7 @@
 // node --test runs this file, and node needs the extension on a runtime import.
 import { same } from "./draft.ts";
 import { conditionsWhole, factInfo, FACTS, filledRule, renumbered, trimmed, type Condition, type Rule } from "./conditions.ts";
+import { type FreeText, joinedText } from "./free-text.ts";
 import { REQUIRED } from "./words.ts";
 import type { Action, ScriptError, SettingsSaveInput, Trigger, WebhookRequest } from "./types";
 
@@ -319,11 +320,11 @@ export const outcomeOf = (actions: Action[]) => ({
 type Failure = Pick<ScriptError, "line" | "column" | "message">;
 
 /** "7:24 no field nme". */
-export const errorLine = ({ line, column, message }: Failure) => (line == null ? message : `${column == null ? line : `${line}:${column}`} ${message}`);
+export const errorLine = ({ line, column, message }: Failure) => (line == null ? message : joinedText([column == null ? `${line}` : `${line}:${column}`, message], " "));
 
 /** What each line of the code is marked with. */
-export function errorMarks(errors: (Failure | null | undefined)[]): Map<number, string[]> {
-  const marks = new Map<number, string[]>();
+export function errorMarks(errors: (Failure | null | undefined)[]): Map<number, FreeText[]> {
+  const marks = new Map<number, FreeText[]>();
   for (const error of errors) {
     if (error?.line == null) continue;
     const said = marks.get(error.line) ?? [];

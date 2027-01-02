@@ -3,6 +3,7 @@ import { Fragment, useEffect, useState } from "react";
 import { ActionList } from "../action-list";
 import { ButtonPrimary, ButtonSecondary } from "../button";
 import { ErrorBox, Loading, useAction } from "../common";
+import { joinedText, quoted } from "../free-text";
 import { actOnSearch, searchActive, useLibrarySearch } from "../library-search";
 import { useNow } from "../live";
 import { PageHead } from "../page-head";
@@ -133,7 +134,7 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
           return (
             <Fragment key={key}>
               <TableRow rowStyle="plain" opens>
-                <td>{dotJoined([one.title, one.parts])}</td>
+                <td>{joinedText([one.title, one.parts ?? ""], " · ")}</td>
                 <td>
                   <span className="tone-info">{one.reason ? capitalized(reasonWords(one.reason)) : STATES.missing.word}</span>
                 </td>
@@ -147,7 +148,7 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
                   <button
                     type="button"
                     className="found-open"
-                    aria-label={`Releases of ${one.title}`}
+                    aria-label={quoted(joinedText(["Releases of", one.title], " "))}
                     aria-expanded={open === key}
                     onClick={toggle}
                   >

@@ -81,6 +81,7 @@ pub struct EventListOutput {
     /// and their tokens, keep their names, `removed`.
     pub callers: BTreeMap<String, CallerName>,
     /// RFC 3339, UTC: when the oldest event a list can show was logged. Absent when none.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub oldest_at: Option<String>,
 }
 
@@ -157,10 +158,13 @@ pub struct SinkStatus {
     /// The last event it is done with.
     pub cursor: Option<EventId>,
     /// Why it cannot send; none while it can. It tries again with growing waits.
+    #[schemars(with = "Option<bowerbird_core::FreeText>")]
     pub failing: Option<String>,
     /// RFC 3339, UTC.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub failed_at: Option<String>,
     /// RFC 3339, UTC: the last send that worked.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub sent_at: Option<String>,
 }
 

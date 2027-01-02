@@ -120,8 +120,10 @@ pub struct Schedule {
     pub fixed: bool,
     pub when: Span,
     /// RFC 3339, UTC. Absent while off, unless a run asked for by hand waits until then.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub next_run_at: Option<String>,
     /// RFC 3339, UTC: when the run going on now started. Absent when none is.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub running_since: Option<String>,
     /// The last few, newest first; the first may still be running.
     pub runs: Vec<ScheduleRun>,
@@ -175,8 +177,10 @@ pub struct ScheduleRun {
     pub id: ScheduleRunId,
     pub schedule_id: ScheduleId,
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub started_at: String,
     /// RFC 3339, UTC; absent while it runs.
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub finished_at: Option<String>,
     pub failed: bool,
     /// What it did, or why it failed, in a few words; absent while it runs.
@@ -190,6 +194,7 @@ pub struct ScheduleRun {
     pub idle: Option<Idle>,
     /// RFC 3339, UTC: it did nothing before this, and runs then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub waits_until: Option<String>,
 }
 

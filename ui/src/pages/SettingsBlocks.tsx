@@ -1,5 +1,6 @@
 // What a Settings subpage edits of Config and the settings: only the keys and Config kinds
 // `settings-homes.json` gives it, each drawn from its Field.
+import { type AnyText, capitalText, freeText, type FreeText, shownError } from "../free-text";
 import { MoveArrows, type Moved } from "../move-arrows";
 import { CONNECTION_COLUMNS, ColumnTable, type Columns } from "../columns";
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
@@ -89,7 +90,6 @@ import {
   groupWords,
   kindWord,
   typedName,
-  shownError,
 } from "../words";
 import { Help, HintScope, tipText } from "../help";
 import type { Off } from "../want-actions";
@@ -533,8 +533,8 @@ export function Https() {
           )}
         </PlainRow>
       )}
-      {saved && effect && <PlainRow name="Meanwhile">{capitalized(effect)}</PlainRow>}
-      {saved && reason && !told && <PlainRow name="Reason">{capitalized(shownError(reason))}</PlainRow>}
+      {saved && effect && <PlainRow name="Meanwhile">{capitalText(effect)}</PlainRow>}
+      {saved && reason && !told && <PlainRow name="Reason">{capitalText(shownError(reason))}</PlainRow>}
     </SettingsGroup>
   );
 }
@@ -1122,7 +1122,7 @@ type Refused = { key: string; why: ReactNode };
 export type SaidOfPath = { failed?: ReactNode; refused?: Refused[]; copies?: boolean };
 
 /** The refusals of one Media path, by its key each names. */
-export const errorsAt = (errors: { field: string; message: string }[], id: string): Refused[] =>
+export const errorsAt = (errors: { field: string; message: FreeText }[], id: string): Refused[] =>
   errors.filter(({ field }) => field === `media_paths.${id}` || field.startsWith(`media_paths.${id}.`)).map(({ field, message }) => ({ key: field.split(".")[2] ?? "", why: message }));
 
 /** A Media path as the folder check takes it. */
@@ -1320,7 +1320,7 @@ export function MediaPaths(props: {
 }
 
 /** Why nothing can be put in a Media path. */
-function troubleOf(status?: MediaPathStatus): string | undefined {
+function troubleOf(status?: MediaPathStatus): AnyText | undefined {
   const error = status?.probe?.error ?? undefined;
   if (status?.read_only) return folderReason("read_only", error);
   return error ? folderReason("failed", error) : undefined;
@@ -1553,7 +1553,7 @@ function RemovePath({ entry, others, held, onRemove }: { entry: Placed; others: 
   const { status } = entry;
   // The one left alone takes everything.
   const untaken = others.length === 1 ? [] : RULE_KINDS.filter((kind) => takes(entry, kind) && !others.some((other) => takes(other, kind)));
-  const refused = held ? untaken.map((kind) => `no media path takes ${kindsWord(kind)}`) : (status?.remove_refused ?? []);
+  const refused = held ? untaken.map((kind) => freeText(`no media path takes ${kindsWord(kind)}`)) : (status?.remove_refused ?? []);
   const has = status && status.held.files > 0 ? status.held : undefined;
   return (
     <BinButton word="Remove" what={`media path ${entry.id}`} refused={refused.length > 0 ? refusalWords(refused) : undefined} text={has && `${countOf(has.titles, "title")} · on disk · in library · not scanned`} onDelete={onRemove} />
@@ -1772,7 +1772,7 @@ type RuleListProps = {
 };
 
 /** A Media path's Tags on a line: a chip an entry, its Tags joined with `+`, then Add Tag. `needed`: at least one; `told`: said at once, not on leaving the row. */
-function PathTagsRow({ tags, known, needed, told, changed, error, onChange }: { tags: string[][]; known: string[]; needed: boolean; told: boolean; changed: boolean; error?: string; onChange: (tags: string[][]) => void }) {
+function PathTagsRow({ tags, known, needed, told, changed, error, onChange }: { tags: string[][]; known: string[]; needed: boolean; told: boolean; changed: boolean; error?: AnyText; onChange: (tags: string[][]) => void }) {
   const [typed, setTyped] = useState("");
   const form = tagsOf(typed);
   const tooLong = form.some(tagTooLong);
@@ -1829,7 +1829,7 @@ export function Rules({ field, name = field.key, errors, changed, empty, ...list
   field: Field;
   /** The key as the page shows it. */
   name?: string;
-  errors: string[];
+  errors: AnyText[];
   changed?: boolean;
   /** What no rule means, where it is not none. */
   empty?: string;
@@ -1843,8 +1843,8 @@ export function Rules({ field, name = field.key, errors, changed, empty, ...list
       <div className="field-value rules">
         {rules.length === 0 && empty && <span className="muted">{empty}</span>}
         <RuleList {...list} />
-        {errors.map((error) => (
-          <FieldError key={error}>{error}</FieldError>
+        {errors.map((error, index) => (
+          <FieldError key={index}>{error}</FieldError>
         ))}
       </div>
     </div>

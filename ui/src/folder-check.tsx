@@ -4,9 +4,9 @@ import { call } from "./api";
 import { CheckedMark } from "./button";
 import { toOperationError } from "./common";
 import { folderAsked } from "./folder-mark";
+import { shownError } from "./free-text";
 import { afterPress } from "./press";
 import type { MediaPathCheckInput, MediaPathCheckOutput } from "./types";
-import { shownError } from "./words";
 
 /** How long typing rests before the folder is checked. */
 const PAUSE = 400;

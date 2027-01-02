@@ -37,6 +37,7 @@ pub struct MatchAttempt {
     /// The ids looked up one by one, as `tmdb:693423`, when all found nothing.
     pub ids_tried: Vec<String>,
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub attempted_at: String,
 }
 

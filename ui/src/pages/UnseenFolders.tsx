@@ -9,12 +9,13 @@ import { FieldError, RequiredMark } from "../fields";
 import { lookedAsked } from "../folder-mark";
 import { BrowseFolder } from "../folder-pick";
 import { useRefusal } from "../form-hold";
+import { type FreeText, shownError } from "../free-text";
 import { Help } from "../help";
 import { ListHead } from "../page-head";
 import { answerRefused, unseenAnswered, unseenAnswers, unseenKey, type UnseenTyped } from "../setup-arr";
 import { TableRow } from "../table-row";
 import type { FolderLooked, ImportFolderCheckOutput, ImportRescanOutput, UnseenFolder } from "../types";
-import { FOLDERS_TO_CONFIRM, REQUIRED, countOf, shownError } from "../words";
+import { FOLDERS_TO_CONFIRM, REQUIRED, countOf } from "../words";
 import { ARR_SOURCES } from "./ImportStep";
 
 const COLUMNS: Columns = { name: "setup-unseen", widths: ["32%", null, "200px", "170px"], narrow: ["24%", null, "130px", "130px"] };
@@ -153,7 +154,7 @@ function UnseenRow(props: {
   /** No answer yet: neither a folder nor the tick. */
   missing: boolean;
   /** Why the last answer was refused. */
-  refused?: string;
+  refused?: FreeText;
   /** The last refusal may no longer stand. */
   settling: boolean;
   onChange: (to: UnseenTyped[string]) => void;

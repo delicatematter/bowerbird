@@ -39,6 +39,7 @@ pub enum ScanRefusalCause {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ScanRefusal {
     /// RFC 3339, UTC.
+    #[schemars(with = "bowerbird_core::Timestamp")]
     pub at: String,
     #[serde(flatten)]
     pub cause: ScanRefusalCause,

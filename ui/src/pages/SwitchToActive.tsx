@@ -7,6 +7,7 @@ import { FROM_SETUP } from "../compare";
 import { ColumnTable, type Columns } from "../columns";
 import { ErrorBox, KindMark, Spinner, Year, toOperationError, useLoad } from "../common";
 import { FieldError } from "../fields";
+import { shownError } from "../free-text";
 import { leastWait } from "../least-wait";
 import { restarted } from "../live";
 import { PageHead } from "../page-head";
@@ -18,7 +19,7 @@ import { saveSettings } from "../settings-save";
 import { choicesOf, leadWords, missingWords, qualityWords, rowsNow, type Judged } from "../switch-active";
 import { TableRow } from "../table-row";
 import type { LeaveUpgrades, OperationError, ShadowLeaveOutput, ShadowPlanInput, ShadowPlanOutput, TitleUpdateOutput, UnmetTitle } from "../types";
-import { CHECKING_LABEL, CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCHING_TO_ACTIVE, SWITCH_TO_ACTIVE, shownError, sizeLabel, withoutYear } from "../words";
+import { CHECKING_LABEL, CONTINUE_IN_SHADOW, SETUP_COMPLETE, SWITCHING_TO_ACTIVE, SWITCH_TO_ACTIVE, sizeLabel, withoutYear } from "../words";
 
 const askPlan = (input: ShadowPlanInput) => call<ShadowPlanOutput>("shadow_plan", input);
 

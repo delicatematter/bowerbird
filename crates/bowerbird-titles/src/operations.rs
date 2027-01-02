@@ -140,6 +140,7 @@ pub struct TitleCreateOutput {
     pub not_searched: Option<NotSearched>,
     /// RFC 3339, UTC: when the worker's match is due, while it is not matched.
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[schemars(with = "Option<bowerbird_core::Timestamp>")]
     pub match_at: Option<String>,
     /// With `release_name`: true when that release is taken, false when there was nothing
     /// to pick and Bowerbird chooses (Best).

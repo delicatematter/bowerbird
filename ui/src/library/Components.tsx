@@ -14,6 +14,7 @@ import { BrowseFolder } from "../folder-pick";
 import { FormHold, SubmitButton } from "../form-hold";
 import { FileCopies } from "../file-copies";
 import { atOf } from "../file-keep";
+import { freeText } from "../free-text";
 import { Help, tipText } from "../help";
 import { ResetIconButton } from "../icons";
 import { NotFound } from "../not-found";
@@ -124,7 +125,7 @@ const COMPARED: Comparison[] = [
   {
     better: true,
     decided: "score",
-    parts: "S05E03",
+    parts: freeText("S05E03"),
     reason: "score_up",
     min_increase: 200,
     held: { ...SIDE, score: { total: 541, parts: [] } },
@@ -137,8 +138,8 @@ const PREVIEWED: Plan = {
   unknown: 12,
   replacements: ["S01", "S02"].map((parts) => ({
     title_id: parts,
-    title: "Glass Harbour",
-    parts,
+    title: freeText("Glass Harbour"),
+    parts: freeText(parts),
     held: { name: `Glass.Harbour.${parts}.1080p.WEB-DL.H.264-GRP`, bytes: 16_200_000_000, score: 1000 },
     release: { name: `Glass.Harbour.${parts}.2160p.WEB-DL.DV.HDR.H.265-GRP`, bytes: 52_700_000_000, score: 6250 },
     searched_at: "2026-12-18T20:00:00Z",

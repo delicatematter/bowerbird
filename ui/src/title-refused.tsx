@@ -4,6 +4,7 @@ import { call } from "./api";
 import { ButtonSecondary } from "./button";
 import { ErrorBox, ReleaseName, StatePill, When, announceChange, useAction, useLoad } from "./common";
 import { FileCompared } from "./comparison";
+import { readToday } from "./free-text";
 import { TableRow } from "./table-row";
 import { searchedNothing } from "./title-head";
 import type { Part, Refusal, TitleClearRefusalsOutput, TitleListRefusalsOutput, Title, Want } from "./types";
@@ -94,7 +95,7 @@ export function Refused({ title, parts, want }: { title: Title; parts: Part[]; w
                   <StatePill state="seeding" />
                 )}
               </td>
-              <td data-label="What happened">{row[0].compared ? <FileCompared compared={row[0].compared} line={row[0].reason} /> : capitalized(reasonWords(row[0].reason))}</td>
+              <td data-label="What happened">{row[0].compared ? <FileCompared compared={row[0].compared} line={row[0].reason} /> : capitalized(reasonWords(readToday(row[0].reason)))}</td>
               <td data-label="When" className="when">
                 <When at={row[0].refused_at} />
               </td>

@@ -13,7 +13,7 @@ import { WantFileAgain } from "./pages/Warnings";
 import { inShadow } from "./nav";
 import { Link } from "./router";
 import { TableRow } from "./table-row";
-import { partlyWanted, seasonDeleted, seasonNote, seasonSelected, seasonUndone, seasonWanted, type EditKey, type TitleEdits } from "./title-draft";
+import { partlyWanted, seasonDeleted, seasonNote, seasonSelected, seasonUndone, seasonWanted, type Refused, type TitleEdits } from "./title-draft";
 import { SearchButton, titleAt, useSearch, useSearchPlan } from "./title-head";
 import { partsOf, useSeasonRead } from "./title-pick";
 import { originOf, originWords } from "./title-side";
@@ -65,7 +65,7 @@ type TableProps = Shared & {
   edits: TitleEdits;
   /** What they would have it look for (`useLooks`). */
   looks: SaveLooks | null | undefined;
-  refused: Partial<Record<EditKey, string>>;
+  refused: Refused;
   wantable: boolean;
   onEdits: (edits: TitleEdits) => void;
   onPick: (season: number) => void;
