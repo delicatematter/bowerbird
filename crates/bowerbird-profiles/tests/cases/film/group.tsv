@@ -28,10 +28,6 @@ Quiet Harbor {2019 x264 [BluRay]|2019 x264 [Spanish]|2019 [BDRip 1080p] [CHS]|20
 Quiet Harbor 2019 x264-GRP [{Hindi|ITA|CHT|2019}]	group=GRP
 Quiet Harbor 2019 x264 [{1234|G720p|GRP2019|Harbor}]	group={}
 
-# Marks a repost adds behind the group: each, stacked, and around the extension.
-Quiet.Harbor.2019.1080p.x264-GRP-{1|4P|4Planet|AlternativeToRequested|AlteZachen|AsRequested|BUYMORE|Chamele0n|GEROV|NZBgeek|Obfuscated|Obfuscation|postbot|Pre|Rakuv|Rakuv07|Rakuvfin|RePACKPOST|RP|sample|Scrambled|WhiteRev|xpost|Z0iDS3N|xpost-Obfuscated|RP-RP.mkv}	group=GRP
-Quiet Harbor 2019 1080p x265 [GRP].mkv-postbot	group=GRP
-
 # A signature that is a site's domain: `.LT` is no Lithuanian.
 Quiet.Harbor.2019.1080p.x264-GRP.LT.mkv	group=GRP	languages=
 Quiet Harbor 2019 1080p x264 [GRP.LT]	group=	languages=

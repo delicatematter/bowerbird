@@ -24,7 +24,7 @@ use bowerbird_core::{PartState, Release, WarningKind};
 use bowerbird_library::placer::FilePlacer;
 use bowerbird_library::{
     LibraryScan, LibraryScanInput, LibraryScanOutput, LiveLibrary, MediaPathScan, OwnFolders,
-    ScanRefusalCause,
+    ScanRefusalCause, Unmatchable,
 };
 use common::{Rig, World, hd};
 use tokio::sync::watch;
@@ -366,8 +366,8 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
 }
 
 /// Every file moved out of one Media path into another: the emptied one stays refused and
-/// the other adopts none of its files, so each Title still holds one. `confirm_gone` then
-/// lets each record follow its file.
+/// the other lists its files as extra videos, so each Title still holds one. `confirm_gone`
+/// then lets each record follow its file.
 #[tokio::test(start_paused = true)]
 async fn a_file_moved_out_of_an_emptied_media_path_is_not_recorded_twice() {
     let mut lib = Lib::new().await;
@@ -392,9 +392,12 @@ async fn a_file_moved_out_of_an_emptied_media_path_is_not_recorded_twice() {
     let refused = lib.scan().await;
     assert!(refused["films"].refused.is_some(), "{refused:#?}");
     let other = &refused["other"];
+    let listed: Vec<_> = (other.unmatched_list.iter())
+        .map(|unmatched| unmatched.reason)
+        .collect();
     assert_eq!(
-        (other.adopted, other.unmatched_list.len()),
-        (0, 0),
+        (other.adopted, listed),
+        (0, vec![Unmatchable::ExtraVideo; 5]),
         "{refused:#?}"
     );
     assert_eq!(lib.live().await, live, "no second record");
@@ -419,9 +422,10 @@ async fn a_file_moved_out_of_an_emptied_media_path_is_not_recorded_twice() {
             films.refused.as_ref(),
             films.moved,
             films.gone,
-            other.adopted
+            other.adopted,
+            other.unmatched_list.len()
         ),
-        (None, 5, 0, 0),
+        (None, 5, 0, 0, 0),
         "{confirmed:#?}"
     );
     assert_eq!(lib.kept().await, before, "the same rows, in other");

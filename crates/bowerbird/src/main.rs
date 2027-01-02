@@ -63,8 +63,6 @@ mod schedule_work;
 #[cfg(test)]
 mod search_by_id;
 mod secret_command;
-#[cfg(test)]
-mod secret_values;
 mod serve;
 mod settings_config;
 mod settings_config_patches;
@@ -549,7 +547,6 @@ fn app(
     let saved = Arc::new(bowerbird_config::SavedSettings::new(settings.finish()));
     checked.store(&config, &saved.fields(), &store)?;
     checked.write_files(config.files())?;
-    automations::started(&store)?;
     // `app` also runs in plain tests, outside any runtime.
     if let Ok(runtime) = tokio::runtime::Handle::try_current() {
         runtime.spawn(install_id::renew_monthly(

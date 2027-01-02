@@ -6,8 +6,9 @@ CREATE TABLE IF NOT EXISTS title (
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 
--- What each List reads whose id a Title's `lists` holds. Another place or account under the same id
--- is another list: `listed::settle` takes the id off every Title then.
+-- What each List reads whose id a Title's `lists` holds. Another place under the same id is
+-- another list: `listed::settle` takes the id off every Title then. Nothing reads `account`; an
+-- installed store has the column, and open refuses a table that differs.
 CREATE TABLE IF NOT EXISTS list_identity (
     list_id TEXT PRIMARY KEY,
     place TEXT NOT NULL,

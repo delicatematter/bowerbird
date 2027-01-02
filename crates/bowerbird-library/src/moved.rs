@@ -68,21 +68,12 @@ struct Pair {
     unrecorded: usize,
 }
 
-/// What following settled, before any Media path's walk.
-#[derive(Debug, Default)]
-pub(crate) struct Followed {
-    /// How many files moved, by the Media path they left.
-    pub(crate) moved: BTreeMap<MediaPathId, u32>,
-    /// By Media path, unrecorded videos that fit a record of a Media path that is not loaded:
-    /// not adopted until `confirm_gone`, so a file moved out of it is never recorded twice.
-    pub(crate) awaiting_confirm: BTreeMap<MediaPathId, HashSet<LibraryPath>>,
-}
-
 /// Matches the files of `scanned` off their paths with unrecorded videos and moves each record to
 /// its new path: the file's own Media path first, then the others while any is unmatched.
 /// A Media path that overlaps, or whose folder does not read, takes no part. Without
 /// `confirm_gone`, one that reads and holds none of its files is only matched with itself, until
-/// a file found there shows it is loaded.
+/// a file found there shows it is loaded. Answers how many files moved, by the Media path they
+/// left.
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 pub(crate) async fn follow(
     store: &Store,
@@ -93,7 +84,7 @@ pub(crate) async fn follow(
     scanned: &BTreeSet<MediaPathId>,
     left_out: &BTreeSet<MediaPathId>,
     confirm_gone: bool,
-) -> Result<Followed, OperationError> {
+) -> Result<BTreeMap<MediaPathId, u32>, OperationError> {
     let roots: Vec<(MediaPathId, PathBuf)> = library
         .media_paths
         .iter()
@@ -148,25 +139,12 @@ pub(crate) async fn follow(
         (present, lost, not_loaded)
     })
     .await?;
-    if lost.is_empty() && not_loaded.is_empty() {
-        return Ok(Followed::default());
+    if lost.is_empty() {
+        return Ok(BTreeMap::new());
     }
-    let asked = not_loaded.clone();
-    let (off_path, mut refused) = store
-        .call(move |connection| {
-            let mut fits_refused = Vec::new();
-            for id in &asked {
-                fits_refused.extend(media_file::followable(connection, id)?);
-            }
-            Ok((
-                off_path(connection, lost)?,
-                off_path(connection, fits_refused)?,
-            ))
-        })
+    let off_path = store
+        .call(move |connection| off_path(connection, lost))
         .await?;
-    if off_path.is_empty() && refused.is_empty() {
-        return Ok(Followed::default());
-    }
     let mut unrecorded: Vec<Unrecorded> = Vec::new();
     // The file's own Media path.
     let own: BTreeSet<MediaPathId> = off_path.iter().map(|m| m.media_path_id.clone()).collect();
@@ -182,19 +160,17 @@ pub(crate) async fn follow(
     for pair in &pairs {
         not_loaded.remove(&off_path[pair.off_path].media_path_id);
     }
-    refused.retain(|record| not_loaded.contains(&record.media_path_id));
-    // The others, only for files nothing in their own Media path fit, or a refused one's.
-    if first.fitted_off_path.contains(&false) || !refused.is_empty() {
+    let open =
+        |m: usize| !first.fitted_off_path[m] && !not_loaded.contains(&off_path[m].media_path_id);
+    let unfit: Vec<OffPath> = (0..off_path.len())
+        .filter(|&m| open(m))
+        .map(|m| off_path[m].clone())
+        .collect();
+    // The others, only for files nothing in their own Media path fit.
+    if !unfit.is_empty() {
         for id in present.keys().cloned().collect::<Vec<_>>() {
             unrecorded.extend(list(&mut present, &id, reads).await?);
         }
-        let open = |m: usize| {
-            !first.fitted_off_path[m] && !not_loaded.contains(&off_path[m].media_path_id)
-        };
-        let unfit: Vec<OffPath> = (0..off_path.len())
-            .filter(|&m| open(m))
-            .map(|m| off_path[m].clone())
-            .collect();
         read_headers(reader, &present, &unfit, &mut unrecorded).await;
         let tried = first.fitted_unrecorded.len();
         let free = |c: usize| {
@@ -206,22 +182,8 @@ pub(crate) async fn follow(
         });
         pairs.extend(second.pairs);
     }
-    read_headers(reader, &present, &refused, &mut unrecorded).await;
-    let paired: HashSet<usize> = pairs.iter().map(|pair| pair.unrecorded).collect();
-    let mut awaiting_confirm: BTreeMap<MediaPathId, HashSet<LibraryPath>> = BTreeMap::new();
-    for (c, video) in unrecorded.iter().enumerate() {
-        if !paired.contains(&c) && refused.iter().any(|record| fit(record, video)) {
-            awaiting_confirm
-                .entry(video.media_path_id.clone())
-                .or_default()
-                .insert(video.path.clone());
-        }
-    }
     if pairs.is_empty() {
-        return Ok(Followed {
-            moved: BTreeMap::new(),
-            awaiting_confirm,
-        });
+        return Ok(BTreeMap::new());
     }
     let moves: Vec<Move> = pairs
         .iter()
@@ -239,13 +201,9 @@ pub(crate) async fn follow(
         })
         .collect();
     let bus = bus.clone();
-    let moved = store
+    Ok(store
         .call(move |connection| commit(connection, &bus, &moves))
-        .await?;
-    Ok(Followed {
-        moved,
-        awaiting_confirm,
-    })
+        .await?)
 }
 
 /// `rows`, off their paths, as one [`OffPath`] for each file.

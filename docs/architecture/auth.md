@@ -330,8 +330,8 @@ The person signs in on the UI's `/authorize` page, ticks the scopes, then allows
 **Over:** `EventSource`; the session in the query string.
 **Because:** `EventSource` cannot send a header, and query strings end up in logs.
 
-### A request has 75 seconds to arrive
-**Chose:** `serve` runs hyper itself (`http_server.rs`). A request's head has 75 seconds, idle time before it included, and its whole body has 75 more. Answers have no limit until Bowerbird stops; then those in flight get 30 seconds.
-**Over:** `axum::serve`, which sets no timer; a limit on open connections; a limit for each part of a body.
-**Because:** anyone may open a connection, and a request sent halfway would hold it until the client left. A limit per part would let a slow sender hold a connection, and a restart, for hours. The wait is over a minute so a client that calls once a minute keeps its connection.
-**Revisit if:** many slow connections at once still use up the server.
+### A stop waits 30 seconds for the answers in flight
+**Chose:** `serve` runs `axum::serve` (`http_server.rs`). Nothing limits how long a request or an answer takes until Bowerbird stops; then those in flight get 30 seconds.
+**Over:** a time limit for a request to arrive, with an HTTP loop of our own; a limit on open connections.
+**Because:** a request sent halfway costs a few kilobytes until its client leaves. A stop has a limit, or one such request would hold a restart.
+**Revisit if:** many slow connections at once use up the server.

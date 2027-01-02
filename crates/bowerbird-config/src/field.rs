@@ -457,66 +457,13 @@ impl Field {
             _ => {}
         }
     }
-
-    /// Whether `value` goes: a Secret field holding what `is_name` refuses.
-    fn drop_value(
-        &self,
-        key: &str,
-        value: &mut Value,
-        is_name: &dyn Fn(&str) -> bool,
-        dropped: &mut Vec<String>,
-    ) -> bool {
-        match (self.shape, value, &self.item) {
-            (Shape::Secret, value, _) => {
-                let refused = !value.is_null() && !value.as_str().is_some_and(is_name);
-                if refused {
-                    dropped.push(key.to_owned());
-                }
-                refused
-            }
-            (Shape::Group, value, _) => {
-                values_in_group(&self.fields, &self.key, key, value, is_name, dropped);
-                false
-            }
-            (Shape::List, Value::Array(items), Some(item)) => {
-                let mut index = 0;
-                items.retain_mut(|entry| {
-                    let gone = item.drop_value(&format!("{key}.{index}"), entry, is_name, dropped);
-                    index += 1;
-                    !gone
-                });
-                false
-            }
-            (Shape::Map, Value::Object(entries), Some(item)) => {
-                entries.retain(|name, entry| {
-                    !item.drop_value(&format!("{key}.{name}"), entry, is_name, dropped)
-                });
-                false
-            }
-            _ => false,
-        }
-    }
-}
-
-/// Removes from `group` every value a Secret field holds that `is_name` refuses, at any
-/// depth, and answers each by its dotted key, as [`drop_unknown`] does. Such a value is
-/// most likely a secret typed where its name belongs: nothing may serve or log it.
-pub fn drop_secret_values(
-    fields: &[Field],
-    key: &str,
-    group: &mut Value,
-    is_name: &dyn Fn(&str) -> bool,
-) -> Vec<String> {
-    let mut dropped = Vec::new();
-    values_in_group(fields, key, key, group, is_name, &mut dropped);
-    dropped
 }
 
 /// Gives each Secret field of `group` left empty its own name, `<prefix><dotted key>`,
 /// while `is_set` says that Secret is set. Left empty is a key left out, `""`,
 /// or null where null is not allowed: null on a nullable field is a choice of none. A
 /// list's items have no name of their own. `group` sits at `key`, as in
-/// [`drop_secret_values`].
+/// [`drop_unknown`].
 pub fn take_own_secrets(
     fields: &[Field],
     key: &str,
@@ -606,23 +553,6 @@ impl Field {
             _ => {}
         }
     }
-}
-
-fn values_in_group(
-    fields: &[Field],
-    own: &str,
-    key: &str,
-    group: &mut Value,
-    is_name: &dyn Fn(&str) -> bool,
-    dropped: &mut Vec<String>,
-) {
-    let Value::Object(map) = group else {
-        return;
-    };
-    map.retain(|name, value| {
-        field_of(fields, own, name, value)
-            .is_none_or(|field| !field.drop_value(&join(key, name), value, is_name, dropped))
-    });
 }
 
 /// The last segment of the Field for keys a group takes beside its named ones, from the
@@ -1226,7 +1156,7 @@ mod tests {
         assert_eq!(refused, ["api_key"], "under the key it was given");
 
         let mut item = json!({
-            "adapter": "a", "api_key": "tracker.a.api_key", "password": "typed here",
+            "adapter": "a", "api_key": "tracker.a.api_key",
             "username": "", "url": {"old": 1}, "feed": true
         });
         let mut dropped = drop_unknown(&fields, "", &mut item);
@@ -1238,13 +1168,6 @@ mod tests {
             "a group and a switch are no secret's name"
         );
 
-        let named = |name: &str| name.starts_with("tracker.a.");
-        assert_eq!(
-            drop_secret_values(&fields, "", &mut item, &named),
-            ["password", "username"]
-        );
-
-        item["username"] = json!("");
         take_own_secrets(&fields, "", &mut item, "tracker.a.", &|_| true);
         assert_eq!(
             item,

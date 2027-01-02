@@ -951,6 +951,22 @@ pub fn live_paths(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// The paths recorded as one piece of a film in several files, gone ones too.
+pub(crate) fn piece_paths(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+) -> Result<HashSet<LibraryPath>, StoreError> {
+    let mut statement = connection.prepare(
+        "SELECT path FROM media_file
+         WHERE media_path_id = ?1 AND json_extract(body, '$.piece') IS NOT NULL
+             AND json_extract(body, '$.replaced_by') IS NULL",
+    )?;
+    let rows = statement.query_map([media_path_id.as_str()], |row| {
+        row.get::<_, String>(0).map(LibraryPath::new)
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// A live file and the Parts it holds, with what a rule on it found: [`Incomplete`] or
 /// [`Longer`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -3017,40 +3033,6 @@ pub(crate) fn retire(
         replace(connection, &file.id, by)?;
     }
     Ok(retired)
-}
-
-/// Undoes a join a scan no longer finds certain. `set` is the numbered files of one
-/// folder, largest first: of each Part holding pieces among them, the largest it holds
-/// stays its one file, and the others' rows go so the scan lists them as extra videos.
-/// The Title, with its Profile and Tags, is untouched. Returns the rows that went.
-pub fn split(
-    connection: &Connection,
-    media_path_id: &MediaPathId,
-    set: &[LibraryPath],
-) -> Result<Vec<LibraryPath>, StoreError> {
-    let mut kept: Vec<PartId> = Vec::new();
-    let mut split = Vec::new();
-    for path in set {
-        let pieces = read(
-            connection,
-            "SELECT id, body FROM media_file
-             WHERE media_path_id = ?1 AND path = ?2 AND json_extract(body, '$.piece') IS NOT NULL
-                 AND json_extract(body, '$.replaced_by') IS NULL
-                 AND json_extract(body, '$.gone_at') IS NULL",
-            (media_path_id.as_str(), path.as_str()),
-        )?;
-        for mut file in pieces {
-            if kept.contains(&file.part_id) {
-                drop_row(connection, &file)?;
-                split.push(path.clone());
-            } else {
-                file.piece = None;
-                write(connection, &file)?;
-                kept.push(file.part_id);
-            }
-        }
-    }
-    Ok(split)
 }
 
 #[cfg(test)]

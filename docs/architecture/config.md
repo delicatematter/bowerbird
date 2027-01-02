@@ -1,6 +1,6 @@
 # Config
 
-Config is everything a person can have several of or fills in as one form: trackers, adapters, profiles, the library, media servers. Each kind is one YAML file. Read this before you add a kind, a check on one, or change what Bowerbird ships. Without it, an update could overwrite what a person changed, or a typed-in secret could be shown back.
+Config is everything a person can have several of or fills in as one form: trackers, adapters, profiles, the library, media servers. Each kind is one YAML file. Read this before you add a kind, a check on one, or change what Bowerbird ships. Without it, an update could overwrite what a person changed, or a secret sent in a save could be shown back.
 
 Keys that exist once per install are settings ([settings.md](settings.md)). How a value is written, and `settings_save`, the one operation that writes both, are described there.
 
@@ -148,7 +148,7 @@ So a `migrate` has to be safe on an item in any format:
 
 A value never changes its meaning under the same key: that is a new key. The name of a key that is gone is not used again in the same place. Otherwise the next start would convert a value that is already right.
 
-A secret stays in its section: a settings secret's name starts with the key of its section, so one that moves is dropped at the start.
+A secret stays in its section: a settings secret's name starts with the key of its section, and a save refuses one from another.
 
 `move_key` does all of this for one key that becomes another, with a conversion. An item whose `migrate` returns an error stays as it was, and has failed its own check with that error. [What is refused and what is off](#what-is-refused-and-what-is-off) then decides.
 **Over:** running a `migrate` only on an older file; a mark per item.
@@ -220,7 +220,6 @@ A released patch is never edited, moved or removed, and neither is a sample of a
 - a value of the person is gone. One that a `migrate` converts is named in `REPLACED`;
 - the second start changes an item;
 - `new-install` does not end as what ships: a shipped item edited with no patch, a wrong `from`, a misspelled id;
-- a secret of the settings is dropped;
 - the schema has a key that no sample sets, a choice that none picks, or a limit that none is at. A limit that only `validate` knows is not in the schema: put both of its ends in `lowest` and `highest` by hand.
 
 `the_newest_version_of_each_file_has_a_new_install_sample` fails when a patch is added without a `new-install` folder. That folder is how a later edit of a released patch, or a change in their order, is found: it then ends with other values than what ships.
@@ -346,16 +345,15 @@ Each settings section is described in the crate that uses it (`SettingsSection`)
 **Because:** agents repair config through the running process, and one broken tracker must not stop the others.
 
 ### A refused value is never shown back
-**Chose:** no error repeats the value it refuses.
+**Chose:** no error of a save repeats the value it refuses.
 
-- `config_list` answers an item as data, without the value of any field in its errors.
 - A secret field that names no set secret says only `Secret is not set`, and hides the field's other errors.
-- A YAML error carries no snippet, and no message quotes the value.
+- A file that does not parse is refused with one fixed line: its name and `not valid YAML`.
 - One exception: an adapter's `source` error keeps Rhai's message, because the field is code and the error must point at the wrong token.
 - Another: `move_key` quotes the value it cannot convert. Move a secret field without a conversion.
 
-**Over:** the file's text beside the item; a marker in place of the value.
-**Because:** a hand-edited file can hold a secret where its name goes, in a URL, or under an unknown key, and every answer, page and log line would repeat it (invariant 6). The field and the reason are what a fix needs. The cost: a comment or an unknown key is seen only on disk, and a real secret name whose value was deleted shows as an empty field.
+**Over:** the value beside the reason; looking for values in a file a person edited, and hiding them from every answer.
+**Because:** a save can hold a secret where its name goes, in a URL, or under an unknown key, and every answer and log line would repeat it (invariant 6). The field and the reason are what a fix needs. Nobody edits the files by hand, so what one holds is answered as it stands.
 
 ### An item names its secrets
 **Chose:** a secret field holds a secret's name. Config finds these fields from the kind's schema (`$ref` to `SecretName`).

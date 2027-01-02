@@ -51,7 +51,7 @@ xml5ever = "0.40"
 http = "1"
 http-body-util = "0.1"
 hyper = { version = "1", features = ["server", "http1"] }
-hyper-util = { version = "0.1", features = ["tokio", "server-graceful", "service"] }
+hyper-util = { version = "0.1", features = ["tokio", "server-graceful"] }
 # Script dates; bowerbird-trackers bundles the zone database (plugins.md).
 jiff = { version = "1", default-features = false, features = ["std"] }
 metrics = "0.25"

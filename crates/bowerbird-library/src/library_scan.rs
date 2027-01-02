@@ -403,19 +403,15 @@ impl LibraryScan {
         )
         .await;
         // A failed follow leaves moved files to be marked gone and adopted anew.
-        let moved::Followed {
-            mut moved,
-            mut awaiting_confirm,
-        } = followed.unwrap_or_else(|error| {
+        let mut moved = followed.unwrap_or_else(|error| {
             tracing::error!(%error, "finding moved files");
-            moved::Followed::default()
+            BTreeMap::new()
         });
         tracing::debug!(
             media_paths = scanning.len(),
             left_out = left_out.len(),
             confirm_gone,
             moved = moved.len(),
-            awaiting_confirm = awaiting_confirm.len(),
             "library scan started"
         );
         let mut scanned = BTreeMap::new();
@@ -431,10 +427,8 @@ impl LibraryScan {
             let stopped = match overlaps.get(&media_path_id) {
                 Some(why) => Err(Stopped::Refused(ScanRefusal::overlap(why.clone()))),
                 None => {
-                    let awaiting = awaiting_confirm.remove(&media_path_id).unwrap_or_default();
                     let progress = in_scan.progress.clone();
-                    self.scan_media_path(media_path, options, awaiting, progress)
-                        .await
+                    self.scan_media_path(media_path, options, progress).await
                 }
             };
             let scanned_media_path = match stopped {
@@ -606,12 +600,10 @@ impl LibraryScan {
         &self,
         media_path_config: &MediaPath,
         options: ScanOptions,
-        awaiting: HashSet<LibraryPath>,
         progress: Progress,
     ) -> Result<MediaPathScan, Stopped> {
         let media_path_id = &media_path_config.id;
         let media_path = media_path_config.path.clone();
-        let mut awaiting = awaiting;
         let started = Instant::now();
         let id = media_path_id.clone();
         let (recorded, mut known, recorded_bytes) = self
@@ -678,13 +670,19 @@ impl LibraryScan {
         };
         self.remove_left_behind(media_path_config, &mut walked)
             .await?;
-        self.leave_out_same_files(media_path_id, &walked, &live, &mut known, &mut awaiting)
+        let left_out = self
+            .leave_out_same_files(media_path_id, &walked, &live, &mut known)
             .await?;
         let id = media_path_id.clone();
         let read_modified = modified.clone();
-        let mut to_read = self
+        let (mut to_read, pieces) = self
             .store
-            .call(move |connection| media_file::to_read(connection, &id, &read_modified))
+            .call(move |connection| {
+                Ok((
+                    media_file::to_read(connection, &id, &read_modified)?,
+                    media_file::piece_paths(connection, &id)?,
+                ))
+            })
             .await?;
         walked.resized = (walked.sizes())
             .filter(|(path, bytes)| recorded_bytes.get(path).is_some_and(|was| was != bytes))
@@ -697,12 +695,14 @@ impl LibraryScan {
             modified,
             read: 0,
         };
+        self.settle_sets(&media_path, &known, &pieces, &mut walked)
+            .await;
         self.recognize(
             &media_path,
             &known,
             &mut held,
             options.shows_only,
-            &awaiting,
+            &left_out,
             &mut walked,
         )
         .await?;
@@ -825,7 +825,7 @@ impl LibraryScan {
         Ok(())
     }
 
-    /// Adds to `left_out` each new file that is one a Title holds elsewhere. Held in a Media path
+    /// The new files that are each one a Title holds elsewhere. Held in a Media path
     /// since removed, its record moves here instead, and the file is `known`.
     async fn leave_out_same_files(
         &self,
@@ -833,14 +833,14 @@ impl LibraryScan {
         walked: &Walked,
         live: &HashSet<LibraryPath>,
         known: &mut HashSet<LibraryPath>,
-        left_out: &mut HashSet<LibraryPath>,
-    ) -> Result<(), OperationError> {
+    ) -> Result<HashSet<LibraryPath>, OperationError> {
+        let mut left_out = HashSet::new();
         let Some(library) = self.live_library.library() else {
-            return Ok(());
+            return Ok(left_out);
         };
         let new = (walked.sizes().map(|(path, _)| path))
             .chain(walked.unmatched.iter().map(|u| u.path.clone()))
-            .filter(|path| !live.contains(path) && !left_out.contains(path))
+            .filter(|path| !live.contains(path))
             .map(|path| (media_path_id.clone(), path))
             .collect();
         for (to, from) in same_file::held_elsewhere(&self.store, &library, new).await? {
@@ -863,41 +863,52 @@ impl LibraryScan {
                 left_out.insert(path);
             }
         }
-        Ok(())
+        Ok(left_out)
+    }
+
+    /// Joins each new numbered set whose lengths say that it is one film. A set with a recorded
+    /// file stays as it is recorded: one length that does not read would take a film apart.
+    async fn settle_sets(
+        &self,
+        media_path: &Path,
+        known: &HashSet<LibraryPath>,
+        pieces: &HashSet<LibraryPath>,
+        walked: &mut Walked,
+    ) {
+        for set in std::mem::take(&mut walked.sets) {
+            let one_film = if set.paths().any(|path| known.contains(&path)) {
+                set.paths().any(|path| pieces.contains(&path))
+            } else {
+                let mut lengths = Vec::new();
+                for path in set.paths() {
+                    let read = self.reader.read(&media_path.join(path.as_str())).await;
+                    lengths.push(read.ok().flatten().and_then(|container| container.duration));
+                }
+                certain(set.joined, &lengths)
+            };
+            walked.settle_set(&set, one_film);
+        }
     }
 
     /// Looks inside each new film: its ids join it to a Title the name alone would not,
     /// and a film whose name places nothing may be placed by what it carries. Every new file
-    /// is opened for its [`Header`], and takes its picture's resolution over its name's. Files already recorded are read again only when `held` lists them, or they
-    /// are in a numbered set: its lengths decide, at every scan, whether it is one film. In a
-    /// Media path that takes only shows, new films and unplaced files are not read: they are
-    /// `no_show_folder`.
+    /// is opened for its [`Header`], and takes its picture's resolution over its name's. Files
+    /// already recorded are read again only when `held` lists them. In a Media path that takes
+    /// only shows, new films and unplaced files are not read: they are `no_show_folder`.
     async fn recognize(
         &self,
         media_path: &Path,
         known: &HashSet<LibraryPath>,
         held: &mut HeldReads<'_>,
         shows_only: bool,
-        awaiting: &HashSet<LibraryPath>,
+        left_out: &HashSet<LibraryPath>,
         walked: &mut Walked,
     ) -> Result<(), StoreError> {
         let reader = self.reader.as_ref();
-        let mut lengths = HashMap::new();
-        for path in walked.sets.iter().flat_map(NumberedSet::paths) {
-            let read = self.reader.read(&media_path.join(path.as_str())).await;
-            if let Ok(Some(Container {
-                duration: Some(duration),
-                ..
-            })) = read
-            {
-                lengths.insert(path, duration);
-            }
-        }
-        walked.settle_sets(&lengths);
         // Neither adopted, listed nor read.
-        walked.leave_out(awaiting);
+        walked.leave_out(left_out);
         walked.shows.retain(|show| !show.episodes.is_empty());
-        (walked.unplaced).retain(|film| !any_at(awaiting, &film.path, film.pieces.as_deref()));
+        (walked.unplaced).retain(|film| !any_at(left_out, &film.path, film.pieces.as_deref()));
         if shows_only {
             // A film here would be a Title in a Media path that never takes it, however
             // sure its name is.
@@ -1584,14 +1595,6 @@ fn record_scan(
 ) -> Result<Result<Adoption, Absent>, StoreError> {
     let walked_files = walked.files;
     let transaction = connection.transaction()?;
-    // Before `leave_out_settled`, so the pieces split off are listed as extra videos.
-    for set in &walked.unjoined {
-        let split = media_file::split(&transaction, media_path_id, set)?;
-        if !split.is_empty() {
-            tracing::info!(media_path = %media_path_id, film = %set[0], ?split,
-                "split files no longer certainly one film");
-        }
-    }
     // An import may have made a film's or show's Title since its chunk looked for it.
     if walked.titles != titles(&transaction)? {
         for (path, stored) in std::mem::take(&mut walked.adopted.found) {
@@ -1986,10 +1989,8 @@ struct Walked {
     /// Its films' and episodes' files, taken in or not. No extra, no disc.
     files: usize,
     progress: Progress,
-    /// For `settle_sets`, once their lengths are read.
+    /// For `settle_set`, once each is known to be one film or several.
     sets: Vec<NumberedSet>,
-    /// Sets found not to be one film, largest first: any earlier join of them is split.
-    unjoined: Vec<Vec<LibraryPath>>,
     /// What reading new files and resized ones found: their Header, or why they could not
     /// be read.
     reads: Vec<(LibraryPath, Result<Option<Container>, ReadFailure>)>,
@@ -2029,14 +2030,13 @@ impl Walked {
         left_out
     }
 
-    /// Takes the films and episodes that need nothing of the commit before adopting: not
-    /// resized, and not of a set no longer one film, which the commit splits first.
+    /// Takes the films and episodes that need nothing of the commit before adopting: those
+    /// not resized.
     fn chunks(&mut self) -> Vec<Chunk> {
-        let unjoined: HashSet<LibraryPath> = self.unjoined.iter().flatten().cloned().collect();
         let mut chunks = Vec::new();
         let mut chunk = Chunk::default();
         for film in std::mem::take(&mut self.films) {
-            if self.resized.contains_key(&film.path) || unjoined.contains(&film.path) {
+            if self.resized.contains_key(&film.path) {
                 self.films.push(film);
                 continue;
             }
@@ -2263,45 +2263,30 @@ impl Walked {
         }
     }
 
-    /// Joins each numbered set that is certainly one film. Otherwise its largest file is
-    /// the film and the others are extra videos, as any unnumbered folder's.
-    fn settle_sets(&mut self, lengths: &HashMap<LibraryPath, Duration>) {
-        for set in std::mem::take(&mut self.sets) {
-            let read: Vec<Option<Duration>> = set
-                .paths()
-                .map(|path| lengths.get(&path).copied())
-                .collect();
-            if certain(set.joined, &read) {
-                let mut files = set.files.iter();
-                let Some((first, bytes)) = files.next() else {
-                    continue;
-                };
-                let rest = files
-                    .map(|(file, bytes)| Piece {
-                        path: set.path(file),
-                        bytes: *bytes,
-                    })
-                    .collect();
-                self.film(Some(&set.folder), first, *bytes, Some(rest));
-                continue;
-            }
-            let Some((film, bytes)) = set.files.get(set.largest) else {
-                continue;
-            };
-            self.film(Some(&set.folder), film, *bytes, None);
-            let mut unjoined = vec![set.path(film)];
-            for (index, (file, _)) in set.files.iter().enumerate() {
-                if index != set.largest {
-                    let path = set.path(file);
-                    self.unmatched.push(Unmatched {
-                        path: path.clone(),
-                        reason: Unmatchable::ExtraVideo,
-                    });
-                    self.beside.insert(path.clone(), set.path(film));
-                    unjoined.push(path);
-                }
-            }
-            self.unjoined.push(unjoined);
+    /// Joins a numbered set that is one film. Otherwise its largest file is the film and the
+    /// others are extra videos, as any unnumbered folder's.
+    fn settle_set(&mut self, set: &NumberedSet, one_film: bool) {
+        let first = if one_film { 0 } else { set.largest };
+        let Some((film, bytes)) = set.files.get(first) else {
+            return;
+        };
+        let rest = (set.files.iter().enumerate()).filter(|(index, _)| *index != first);
+        if one_film {
+            let pieces = rest.map(|(_, (file, bytes))| Piece {
+                path: set.path(file),
+                bytes: *bytes,
+            });
+            self.film(Some(&set.folder), film, *bytes, Some(pieces.collect()));
+            return;
+        }
+        self.film(Some(&set.folder), film, *bytes, None);
+        for (_, (file, _)) in rest {
+            let path = set.path(file);
+            self.beside.insert(path.clone(), set.path(film));
+            self.unmatched.push(Unmatched {
+                path,
+                reason: Unmatchable::ExtraVideo,
+            });
         }
     }
 }
@@ -3167,6 +3152,14 @@ mod tests {
         (adoption, unmatched)
     }
 
+    /// Settles each numbered set as a new one whose lengths do not read.
+    fn settle_unread(walked: &mut Walked) {
+        for set in std::mem::take(&mut walked.sets) {
+            let one_film = certain(set.joined, &vec![None; set.files.len()]);
+            walked.settle_set(&set, one_film);
+        }
+    }
+
     /// A scan without looking inside files: what the names place, and no guard. What it found is
     /// left to import.
     async fn scan_only(
@@ -3175,7 +3168,7 @@ mod tests {
         media_path: &Path,
     ) -> (Adoption, Vec<Unmatched>) {
         let mut walked = walk_all(media_path);
-        walked.settle_sets(&HashMap::new());
+        settle_unread(&mut walked);
         for unplaced in std::mem::take(&mut walked.unplaced) {
             walked.unmatched.push(Unmatched {
                 path: unplaced.path,
@@ -3228,7 +3221,7 @@ mod tests {
         }
         touch(dir.path(), "Dune (2021)/Dune (2021).mkv", 1000);
         let mut walked = walk_all(dir.path());
-        walked.settle_sets(&HashMap::new());
+        settle_unread(&mut walked);
         let second = LibraryPath::new("Heat (1995)/Heat (1995) cd2.avi");
         assert_eq!(walked.leave_out(&HashSet::from([second])), 1);
         let left: Vec<&str> = walked.films.iter().map(|film| film.path.as_str()).collect();
@@ -8119,10 +8112,10 @@ mod tests {
         assert_eq!(stood_in, [false, false, true]);
     }
 
-    /// Two films numbered `Part 1`, `Part 2` with no lengths read are not one; two
-    /// pieces of one film that a scan finds no longer certain are split, and the Title keeps its Profile.
+    /// Two films numbered `Part 1`, `Part 2` with no lengths read are not one, and stay two when
+    /// short lengths read later. Recorded as one, they stay one, though no length reads then.
     #[tokio::test]
-    async fn films_numbered_by_part_are_not_joined_and_a_join_is_split() {
+    async fn a_set_is_joined_by_its_lengths_once_and_stays_as_recorded() {
         let dir = tempfile::tempdir().unwrap();
         let media_path = dir.path().join("films");
         let one = "Deathly Hallows (2010)/Deathly Hallows (2010) Part 1.mkv";
@@ -8144,9 +8137,25 @@ mod tests {
         assert_eq!(paths, [one], "the largest is the film");
         assert_eq!(extra(&unmatched), [two]);
 
-        // Joined: both pieces of one Part.
         let part_id = adoption.adopted[0].part_id.clone();
-        let title_id = adoption.adopted[0].title_id.clone();
+        let held = async || {
+            let part_id = part_id.clone();
+            let held = store.call(move |c| media_file::on_disk(c, &part_id)).await;
+            held.unwrap().map(|file| file.bytes)
+        };
+        let names = [one, two].map(|path| path.split_once('/').unwrap().1);
+        let short = Pictures {
+            sizes: names.map(|name| (name, (1920, 1080))).into(),
+            minutes: names.map(|name| (name, 30)).into(),
+            ..Default::default()
+        };
+        let scan_short = scanner(&store, &[("films", media_path.clone())], short);
+        let scanned = scan_short.scan(LibraryScanInput::default()).await.unwrap();
+        let films = &scanned.media_paths[&MediaPathId::new("films")];
+        assert_eq!(extra(&films.unmatched_list), [two]);
+        assert_eq!(held().await, Some(700));
+
+        // Joined: both pieces of one Part.
         store
             .call(move |c| {
                 c.execute(
@@ -8160,10 +8169,6 @@ mod tests {
                      FROM media_file",
                     (bowerbird_core::id::MediaFileId::generate(), two),
                 )?;
-                c.execute(
-                    "UPDATE title SET body = json_set(body, '$.profile_id', 'hd') WHERE id = ?1",
-                    [&title_id],
-                )?;
                 Ok(())
             })
             .await
@@ -8171,20 +8176,8 @@ mod tests {
 
         let (again, unmatched) = scan(&store, &bus, &media_path).await;
         assert!(again.adopted.is_empty(), "{:?}", again.adopted);
-        assert_eq!(extra(&unmatched), [two], "split off");
-        let title_id = adoption.adopted[0].title_id.clone();
-        let (live, title) = store
-            .call(move |c| {
-                Ok((
-                    media_file::on_disk(c, &part_id)?,
-                    want::title(c, &title_id)?,
-                ))
-            })
-            .await
-            .unwrap();
-        let live = live.unwrap();
-        assert_eq!((live.path.as_str(), live.bytes), (one, 700));
-        assert_eq!(title.profile_id, Some(ProfileId::new("hd")));
+        assert_eq!(extra(&unmatched), [""; 0]);
+        assert_eq!(held().await, Some(1390), "both pieces");
     }
 
     #[tokio::test]
@@ -8949,12 +8942,7 @@ mod tests {
         .unwrap();
         let gone = &gone.media_paths[0];
         let absent = (scan
-            .scan_media_path(
-                gone,
-                ScanOptions::default(),
-                HashSet::new(),
-                Progress::default(),
-            )
+            .scan_media_path(gone, ScanOptions::default(), Progress::default())
             .await)
             .unwrap_err();
         assert!(matches!(absent, Stopped::Recorded(_)), "{absent:?}");

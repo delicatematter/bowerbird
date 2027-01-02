@@ -27,6 +27,7 @@ use tokio::sync::watch;
 use tokio::time::Instant;
 
 use crate::http_server;
+use crate::https::OverTls;
 
 /// What runs in the background while `serve` does.
 pub struct Workers {
@@ -83,7 +84,7 @@ pub async fn serve(
     // The bound address, so `--listen` with port 0 says which port it got.
     let listen = tcp.local_addr().unwrap_or(listen);
     let certificates = workers.custom_certificate.certificates();
-    let door = crate::https::door(Arc::clone(&certificates));
+    let router = crate::https::redirecting(router, Arc::clone(&certificates));
     let listener = crate::https::Listener::new(tcp, certificates)?;
     outlets.start_sinks().await?;
     workers.start().await;
@@ -101,8 +102,7 @@ pub async fn serve(
             restart.store(restarting, Ordering::Relaxed);
         }
     };
-    let (request, stopping) = (http_server::REQUEST_WAIT, http_server::STOP_WAIT);
-    http_server::serve(listener, router, door, request, stopping, stop).await;
+    http_server::serve::<_, OverTls>(listener, router, http_server::STOP_WAIT, stop).await;
     drop(holder);
     trackers.http().settle_rate_limits().await;
     Ok(if restart.load(Ordering::Relaxed) {

@@ -29,8 +29,6 @@ bowerbird-titles.workspace = true
 bowerbird-trackers.workspace = true
 bowerbird-ui.workspace = true
 http.workspace = true
-hyper.workspace = true
-hyper-util.workspace = true
 metrics.workspace = true
 reqwest = { workspace = true, features = ["gzip", "http2", "json"] }
 rusqlite.workspace = true

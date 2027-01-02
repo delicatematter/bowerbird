@@ -3,8 +3,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use crate::{
-    Field, Prepared, SaveError, SavedSettings, UnknownKey, drop_secret_values, drop_unknown,
-    fields_of, item_errors, message_without_value, take_own_secrets,
+    Field, Prepared, SaveError, SavedSettings, UnknownKey, drop_unknown, fields_of, item_errors,
+    message_without_value, take_own_secrets,
 };
 use bowerbird_core::EventBus;
 use bowerbird_core::config::{
@@ -557,11 +557,9 @@ impl Config {
                 values.extend(changed_values("", was, item, &secret_keys(settings)));
                 continue;
             };
-            let told =
-                (was.map(|was| changed(any.as_ref(), &item_id, was, item))).unwrap_or_default();
+            let told = (was.map(|was| changed(any.as_ref(), was, item))).unwrap_or_default();
             let mut item = item.clone();
             any.drop_unknown(&mut item);
-            any.drop_secret_values(&item_id, &mut item);
             changes.push(ConfigChange {
                 kind: upgrade.kind.to_owned(),
                 id: item_id,
@@ -599,8 +597,8 @@ impl Config {
         Ok(ids.filter_map(Result::ok).map(K::Id::from).collect())
     }
 
-    /// Every set Secret named in any item on disk, valid or not. An unset name is left out:
-    /// it is most likely a value, and `config_list` names its field. Blocks on file I/O.
+    /// Every set Secret named in any item on disk, valid or not. `config_list` names the field
+    /// of an unset one. Blocks on file I/O.
     pub fn item_secrets(&self) -> Result<Vec<ItemSecret>, ConfigError> {
         let mut found = Vec::new();
         for &(kind, ref any) in &self.kinds {
@@ -934,8 +932,8 @@ impl Config {
                 (Some(before), Some(item)) => {
                     // Else a default the save leaves out, or writes out, reads as a change.
                     let values = match (any.read(before), any.read(item)) {
-                        (Some(was), Some(now)) => changed(any.as_ref(), &change.id, &was, &now),
-                        _ => changed(any.as_ref(), &change.id, before, item),
+                        (Some(was), Some(now)) => changed(any.as_ref(), &was, &now),
+                        _ => changed(any.as_ref(), before, item),
                     };
                     (ConfigAction::Update, values)
                 }
@@ -1313,14 +1311,9 @@ impl Config {
             (writes.iter()).any(|write| write.kind == used.kind && write.id == used.id)
         };
         if !(writes.is_empty() && unnamed.is_empty()) {
-            let (before, kept): (Vec<_>, Vec<_>) =
-                self.item_secrets()?.into_iter().partition(written);
-            // One outside `<kind>.<id>.` is another's, named by a hand edit.
-            let own = before.into_iter().filter(|used| {
-                (used.name.as_str()).starts_with(&format!("{}.{}.", used.kind, used.id))
-            });
-            unnamed.extend(own.map(|used| used.name));
-            let mut named: BTreeSet<SecretName> = kept.into_iter().map(|used| used.name).collect();
+            let before = self.item_secrets()?.into_iter().filter(written);
+            unnamed.extend(before.map(|used| used.name));
+            let mut named: BTreeSet<SecretName> = BTreeSet::new();
             for write in &writes {
                 if let Some(item) = &write.item {
                     let fields = self.lookup(&write.kind)?.secret_fields(item);
@@ -1438,22 +1431,13 @@ impl Config {
     }
 }
 
-/// What differs between two versions of item `id`. A hand edit can put a Secret's value where its
-/// name goes, or under a key no field names: neither is told.
-fn changed(
-    any: &dyn AnyKind,
-    id: &ConfigItemId,
-    before: &Value,
-    after: &Value,
-) -> Vec<ChangedValue> {
-    let mut secrets = Vec::new();
-    for item in [before, after] {
-        let mut known = item.clone();
-        let unknown = any.drop_unknown(&mut known);
-        secrets.extend(unknown.into_iter().map(|unknown| unknown.key));
-        secrets.extend(any.secret_fields(item).into_iter().map(|(field, _)| field));
-        secrets.extend(any.drop_secret_values(id, &mut known));
-    }
+/// What differs between two versions of an item.
+fn changed(any: &dyn AnyKind, before: &Value, after: &Value) -> Vec<ChangedValue> {
+    let secrets: Vec<String> = [before, after]
+        .into_iter()
+        .flat_map(|item| any.secret_fields(item))
+        .map(|(field, _)| field)
+        .collect();
     changed_values("", before, after, &secrets)
 }
 
@@ -1486,10 +1470,6 @@ pub(super) trait AnyKind: Send + Sync {
     /// out of the receivers.
     fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError>;
     fn secret_fields(&self, item: &Value) -> BTreeSet<(String, SecretName)>;
-    /// Removes from `item` each Secret field holding what is most likely a value rather
-    /// than a name: not a Secret's name, or one neither set nor under `<kind>.<id>.`.
-    /// Answers their keys.
-    fn drop_secret_values(&self, id: &ConfigItemId, item: &mut Value) -> Vec<String>;
     /// Gives each Secret field of `item` left empty its own name under `<kind>.<id>.`,
     /// when that Secret is set or among `setting`.
     fn take_own_secrets(&self, id: &ConfigItemId, item: &mut Value, setting: &BTreeSet<SecretName>);
@@ -1672,19 +1652,6 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
     }
 
     fn check_loaded(&self, id: &ConfigItemId, item: &Value) -> Vec<ValidationError> {
-        // Before any check that would echo it.
-        let values = self.drop_secret_values(id, &mut item.clone());
-        if !values.is_empty() {
-            let message = format!("not a secret's name under {}.{id}.", K::KEY);
-            // With every other value its field refuses: each refused value is hidden.
-            let others = (item_errors(&self.fields, item).into_iter())
-                .filter(|error| !values.contains(&error.field))
-                .collect::<Vec<_>>();
-            return (values.iter())
-                .map(|field| ValidationError::new(field, message.clone()))
-                .chain(others)
-                .collect();
-        }
         let unset: BTreeSet<String> = self
             .secret_fields(item)
             .into_iter()
@@ -1703,15 +1670,6 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 
     fn secret_fields(&self, item: &Value) -> BTreeSet<(String, SecretName)> {
         secret_fields(item, &self.schema)
-    }
-
-    fn drop_secret_values(&self, id: &ConfigItemId, item: &mut Value) -> Vec<String> {
-        let own = format!("{}.{id}.", K::KEY);
-        let is_name = |raw: &str| {
-            SecretName::try_new(raw)
-                .is_ok_and(|name| raw.starts_with(&own) || self.secrets.is_set(&name))
-        };
-        drop_secret_values(&self.fields, "", item, &is_name)
     }
 
     fn take_own_secrets(
@@ -1802,66 +1760,10 @@ impl<K: ConfigKind> AnyKind for TypedKind<K> {
 fn item(any: &dyn AnyKind, id: ConfigItemId, mut content: Value) -> Item {
     let errors = any.check_loaded(&id, &content);
     any.drop_unknown(&mut content);
-    for error in &errors {
-        hide(&mut content, &error.field);
-    }
     Item {
         id,
         item: Some(content).filter(|content| !content.is_null()),
         errors,
-    }
-}
-
-/// Removes the value at dotted `field`, whose keys may hold dots themselves: a refused
-/// value may be a Secret's value typed in the wrong place. An array entry becomes null.
-fn hide(value: &mut Value, field: &str) -> bool {
-    if field.is_empty() {
-        return false;
-    }
-    match value {
-        Value::Object(map) => {
-            map.remove(field).is_some()
-                || map.iter_mut().any(|(key, inner)| {
-                    field
-                        .strip_prefix(key.as_str())
-                        .and_then(|rest| rest.strip_prefix('.'))
-                        .is_some_and(|rest| hide(inner, rest))
-                })
-        }
-        Value::Array(items) => {
-            // An entry with a valid `id` is named by it, as a Media path is. Ids hold
-            // dots, so `tv` prefixes `tv.4k.path`: every entry that could be named is tried.
-            let by_id = |entry: &Value| {
-                let id = entry.get("id").and_then(Value::as_str)?;
-                ConfigItemId::try_new(id).ok()?;
-                let rest = field.strip_prefix(id)?;
-                match rest.strip_prefix('.') {
-                    Some(rest) => Some(rest),
-                    None => rest.is_empty().then_some(rest),
-                }
-            };
-            let hide_entry = |entry: &mut Value, rest: &str| {
-                if rest.is_empty() {
-                    *entry = Value::Null;
-                    true
-                } else {
-                    hide(entry, rest)
-                }
-            };
-            for entry in items.iter_mut() {
-                if let Some(rest) = by_id(entry)
-                    && hide_entry(entry, rest)
-                {
-                    return true;
-                }
-            }
-            let (index, rest) = field.split_once('.').unwrap_or((field, ""));
-            match (index.parse::<usize>().ok()).and_then(|i| items.get_mut(i)) {
-                Some(entry) => hide_entry(entry, rest),
-                None => false,
-            }
-        }
-        _ => false,
     }
 }
 
@@ -2290,31 +2192,6 @@ mod tests {
         let found = config.item_secrets().unwrap();
         assert_eq!(found.len(), 1);
         assert_eq!((found[0].kind, found[0].field.as_str()), ("library", "key"));
-    }
-
-    /// A file on disk is held to the rule a save is, so no Tracker or Sink ever gets
-    /// a Secret not its own.
-    #[tokio::test]
-    async fn an_item_naming_a_secret_not_its_own_is_left_out_at_load() {
-        let dir = TempDir::new().unwrap();
-        write(&dir, "films", "path: /f\nkey: auth.session_signing_key\n");
-        let (config, libraries) = config(&dir);
-        let name = SecretName::try_new("auth.session_signing_key").unwrap();
-        config
-            .secrets()
-            .set(name, Plaintext::new("hunter2".to_owned()))
-            .await
-            .unwrap();
-        config.refresh();
-        assert!(libraries.borrow().is_empty());
-        let listed = config.get("library", "films").unwrap();
-        assert_eq!(
-            listed.errors,
-            [ValidationError::new(
-                "key",
-                "Secret auth.session_signing_key is not for this item. Its name must start with library.films."
-            )]
-        );
     }
 
     #[tokio::test]

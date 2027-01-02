@@ -691,7 +691,7 @@ async fn a_list_left_out_comes_in_later_from_the_saved_connection() {
 }
 
 /// A Title is on the list it was read from, not on another one that has its id by now: one at
-/// another address, turned on or not, one added after a delete, and another account's watchlist.
+/// another address, turned on or not, one added after a delete, and one with a new Plex token.
 #[tokio::test]
 async fn a_title_is_not_on_another_list_that_takes_an_id() {
     let dir = tempfile::tempdir().unwrap();
@@ -739,9 +739,6 @@ async fn a_title_is_not_on_another_list_that_takes_an_id() {
         input["secrets"]["list.friends.token"] = json!(token);
         input
     };
-    save(&app, token(TOKEN_TWO)).await;
-    read(&app).await;
-    assert_eq!(on().await.len(), 101, "a new token of the same account");
     save(&app, token(TOKEN_OTHER)).await;
     read(&app).await;
     assert_eq!(on().await, ["Harbor 0"], "another account's");

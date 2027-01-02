@@ -146,7 +146,7 @@ fn followed(done: Followed) -> Result<Outcome, String> {
 }
 
 /// A save of a List that is on, or of its Secret, runs `list_sync` at once. One of a List that is
-/// off only settles which list its id is.
+/// off only settles which list its id is. Another Plex token takes its List off every Title.
 pub fn list_saved(lists: Lists, schedules: Schedules) -> JointCheck {
     std::sync::Arc::new(move |save: JointSave| {
         let (lists, schedules) = (lists.clone(), schedules.clone());
@@ -157,9 +157,13 @@ pub fn list_saved(lists: Lists, schedules: Schedules) -> JointCheck {
                 .any(|change| change.kind == List::KEY && change.item.as_ref().is_some_and(on))
                 || (save.secrets.keys()).any(|name| name.as_str().starts_with(&own));
             let mut joint = Joint::default();
-            if save.changes.iter().any(|change| change.kind == List::KEY) {
+            if touched || save.changes.iter().any(|change| change.kind == List::KEY) {
+                let saved = save.secrets.into_keys().collect();
                 joint.then.push(Box::pin(async move {
-                    if let Err(error) = lists.settle().await {
+                    let settled = lists.settle().await;
+                    // Last: until the run settles it again, a reading under the old token that
+                    // ends notes nothing.
+                    if let Err(error) = settled.and(lists.forget_plex(&saved).await) {
                         tracing::warn!(%error, "settling the lists after a save");
                     }
                 }));

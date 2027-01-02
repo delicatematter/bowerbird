@@ -1,4 +1,4 @@
-//! Invariant 6: a value typed into the wrong field of a Config item, maybe a secret,
+//! Invariant 6: a value a save sends in the wrong field of a Config item, maybe a secret,
 //! never comes back in the error, the log line or an Event, whichever check refuses it.
 //! Its own binary, as the log subscriber is global.
 #![allow(clippy::unwrap_used, reason = "test; a failure should be loud")]
@@ -11,7 +11,6 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_config::config::{Change, Config, ConfigFiles, KindFile};
-use bowerbird_config::testing::{remove_item, write_item};
 use bowerbird_core::id::ConfigItemId;
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{Caller, EventBus};
@@ -203,18 +202,8 @@ fn cases(dir: &Path) -> Vec<(&'static str, &'static str, String)> {
     ]
 }
 
-fn file(kind: &str) -> &'static str {
-    match kind {
-        "profile" => "profiles",
-        "library" => "library",
-        "tracker" => "trackers",
-        "adapter" => "adapters",
-        _ => "jellyfin_sinks",
-    }
-}
-
 #[tokio::test]
-async fn a_refused_items_typed_value_is_never_shown_back() {
+async fn a_refused_saves_value_is_never_shown_back() {
     let log = Log::default();
     let writer = log.clone();
     tracing::subscriber::set_global_default(
@@ -233,23 +222,7 @@ async fn a_refused_items_typed_value_is_never_shown_back() {
         let (kind, id, text) = cases(dir.path()).swap_remove(index);
         let store = Store::open(dir.path().join("bowerbird.db"), &[]).unwrap();
 
-        // At load: the file on disk.
-        write_item(&dir.path().join("config"), file(kind), id, &text);
         let config = config(dir.path(), &store);
-        let listed = config.list(Some(kind)).unwrap();
-        let item = listed[0]
-            .items
-            .iter()
-            .find(|item| item.id.as_str() == id)
-            .unwrap();
-        let errors = &item.errors;
-        assert!(!errors.is_empty(), "{kind} loaded:\n{text}");
-        let answered = serde_json::to_string(&listed).unwrap();
-        assert!(!answered.contains(TYPED), "{text}\n{answered}");
-        assert!(!answered.contains(NUMBER), "{text}\n{answered}");
-
-        // At save: the same item through the operation's path.
-        remove_item(&dir.path().join("config"), file(kind), id);
         let item: Value = serde_saphyr::from_str(&text).unwrap();
         let refused = config
             .save(
@@ -275,7 +248,6 @@ async fn a_refused_items_typed_value_is_never_shown_back() {
         assert_eq!(last, None, "a refusal logged an event");
     }
     let logged = String::from_utf8(log.0.lock().unwrap().clone()).unwrap();
-    assert!(logged.contains("ignoring invalid config item"), "{logged}");
     assert!(!logged.contains(TYPED), "{logged}");
     assert!(!logged.contains(NUMBER), "{logged}");
 }

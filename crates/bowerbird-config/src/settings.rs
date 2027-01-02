@@ -1,5 +1,5 @@
 use std::any::Any;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::sync::Arc;
 
@@ -16,8 +16,7 @@ use bowerbird_secrets::{SecretName, Secrets};
 use crate::config::{ConfigFiles, FileError, SETTINGS};
 use crate::deserialize_error::message_without_value;
 use crate::field::{
-    Field, Own, UnknownKey, closest, drop_secret_values, drop_unknown, fields_of, own_in_group,
-    text_errors,
+    Field, Own, UnknownKey, closest, drop_unknown, fields_of, own_in_group, text_errors,
 };
 
 /// In the config folder: the one settings file, read at start and rewritten by `settings_save`.
@@ -175,7 +174,6 @@ pub struct Settings {
     unknown: Vec<UnknownKey>,
     /// Every key a claimed section has, dotted, but a list's or a map's inner ones.
     known: Vec<String>,
-    not_secret_names: BTreeSet<String>,
 }
 
 /// What a section is built from, kept so a save can build every section again.
@@ -241,7 +239,6 @@ impl Settings {
             errors: Vec::new(),
             unknown: Vec::new(),
             known: Vec::new(),
-            not_secret_names: BTreeSet::new(),
         }
     }
 
@@ -319,11 +316,6 @@ impl Settings {
                 }
             })
             .collect();
-        let own = format!("{}.", S::KEY);
-        let is_name = |raw: &str| raw.starts_with(&own) && SecretName::try_new(raw).is_ok();
-        let not_names = drop_secret_values(&fields, S::KEY, &mut tree, &is_name);
-        self.not_secret_names.extend(not_names.iter().cloned());
-        // After the drop, so a required Secret field left out by it still names its place.
         let secrets = self.sources.secrets.as_ref();
         let is_set = |name: &SecretName| secrets.is_some_and(|secrets| secrets.is_set(name));
         let names = Own {
@@ -339,17 +331,10 @@ impl Settings {
                     key = format!("{key}.{segment}");
                 }
             }
-            // A required Secret field left out fails here: its own error says why.
-            let mut errors: Vec<SettingsError> = (not_names.iter())
-                .map(|key| SettingsError::Invalid {
-                    message: format!("not a secret's name under {own}"),
-                    key: key.clone(),
-                })
-                .collect();
-            errors.push(SettingsError::Invalid {
+            let mut errors = vec![SettingsError::Invalid {
                 message: message_without_value(error, &tree),
                 key,
-            });
+            }];
             errors.append(&mut missing);
             errors
         })?;
@@ -428,7 +413,6 @@ impl Settings {
             configured,
             defaults,
             restarts,
-            not_secret_names: self.not_secret_names,
             needs,
             sections,
             sources: self.sources,
@@ -443,12 +427,6 @@ fn known_keys(fields: &[Field], known: &mut Vec<String>) {
     }
 }
 
-/// The error names a line and never quotes it: the file may hold a secret typed in by hand.
-pub(crate) fn read_yaml(text: &str) -> Result<Value, serde_saphyr::Error> {
-    let options = serde_saphyr::options! { with_snippet: false };
-    serde_saphyr::from_str_with_options(text, options)
-}
-
 /// Settings once every section is claimed: what `settings_get` serves and a save builds on.
 #[derive(Debug, Clone)]
 pub struct Effective {
@@ -458,10 +436,6 @@ pub struct Effective {
     pub defaults: Map<String, Value>,
     /// Dotted key to why a save that changes it, or anything under it, restarts `serve`.
     pub restarts: BTreeMap<String, String>,
-    /// Secret fields holding no Secret name under their section: most likely a value typed
-    /// in (invariant 6). Logged at start by key alone and left out; the next save writes the
-    /// file without them.
-    pub not_secret_names: BTreeSet<String>,
     /// What each section's features that are on lack.
     pub needs: Vec<Need>,
     /// Each section built, paths resolved: what [`Self::publish`] sends.
@@ -574,7 +548,7 @@ mod tests {
     fn settings(file: &str) -> Settings {
         let files = KindFile::settings(&[], json!({}));
         let files = ConfigFiles::new("/config".into(), vec![files]);
-        let file = match read_yaml(file).unwrap() {
+        let file = match serde_saphyr::from_str(file).unwrap() {
             Value::Object(sections) => sections,
             _ => Map::new(),
         };
@@ -674,17 +648,5 @@ mod tests {
         let refused = named(&long);
         assert!(refused[0].contains("server.name") && !refused[0].contains(&long));
         assert_eq!(named(&long[1..]), Vec::<String>::new());
-    }
-
-    #[test]
-    fn a_syntax_error_does_not_quote_the_file() {
-        for text in [
-            "tmdb:\n  api_key: hunter2\n bad: [\n",
-            "tmdb: \"hunter2\n",
-            "tmdb: {api_key: hunter2, api_key: hunter2",
-        ] {
-            let error = read_yaml(text).unwrap_err();
-            assert!(!error.to_string().contains("hunter2"), "{error}");
-        }
     }
 }

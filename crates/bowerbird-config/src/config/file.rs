@@ -83,7 +83,7 @@ impl KindFile {
             shipped: (shipped.iter())
                 // The tests read every one.
                 .map(|(id, text)| {
-                    let item = crate::settings::read_yaml(text).unwrap_or_default();
+                    let item = serde_saphyr::from_str(text).unwrap_or_default();
                     ((*id).to_owned(), item)
                 })
                 .collect(),
@@ -165,9 +165,8 @@ pub enum FileProblem {
     Missing(&'static str),
     #[error("empty")]
     Empty,
-    /// It names a line and never quotes it: the file may hold a secret typed in by hand.
-    #[error("not valid YAML: {0}")]
-    Syntax(String),
+    #[error("not valid YAML")]
+    Syntax,
     #[error("{0}")]
     Shape(String),
     #[error("{0}")]
@@ -481,26 +480,19 @@ fn parsed(file: &KindFile, text: &str) -> Result<Content, FileError> {
         problem,
     };
     let shape = |message: String| refused(FileProblem::Shape(message));
-    let mut top = match crate::settings::read_yaml(text) {
+    let mut top = match serde_saphyr::from_str(text) {
         Ok(Value::Object(top)) => top,
         Ok(Value::Null) => return Err(refused(FileProblem::Empty)),
         Ok(_) => return Err(shape("no keys".to_owned())),
-        Err(error) => {
-            let message = error.render_with_formatter(&serde_saphyr::UserMessageFormatter);
-            return Err(refused(FileProblem::Syntax(message)));
-        }
+        Err(_) => return Err(refused(FileProblem::Syntax)),
     };
     if top.is_empty() {
         return Err(refused(FileProblem::Empty));
     }
     let version = match top.remove(VERSION) {
         None => 1,
-        // `"1"` and `1.0` too, which other tools write.
-        Some(version) => {
-            let text = (version.as_str()).map_or_else(|| version.to_string(), str::to_owned);
-            let text = text.strip_suffix(".0").unwrap_or(&text);
-            (text.parse()).map_err(|_| shape(format!("{VERSION}: not a whole number")))?
-        }
+        Some(version) => serde_json::from_value(version)
+            .map_err(|_| shape(format!("{VERSION}: not a whole number")))?,
     };
     let edited_at = match top.remove(EDITED_AT) {
         Some(Value::String(edited_at)) => Some(edited_at),
@@ -571,7 +563,7 @@ mod tests {
     }
 
     #[test]
-    fn a_file_no_start_can_take_says_why_without_its_text() {
+    fn a_file_no_start_can_take_says_why() {
         let dir = TempDir::new().unwrap();
         let files = files(&dir);
         files.write_missing().unwrap();
@@ -595,10 +587,7 @@ mod tests {
                 Some("version: two\n"),
                 "config/library.yaml: version: not a whole number",
             ),
-            (
-                Some("key: hunter2: ["),
-                "config/library.yaml: not valid YAML: ",
-            ),
+            (Some("key: a: ["), "config/library.yaml: not valid YAML"),
         ] {
             match text {
                 Some(text) => write(&dir, "library.yaml", text),
@@ -606,7 +595,6 @@ mod tests {
             }
             let error = files.read("library").unwrap_err().to_string();
             assert!(error.starts_with(want), "{error}");
-            assert!(!error.contains("hunter2"), "{error}");
             let errors = files.upgrades().1;
             assert_eq!(errors.len(), 1, "{want}");
         }
@@ -629,21 +617,6 @@ mod tests {
             error,
             "config/other.yaml: missing. It was there at the start"
         );
-    }
-
-    #[test]
-    fn a_version_that_another_tool_wrote_is_read() {
-        let dir = TempDir::new().unwrap();
-        let files = files(&dir);
-        files.write_missing().unwrap();
-        for version in ["\"1\"", "1.0", "'1.0'"] {
-            write(
-                &dir,
-                "library.yaml",
-                &format!("version: {version}\nlibrary:\n"),
-            );
-            assert_eq!(files.read("library").unwrap().version, 1, "{version}");
-        }
     }
 
     #[test]

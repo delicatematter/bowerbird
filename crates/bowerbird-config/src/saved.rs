@@ -226,23 +226,11 @@ impl SavedSettings {
         for key in &keys {
             fill_groups(&all, &base, &mut file, key);
         }
-        // What a start leaves out is written out of the file: a Secret field holding no
-        // Secret's name.
-        let refused = |errors: Vec<SettingsError>| -> Vec<ValidationError> {
-            errors
-                .into_iter()
+        let built = next.with_file(file).map_err(|errors| {
+            (errors.into_iter())
                 .map(|error| by_key(error.into()))
-                .collect()
-        };
-        let built = next.with_file(file.clone()).map_err(refused)?;
-        let built = if built.not_secret_names.is_empty() {
-            built
-        } else {
-            for key in &built.not_secret_names {
-                remove_path(&mut file, key);
-            }
-            next.with_file(file).map_err(refused)?
-        };
+                .collect::<Vec<_>>()
+        })?;
         // One there before the save refuses no save about something else.
         let mut caused: Vec<ValidationError> = (built.needs.iter())
             .filter(|need| !next.needs.contains(need))

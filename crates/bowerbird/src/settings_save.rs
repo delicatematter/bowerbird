@@ -2157,9 +2157,8 @@ async fn profile_list_serves_the_refusal_the_save_gives() {
     assert_eq!(said["errors"], json!([]), "{said}");
 }
 
-/// Invariant 6: no URL field, of a Config kind or of settings, keeps a credential in
-/// its userinfo or query, whether it comes by a save or is found in a file at start, and no
-/// refusal answers any part of it back.
+/// Invariant 6: a save puts no credential in the userinfo or query of a URL field, of a Config
+/// kind or of settings, and its refusal answers no part of it back.
 #[tokio::test]
 async fn a_url_carrying_a_credential_is_refused_unechoed() {
     const SECRET: &str = "madeUpPasskey42";
@@ -2169,19 +2168,10 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
     ];
     let items = |url: &str| {
         [
-            (
-                "tracker",
-                "trackers",
-                json!({"adapter": "example-form", "url": url}),
-            ),
-            (
-                "adapter",
-                "adapters",
-                json!({"url": url, "source": "return {}"}),
-            ),
+            ("tracker", json!({"adapter": "example-form", "url": url})),
+            ("adapter", json!({"url": url, "source": "return {}"})),
             (
                 "jellyfin_sink",
-                "jellyfin_sinks",
                 json!({"url": url, "api_key": "jellyfin_sink.j.api_key"}),
             ),
         ]
@@ -2196,7 +2186,7 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     for url in &carrying {
-        for (kind, _, item) in items(url) {
+        for (kind, item) in items(url) {
             let change = json!({"kind": kind, "id": "j", "item": item});
             let answer = call(&app, "settings_save", json!({"config": [change]})).await;
             assert!(
@@ -2205,14 +2195,11 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
             );
             unechoed(&answer);
         }
-        let answer = call(
-            &app,
-            "settings_save",
-            json!({"values": {"qbittorrent.url": url}}),
-        )
-        .await;
-        assert_eq!(fields(&answer["errors"]), ["qbittorrent.url"], "{answer}");
-        unechoed(&answer);
+        for key in ["qbittorrent.url", "server.public_url", "auth.oidc.issuer"] {
+            let answer = call(&app, "settings_save", json!({"values": {key: url}})).await;
+            assert_eq!(fields(&answer["errors"]), [key], "{answer}");
+            unechoed(&answer);
+        }
     }
     let clean = json!({"kind": "jellyfin_sink", "id": "j", "item": {"url": "http://127.0.0.1:1/jellyfin", "api_key": "jellyfin_sink.j.api_key"}});
     let answer = call(
@@ -2226,53 +2213,6 @@ async fn a_url_carrying_a_credential_is_refused_unechoed() {
         json!([]),
         "a clean URL with a path saves: {answer}"
     );
-    drop(app);
-
-    // At start each file is refused and listed, never answered back.
-    for url in &carrying {
-        let dir = tempfile::tempdir().expect("temp dir");
-        for (_, folder, item) in items(url) {
-            // JSON is YAML.
-            hand_written(dir.path(), folder, "j", &item.to_string());
-        }
-        let app = start(dir.path());
-        for (kind, _, _) in items(url) {
-            let listed = call(&app, "config_list", json!({"kind": kind})).await;
-            let items = listed["kinds"][0]["items"].as_array().expect("items");
-            let item = items.iter().find(|item| item["id"] == "j").expect("j");
-            assert!(
-                fields(&item["errors"]).iter().any(|f| f == "url"),
-                "{kind}: {listed}"
-            );
-            unechoed(&listed);
-        }
-    }
-
-    // A settings file holding one stops the start, naming the key.
-    for url in &carrying {
-        for (key, yaml) in [
-            ("qbittorrent.url", format!("qbittorrent:\n  url: '{url}'\n")),
-            (
-                "server.public_url",
-                format!("server:\n  public_url: '{url}'\n"),
-            ),
-            (
-                "auth.oidc.issuer",
-                format!(
-                    "auth:\n  oidc:\n    issuer: '{url}'\n    client_id: c\n    client_secret: auth.oidc.client_secret\n"
-                ),
-            ),
-        ] {
-            let dir = tempfile::tempdir().expect("temp dir");
-            crate::testing::write_settings(dir.path(), &yaml);
-            let error = match crate::try_app_in(dir.path(), crate::SourceConstants::default()) {
-                Ok(_) => panic!("{key} started"),
-                Err(error) => format!("{error:#}"),
-            };
-            assert!(error.contains(key), "{error}");
-            assert!(!error.contains(SECRET), "{error}");
-        }
-    }
 }
 
 /// A key names no unit; a length of time is a Span, a size per hour a Rate,
@@ -3070,10 +3010,9 @@ fn sealed_before(dir: &Path, values: &[(&str, &str)]) {
     }
 }
 
-/// A deleted Tracker's own Secrets go with it and are named. One another item names stays, and
-/// so does one that is not its own, which only a hand edit can name.
+/// A deleted Tracker's Secrets go with it and are named. Another Tracker's stay.
 #[tokio::test]
-async fn a_deleted_tracker_takes_the_secrets_only_it_used() {
+async fn a_deleted_tracker_takes_its_secrets() {
     let dir = tempfile::tempdir().expect("temp dir");
     sealed_before(
         dir.path(),
@@ -3081,51 +3020,33 @@ async fn a_deleted_tracker_takes_the_secrets_only_it_used() {
             ("tracker.a.username", "u"),
             ("tracker.a.password", "p"),
             ("tracker.b.username", "u"),
+            ("tracker.b.password", "p"),
         ],
     );
-    for (id, username, password) in [
-        ("a", "tracker.a.username", "tracker.a.password"),
-        ("b", "tracker.b.username", "tracker.a.password"),
-        ("c", "auth.session_signing_key", "tracker.b.username"),
-    ] {
+    for id in ["a", "b"] {
         let text = format!(
-            "adapter: example-form\nurl: http://127.0.0.1:1/\nusername: {username}\npassword: {password}\n"
+            "adapter: example-form\nurl: http://127.0.0.1:1/\nusername: tracker.{id}.username\npassword: tracker.{id}.password\n"
         );
         hand_written(dir.path(), "trackers", id, &text);
     }
     let app = start(dir.path());
-    let delete = async |id: &str| {
-        let gone = json!({"config": [{"kind": "tracker", "id": id, "item": null}]});
-        let answer = call(&app, "settings_save", gone).await;
-        assert_eq!(answer["errors"], json!([]), "{answer}");
-        let listed = call(&app, "secret_list", json!({})).await;
-        let left: Vec<String> = (listed["secrets"].as_array().expect("secrets").iter())
-            .filter_map(|secret| secret["name"].as_str().map(str::to_owned))
-            .collect();
-        (answer["secrets_removed"].clone(), left)
-    };
-
-    let (removed, left) = delete("a").await;
-    assert_eq!(removed, json!(["tracker.a.username"]));
-    let kept = [
-        "auth.session_signing_key",
-        "tracker.a.password",
-        "tracker.b.username",
-        "webhook.signing_key",
-    ];
-    assert_eq!(left, kept);
-    let (removed, left) = delete("c").await;
+    let gone = json!({"config": [{"kind": "tracker", "id": "a", "item": null}]});
+    let answer = call(&app, "settings_save", gone).await;
+    assert_eq!(answer["errors"], json!([]), "{answer}");
     assert_eq!(
-        (removed, left),
-        (Value::Null, kept.map(str::to_owned).to_vec())
+        answer["secrets_removed"],
+        json!(["tracker.a.password", "tracker.a.username"])
     );
-    let (removed, left) = delete("b").await;
-    assert_eq!(removed, json!(["tracker.b.username"]));
+    let listed = call(&app, "secret_list", json!({})).await;
+    let left: Vec<&str> = (listed["secrets"].as_array().expect("secrets").iter())
+        .filter_map(|secret| secret["name"].as_str())
+        .collect();
     assert_eq!(
         left,
         [
             "auth.session_signing_key",
-            "tracker.a.password",
+            "tracker.b.password",
+            "tracker.b.username",
             "webhook.signing_key",
         ]
     );
@@ -3248,28 +3169,6 @@ async fn a_plan_lists_what_its_save_changes_and_deletes() {
             assert_eq!(planned[field], saved[field], "{step}: {field}");
         }
     }
-}
-
-/// A Secret's value a hand edit put where its name goes, or under a misspelled key, stays
-/// hidden in what replaces it.
-#[tokio::test]
-async fn a_plan_hides_a_secret_value_typed_into_the_file() {
-    let dir = tempfile::tempdir().expect("temp dir");
-    let app = start(dir.path());
-    let text = "name: Site\nadapter: example-form\nurl: http://127.0.0.1:1/\nusername: Hunter 2!\npasword: Hunter 2!\n";
-    hand_written(dir.path(), "trackers", "ok", text);
-    let (tracker, secrets) = form_tracker();
-    let input = json!({"config": [tracker], "secrets": secrets, "plan": true});
-    let planned = call(&app, "settings_save", input).await;
-    assert_eq!(planned["errors"], json!([]), "{planned}");
-    let keys: Vec<&Value> = (planned["config"][0]["values"]
-        .as_array()
-        .expect("values")
-        .iter())
-    .map(|value| &value["key"])
-    .collect();
-    assert_eq!(keys, ["password", "pasword", "username"], "{planned}");
-    assert!(!planned.to_string().contains("Hunter"), "{planned}");
 }
 
 /// A new Tracker saved with its access left empty takes the Secrets already set under

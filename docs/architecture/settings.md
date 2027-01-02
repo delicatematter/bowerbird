@@ -44,13 +44,8 @@ A start builds each crate's section from the file and the defaults. A save does 
 **Over:** refusing the start, as `validate` does.
 **Because:** a start that refuses leaves no page to set the key on. The cost: whatever reads a section must keep a feature with a need off. `Auth::password_sign_in` lets a password in while the sign-in provider does not run, and `Prowlarr::refresh` removes no tracker over half a connection.
 
-### A secret field holding no name is left out at start
-**Chose:** a secret field holds a secret's name ([secrets.md](secrets.md#a-field-holds-a-name)). When `settings.yaml` holds something else there, the start goes on without the field. Nothing says so, since nobody edits the file by hand. The next save removes the field from the file. A required one (`auth.oidc.client_secret`) then names its own place and reads Not set until the secret is filled.
-**Over:** stopping the start, as a known key of the wrong type does.
-**Because:** such a value is most likely a secret typed in by hand (invariant 6). The start must not serve, log or repeat it, and it must still start. The cost: the setting runs at its default until the name is fixed.
-
 ### YAML through serde-saphyr
-**Chose:** `serde-saphyr`: pure safe Rust, actively maintained, and its syntax errors carry line and column.
+**Chose:** `serde-saphyr`: pure safe Rust and actively maintained.
 **Over:**
 
 | Crate | Why not |
