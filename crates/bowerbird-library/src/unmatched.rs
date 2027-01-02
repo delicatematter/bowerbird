@@ -26,7 +26,7 @@ use crate::film_matcher::{Unmatchable, is_main_video};
 use crate::found::StoredFound;
 use crate::library_config::LibraryConfig;
 use crate::library_scan::{MediaPathUnmatched, Unmatched, read_unmatched, write_unmatched};
-use crate::media_file::{self, Adopted, Joins, NewMediaFile};
+use crate::media_file::{self, Adopted, Joins, MediaFile, NewMediaFile};
 use crate::recognize::FileRead;
 use crate::same_file;
 
@@ -89,7 +89,7 @@ fn media_path_dir(
     Ok(library_config.media_path(media_path_id)?.path)
 }
 
-#[derive(Debug, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct LibraryAdoptInput {
     pub media_path_id: MediaPathId,
@@ -175,7 +175,10 @@ impl Operation for LibraryAdopt {
         let stored = stored.filter(|stored| stored.kind() == input.kind);
         let output = match stored {
             Some(stored) => self.import(context, input, media_path, stored).await?,
-            None => self.adopt_file(context, input, media_path).await?,
+            None => match self.import_joined(&context, &input).await? {
+                Some(output) => output,
+                None => self.adopt_file(context, input, media_path).await?,
+            },
         };
         // A listed file that is one held now is no second copy, nor is its hard link elsewhere.
         if let Some(library) = self.library_config.library() {
@@ -186,6 +189,49 @@ impl Operation for LibraryAdopt {
 }
 
 impl LibraryAdopt {
+    /// Imports the folder of a show whose files joined it since it was listed: a scan that ran
+    /// meanwhile knew the show from another folder of it. None when it holds none of them.
+    async fn import_joined(
+        &self,
+        context: &CallContext,
+        input: &LibraryAdoptInput,
+    ) -> Result<Option<LibraryAdoptOutput>, OperationError> {
+        if !input.kind.is_show() {
+            return Ok(None);
+        }
+        let (by, input) = (context.caller.to_string(), input.clone());
+        let bus = self.bus.clone();
+        let profiles = self.profiles.clone();
+        self.store
+            .call(move |connection| {
+                let transaction = connection.transaction()?;
+                bowerbird_wants::recheck_profile(&profiles, &input.profile_id)?;
+                let (title_id, _) = picked(&transaction, &input)?;
+                let held = held_below(&transaction, &input, &title_id)?;
+                if held.iter().all(|file| file.path == input.path) {
+                    return Ok(None);
+                }
+                let (title, logged) = ask_for(&transaction, &input, &title_id, by)?;
+                transaction.commit()?;
+                for event in logged {
+                    bus.publish(event);
+                }
+                let adopted = (held.into_iter())
+                    .map(|file| Adopted {
+                        path: file.path,
+                        media_file_id: file.id,
+                        title_id: title_id.clone(),
+                        title_name: title.name.clone(),
+                        part_id: file.part_id,
+                        title_created: false,
+                    })
+                    .collect();
+                Ok(Some(LibraryAdoptOutput { title, adopted }))
+            })
+            .await
+            .map_err(OperationError::from)
+    }
+
     async fn adopt_file(
         &self,
         context: CallContext,
@@ -320,7 +366,7 @@ impl LibraryAdopt {
                 if adopted.is_empty() {
                     list_beside(&transaction, media_path_id, &input.path, held)?;
                 }
-                let (title, mut logged) = ask_for(&transaction, &input, &title_id, &adopted, by)?;
+                let (title, mut logged) = ask_for(&transaction, &input, &title_id, by)?;
                 logged.extend(warn_not_imported(&transaction)?);
                 transaction.commit()?;
                 for event in logged {
@@ -391,8 +437,7 @@ impl LibraryAdopt {
                     row.held_parts = adoption.held_parts.remove(&left.path).unwrap_or_default();
                     write_unmatched(&transaction, &row)?;
                 }
-                let (title, mut logged) =
-                    ask_for(&transaction, &input, &title_id, &adoption.adopted, by)?;
+                let (title, mut logged) = ask_for(&transaction, &input, &title_id, by)?;
                 logged.extend(warn_not_imported(&transaction)?);
                 transaction.commit()?;
                 for event in logged {
@@ -421,6 +466,20 @@ fn picked(
     })
 }
 
+/// The Title's files at the path imported, or in it.
+fn held_below(
+    connection: &Connection,
+    input: &LibraryAdoptInput,
+    title_id: &TitleId,
+) -> Result<Vec<MediaFile>, StoreError> {
+    let at = Path::new(input.path.as_str());
+    let mut held = media_file::live_of_title(connection, title_id)?;
+    held.retain(|file| {
+        file.media_path_id == input.media_path_id && Path::new(file.path.as_str()).starts_with(at)
+    });
+    Ok(held)
+}
+
 /// Gives an imported Title nobody decided on yet its Want under the picked Profile, and logs the
 /// import. A show is wanted by season, those `input` names or else each one it has a file of,
 /// whole; a show found in several folders by those of each. What is missing waits for a Feed or a person, as after any import.
@@ -428,7 +487,6 @@ fn ask_for(
     connection: &Connection,
     input: &LibraryAdoptInput,
     title_id: &TitleId,
-    adopted: &[Adopted],
     by: String,
 ) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
     let title = want::title(connection, title_id)?;
@@ -453,8 +511,8 @@ fn ask_for(
         Some(seasons) if title.kind.is_show() => Scope::seasons(seasons.clone(), new_episodes),
         // Another folder of the show answered for its own seasons.
         _ if decided => {
-            let here: Result<Vec<_>, _> = (adopted.iter())
-                .map(|one| want::part(connection, &one.part_id))
+            let here: Result<Vec<_>, _> = (held_below(connection, input, title_id)?.iter())
+                .map(|file| want::part(connection, &file.part_id))
                 .collect();
             want::imported_scope(&title, &here?, new_episodes)
         }

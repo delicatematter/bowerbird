@@ -5,7 +5,7 @@ use std::sync::LazyLock;
 
 use bowerbird_core::plugin::{DownloadFile, Parser};
 use bowerbird_core::{ExternalIds, ParsedRelease, Part, text_enum};
-use bowerbird_profiles::parser::FilmParser;
+use bowerbird_profiles::parser::{FilmParser, ShowParser};
 use regex::Regex;
 
 use crate::library_scan::numbered_set;
@@ -47,6 +47,19 @@ static RADARR_FOLDER: LazyLock<Regex> =
 static SAMPLE_WORD: LazyLock<Regex> =
     LazyLock::new(|| regex(r"(?i)(?:^|[ ._\-\[(])sample(?:[ ._\-\])]|$)"));
 
+/// Only the whole name, for a word a show may be called: `Extras`, `Bonus Family`.
+static EXTRAS_FOLDER: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"(?ix)^(?:
+            (?:samples?|trailers?|extras?|bonus|featurettes?|interviews?|scenes?|shorts?|clips?
+                |others?|backdrops|theme[\ ._-]*music)
+            |(?:(?:special|bonus)[\ ._-]*(?:features?|dis[ck]s?|materials?)
+                |behind[\ ._-]*the[\ ._-]*scenes|deleted[\ ._-]*scenes?|making[\ ._-]*of)
+                (?:[\ ._-].*)?
+        )$",
+    )
+});
+
 pub(crate) fn regex(pattern: &str) -> Regex {
     #[allow(
         clippy::expect_used,
@@ -64,7 +77,8 @@ text_enum! {
         NoYear = "no_year",
         /// A film or show folder with no video file in it.
         NoVideo = "no_video",
-        /// A folder with no video of its own whose folders hold some.
+        /// A folder with no video of its own whose folders hold some, or another show's folder in a
+        /// show's.
         TitlesBelow = "titles_below",
         /// A Blu-ray or DVD folder.
         DiscFolder = "disc_folder",
@@ -208,6 +222,11 @@ pub fn is_disc_folder(name: &str) -> bool {
     DISC_FOLDERS
         .iter()
         .any(|folder| name.eq_ignore_ascii_case(folder))
+}
+
+/// A folder of what comes with a film or show, by the names media servers and Trackers give it.
+pub(crate) fn is_extras_folder(name: &str) -> bool {
+    EXTRAS_FOLDER.is_match(name) || ShowParser.parse(name).extras
 }
 
 /// A sample clip: `sample` as a word in the file's stem, so `Samples of Life` is not one.

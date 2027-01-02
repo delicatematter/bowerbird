@@ -356,7 +356,7 @@ Rust `Stage`, column `stage`. Search to `place` always run in this order.
 | Ignored | `Ignored` | `library_ignore`, `library.ignored`, `library.unignored`, `undo`, `ignored` | A path a person said is not media. Dismiss on the Import tab sets it. No scan lists it again until an agent takes it back. |
 | Library scan | `LibraryScan`, `MediaPathScan`, `LibraryScanStarted`, `Scanning`, `ScanProgress`, `Nudge::Scan`, `Nudge::ScanProgress` | `library_scan`, `media_path.scanned`, `moved`, `scanning` (`media_path_list`), `progress` (`media_path_list`), `scan` and `scan_progress` (nudges) | Walking the media paths: follow what moved, adopt what is new, mark what is gone. Each media path's scan is a `media_path.scan` task. |
 | Clues | `Clues`, `recognize` | | What a film's file says about itself beyond its name: container tags or an `.nfo`. |
-| Season folder | | `season_folder` | A show folder's subfolder holding one season. |
+| Season folder | | `season_folder` | A show folder's subfolder holding one season, by a name that says so alone: `Season 01`, `S01`, `Specials`. |
 | Files' name | `FilesName`, `files_name`, `find_adopted` | | The name and year a title's video files give. It is tried when the title's own name finds nothing, or only a near match. |
 | File numbering | `FileNumbering` | | Which part of a show a file names: a part number, an air date or an absolute number. |
 | Scan refusal | `ScanRefusal`, `ScanRefusalCause` | `refused`, `scan_refused`, `none_found`, `missing`, `unreadable`, `overlap`, `failed` | Why a scan changed nothing in a media path beyond marking files not found. `none_found` carries how many files are recorded. Not a refusal. |

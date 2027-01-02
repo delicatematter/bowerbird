@@ -4196,6 +4196,7 @@ mod tests {
                         },
                         compared: Vec::new(),
                         score: bowerbird_core::Score::default(),
+                        full_season: false,
                         several_seasons: false,
                         waits: false,
                         same: Default::default(),

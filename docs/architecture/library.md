@@ -100,7 +100,9 @@ While one runs, `media_path_list` also gives `progress`: the files found so far,
 **Revisit if:** files with neither tags nor `.nfo` stay a large share of `no_year`.
 
 ### The folder decides film or show
-**Chose:** a folder is a show's when it holds a season folder (`Season 01`, `Specials`) or a video named `S01E02`, `1x02` or by air date.
+**Chose:** a folder is a show's when it holds a season folder (`Season 01`, `Specials`) or a video named `S01E02`, `1x02` or by air date. So is one with neither, when videos in its folders are named so and the folder reads `Title (Year)` or gives the show they name.
+- Every folder in it is read to the last one, but for extras, samples and trailers. Outside a season folder only the file's own name counts, and a bare number does not: each folder may count from 1 again.
+- A folder in it whose episodes all name another show reads `titles_below`.
 - The folder names the show. The season folder fills in a season the file name lacks.
 - A folder without a year takes the year that every episode giving one agrees on, which tells two shows of one name apart.
 - The show's numbering is guessed from the names and added to the title an import creates: tag `daily` for air dates, `anime` for bare numbers.
@@ -116,7 +118,7 @@ While one runs, `media_path_list` also gives `progress`: the files found so far,
 **Revisit if:** a part without a season outlives its match and confuses searches or upgrades.
 
 ### A folder of title folders reads Titles below
-**Chose:** a folder with no video, whose own folders hold a video, a disc or a season, reads `titles_below` instead of `no_video`. Its videos are counted to the last folder (`last_scan.files`), so the media path never reads empty. Nothing in it is taken in.
+**Chose:** a folder with no video, whose own folders hold a video, a disc or a season and are not one show's, reads `titles_below` instead of `no_video`. Its videos are counted to the last folder (`last_scan.files`), so the media path never reads empty. Nothing in it is taken in.
 **Over:** walking it as a nested media path; refusing a media path whose children are such folders.
 **Because:** a media path set one level too high is a setup mistake, and walking it would adopt every title under a path nobody meant. The extra read happens only for folders already without a video, and reads each folder once. A film folder that lost its film but kept extras in a subfolder reads Titles below too; either way nothing there is taken in.
 **Revisit if:** people need nested media paths ([which overlaps are refused](file-safety.md#which-overlaps-are-refused)).

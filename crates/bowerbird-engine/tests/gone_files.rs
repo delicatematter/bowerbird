@@ -531,7 +531,6 @@ async fn an_imported_show_wants_the_seasons_a_person_chose() {
 async fn a_show_found_in_two_folders_wants_the_seasons_of_both() {
     use PartState::{Available, Missing, Skipped};
     let first = "Copper Street (2019)";
-    let second = "Copper Street 2019";
     let episodes = [
         (1, 1, "2019-01-01"),
         (1, 2, "2019-01-08"),
@@ -539,16 +538,27 @@ async fn a_show_found_in_two_folders_wants_the_seasons_of_both() {
         (2, 2, "2020-01-08"),
         (3, 1, "2021-01-01"),
     ];
-    let numbered = "Season 02/Copper Street - S02E01 1080p WEB-DL.mkv";
-    let dated = "Copper Street - 2020-01-01 1080p WEB-DL.mkv";
+    let other = "Copper Street 2019";
+    let numbered = (other, "Season 02/Copper Street - S02E01 1080p WEB-DL.mkv");
+    let dated = (other, "Copper Street - 2020-01-01 1080p WEB-DL.mkv");
+    let joined = ("Copper Street", numbered.1);
     let none = json!({});
     let both = [Available, Missing, Available, Missing, Skipped];
     let one = [Available, Missing, Skipped, Skipped, Skipped];
     let nothing = json!({"seasons": [], "new_episodes": false});
-    for (case, file, chosen, matched_between, then, wanted) in [
+    for (case, (second, file), chosen, matched_between, then, wanted) in [
         ("both at once", numbered, [&none, &none], false, "", both),
         ("matched between", numbered, [&none, &none], true, "", both),
         ("named by date", dated, [&none, &none], false, "", both),
+        ("joined by a scan", joined, [&none, &none], false, "", both),
+        (
+            "matched, then joined by a scan",
+            joined,
+            [&none, &none],
+            true,
+            "",
+            both,
+        ),
         (
             "season 1 left out of the first",
             dated,
@@ -611,12 +621,12 @@ async fn a_show_found_in_two_folders_wants_the_seasons_of_both() {
     h.write(&format!(
         "{first}/Season 01/Copper Street - S01E01 1080p WEB-DL.mkv"
     ));
-    h.write(&format!("{second}/{numbered}"));
+    h.write(&format!("{other}/{}", numbered.1));
     let metadata = show_metadata("Copper Street", 2019, &episodes);
     h.adopt(first, &metadata, none.clone()).await;
     h.matched(metadata.clone()).await;
     h.rescope(&metadata, Scope::nothing()).await;
-    h.adopt(second, &metadata, none).await;
+    h.adopt(other, &metadata, none).await;
     assert!(h.wanted(&metadata).await.0.is_empty(), "canceled stays so");
 }
 
