@@ -156,6 +156,7 @@ export const HINTS: Record<string, string> = {
   "import.match": "The film or show the files are taken as.",
   "import.missing": "Searched for once a tracker is on.",
   "import.issues": "Files on disk that wait for you to import or dismiss them.",
+  "import.dismiss": "Both files stay on disk, and this row goes.",
   "import.held": "You choose which file to keep.",
   "import.lists": "A list adds both films and shows here.",
   "import.list_folder": "An automation on the list places its titles.",

@@ -63,6 +63,8 @@ import {
   barredBy,
   seeksOf,
   revisionWord,
+  filesDeleted,
+  filesLeftLines,
   saveRefusalWords,
   taskRefusalWords,
   MOVE_REFUSED_LABEL,
@@ -496,6 +498,19 @@ test("under a title's state: how far its download is, or when it comes out", () 
   assert.deepEqual(numbersIn(note({ jobs, downloads: [running({})] })), ["61", "4"], "another download runs");
   const show = note({ title: { kind: "show" }, downloads: [running({})] }, [{ id: "part_1", state: "missing" }, { id: "part_2", state: "missing" }, { id: "part_3", state: "missing" }]);
   assert.deepEqual(numbersIn(show), ["1", "2"], "one on its way is not missing");
+});
+
+test("a removal counts only the files it deletes: not one it keeps, nor one that is not on disk", () => {
+  const plan = { files: 3, deletes_files: true, kept: [], files_not_found: [] };
+  assert.deepEqual([filesDeleted(plan), filesDeleted({ ...plan, kept: ["a.mkv: kept"] }), filesDeleted({ ...plan, kept: ["a.mkv: kept"], files_not_found: ["b.mkv"] })], [3, 2, 1]);
+  assert.equal(filesDeleted({ ...plan, files: 1, kept: ["a.mkv: kept"] }), 0);
+  assert.equal(filesDeleted({ ...plan, deletes_files: false }), 0);
+});
+
+test("files left for one reason are one line, which names each", () => {
+  const left = (names: string[]) => filesLeftLines("X", names.map((name) => `/s/${name}: changed · differs`));
+  assert.deepEqual(left(["a", "b"]), ["X: a, b. Differs"]);
+  assert.deepEqual(filesLeftLines("X", ["may not"]), ["X. May not"]);
 });
 
 test("a refusal says the values behind it, never its bare constant", () => {

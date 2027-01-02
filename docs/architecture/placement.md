@@ -71,7 +71,7 @@ The media path is chosen first, before any download, so a title that cannot be p
 **Over:** comparing device numbers, sizes and free space, and reading the ZFS pool from the mount table.
 **Because:** no such comparison is right everywhere, and Cleanup deletes files by it. Docker on a Mac gives every disk one device number, and two btrfs subvolumes of one disk have two. Two empty disks of one size read as one.
 - Two media paths on one disk are not added up. Downloads for both can start together and fill it. A copy that does not fit fails, and the old file stays.
-- The plan's rename answers `ENOENT` between two disks of a Mac, two btrfs subvolumes in one mount, and two disks that Docker on a Mac shares in one mount. The dialog then says that nothing is copied, and the move copies.
+- The plan's rename answers `ENOENT` between two disks of a Mac, two btrfs subvolumes in one mount, and two disks that Docker on a Mac shares in one mount. The dialog shows no space needed or free then, and the move copies.
 - Where a file is held by a snapshot or a second hard link, a delete frees nothing. `cleanup.delete_at_most` bounds what goes.
 
 **Revisit if:** a system call names the disk under a folder on every filesystem.

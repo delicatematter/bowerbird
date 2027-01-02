@@ -166,9 +166,9 @@ export function Activity() {
     ["jobs", "Jobs", jobs.value.running.length + jobs.value.endedTotal],
     ["events", "Events", list.total],
     ...(titleId ? [] : ([
-          ["tasks", "Tasks", tasks.status === "ready" ? openTasks(tasks.value) : undefined],
+          ["tasks", "Tasks", tasks.status === "ready" ? openTasks(tasks.value) || undefined : undefined],
           ["feeds", "Feeds", undefined],
-          ["cleanup", "Cleanup", cleanupWaiting],
+          ["cleanup", "Cleanup", cleanupWaiting || undefined],
           ["system", "System", system.total],
         ] as [string, string, number | undefined][])),
   ];
@@ -382,7 +382,7 @@ const EVENTS: Record<EventName, Described> = {
   "title.requested": { label: "Wanted", group: "wants" },
   "title.identified": { label: "Matched", group: "wants" },
   "title.scope_updated": { label: "Want widened or narrowed", group: "wants" },
-  "title.reopened": { label: "Reopened", group: "wants" },
+  "title.reopened": { label: "Wanted again", group: "wants" },
   "title.completed": { label: `Want ${STATES.available.word.toLowerCase()}`, group: "wants" },
   "title.request_canceled": { label: "Canceled", group: "wants" },
   "title.profile_updated": { label: "Profile changed", group: "library" },
@@ -512,7 +512,7 @@ const FOLDS: Partial<Record<EventName, string>> = {
   "title.media_path_updated": "Updated",
   "title.locked": "Locked",
   "title.unlocked": "Unlocked",
-  "title.reopened": "Reopened",
+  "title.reopened": "Wanted",
   "title.removed": "Removed",
   "title.requested": "Wanted",
   "title.identified": "Matched",
@@ -562,6 +562,7 @@ function EventRun({ run, fresh, who }: { run: LoggedEvent[]; fresh: Set<string>;
               ) : (
                 <>
                   {lead(byOf(newest), FOLDS[newest.name] ?? EVENTS[newest.name].label, doerOf(newest, who))} {countOf(titles.size, "title")}
+                  {newest.name === "title.reopened" && " again"}
                 </>
               )}
             </span>
@@ -747,8 +748,8 @@ function partsOf(parts: Part[]): string {
 function rescopedWords(want: Want, more: number, fewer: number): [string, string] {
   if (!isShow(want.title.kind)) return ["wanted", " again"];
   if (more + fewer === 0) return ["changed the episodes of", ` to ${scopeLabel(want.scope, want.title.kind)}`];
-  if (more === 0) return [`removed ${countOf(fewer, "episode")} of`, " from its want"];
-  return [`added ${countOf(more, "episode")} of`, ` to its want${fewer > 0 ? ` and removed ${fewer}` : ""}`];
+  if (more === 0) return [`stopped wanting ${countOf(fewer, "episode")} of`, ""];
+  return [`wanted ${countOf(more, "more episode")} of`, fewer > 0 ? ` and stopped wanting ${fewer}` : ""];
 }
 
 /** Who caused the Event, as stored; `null` when Bowerbird did it itself. */
@@ -798,8 +799,8 @@ function describe(event: LoggedEvent, caller: Who) {
     case "title.reopened":
       return (
         <>
-          {lead(event.by, "Reopened", who)} <TitleName title={event.title} />
-          {event.change !== "reopened" && `: ${event.change}`}
+          {lead(event.by, "Wanted", who)} <TitleName title={event.title} /> again
+          {event.change === "back in the library" && `: ${event.change}`}
         </>
       );
     case "title.locked":
@@ -873,12 +874,12 @@ function describe(event: LoggedEvent, caller: Who) {
         </>
       );
     case "warning.raised":
-      return <><WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
+      return <><WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} alone /></>;
     case "warning.answered": {
       const answer = warningAnswerLabel(event.warning.kind, event.answer);
       return (
         <>
-          {who(event.by)} answered <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /> “
+          {who(event.by)} answered <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} alone /> “
           {answer}”
         </>
       );
@@ -886,9 +887,9 @@ function describe(event: LoggedEvent, caller: Who) {
     case "warning.closed":
       return <><WarningSubject warning={event.warning} />{warningClosedWords(event.warning, event.saved)}</>;
     case "warning.dismissed":
-      return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
+      return <>{who(event.by)} dismissed <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} alone /></>;
     case "warning.restored":
-      return <>{who(event.by)} restored <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} /></>;
+      return <>{who(event.by)} restored <WarningSubject warning={event.warning} /> <WarningPill warning={event.warning} alone /></>;
     case "title.matched":
       return (
         <>

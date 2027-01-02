@@ -21,8 +21,11 @@ export function liveDownload(download: DownloadProgress): DownloadProgress {
   return live ? { ...live, stopping: download.stopping } : download;
 }
 
-/** A running Job whose Release is taken and not in the client yet: it reads Queued, and can be canceled. */
-export const unsent = (job: Pick<Job, "stage" | "client_download_id" | "shadowed_at">) => job.stage === "fetch" && job.client_download_id === null && job.shadowed_at === null;
+/** A running Job whose Release is taken, whether or not the client says anything of its Download yet. */
+export const fetching = (job: Pick<Job, "stage" | "shadowed_at">) => job.stage === "fetch" && job.shadowed_at === null;
+
+/** One not in the client yet: it reads Queued, and can be canceled. */
+export const unsent = (job: Pick<Job, "stage" | "client_download_id" | "shadowed_at">) => fetching(job) && job.client_download_id === null;
 
 /** A `download_list` row with the stream's newest figures, while the client still has it running: the stream
  * stops carrying a Download once it leaves Fetch, so its last copy goes stale. */

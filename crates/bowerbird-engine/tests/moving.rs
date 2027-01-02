@@ -590,6 +590,28 @@ async fn a_copy_that_fails_deletes_nothing() {
     assert_eq!(lib.files().await, [format!("films:{FILM}")]);
 }
 
+/// The disk the file is on failed, not the one it goes to.
+#[tokio::test]
+async fn a_move_that_cannot_read_the_file_names_the_media_path_it_is_on() {
+    use std::os::unix::fs::PermissionsExt;
+    let lib = lib(Arc::new(Across::default())).await;
+    let plan = lib.plan("archive").await;
+    let film = lib.path(format!("films/{FILM}"));
+    let mode = |mode| std::fs::set_permissions(&film, PermissionsExt::from_mode(mode)).unwrap();
+    mode(0o000);
+    lib.apply("archive", &plan).await.unwrap();
+    mode(0o644);
+    let tasks = lib.tasks().await;
+    let failed: Vec<&String> = (tasks.iter())
+        .filter(|(state, _)| state == "failed")
+        .map(|(_, reason)| reason)
+        .collect();
+    assert!(
+        matches!(failed[..], [reason] if reason.contains("media path films")),
+        "{tasks:?}"
+    );
+}
+
 /// A copy cut short: meanwhile the Title reads Busy. The next start copies over the partial copy.
 #[tokio::test]
 async fn a_copy_cut_short_by_a_restart_is_made_again_over_the_partial_one() {

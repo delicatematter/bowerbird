@@ -12,7 +12,7 @@ import { navigate } from "./router";
 import { movedAs, seasonsSaid } from "./title-draft";
 import { placesOf } from "./title-places";
 import type { Found, OperationError, Title, TitleFile, TitleMetadata, TitleMoveOutput, TitleDeleteOutput, TitleUpdateOutput } from "./types";
-import { DELETING_LABEL, countOf, filesMoved, isShow, saveRefusalWords, removeWords, seasonLabel, sizeLabel, withoutYear, shownError } from "./words";
+import { DELETING_LABEL, countOf, filesDeleted, filesMoved, isShow, saveRefusalWords, removeWords, seasonLabel, sizeLabel, withoutYear, shownError } from "./words";
 
 type Taking = { /** While the choice is being taken. */ busy?: boolean; error?: OperationError; onClose: () => void };
 
@@ -77,7 +77,8 @@ export function MoveDialog({ title, busy, error, onChoose, onClose }: Taking & {
             <dt>To</dt>
             <dd>{shown && <Placed root={roots.get(shown.to) ?? shown.to} rest={at ?? ""} />}</dd>
           </dl>
-          {shown && shown.folder !== null && <p>{filesMoved(shown.files.length, total(shown.files), shown.copies)}</p>}
+          {/* None are read while the disk is away: the refusal says so. */}
+          {shown && shown.files.length > 0 && <p>{filesMoved(shown.files.length, total(shown.files), shown.copies)}</p>}
           {shown?.copies && (
             <p className="tone-info">
               Needs {sizeLabel(shown.needs_bytes)}, {shown.free_bytes == null ? "free space unknown" : `${sizeLabel(shown.free_bytes)} free`}
@@ -170,7 +171,7 @@ export function RemoveDialog({ title, files, wanted, onLeft, onClose }: { title:
     navigate("/");
   };
   const heading = `Remove ${withoutYear(title.name, title.year)}?`;
-  const deletes = !!plan?.deletes_files && plan.files > 0;
+  const deletes = !!plan && filesDeleted(plan) > 0;
   return (
     <ConfirmDialog title={heading} className="remove-dialog" busy={!plan && !refused} action={!plan && refused ? undefined : deletes ? "Remove and delete" : "Remove"} doing={DELETING_LABEL.Remove} onConfirm={remove} onClose={onClose}>
       {!plan && !refused && <Loading />}
@@ -193,7 +194,7 @@ export function RemoveDialog({ title, files, wanted, onLeft, onClose }: { title:
       {plan && files.length === 0 && <p>{removeWords(plan, wanted)}</p>}
       {plan && plan.kept.length > 0 && (
         <div>
-          Kept, shared with others:
+          Not deleted:
           <ul>
             {plan.kept.map((reason) => (
               <li key={reason}>{shownError(reason)}</li>

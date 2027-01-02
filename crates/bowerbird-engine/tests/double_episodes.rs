@@ -220,6 +220,26 @@ async fn one_file_not_confirmed_keeps_every_old_file_of_the_download() {
     assert_eq!(show.live().await, new, "the upgrade is done");
 }
 
+/// A download placed in part: its job names the file that failed, not the one placed after it.
+#[tokio::test]
+async fn a_pack_placed_in_part_ends_on_the_file_that_failed() {
+    const E05: &str = "Moss Lane - S02E05 [WEBDL-1080p].mkv";
+    let mut show = Show::new(&[5, 6]).await;
+    let taken = show.path(SEASON).join(E05);
+    std::fs::create_dir_all(taken.parent().unwrap()).unwrap();
+    std::fs::write(&taken, b"not in the library").unwrap();
+    show.grab("S02.1080p", &["S02E05.1080p", "S02E06.1080p"])
+        .await;
+    assert_eq!(show.live().await.len(), 1, "one is placed");
+    let jobs = common::call(&show.rig.registry(), "job_list", json!({})).await;
+    let job = &jobs["items"][0];
+    assert_eq!(job["state"], "failed");
+    assert!(
+        job["last_step"]["reason"].as_str().unwrap().contains(E05),
+        "{job}"
+    );
+}
+
 /// The name has no room for 60 episodes with gaps; the rows hold them all, and a scan after
 /// placing changes none.
 #[tokio::test]
