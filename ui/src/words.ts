@@ -2462,9 +2462,9 @@ export function taskRefusalWords(refused: string): string {
   return said === refused ? shownError(refused) : said;
 }
 
-/** A Want's state as its Title reads it: a show that waits only for later episodes reads In Library (BEHAVIORS.md 1.6). */
+/** A Want's state as its Title reads it: a show with files that waits only for later episodes reads In Library (BEHAVIORS.md 1.6). */
 export const titleWantState = (state: WantState, holds: boolean): WantState =>
-  state === "may_return" || (state === "unreleased" && holds) ? "available" : state;
+  (state === "may_return" || state === "unreleased") && holds ? "available" : state;
 
 /**
  * A Title's one state, on its card and a show's page: trouble first, then a Download, then the

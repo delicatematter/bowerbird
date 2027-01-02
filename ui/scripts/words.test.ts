@@ -206,6 +206,7 @@ test("a show with everything out held reads In library", () => {
     assert.equal(titleWantState(want_state, true), "available", "in a search result");
   }
   assert.equal(titleWantState("unreleased", false), "unreleased");
+  assert.equal(titleWantState("may_return", false), "may_return");
   assert.equal(titleWantState("missing", true), "missing");
   assert.equal(titleState({ ...show, parts_out: 0, parts_available: 0, want_state: "unreleased" }).word, STATES.unreleased.word, "nothing held");
 });

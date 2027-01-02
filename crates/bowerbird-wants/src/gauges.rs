@@ -63,8 +63,19 @@ pub fn set(connection: &Connection, now: i64) -> Result<(), StoreError> {
              (SELECT id FROM title WHERE json_extract(title.body, '$.removed_at') IS NOT NULL)
          GROUP BY state",
     )?;
+    // As `want::shown_parts` leaves them out. Counted apart, so the count above stays in the index.
+    let dropped = counts(
+        connection,
+        "SELECT json_extract(body, '$.state') AS state, count(*) FROM part
+         WHERE json_extract(body, '$.state') IN ('missing', 'unreleased')
+             AND json_extract(body, '$.dropped') AND json_extract(body, '$.download') IS NULL
+             AND title_id NOT IN
+             (SELECT id FROM title WHERE json_extract(title.body, '$.removed_at') IS NOT NULL)
+         GROUP BY state",
+    )?;
     for state in PartState::ALL {
-        let count = parts.get(state.as_str()).copied().unwrap_or(0);
+        let of = |counts: &HashMap<String, i64>| counts.get(state.as_str()).copied().unwrap_or(0);
+        let count = of(&parts) - of(&dropped);
         metrics::gauge!("bowerbird_parts", "state" => state.as_str()).set(count as f64);
     }
 
@@ -231,6 +242,25 @@ mod tests {
                     &want::adopts_nothing(),
                     None,
                 )?;
+                // One its source dropped, missing: counted in no state.
+                let (off, off_metadata) = film("Off", 3, "2000-01-01");
+                let off = want::add(connection, &bus, off, "local")?;
+                want::match_title(
+                    connection,
+                    &bus,
+                    &off.id,
+                    &off_metadata,
+                    None,
+                    today,
+                    bowerbird_core::date::now_seconds(),
+                    &want::adopts_nothing(),
+                    None,
+                )?;
+                connection.execute(
+                    "UPDATE part SET body = json_set(body, '$.dropped', json('true'))
+                     WHERE title_id = ?1",
+                    [&off.title.id],
+                )?;
                 want::add(
                     connection,
                     &bus,
@@ -255,7 +285,7 @@ mod tests {
         assert!(value(&rendered, "bowerbird_store_bytes").unwrap() > 0.0);
         assert!(value(&rendered, "bowerbird_store_free_bytes").is_some());
         let expect = [
-            (r#"bowerbird_wants{state="matched"}"#, 2.0),
+            (r#"bowerbird_wants{state="matched"}"#, 3.0),
             (r#"bowerbird_wants{state="unmatched"}"#, 1.0),
             (r#"bowerbird_wants{state="needs_pick"}"#, 0.0),
             (r#"bowerbird_parts{state="missing"}"#, 0.0),

@@ -281,7 +281,7 @@ A part is searched only once it is out. The first day (`part::out_day`) of each 
 ### A refresh adds and redates, never changes a state
 **Chose:** `refresh_title` adds parts it has not seen as `Announced::Later`, so the want's scope decides if they are wanted. It rewrites the dates of known parts. It leaves their states, and any part the source dropped, alone.
 **Over:** working out states again from the new dates; deleting dropped episodes.
-**Because:** a known part may be in the middle of a job or in the library. A dropped episode may still have a file. `mark_out` already moves a part on once its date passes.
+**Because:** a known part may be in the middle of a job or in the library. A dropped episode may still have a file, its jobs and refusals name it, and a source can leave episodes out for a while. `mark_out` already moves a part on once its date passes.
 **Revisit if:** postponed episodes stay `missing` long enough to waste searches.
 
 ### An answer with no episodes is a failed refresh

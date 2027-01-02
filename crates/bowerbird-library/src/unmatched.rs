@@ -346,10 +346,8 @@ impl LibraryAdopt {
         let sizes: HashMap<LibraryPath, u64> = bowerbird_core::blocking(move || {
             (paths.into_iter())
                 .filter_map(|path| {
-                    let file = media_path.join(path.as_str());
-                    let found = std::fs::metadata(&file).ok()?;
-                    let there = found.is_file() && !confined::leads_outside(&media_path, &file);
-                    there.then_some((path, found.len()))
+                    let bytes = bytes_there(&media_path, &path)?;
+                    Some((path, bytes))
                 })
                 .collect()
         })
@@ -821,6 +819,58 @@ pub async fn judge_again(
     Ok(())
 }
 
+/// The size of the file at `path`, if it is there and inside the Media path.
+fn bytes_there(media_path: &Path, path: &LibraryPath) -> Option<u64> {
+    let file = media_path.join(path.as_str());
+    let found = std::fs::metadata(&file).ok()?;
+    (found.is_file() && !confined::leads_outside(media_path, &file)).then_some(found.len())
+}
+
+/// Gives the Title, just asked for, the films and shows the last scans listed as in none that are
+/// it, with the files of them still there. Each then joins it as at a scan.
+pub(crate) fn take_waiting(
+    connection: &Connection,
+    library: &Library,
+    title_id: &TitleId,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let is_it = want::told_by_name(connection, title_id)?;
+    let mut statement = connection.prepare(&format!(
+        "SELECT media_path_id, path, body -> '$.stored' FROM library_unmatched
+         WHERE json_extract(body, '$.reason') = 'not_imported' AND {NOT_IGNORED}
+         ORDER BY media_path_id, path"
+    ))?;
+    let mut rows = statement.query([])?;
+    let mut waiting = Vec::new();
+    while let Some(row) = rows.next()? {
+        let Some(stored) = row.get::<_, Option<String>>(2)? else {
+            continue;
+        };
+        let stored: StoredFound = serde_json::from_str(&stored)?;
+        if stored.named(&is_it) {
+            let media_path_id = MediaPathId::new(row.get::<_, String>(0)?);
+            let path = LibraryPath::new(row.get::<_, String>(1)?);
+            waiting.push((media_path_id, path, stored));
+        }
+    }
+    let mut taken = false;
+    for (media_path_id, path, mut stored) in waiting {
+        let Some(media_path) = library.media_path(&media_path_id) else {
+            continue;
+        };
+        let folder = &media_path.path;
+        stored.still_there(|path| bytes_there(folder, path));
+        if stored.paths().next().is_some() {
+            join(connection, &media_path_id, folder, &path, stored)?;
+            taken = true;
+        }
+    }
+    if taken {
+        warn_not_imported(connection)
+    } else {
+        Ok(Vec::new())
+    }
+}
+
 /// Dates listed files by their time on disk as they are adopted: nothing read them, so no
 /// [`media_file::fill_read`] does.
 fn date_adopted(
@@ -847,6 +897,17 @@ fn judge(
     let Some(stored) = stored_at(connection, media_path_id, path)? else {
         return Ok(());
     };
+    join(connection, media_path_id, media_path, path, stored)
+}
+
+/// Gives the files listed at `path` to the Title their names say, if there is one, as a scan does.
+fn join(
+    connection: &Connection,
+    media_path_id: &MediaPathId,
+    media_path: &Path,
+    path: &LibraryPath,
+    stored: StoredFound,
+) -> Result<(), StoreError> {
     let (films, shows) = stored.into_found(path);
     let mut adoption =
         media_file::adopt(connection, media_path_id, films, shows, Joins::Named, &[])?;

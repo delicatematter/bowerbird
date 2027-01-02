@@ -29,7 +29,6 @@ use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::automation::By;
 use crate::want;
 use crate::want::{matched_want, open_want};
 use bowerbird_core::store::StoreError;
@@ -1756,8 +1755,13 @@ pub fn answer(
             want::keep(&transaction, kept)?;
             want_id = Some(kept.clone());
         }
-        (WarningKind::StillWanted, WarningAnswer::Cancel, Some(canceled)) => {
-            logged.extend(want::cancel_in(&transaction, canceled, By::Caller(by))?.1);
+        (WarningKind::StillWanted, WarningAnswer::Cancel, Some(stopped)) => {
+            logged.extend(want::stop_looking(
+                &transaction,
+                stopped,
+                &warning.parts,
+                by,
+            )?);
         }
         (WarningKind::ReadOnly, WarningAnswer::Keep, _) => {
             if let Some(media_path_id) = &warning.media_path_id {

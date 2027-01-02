@@ -98,13 +98,15 @@ pub fn all_placeable() -> UnplaceableOf {
     Arc::new(|_, _, _| Ok(HashMap::new()))
 }
 
-/// Adopts, in the caller's transaction, the files a removed Title left on disk, once it is
-/// asked for again. The library area gives it: only it reads the disk and media files.
-pub type AdoptKeptOf = Arc<dyn Fn(&Connection, &TitleId) -> Result<(), StoreError> + Send + Sync>;
+/// Adopts, in the caller's transaction, the files a Title asked for has on disk already: those a
+/// removed one left, else those that wait to be imported. Answers the Events to publish after
+/// commit. The library area gives it: only it reads the disk and media files.
+pub type AdoptKeptOf =
+    Arc<dyn Fn(&Connection, &TitleId) -> Result<Vec<LoggedEvent>, StoreError> + Send + Sync>;
 
 /// Adopts nothing: for a caller that does not place files.
 pub fn adopts_nothing() -> AdoptKeptOf {
-    Arc::new(|_, _| Ok(()))
+    Arc::new(|_, _| Ok(Vec::new()))
 }
 
 /// Why a Title's files have nowhere to go: nothing is added or started for it.
@@ -1083,6 +1085,8 @@ pub fn match_title_in(
     cleanup::unmark_all(transaction, &title.id)?;
     take_details(transaction, &mut title, metadata, by.is_some())?;
     let (merged_titles, moved) = merge_holders(transaction, &mut title, &before)?;
+    // Before its Parts get their states: what it has on disk is not looked for.
+    let waiting = adopt_kept_of(transaction, &want.title.id)?;
     // Read before the match gives their Parts a season.
     let loose = seasonless_files(transaction, &want.title.id)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
@@ -1136,6 +1140,7 @@ pub fn match_title_in(
     write_want(transaction, &record)?;
     let matched = get(transaction, id)?;
     let mut logged = merged_titles;
+    logged.extend(waiting);
     let picked_by = by.map(str::to_owned).or(asker);
     let picked = picked_by.is_some();
     if let Some(by) = picked_by {
@@ -1281,19 +1286,20 @@ pub fn with_missed(connection: &Connection, wants: &mut [WantDetail]) -> Result<
 
 /// [`with_missed`] for one Title.
 pub fn missed(connection: &Connection, title_id: &TitleId) -> Result<Vec<Missed>, StoreError> {
-    let mut statement = connection.prepare(
+    let mut statement = connection.prepare(&format!(
         "SELECT (SELECT json_extract(body, '$.detail') FROM step_result
                  WHERE job_id = job.id AND json_extract(body, '$.step') = ?3
                  ORDER BY id DESC LIMIT 1)
          FROM job
          WHERE json_extract(job.body, '$.state') = ?4 AND job.id IN (
              SELECT (SELECT max(job_id) FROM job_part WHERE part_id = part.id)
-             FROM part WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') = ?2)
+             FROM part WHERE part.title_id = ?1 AND json_extract(part.body, '$.state') = ?2
+                 AND {SEARCHED})
              AND json_extract(job.body, '$.updated_at') >= coalesce((
                  SELECT json_extract(want.body, '$.matched_at') FROM want
                  WHERE want.title_id = ?1), '')
-         ORDER BY job.id DESC",
-    )?;
+         ORDER BY job.id DESC"
+    ))?;
     let (step, failed) = (JobStep::Choose.as_str(), JobState::Failed.as_str());
     let rows = statement.query_map(
         (title_id, PartState::Missing.as_str(), step, failed),
@@ -3770,7 +3776,8 @@ pub fn change_seasons<'a>(
         .filter(|season| !before.includes_season(Some(*season), Announced::Before))
         .collect();
     let before = before.widened(&Scope::seasons(joined, false));
-    let scope = before.with_seasons(change, &listed, title.status, today);
+    let shown = shown_parts(transaction, title_id)?;
+    let scope = before.with_seasons(change, &shown, title.status, today);
     // Of a season wanted in part the Scope says nothing: those Parts stay as they are. A
     // canceled Want holds none, though its held Parts still read `available`.
     let changed = |season| change.wanted.contains(&season) || change.unwanted.contains(&season);
@@ -4476,6 +4483,31 @@ pub(crate) fn cancel_in(
     Ok((want, logged))
 }
 
+/// Stops looking for those of `named` nothing was found for. The Want's Scope stays, so the
+/// rest of the show goes on as before. A Want left with nothing held or wanted is canceled, and
+/// so is a film's.
+pub(crate) fn stop_looking(
+    connection: &Connection,
+    id: &WantId,
+    named: &[Part],
+    by: &str,
+) -> Result<Vec<LoggedEvent>, StoreError> {
+    let title = get(connection, id)?.title;
+    if title.kind.is_show() {
+        for part in parts(connection, &title.id)? {
+            let waits = matches!(part.state, PartState::Missing | PartState::Searching);
+            if waits && named.iter().any(|one| one.id == part.id) {
+                set_part_state(connection, &part.id, PartState::Skipped)?;
+            }
+        }
+        let want = get(connection, id)?;
+        if want.progress.parts > 0 || !reads_done(connection, &want)? {
+            return fulfill(connection, &title.id);
+        }
+    }
+    Ok(cancel_in(connection, id, By::Caller(by))?.1)
+}
+
 /// What [`set_title_in`] changes; `None` keeps it.
 #[derive(Debug, Clone, Default)]
 pub struct TitleChange {
@@ -4900,11 +4932,12 @@ macro_rules! done_want {
 }
 use done_want;
 
-/// The `release_dates` of the Want's Parts not out yet, as one JSON array.
+/// The `release_dates` of the Want's Parts not out yet and not dropped, as one JSON array.
 const UNRELEASED_DATES: &str =
     "(SELECT json_group_array(json(json_extract(part.body, '$.release_dates')))
      FROM part WHERE part.title_id = want.title_id
-         AND json_extract(part.body, '$.state') = 'unreleased')";
+         AND json_extract(part.body, '$.state') = 'unreleased'
+         AND NOT json_extract(part.body, '$.dropped'))";
 
 /// The soonest [`ReleaseDates::out_day`] of `title`'s [`UNRELEASED_DATES`]: Rust's, so not SQL.
 fn soonest_out(dates: &str, title: &Title) -> Result<Option<i64>, StoreError> {
@@ -5461,6 +5494,17 @@ fn skipped_holding_files(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// The Title's Parts a page lists and counts, in [`parts`] order ([`PartRecord::is_shown`]).
+pub fn shown_parts(connection: &Connection, title_id: &TitleId) -> Result<Vec<Part>, StoreError> {
+    let holding = skipped_holding_files(connection, &[title_id.as_str()])?;
+    let records = part_records(connection, OF_TITLE, [title_id])?;
+    Ok(records
+        .into_iter()
+        .filter(|record| record.is_shown(holding.contains(&record.part.id)))
+        .map(|record| record.part)
+        .collect())
+}
+
 /// A title with counts of its parts and wants, as `title_list` and `title_read` give it.
 #[derive(Debug, Clone, PartialEq, Serialize, JsonSchema)]
 pub struct TitleSummary {
@@ -5970,7 +6014,7 @@ fn counted(
                 })
                 .collect();
             let read = (ids.iter())
-                .flat_map(|id| parts.stored.of(id).iter().map(|record| record.part.clone()))
+                .flat_map(|id| parts.stored.of(id).iter().cloned())
                 .collect();
             let shadowed = (ids.iter())
                 .flat_map(|id| parts.of(id))
@@ -6185,7 +6229,7 @@ fn part_counts(
     title_ids: &[TitleId],
 ) -> Result<HashMap<TitleId, PartCounts>, StoreError> {
     let ids: Vec<&str> = title_ids.iter().map(|id| id.as_str()).collect();
-    let parts = parts_where(
+    let parts = part_records(
         connection,
         "title_id IN (SELECT value FROM json_each(?1))",
         [serde_json::to_string(&ids)?],
@@ -6212,15 +6256,21 @@ fn part_counts(
 fn counts_of(
     connection: &Connection,
     title_ids: &[TitleId],
-    mut parts: Vec<Part>,
+    parts: Vec<PartRecord>,
     shadowed: &HashSet<PartId>,
     film_years: &HashMap<TitleId, Option<u16>>,
 ) -> Result<HashMap<TitleId, PartCounts>, StoreError> {
     let ids: Vec<&str> = title_ids.iter().map(|id| id.as_str()).collect();
     let holding = skipped_holding_files(connection, &ids)?;
-    for part in &mut parts {
-        part.state = held_state(part, holding.contains(&part.id));
-    }
+    let parts: Vec<Part> = (parts.into_iter())
+        .filter_map(|record| {
+            let holds = holding.contains(&record.part.id);
+            let shown = record.is_shown(holds);
+            let mut part = record.part;
+            part.state = held_state(&part, holds);
+            shown.then_some(part)
+        })
+        .collect();
     let today = date::today();
     let mut of_title: HashMap<&TitleId, Vec<&Part>> = HashMap::new();
     for part in &parts {
@@ -6588,13 +6638,12 @@ fn wanted_with(
 
 /// Every Part of the Title, in scope or not.
 pub fn parts(connection: &Connection, title_id: &TitleId) -> Result<Vec<Part>, StoreError> {
-    parts_where(
-        connection,
-        "title_id = ?1 ORDER BY json_extract(body, '$.season'),
-             json_extract(body, '$.number'), id",
-        [title_id],
-    )
+    parts_where(connection, OF_TITLE, [title_id])
 }
+
+/// The condition of a Title's Parts, in order.
+const OF_TITLE: &str = "title_id = ?1 ORDER BY json_extract(body, '$.season'),
+     json_extract(body, '$.number'), id";
 
 /// What judging a Title's files reads of its Parts: each one's state, in [`parts`] order, and
 /// [`running_minutes`].
@@ -6664,6 +6713,23 @@ pub fn title_named(
     (find_title(connection, &named, None, SameBy::IdOrName)?)
         .map(|id| title(connection, &id))
         .transpose()
+}
+
+/// Tells whether a film or show named on disk is the Title, by [`is_same`].
+pub fn told_by_name(
+    connection: &Connection,
+    id: &TitleId,
+) -> Result<impl Fn(Kind, &str, Option<u16>, &ExternalIds) -> bool, StoreError> {
+    let title = read_title(connection, id)?;
+    Ok(move |kind, name: &str, year, ids: &ExternalIds| {
+        let named = Named {
+            kind,
+            name,
+            year,
+            ids,
+        };
+        is_same(&title, &named)
+    })
 }
 
 /// The Title [`is_same`] as the one named, or a new one; `true` when it was created. `None`
@@ -8109,6 +8175,16 @@ impl PartRecord {
             found_missing_at: None,
             picked: false,
         }
+    }
+
+    /// Whether pages list and count it: not one the source dropped once nothing of it is held
+    /// or running. It stays stored, for its history and in case the source lists it again.
+    fn is_shown(&self, holds_file: bool) -> bool {
+        let idle = matches!(
+            held_state(&self.part, holds_file),
+            PartState::Missing | PartState::Unreleased | PartState::Skipped
+        ) && self.download.is_none();
+        !(self.dropped && idle)
     }
 }
 
@@ -10209,6 +10285,123 @@ mod tests {
             Ok(())
         })
         .await;
+    }
+
+    /// "Stop looking" for the named episodes of a show: each state of the two it names, and
+    /// what is left of the request.
+    #[tokio::test]
+    async fn stop_looking_ends_the_search_for_the_named_episodes_alone() {
+        use PartState::{Available, Downloading, Missing, Skipped};
+        // The seasons asked for, New episodes, the states of season 1's two episodes, both named,
+        // and these after it, with the Want's.
+        for (seasons, future, before, after, state) in [
+            (
+                &[1, 2][..],
+                false,
+                [Missing, Missing],
+                [Skipped, Skipped],
+                WantState::Missing,
+            ),
+            (
+                &[1],
+                false,
+                [Available, Missing],
+                [Available, Skipped],
+                WantState::Available,
+            ),
+            (
+                &[1],
+                false,
+                [Downloading, Missing],
+                [Downloading, Skipped],
+                WantState::Downloading,
+            ),
+            (
+                &[1],
+                true,
+                [Missing, Missing],
+                [Skipped, Skipped],
+                WantState::MayReturn,
+            ),
+            (
+                &[1],
+                false,
+                [Missing, Missing],
+                [Skipped, Skipped],
+                WantState::Canceled,
+            ),
+        ] {
+            with_store(move |connection| {
+                let bus = EventBus::default();
+                let want = add(connection, &bus, show(chosen(seasons, future)), "local")?;
+                let mut metadata = show_metadata();
+                metadata.status = Some(ShowStatus::Continuing);
+                let want = match_title(
+                    connection,
+                    &bus,
+                    &want.id,
+                    &metadata,
+                    None,
+                    TODAY,
+                    date::now_seconds(),
+                    &adopts_nothing(),
+                    None,
+                )?;
+                let listed = parts(connection, &want.title.id)?;
+                edit_want(connection, &want.id, |want| {
+                    want.matched_at = Some("2026-01-01T00:00:00Z".into());
+                })?;
+                let named = listed.iter().filter(|part| part.season == Some(1));
+                let part_ids: Vec<PartId> = named.map(|part| part.id.clone()).collect();
+                let raised = warning::raise(
+                    connection,
+                    &warning::NewWarning {
+                        want_id: Some(want.id.clone()),
+                        part_ids: part_ids.clone(),
+                        ..warning::NewWarning::new(
+                            WarningKind::StillWanted,
+                            warning::Subject::Title(want.title.id.clone()),
+                            "nothing found".into(),
+                        )
+                    },
+                )?;
+                let Event::WarningRaised { warning } = raised.event else {
+                    panic!("no warning");
+                };
+                for (id, state) in part_ids.iter().zip(before) {
+                    if state == Available {
+                        place(connection, id)?;
+                    }
+                    set_part_state(connection, id, state)?;
+                }
+                warning::answer(
+                    connection,
+                    &bus,
+                    &warning.id,
+                    WarningAnswer::Cancel,
+                    None,
+                    bowerbird_profiles::Profiles::shipped().default_profile(),
+                    &all_placeable(),
+                    &testing::keep_nowhere(),
+                    "local",
+                )?;
+                let case = format!("{seasons:?} {future} {before:?}");
+                for (id, state) in part_ids.iter().zip(after) {
+                    assert_eq!(part(connection, id)?.state, state, "{case}");
+                }
+                let left = get(connection, &want.id)?;
+                assert_eq!(left.state, state, "{case}");
+                if state != WantState::Canceled {
+                    assert_eq!(left.scope, want.scope, "{case}");
+                    for before in listed.iter().filter(|part| part.season != Some(1)) {
+                        let now = part(connection, &before.id)?.state;
+                        assert_eq!(now, before.state, "{case}");
+                    }
+                }
+                Ok(())
+            })
+            .await;
+        }
     }
 
     #[tokio::test]

@@ -31,7 +31,7 @@ struct Facts {
 impl Facts {
     fn read(connection: &Connection, title_id: &TitleId, now: i64) -> Result<Self, StoreError> {
         Ok(Self {
-            parts: want::parts(connection, title_id)?,
+            parts: want::shown_parts(connection, title_id)?,
             scope: want::of_title(connection, title_id)?.map(|want| want.scope),
             held: cleanup::held(connection, &[title_id])?
                 .remove(title_id)

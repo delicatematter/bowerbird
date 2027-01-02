@@ -12,7 +12,7 @@ A scan walks one media path at a time and never writes to it. It first moves rec
 ## How a scan runs
 
 ### Scans run on a timer, and create no title
-**Chose:** the `library_scan` schedule scans every media path every 6 hours by default, and at a start when that came due ([schedules.md](schedules.md)). A new file of a title the library has is adopted. A film's file or a show's folder with no title is listed `not_imported`, with what its names say, its size and its seasons. Only an import (`library_adopt`) makes its title. A removed title is never taken in again until it is asked for: its gone rows stay gone and its new files are listed `removed`.
+**Chose:** the `library_scan` schedule scans every media path every 6 hours by default, and at a start when that came due ([schedules.md](schedules.md)). A new file of a title the library has is adopted. A film's file or a show's folder with no title is listed `not_imported`, with what its names say, its size and its seasons. Only an import (`library_adopt`) makes its title, and a want takes its files as it is matched (`take_waiting`). A removed title is never taken in again until it is asked for: its gone rows stay gone and its new files are listed `removed`.
 **Over:** a filesystem watcher; scanning only on request; a scan that makes a title for everything it finds.
 **Because:** people add files by hand and expect them to show up (BEHAVIORS.md 8.2). A title needs a profile and a right match, which a person confirms. Inotify does not cross NFS or SMB, and a scan of 500 folders takes under a second.
 **Revisit if:** a scan of a cold spinning disk takes long enough to matter every few hours.
