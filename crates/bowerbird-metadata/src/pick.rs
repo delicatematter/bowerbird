@@ -756,8 +756,8 @@ mod tests {
         lantern.aliases = vec!["The Copper Lamp".into()];
         lantern.overview = Some("A keeper and a ledger.".into());
         let older = found("Copper Lantern", 1988, 900_202);
-        let bytes = bowerbird_upstream::relay::encode_search(&[lantern, older]).unwrap();
-        let rows = bowerbird_upstream::relay::decode_search(&bytes).unwrap();
+        let bytes = bowerbird_metadata_api::relay::encode_search(&[lantern, older]).unwrap();
+        let rows = bowerbird_metadata_api::relay::decode_search(&bytes).unwrap();
         for folder in ["La Lanterne de Cuivre", "The Copper Lamp", "Copper Lantern"] {
             let picked = match pick(&title(folder, Some(2031)), &rows) {
                 Pick::One(picked) | Pick::Near(picked) => picked.ids.tmdb_id,

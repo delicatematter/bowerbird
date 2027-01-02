@@ -11,7 +11,7 @@ use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{ProfileId, TitleId};
 use bowerbird_core::plugin::{MetadataSource, PartMetadata, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, Scope, date};
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use futures::future::{self, BoxFuture};
 use serde_json::{Value, json};
 

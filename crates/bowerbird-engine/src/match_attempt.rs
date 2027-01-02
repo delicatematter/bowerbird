@@ -8,7 +8,7 @@ use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{Kind, LibraryPath, date};
 use bowerbird_metadata::MatchAttemptRecord;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::Serialize;

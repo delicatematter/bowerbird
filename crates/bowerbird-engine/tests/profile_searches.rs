@@ -21,9 +21,9 @@ use bowerbird_core::{
     ErrorKind, ExternalIds, Frequency, Kind, Nudge, OperationError, PartState, Registry, Span,
 };
 use bowerbird_engine::{Engine, OWN};
-use bowerbird_files::placer::FilePlacer;
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
-use bowerbird_wants::want;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_titles::want;
 use common::{Answering, Rig, World, agent, levels};
 use futures::FutureExt;
 use serde_json::{Value, json};

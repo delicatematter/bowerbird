@@ -23,7 +23,7 @@ use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{SearchQuery, ShowStatus};
 use bowerbird_core::{ExternalIds, Kind, LibraryPath, PartNumber};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{DAY, Rig, World, levels, now};
 use serde_json::{Value, json};
 
@@ -112,11 +112,11 @@ impl Harness {
             &self.world.plugins().metadata_source,
             &self.store,
             &self.bus,
-            &self.library_config,
+            &self.live_library,
             &bowerbird_http::cache::Caches::new(self.path("cache")),
-            &bowerbird_wants::testing::served(),
+            &bowerbird_titles::testing::served(),
             self.mode,
-            &bowerbird_wants::testing::no_refresh_queue(),
+            &bowerbird_titles::testing::no_refresh_queue(),
         )
         .unwrap();
         let input = json!({ "name": "Ember Cove", "local": true });

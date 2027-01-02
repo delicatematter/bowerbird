@@ -24,7 +24,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{Engine, EngineSettings, Indexers, Plugins};
 use bowerbird_library::media_file;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{GB, WEEK, World, now};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -378,7 +378,7 @@ impl Harness {
     /// `title_update` to `profile_id`, as the Title page does; the Title it answers.
     async fn set_profile(&self, profile_id: &str) -> Title {
         let mut registry = bowerbird_core::Registry::default();
-        let config = bowerbird_settings::testing::no_config(&self.store);
+        let config = bowerbird_config::testing::no_config(&self.store);
         bowerbird_engine::register(&mut registry, &self.engine, &self.store, &config).unwrap();
         let context = bowerbird_core::CallContext {
             caller: bowerbird_core::Caller::User(bowerbird_core::id::UserId::generate()),
@@ -406,24 +406,24 @@ impl Harness {
         input: Value,
     ) -> Result<Value, bowerbird_core::OperationError> {
         let mut registry = bowerbird_core::Registry::default();
-        let config = bowerbird_settings::testing::no_config(&self.store);
+        let config = bowerbird_config::testing::no_config(&self.store);
         bowerbird_engine::register(&mut registry, &self.engine, &self.store, &config).unwrap();
-        bowerbird_wants::register(
+        bowerbird_titles::register(
             &mut registry,
             &self.store,
             &self.bus,
             &common::profiles(self.profiles.clone()),
-            self.library_config.config(),
+            self.live_library.config(),
             &self.engine.served(),
             &bowerbird_engine::tracker_order_of(self.indexers.clone()),
-            &bowerbird_wants::testing::default_languages(),
+            &bowerbird_titles::testing::default_languages(),
             &self.engine.ask_again_of(),
             &self.engine.match_at_of(),
             &self.engine.search_at_of(),
-            &bowerbird_library::media_file::adopt_kept_of(self.library_config.clone()),
+            &bowerbird_library::media_file::adopt_kept_of(self.live_library.clone()),
             &self.engine.pick_of(),
-            &bowerbird_wants::testing::no_remove_refused(),
-            &bowerbird_settings::testing::no_files(),
+            &bowerbird_titles::testing::no_remove_refused(),
+            &bowerbird_config::testing::no_files(),
         )
         .unwrap();
         let context = bowerbird_core::CallContext { caller };
@@ -589,7 +589,7 @@ fn engine_with(
         start_spacing_seconds: 0,
         ..world.settings()
     };
-    let library = world.library_config.clone();
+    let library = world.live_library.clone();
     world.engine_waiting(wait_for_better, world.mode, settings, plugins, library)
 }
 

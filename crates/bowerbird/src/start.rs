@@ -9,6 +9,10 @@ use bowerbird::events::{
     JellyfinSink, PlexServer, jellyfin_sink_config_patches, plex_server_config_patches,
 };
 use bowerbird_automations::{Automation, automation_config_patches};
+use bowerbird_config::config::{
+    Config, ConfigFiles, FailedItem, FileError, FileProblem, KindFile, REQUIRED, Upgrade,
+};
+use bowerbird_config::{Field, Settings, SettingsError};
 use bowerbird_core::id::{AdapterId, IndexerId, ProfileId};
 use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::{
@@ -16,11 +20,7 @@ use bowerbird_core::{
 };
 use bowerbird_indexers::{Adapter, Tracker, adapter_config_patches, tracker_config_patches};
 use bowerbird_lists::{List, list_config_patches};
-use bowerbird_settings::config::{
-    Config, ConfigFiles, FailedItem, FileError, FileProblem, KindFile, REQUIRED, Upgrade,
-};
-use bowerbird_settings::{Field, Settings, SettingsError};
-use bowerbird_wants::warning::{self, AboutItem};
+use bowerbird_titles::warning::{self, AboutItem};
 use rusqlite::Connection;
 
 use crate::folders::Folders;
@@ -183,7 +183,7 @@ pub(crate) fn check(
         profiles: config.ids_on_disk::<Profile>().ok(),
         adapters: config.ids_on_disk::<Adapter>().ok(),
         trackers: config.on_disk::<Tracker>().unwrap_or_default(),
-        titles: store.call_at_start(|c| bowerbird_wants::want::titles_by_profile(c))?,
+        titles: store.call_at_start(|c| bowerbird_titles::want::titles_by_profile(c))?,
     };
     let mut lines: Vec<String> = (START_CHECKS.iter())
         .flat_map(|check| check(&from))
@@ -255,7 +255,7 @@ impl Checked {
     fn conflicts(&self) -> Vec<AboutItem> {
         let version = bowerbird_core::build::version();
         let of = |upgrade: &Upgrade| {
-            let about = |conflict: &bowerbird_settings::config::Conflict| AboutItem {
+            let about = |conflict: &bowerbird_config::config::Conflict| AboutItem {
                 item: WarningItem {
                     kind: upgrade.kind.to_owned(),
                     name: config_warnings::name(&upgrade.after.items, &conflict.id),
@@ -291,12 +291,10 @@ mod tests {
     use std::collections::BTreeMap;
     use std::os::unix::fs::PermissionsExt as _;
 
+    use bowerbird_config::testing::{read_item, remove_item, sample, sample_releases, write_item};
     use bowerbird_core::config_patch::{Changed, ConfigPatch, Migrate, move_key};
     use bowerbird_core::id::UserId;
     use bowerbird_core::{CallContext, Caller, Percent, Size, Span};
-    use bowerbird_settings::testing::{
-        read_item, remove_item, sample, sample_releases, write_item,
-    };
     use serde_json::{Value, json};
 
     use super::*;

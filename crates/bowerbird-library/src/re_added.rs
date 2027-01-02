@@ -5,7 +5,7 @@
 use bowerbird_core::Library;
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::StoreError;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use rusqlite::Connection;
 
 use crate::{gauges, media_file};

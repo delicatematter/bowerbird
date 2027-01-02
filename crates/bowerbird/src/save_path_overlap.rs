@@ -7,15 +7,15 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
+use bowerbird_config::config::{Change, Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::Store;
 use bowerbird_core::{ConfigKind, Event, EventBus, Library, LoggedEvent, MediaPath};
-use bowerbird_indexers::{NOT_MAPPED, PathMapping, theirs};
+use bowerbird_download_clients::{NOT_MAPPED, PathMapping, theirs};
 use bowerbird_library::{
-    LibraryConfig, Overlap, download_folder_of, save_path_refusal, save_path_warning,
+    LiveLibrary, Overlap, download_folder_of, save_path_refusal, save_path_warning,
 };
-use bowerbird_settings::config::{Change, Joint, JointCheck, JointSave, SaveFieldError};
-use bowerbird_wants::warning;
+use bowerbird_titles::warning;
 use tokio::sync::broadcast::{Receiver, error::RecvError};
 
 use crate::download_client::path_mappings;
@@ -24,7 +24,7 @@ use crate::warning_checks;
 /// Refuses a save that adds or edits a Media path without a `download_folder`, or brings a Media
 /// path and a `download_folder` into an overlap; each under the key the save changed. One already
 /// there is the Warning's.
-pub(crate) fn joint_check(library: LibraryConfig) -> JointCheck {
+pub(crate) fn joint_check(library: LiveLibrary) -> JointCheck {
     Arc::new(move |save: JointSave| {
         let library = library.clone();
         Box::pin(async move {
@@ -55,7 +55,7 @@ fn library_after(current: Option<&Library>, changes: &[Change]) -> Option<Librar
 }
 
 fn download_folder_refusals(
-    library: &LibraryConfig,
+    library: &LiveLibrary,
     mappings: &[PathMapping],
     changes: &[Change],
 ) -> Vec<SaveFieldError> {
@@ -141,7 +141,7 @@ fn why(
 /// Keeps the `save_path_overlap` Warnings to what the disk and settings say now.
 #[derive(Clone)]
 pub(crate) struct SavePathOverlap {
-    pub(crate) library: LibraryConfig,
+    pub(crate) library: LiveLibrary,
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
 }
@@ -261,12 +261,7 @@ mod tests {
     fn library_file(base: &Path, media_paths: &Value) {
         // JSON is YAML.
         let library = json!({"media_paths": media_paths}).to_string();
-        bowerbird_settings::testing::write_item(
-            &base.join("config"),
-            "library",
-            "library",
-            &library,
-        );
+        bowerbird_config::testing::write_item(&base.join("config"), "library", "library", &library);
     }
 
     /// `(media_path_id, reason)` of each open `save_path_overlap`.

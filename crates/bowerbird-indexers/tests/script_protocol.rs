@@ -367,7 +367,7 @@ impl Run {
             &self.bus,
             10,
             Arc::new(|_| Box::pin(async {})),
-            bowerbird_settings::config::no_source(),
+            bowerbird_config::config::no_source(),
         )
         .unwrap();
         let context = CallContext {
@@ -863,7 +863,7 @@ async fn tracker_list_says_signed_in_refused_and_paused() {
         &bowerbird_core::EventBus::default(),
         10,
         Arc::new(|_| Box::pin(async {})),
-        bowerbird_settings::config::no_source(),
+        bowerbird_config::config::no_source(),
     )
     .unwrap();
     let list = async || {
@@ -1741,7 +1741,7 @@ async fn indexer_test_answers_each_listing_with_secrets_as_markers() {
         &bowerbird_core::EventBus::default(),
         10,
         Arc::new(|_| Box::pin(async {})),
-        bowerbird_settings::config::no_source(),
+        bowerbird_config::config::no_source(),
     )
     .unwrap();
     let context = bowerbird_core::CallContext {

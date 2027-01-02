@@ -7,9 +7,9 @@ use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{ConfigKind as _, EventBus, Kind, KindReceiver, Scope, TagOrigin};
 use bowerbird_profiles::Profiles;
 use bowerbird_secrets::{Plaintext, SecretUse, Secrets};
-use bowerbird_wants::listed::{self, HadByIds, Identity};
-use bowerbird_wants::recheck_profile;
-use bowerbird_wants::want::{AdoptKeptOf, NewWant, PickOf, Picked, UnplaceableOf};
+use bowerbird_titles::listed::{self, HadByIds, Identity};
+use bowerbird_titles::recheck_profile;
+use bowerbird_titles::want::{AdoptKeptOf, NewWant, PickOf, Picked, UnplaceableOf};
 use schemars::JsonSchema;
 use serde::Serialize;
 

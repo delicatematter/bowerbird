@@ -107,10 +107,10 @@ impl Harness {
             world
                 .store
                 .call(move |c| {
-                    let skipped = (bowerbird_wants::want::parts(c, &title_id)?.into_iter())
+                    let skipped = (bowerbird_titles::want::parts(c, &title_id)?.into_iter())
                         .find(|part| part.season == Some(2))
                         .unwrap();
-                    bowerbird_wants::want::set_part_state(c, &skipped.id, PartState::Skipped)?;
+                    bowerbird_titles::want::set_part_state(c, &skipped.id, PartState::Skipped)?;
                     Ok(())
                 })
                 .await
@@ -206,7 +206,7 @@ impl Harness {
     /// choice again.
     fn start(&mut self) {
         let (settings, plugins) = (self.settings.clone(), self.plugins.clone());
-        let library = self.library_config.clone();
+        let library = self.live_library.clone();
         self.rig.engine = self.engine_as(self.mode, settings, plugins, library);
     }
 

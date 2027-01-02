@@ -4,6 +4,7 @@
 
 use std::sync::Arc;
 
+use bowerbird_config::config::{Config, ConfigError, Item};
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::store::{Store, StoreError, Tables, event_log};
 use bowerbird_core::{
@@ -11,7 +12,6 @@ use bowerbird_core::{
     Registry, RegistryError, ToolClass,
 };
 use bowerbird_library::{onboarding, warn_not_imported};
-use bowerbird_settings::config::{Config, ConfigError, Item};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

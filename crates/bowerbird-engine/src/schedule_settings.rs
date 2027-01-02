@@ -1,6 +1,6 @@
+use bowerbird_config::SettingsSection;
 use bowerbird_core::schedule::{self, ScheduleName};
 use bowerbird_core::{Span, ValidationError};
-use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

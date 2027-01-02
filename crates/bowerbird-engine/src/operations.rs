@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
+use bowerbird_config::config::{Change, Config};
 use bowerbird_core::SeedingRule;
 use bowerbird_core::id::{
     IndexerId, JobId, MediaPathId, PartId, ProfileId, RefusalId, ReleaseId, TitleId, WantId,
@@ -19,16 +20,17 @@ use bowerbird_core::{
     Registry, RegistryError, ReplacedFile, Resolution, Size, Tag, Title, TitleFlag, TokenScope,
     ToolClass, Want, WantDetail, Warning, WarningAnswer, WarningKind, date,
 };
-use bowerbird_library::LibraryConfig;
+use bowerbird_library::LiveLibrary;
 use bowerbird_library::doctor::{self, Finding};
 use bowerbird_library::media_file::{self, MediaFile};
 use bowerbird_library::media_path_choice;
 use bowerbird_library::media_path_storage::{self, unplaceable_of};
 use bowerbird_profiles::Profiles;
-use bowerbird_settings::config::{Change, Config};
-use bowerbird_wants::cleanup::{self, CleanupState};
-use bowerbird_wants::want::{PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart};
-use bowerbird_wants::{DatedPart, PartGroup, by_season, tag, want, warning};
+use bowerbird_titles::cleanup::{self, CleanupState};
+use bowerbird_titles::want::{
+    PartCounts, Served, TitleFilter, TitleSort, TitleSummary, WantedPart,
+};
+use bowerbird_titles::{DatedPart, PartGroup, by_season, tag, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -83,7 +85,7 @@ pub fn register(
         })?
         .register(TitleList {
             store: store.clone(),
-            library_config: engine.inner.library_config.clone(),
+            live_library: engine.inner.live_library.clone(),
             served: engine.served(),
             judging: crate::engine::judging(engine.inner.plugins.profiles.clone()),
             profiles: engine.inner.plugins.profiles.clone(),
@@ -1140,7 +1142,7 @@ impl Operation for WarningAnswerOp {
     ) -> Result<WarningAnswerOutput, OperationError> {
         let inner = &self.engine.inner;
         if let Some(profile_id) = &input.profile_id {
-            bowerbird_wants::check_profile(&inner.plugins.profiles, profile_id)?;
+            bowerbird_titles::check_profile(&inner.plugins.profiles, profile_id)?;
         }
         let saved = match input.answer {
             WarningAnswer::Ours => {
@@ -1160,7 +1162,7 @@ impl Operation for WarningAnswerOp {
         };
         let bus = inner.bus.clone();
         let by = context.caller.to_string();
-        let unplaceable_of = unplaceable_of(inner.library_config.clone(), inner.mode);
+        let unplaceable_of = unplaceable_of(inner.live_library.clone(), inner.mode);
         let answer = input.answer;
         let profiles = inner.plugins.profiles.clone();
         let caller = context.caller.clone();
@@ -1168,7 +1170,7 @@ impl Operation for WarningAnswerOp {
             .store
             .call(move |connection| {
                 if let Some(profile_id) = &input.profile_id {
-                    bowerbird_wants::recheck_profile(&profiles, profile_id)?;
+                    bowerbird_titles::recheck_profile(&profiles, profile_id)?;
                 }
                 let fallback = want::new_want_profile(connection, &profiles, &caller)?;
                 let answered = warning::answer(
@@ -1340,7 +1342,7 @@ pub struct MediaPathTitles {
 
 pub struct TitleList {
     store: Store,
-    library_config: LibraryConfig,
+    live_library: LiveLibrary,
     served: Served,
     judging: JudgedThrough,
     profiles: Profiles,
@@ -1355,7 +1357,7 @@ impl TitleList {
         (media_path_id, profile_id, tags): (Option<MediaPathId>, Option<ProfileId>, Vec<Tag>),
     ) -> Result<(), OperationError> {
         if let Some(id) = &media_path_id {
-            self.library_config.media_path(id)?;
+            self.live_library.media_path(id)?;
         }
         if let Some(id) = &profile_id {
             self.profiles.get(id)?;
@@ -1397,7 +1399,7 @@ impl Operation for TitleList {
             input.profile_id.clone(),
             input.tags.clone(),
         );
-        let library = self.library_config.library();
+        let library = self.live_library.library();
         let asked = input.media_path_id;
         let mut filter = TitleFilter {
             kinds: input.kinds,
@@ -1747,7 +1749,7 @@ impl Operation for TitleRead {
         let inner = &self.engine.inner;
         let served = self.engine.served();
         let profiles = inner.plugins.profiles.clone();
-        let library_config = inner.library_config.clone();
+        let live_library = inner.live_library.clone();
         let order_of = crate::decide::tracker_order_of(Arc::clone(&inner.plugins.indexers));
         let languages = self.engine.listed_languages();
         let approves_after = inner.cleanup.get().approves_after();
@@ -1870,7 +1872,7 @@ impl Operation for TitleRead {
                 }
                 let at = want::media_paths_of_title(connection, &id)?;
                 let current = at.current.as_ref().filter(|_| at.current != at.picked);
-                let suggested_media_path_id = library_config.library().and_then(|library| {
+                let suggested_media_path_id = live_library.library().and_then(|library| {
                     media_path_choice::suggested(&library, &summary.title, current)
                 });
                 let read = TitleReadOutput {
@@ -2566,7 +2568,7 @@ mod tests {
     use bowerbird_core::plugin::{PartMetadata, ReleaseDates};
     use bowerbird_core::{Caller, EventBus, FileNumbering, Kind, Part, PartState, Scope};
     use bowerbird_library::media_file::NewMediaFile;
-    use bowerbird_wants::want::NewWant;
+    use bowerbird_titles::want::NewWant;
 
     use super::*;
     use crate::judged_library::KeptPage;
@@ -2641,7 +2643,7 @@ mod tests {
     async fn reading_the_library_page_by_page_judges_each_title_once() {
         const TITLES: usize = 40;
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         store
             .call(|connection| {
                 for n in 0..TITLES {
@@ -2712,7 +2714,7 @@ mod tests {
         );
         let list = TitleList {
             store,
-            library_config: LibraryConfig::new(
+            live_library: LiveLibrary::new(
                 tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1,
             ),
             served: Served {
@@ -2780,7 +2782,7 @@ mod tests {
         const FILMS: usize = 12;
         const SHOWS: usize = 4;
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         store
             .call(|connection| {
                 let file = |connection: &rusqlite::Connection, part_id, path: String, n| {
@@ -2870,7 +2872,7 @@ mod tests {
         let judging = crate::engine::judging(profiles.clone());
         let list = TitleList {
             store: store.clone(),
-            library_config: LibraryConfig::new(
+            live_library: LiveLibrary::new(
                 tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1,
             ),
             served: Served {
@@ -2990,7 +2992,7 @@ mod tests {
         const TITLES: usize = 10;
         const PAGE: usize = 4;
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         store
             .call(|connection| {
                 for n in 0..TITLES {
@@ -3042,7 +3044,7 @@ mod tests {
         let judging = crate::engine::judging(profiles.clone());
         let list = TitleList {
             store: store.clone(),
-            library_config: LibraryConfig::new(
+            live_library: LiveLibrary::new(
                 tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1,
             ),
             served: Served {
@@ -3150,7 +3152,7 @@ mod tests {
     async fn a_library_page_runs_as_many_statements_for_many_rows_as_for_few() {
         const SHOWS: usize = 6;
         let dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&dir);
+        let store = bowerbird_titles::testing::store(&dir);
         store
             .call(|connection| {
                 for n in 0..SHOWS {
@@ -3261,7 +3263,7 @@ mod tests {
                 tags: Vec::new(),
             }],
         };
-        let library_config = LibraryConfig::new(
+        let live_library = LiveLibrary::new(
             tokio::sync::watch::channel(Arc::new(BTreeMap::from([(
                 bowerbird_core::id::LibraryId::new(bowerbird_core::Library::ID),
                 library,
@@ -3270,9 +3272,9 @@ mod tests {
         );
         let list = TitleList {
             store: store.clone(),
-            library_config: library_config.clone(),
+            live_library: live_library.clone(),
             served: Served {
-                unplaceable_of: unplaceable_of(library_config, bowerbird_core::Mode::Active),
+                unplaceable_of: unplaceable_of(live_library, bowerbird_core::Mode::Active),
                 has_indexer: Arc::new(|_| true),
                 is_searched: Arc::new(|_| true),
                 judged_of: judging(None),
@@ -3359,7 +3361,7 @@ mod tests {
         let mut ran = Vec::new();
         for episodes in [2, 20] {
             let dir = tempfile::tempdir().unwrap();
-            let store = bowerbird_wants::testing::store(&dir);
+            let store = bowerbird_titles::testing::store(&dir);
             store
                 .call(move |connection| {
                     for n in 0..3 {
@@ -3418,7 +3420,7 @@ mod tests {
                     tags: Vec::new(),
                 }],
             };
-            let library_config = LibraryConfig::new(
+            let live_library = LiveLibrary::new(
                 tokio::sync::watch::channel(Arc::new(BTreeMap::from([(
                     bowerbird_core::id::LibraryId::new(bowerbird_core::Library::ID),
                     library,
@@ -3427,9 +3429,9 @@ mod tests {
             );
             let list = TitleList {
                 store: store.clone(),
-                library_config: library_config.clone(),
+                live_library: live_library.clone(),
                 served: Served {
-                    unplaceable_of: unplaceable_of(library_config, bowerbird_core::Mode::Active),
+                    unplaceable_of: unplaceable_of(live_library, bowerbird_core::Mode::Active),
                     has_indexer: Arc::new(|_| true),
                     is_searched: Arc::new(|_| true),
                     judged_of: judging(None),

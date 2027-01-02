@@ -11,7 +11,7 @@ bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-http.workspace = true
 bowerbird-profiles.workspace = true
 bowerbird-secrets.workspace = true
-bowerbird-wants.workspace = true
+bowerbird-titles.workspace = true
 futures.workspace = true
 reqwest = { workspace = true, features = ["http2", "json", "gzip", "query"] }
 rusqlite.workspace = true

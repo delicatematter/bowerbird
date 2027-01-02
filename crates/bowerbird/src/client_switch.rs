@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
+use bowerbird_config::config::{Joint, JointCheck, JointSave};
 use bowerbird_core::plugin::DownloadClientKind;
 use bowerbird_engine::Engine;
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::config::{Joint, JointCheck, JointSave};
 use serde_json::{Map, Value};
 
 use crate::download_client::{address, former_in, kind};

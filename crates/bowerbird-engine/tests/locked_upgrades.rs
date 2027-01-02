@@ -19,7 +19,7 @@ use bowerbird_core::plugin::{
     IndexerProtocol, PartMetadata, ReleaseDates, ShowStatus, TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, LibraryPath, PartNumber};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{Answering, Rig, World, levels, now, unsized_release};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;

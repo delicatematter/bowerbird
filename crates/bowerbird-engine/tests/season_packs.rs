@@ -23,7 +23,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::{Engine, Plugins};
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::World;
 use serde_json::{Value, json};
 
@@ -825,7 +825,7 @@ fn engine(
         profiles: profiles(),
         ..world.plugins()
     };
-    let library = world.library_config.clone();
+    let library = world.live_library.clone();
     world.engine_waiting(
         Span::hours(wait_for_better),
         world.mode,

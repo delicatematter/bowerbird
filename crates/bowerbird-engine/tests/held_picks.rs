@@ -24,7 +24,7 @@ use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, IndexerProtocol};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, LibraryPath, Nudge, OperationError, PartState};
 use bowerbird_library::OwnFolders;
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{Answering, DAY, Rig, World, levels, now, read, release_from};
 use futures::FutureExt;
 use serde_json::{Value, json};
@@ -66,7 +66,7 @@ async fn lib_beside(wanted: bool, others: Vec<(&str, Arc<dyn IndexerProtocol>)>)
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let own_folders =
         OwnFolders::config(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
-    world.library_config = world.library_config.clone().with_own_folders(own_folders);
+    world.live_library = world.live_library.clone().with_own_folders(own_folders);
     world.storage.allow_unchecked_files = false;
     let tracker = Arc::new(FakeFeed {
         has_feed: true,
@@ -83,9 +83,9 @@ async fn lib_beside(wanted: bool, others: Vec<(&str, Arc<dyn IndexerProtocol>)>)
         let mut all: Vec<(&str, Arc<dyn IndexerProtocol>)> = vec![("tracker", tracker.clone())];
         all.extend(others);
         plugins.indexers = common::indexers(all);
-        plugins.processor = Some(Arc::new(bowerbird_files::process::Unpack));
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
-        plugins.placer = Arc::new(bowerbird_files::placer::FilePlacer);
+        plugins.processor = Some(Arc::new(bowerbird_library::Unpack));
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
+        plugins.placer = Arc::new(bowerbird_library::placer::FilePlacer);
     });
     let (title, part) = if wanted {
         let (want, part) = rig

@@ -1,4 +1,4 @@
-pub use bowerbird_upstream::metadata_types::language::Language;
+pub use bowerbird_metadata_api::metadata_types::language::Language;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -286,7 +286,7 @@ pub fn language_words(language: Language) -> String {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_upstream::metadata_types::language::CODES;
+    use bowerbird_metadata_api::metadata_types::language::CODES;
 
     use crate::condition::Known;
 

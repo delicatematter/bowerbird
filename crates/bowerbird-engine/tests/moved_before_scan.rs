@@ -22,9 +22,9 @@ use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{PartState, WarningKind};
 use bowerbird_engine::JobState;
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_library::{LibraryConfig, MediaPathScan, OwnFolders};
-use bowerbird_wants::want::{self, Commit};
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_library::{LiveLibrary, MediaPathScan, OwnFolders};
+use bowerbird_titles::want::{self, Commit};
 use common::{Rig, World, levels, release_from};
 use serde_json::json;
 use tokio::sync::watch;
@@ -81,8 +81,8 @@ impl Lib {
         let libraries = common::library(&[("media", world.path("media"))]);
         let own_folders = OwnFolders::config(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
-        world.library_config =
-            LibraryConfig::new(watch::channel(libraries).1).with_own_folders(own_folders);
+        world.live_library =
+            LiveLibrary::new(watch::channel(libraries).1).with_own_folders(own_folders);
         world.storage.delete_files_of_removed_titles = true;
         let tracker = FakeFeed::new(false);
         let up = json!({ "up": levels(&["1080p", "720p"]) });

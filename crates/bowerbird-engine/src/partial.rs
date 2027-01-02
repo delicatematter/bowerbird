@@ -13,8 +13,8 @@ use std::path::{Component, Path, PathBuf};
 use bowerbird_core::confined;
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadClient, DownloadClientKind, DownloadFile,
-    DownloadFiles, PlacementMethod, RemoveFiles, SourcePath,
+    ClientDownloadId, DownloadClient, DownloadClientKind, DownloadFile, DownloadFiles, RemoveFiles,
+    SourcePath,
 };
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{ErrorKind, OperationError, PieceFile, TorrentHashes, TorrentPieces};
@@ -488,16 +488,7 @@ impl Engine {
             let into = link.parent().unwrap_or(&link);
             (tokio::fs::create_dir_all(into).await)
                 .map_err(|error| format!("{}: {error}", into.display()))?;
-            let placed = (self.inner.plugins.placer)
-                .place_file(
-                    source,
-                    DestinationPath::new(&link),
-                    job_id,
-                    &[PlacementMethod::Hardlink],
-                    None,
-                )
-                .await;
-            match placed {
+            match self.inner.files.link(job_id, source, &link).await {
                 Ok(_) => {}
                 // No method works there.
                 Err(error) if error.kind == ErrorKind::Unavailable => {
@@ -711,7 +702,7 @@ mod tests {
             client_address: String::new(),
         };
         fs::create_dir_all(folder.path()).unwrap();
-        let recorded = (bowerbird_wants::testing::store(&dir))
+        let recorded = (bowerbird_titles::testing::store(&dir))
             .call(move |c| record_folder(c, &JobId::generate(), folder))
             .await;
         assert!(matches!(recorded.unwrap(), Recorded::Taken));

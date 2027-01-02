@@ -1,5 +1,5 @@
 //! The relay's own answers: one JSON `TitleMetadata` or list of Search rows per
-//! request, built from the upstream's JSON with `bowerbird-upstream` and stored
+//! request, built from the upstream's JSON with `bowerbird-metadata-api` and stored
 //! gzipped. Clients read one format, whichever upstream it came from.
 
 use std::collections::HashMap;
@@ -7,13 +7,13 @@ use std::io::Write as _;
 use std::sync::Mutex;
 use std::time::Duration;
 
-use bowerbird_upstream::metadata_types::date;
-use bowerbird_upstream::metadata_types::metadata::{EpisodeOrderName, TitleMetadata};
-use bowerbird_upstream::metadata_types::title::Kind;
-use bowerbird_upstream::relay::{self, FILM_PATHS, SHOW_PATHS, TMDB_SHOW_PATHS};
-use bowerbird_upstream::request::Request;
-use bowerbird_upstream::tmdb::{self, FindResponse, Movie, SearchResponse, Show};
-use bowerbird_upstream::tvdb::{
+use bowerbird_metadata_api::metadata_types::date;
+use bowerbird_metadata_api::metadata_types::metadata::{EpisodeOrderName, TitleMetadata};
+use bowerbird_metadata_api::metadata_types::title::Kind;
+use bowerbird_metadata_api::relay::{self, FILM_PATHS, SHOW_PATHS, TMDB_SHOW_PATHS};
+use bowerbird_metadata_api::request::Request;
+use bowerbird_metadata_api::tmdb::{self, FindResponse, Movie, SearchResponse, Show};
+use bowerbird_metadata_api::tvdb::{
     self, Answer as Page, ByRemoteId, Episode, EpisodePage, MAX_PAGES, SearchResult, Series,
     SeriesId,
 };

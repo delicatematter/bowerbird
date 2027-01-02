@@ -22,9 +22,9 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{LibraryPath, PartState, Release, Tag, TagOrigin};
-use bowerbird_files::process::testing::{self, Track, Video};
 use bowerbird_library::media_file::{self, Header, NewMediaFile};
-use bowerbird_wants::tag;
+use bowerbird_media_reader::testing::{self, Track, Video};
+use bowerbird_titles::tag;
 use common::{GB, Rig, Saving, World, levels, release_gb};
 use serde_json::{Value, json};
 
@@ -131,7 +131,7 @@ async fn film(
     let profile = json!({ "uhd": levels(&["2160p"]) });
     let mut rig = Rig::with(World::new(), profile, |plugins| {
         plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     });
     let (engine, saving) = rig.saving_engine(rig.plugins.clone());
     rig.engine = engine;

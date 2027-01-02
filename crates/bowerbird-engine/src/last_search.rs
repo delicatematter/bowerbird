@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use bowerbird_core::id::{IndexerId, PartId, ReleaseId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{Access, DownloadLink, ExternalIds, Part, Release, Title};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 

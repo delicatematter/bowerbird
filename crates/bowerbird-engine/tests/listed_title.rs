@@ -9,7 +9,7 @@
 use crate::common;
 
 use bowerbird_core::{PartState, WarningKind};
-use bowerbird_wants::{want, warning};
+use bowerbird_titles::{want, warning};
 use common::{GB, Rig, World};
 use serde_json::{Value, json};
 

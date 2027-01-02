@@ -6,6 +6,11 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use bowerbird_config::SettingsSection;
+use bowerbird_config::config::{
+    ItemNote, Joint, JointCheck, JointSave, LikelyReplacement, ReplacementFile, SaveFieldError,
+    SaveNote,
+};
 use bowerbird_core::id::{IndexerId, ProfileId};
 use bowerbird_core::title::name_and_year;
 use bowerbird_core::{Caller, ConfigKind, Kind, OperationError, Profile, Scoring, Title, date};
@@ -13,11 +18,6 @@ use bowerbird_engine::{
     Engine, EngineSettings, RankedRelease, ScoringSettings, SearchedFor, Tuning,
 };
 use bowerbird_indexers::{Adapter, Indexers, Tracker};
-use bowerbird_settings::SettingsSection;
-use bowerbird_settings::config::{
-    ItemNote, Joint, JointCheck, JointSave, LikelyReplacement, ReplacementFile, SaveFieldError,
-    SaveNote,
-};
 use serde_json::{Map, Value};
 
 pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck {
@@ -185,7 +185,7 @@ mod tests {
         LibraryPath, PartNumber, PartState, Quality, Release, Resolution, Scope, Source,
     };
     use bowerbird_library::media_file;
-    use bowerbird_wants::want::{self, NewWant};
+    use bowerbird_titles::want::{self, NewWant};
     use serde_json::{Value, json};
 
     use crate::testing::call;

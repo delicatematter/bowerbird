@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{
     TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, PartState, Scope, Tag, TagOrigin, Want, WantState};
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::{Answering, Rig, World, hd, unsized_release};
 use futures::FutureExt;
 use serde_json::json;
@@ -75,7 +75,7 @@ async fn season_two_wanted(rig: &Rig, tagged: bool) -> Want {
             let want = want::add(c, &bus, input, "local")?;
             if tagged {
                 let anime = Tag::new("anime").unwrap();
-                bowerbird_wants::tag::set(c, &want.title.id, &anime, TagOrigin::Added)?;
+                bowerbird_titles::tag::set(c, &want.title.id, &anime, TagOrigin::Added)?;
             }
             Ok(want)
         })
@@ -306,7 +306,7 @@ async fn a_show_with_its_anime_tag_taken_off_is_searched_by_season_and_episode()
     rig.match_keeping(&want.id, anime, &[(2, 2)]).await;
     let off = move |c: &mut rusqlite::Connection| {
         let anime = Tag::new("anime").unwrap();
-        bowerbird_wants::tag::set(c, &want.title.id, &anime, TagOrigin::Removed)
+        bowerbird_titles::tag::set(c, &want.title.id, &anime, TagOrigin::Removed)
     };
     assert!(rig.store.call(off).await.unwrap(), "it had the tag");
     search(&rig).await;

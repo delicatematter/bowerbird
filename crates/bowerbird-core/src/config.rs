@@ -1,5 +1,5 @@
 //! The contract a Config kind meets. The machinery (files, checks, the save) lives in
-//! `bowerbird_settings::config`; a kind lives with the crate that uses it and depends only on core.
+//! `bowerbird_config::config`; a kind lives with the crate that uses it and depends only on core.
 
 use std::collections::BTreeMap;
 use std::fmt::Display;

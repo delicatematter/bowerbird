@@ -18,7 +18,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{Event, PartState, RefusalCause, TitleFlag};
 use bowerbird_engine::MustFinish;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{GB, Rig, World, levels, now, release_gb};
 use serde_json::{Value, json};
 

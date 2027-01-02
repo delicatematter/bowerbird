@@ -12,10 +12,11 @@ autotests = false
 anyhow.workspace = true
 axum.workspace = true
 bowerbird-auth.workspace = true
-bowerbird-compare.workspace = true
 bowerbird-automations.workspace = true
-bowerbird-script.workspace = true
+bowerbird-compare.workspace = true
+bowerbird-config.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
+bowerbird-download-clients.workspace = true
 bowerbird-engine.workspace = true
 bowerbird-http.workspace = true
 bowerbird-indexers.workspace = true
@@ -23,9 +24,9 @@ bowerbird-library.workspace = true
 bowerbird-lists.workspace = true
 bowerbird-metadata.workspace = true
 bowerbird-profiles.workspace = true
+bowerbird-script.workspace = true
 bowerbird-secrets.workspace = true
-bowerbird-settings.workspace = true
-bowerbird-wants.workspace = true
+bowerbird-titles.workspace = true
 bowerbird-ui.workspace = true
 http.workspace = true
 hyper.workspace = true
@@ -43,11 +44,11 @@ tokio-rustls.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 zeroize.workspace = true
-bowerbird-files.workspace = true
+bowerbird-media-reader.workspace = true
 futures.workspace = true
 url.workspace = true
 thiserror.workspace = true
-bowerbird-upstream.workspace = true
+bowerbird-metadata-api.workspace = true
 rmcp.workspace = true
 
 [dev-dependencies]
@@ -56,10 +57,10 @@ base64.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
 bowerbird-indexers = { workspace = true, features = ["testing"] }
 # Never a dependency of the binary.
+bowerbird-config = { workspace = true, features = ["testing"] }
 bowerbird-relay.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
-bowerbird-settings = { workspace = true, features = ["testing"] }
-bowerbird-wants = { workspace = true, features = ["testing"] }
+bowerbird-titles = { workspace = true, features = ["testing"] }
 rcgen.workspace = true
 serde-saphyr.workspace = true
 sha2.workspace = true
@@ -67,10 +68,10 @@ tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 toml.workspace = true
 tower.workspace = true
-bowerbird-metadata = { workspace = true, features = ["testing"] }
-bowerbird-engine = { workspace = true, features = ["testing"] }
 bowerbird-core = { workspace = true, features = ["fake"] }
-bowerbird-files = { workspace = true, features = ["testing"] }
+bowerbird-engine = { workspace = true, features = ["testing"] }
+bowerbird-media-reader = { workspace = true, features = ["testing"] }
+bowerbird-metadata = { workspace = true, features = ["testing"] }
 
 [[test]]
 name = "main"

@@ -4,6 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
+use bowerbird_config::config::{Change, Config, InProwlarr, SecretSource, SiteKeys};
+use bowerbird_config::{Live, Need, SettingsSection};
 use bowerbird_core::id::{ConfigItemId, IndexerId};
 use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::words::UNAUTHORIZED;
@@ -15,8 +17,6 @@ use bowerbird_http::{
     HttpClient, HttpError, MAX_LIST_BYTES, RateLimit, RateLimitKey, read_body, refuses_the_key,
 };
 use bowerbird_secrets::{Plaintext, SecretName, SecretUse, Secrets};
-use bowerbird_settings::config::{Change, Config, InProwlarr, SecretSource, SiteKeys};
-use bowerbird_settings::{Live, Need, SettingsSection};
 use reqwest::Method;
 use rusqlite::Connection;
 use schemars::JsonSchema;

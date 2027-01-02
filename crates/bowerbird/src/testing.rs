@@ -42,7 +42,7 @@ pub(crate) async fn first_user(app: &crate::App) -> Caller {
 /// about what Bowerbird fetches.
 pub(crate) fn new_install(dir: &Path) {
     let config = dir.join("config");
-    if !config.join(bowerbird_settings::SETTINGS_FILE).exists() {
+    if !config.join(bowerbird_config::SETTINGS_FILE).exists() {
         write_settings(dir, "");
     }
     (crate::start::config_files(&config).write_missing()).expect("the config files");
@@ -63,5 +63,5 @@ pub(crate) fn write_settings(dir: &Path, sections: &str) {
         .entry("mode"))
     .or_insert_with(|| json!("active"));
     let text = serde_saphyr::to_string(&settings).expect("YAML");
-    bowerbird_settings::testing::write_settings(&dir.join("config"), &text);
+    bowerbird_config::testing::write_settings(&dir.join("config"), &text);
 }

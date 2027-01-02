@@ -14,8 +14,8 @@ use bowerbird_core::id::{PartId, WantId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Placer};
 use bowerbird_core::{PartState, WantState};
 use bowerbird_engine::{JobState, StepResult};
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_wants::want;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_titles::want;
 use common::{Rig, World, levels, release_from};
 use serde_json::json;
 
@@ -58,8 +58,8 @@ fn hunt_placing(release: &'static str, placer: impl FnOnce(&World) -> Arc<dyn Pl
     let rig = Rig::with(world, profile, |plugins| {
         let found = FakeFeed::finding(vec![release_from("fake", release)]);
         plugins.indexers = common::indexers(vec![("fake", found)]);
-        plugins.processor = Some(Arc::new(bowerbird_files::process::Unpack));
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.processor = Some(Arc::new(bowerbird_library::Unpack));
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         plugins.placer = placer;
     });
     Hunt { rig, release }

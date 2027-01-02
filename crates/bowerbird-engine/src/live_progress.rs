@@ -11,7 +11,7 @@ use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, DownloadProgress, DownloadState, Stuck,
 };
 use bowerbird_core::{Nudge, date};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 
 use crate::engine::Engine;
 use crate::job::{self, Stage};

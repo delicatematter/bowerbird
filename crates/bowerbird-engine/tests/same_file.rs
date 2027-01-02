@@ -15,7 +15,7 @@ use bowerbird_core::plugin::TorrentFile;
 use bowerbird_core::{LibraryPath, Mode, PartState, Release, Want};
 use bowerbird_library::MediaFile;
 use bowerbird_library::media_file::{self, NewMediaFile, RecognizedBy};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{DAY, Rig, World, now, release_from};
 use serde_json::{Value, json};
 

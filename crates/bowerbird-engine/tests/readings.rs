@@ -22,7 +22,7 @@ use bowerbird_core::plugin::{
     TorrentFile,
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Registry, Release, Scope, Selection};
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::{Answering, ChangingSource, Rig, WEEK, World, levels};
 use futures::FutureExt as _;
 use serde_json::{Value, json};

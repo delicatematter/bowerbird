@@ -1136,24 +1136,20 @@ impl FakePlacer {
 }
 
 impl Placer for FakePlacer {
-    fn place_file(
+    fn write_placing(
         &self,
         _: SourcePath,
         destination: DestinationPath,
-        _: &crate::id::JobId,
+        job: &crate::id::JobId,
         _: &[PlacementMethod],
-        _: Option<crate::plugin::Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let path = destination.as_path();
         let bytes = *lock(&self.bytes);
-        let written = path
-            .parent()
-            .map_or(Ok(()), std::fs::create_dir_all)
-            .and_then(|()| {
-                (std::fs::OpenOptions::new().write(true).create(true))
-                    .truncate(false)
-                    .open(path)?
-                    .set_len(bytes)
+        let written = destination
+            .placing_path(job)
+            .ok_or_else(|| std::io::Error::other("no file name"))
+            .and_then(|placing| {
+                placing.parent().map_or(Ok(()), std::fs::create_dir_all)?;
+                std::fs::File::create(placing)?.set_len(bytes)
             });
         if let Err(error) = written {
             let error = OperationError::new(crate::ErrorKind::Internal, error.to_string());
@@ -1266,12 +1262,11 @@ mod tests {
         let files = download_client.files(&id).await.unwrap().files;
         let films = tempfile::tempdir().unwrap();
         placer
-            .place_file(
+            .write_placing(
                 SourcePath::in_folder("", &files[0].path),
                 DestinationPath::new(films.path().join("Dune (2021)/Dune (2021).mkv")),
                 &JobId::generate(),
                 &[PlacementMethod::Copy],
-                None,
             )
             .await
             .unwrap();

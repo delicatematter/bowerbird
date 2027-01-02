@@ -21,9 +21,9 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{PartState, Release, WarningKind};
-use bowerbird_files::placer::FilePlacer;
+use bowerbird_library::placer::FilePlacer;
 use bowerbird_library::{
-    LibraryConfig, LibraryScan, LibraryScanInput, LibraryScanOutput, MediaPathScan, OwnFolders,
+    LibraryScan, LibraryScanInput, LibraryScanOutput, LiveLibrary, MediaPathScan, OwnFolders,
     ScanRefusalCause,
 };
 use common::{Rig, World, hd};
@@ -96,7 +96,7 @@ impl Lib {
             ("other", world.path("other")),
         ];
         let libraries = watch::channel(common::library(&media_paths)).1;
-        world.library_config = LibraryConfig::new(libraries).with_own_folders(own_folders);
+        world.live_library = LiveLibrary::new(libraries).with_own_folders(own_folders);
         let found: Vec<Release> = [PLACED_FILM, PLACED_EPISODE]
             .iter()
             .map(|name| Release {
@@ -106,7 +106,7 @@ impl Lib {
             .collect();
         let rig = Rig::with(world, hd(), |plugins| {
             plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
-            plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+            plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
             plugins.placer = Arc::new(FilePlacer);
         });
         let mut lib = Self {
@@ -402,8 +402,8 @@ async fn a_file_moved_out_of_an_emptied_media_path_is_not_recorded_twice() {
     let scan = LibraryScan::new(
         lib.store.clone(),
         lib.bus.clone(),
-        lib.library_config.clone(),
-        Arc::new(bowerbird_files::process::HeaderReader),
+        lib.live_library.clone(),
+        Arc::new(bowerbird_media_reader::HeaderReader),
     );
     let confirmed = scan
         .scan(LibraryScanInput {

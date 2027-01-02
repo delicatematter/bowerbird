@@ -1,4 +1,4 @@
-use bowerbird_settings::SettingsSection;
+use bowerbird_config::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

@@ -13,7 +13,7 @@ use bowerbird_core::{
 };
 use bowerbird_library::media_file;
 use bowerbird_profiles::{CompiledProfile, Profiles, pre_release};
-use bowerbird_wants::want::{self, TitleChange, TitleFilter};
+use bowerbird_titles::want::{self, TitleChange, TitleFilter};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

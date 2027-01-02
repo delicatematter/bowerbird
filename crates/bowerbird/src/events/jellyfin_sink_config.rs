@@ -86,7 +86,7 @@ mod tests {
     fn a_refused_path_names_the_example_its_field_shows() {
         let schema = schemars::schema_for!(JellyfinSink).to_value();
         let definitions = schema["$defs"].as_object().cloned().unwrap_or_default();
-        let fields = bowerbird_settings::fields_of(&schema, &definitions, "", None);
+        let fields = bowerbird_config::fields_of(&schema, &definitions, "", None);
         let mapping = fields.iter().find(|f| f.key == "path_mappings").unwrap();
         let mapping = mapping.item.as_ref().unwrap();
         assert_eq!(mapping.fields.len(), 2);

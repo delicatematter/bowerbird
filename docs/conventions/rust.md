@@ -4,7 +4,7 @@ The Rust rules that change how code is written here: where new code goes, which 
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/rust-dark.svg">
-  <img src="../diagrams/rust-light.svg" alt="Where new code goes. A type one crate needs stays in that crate, one that several need goes in bowerbird-core, and one the relay also encodes goes in bowerbird-upstream. A new area is a module of a crate it belongs with, or a new crate for one of four reasons. Either way it registers its operations, called from main.rs.">
+  <img src="../diagrams/rust-light.svg" alt="Where new code goes. A type one crate needs stays in that crate, one that several need goes in bowerbird-core, and one the relay also encodes goes in bowerbird-metadata-api. A new area is a module of a crate it belongs with, or a new crate for one of four reasons. Either way it registers its operations, called from main.rs.">
 </picture>
 
 The base is the [Google Rust Style Guide](https://google.github.io/styleguide/rustguide.html). Bowerbird is an application, so its API rules are strong defaults, and its `[chrome]` and `[fuchsia]` rules do not apply. It leaves the rest to the [Rust Style Guide](https://doc.rust-lang.org/style-guide/) and the [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/). [Comprehensive Rust](https://google.github.io/comprehensive-rust/idiomatic/welcome.html) has worked examples. Clippy enforces what it can, and review catches the rest.
@@ -14,7 +14,7 @@ The base is the [Google Rust Style Guide](https://google.github.io/styleguide/ru
 - `crates/bowerbird`: the binary. Wiring, its arguments and `serve`; no domain logic. Its library holds what only the binary uses (events, observability, onboarding, MCP), so their tests can link it.
 - `crates/bowerbird-relay`: a second binary, the metadata relay. Bowerbird never depends on it ([build.md](../architecture/build.md)).
 - `crates/bowerbird-core`: ids, the model types and `Event`, `Operation`, `Registry`, `OperationError`. Small; a type goes here only when several crates need it.
-- `crates/bowerbird-upstream/src/metadata_types`: the plain types the relay's mappings read into (`TitleMetadata`, `Kind`, `Language` ...); core re-exports them. A type the relay encodes goes here, not in core.
+- `crates/bowerbird-metadata-api/src/metadata_types`: the plain types the relay's mappings read into (`TitleMetadata`, `Kind`, `Language` ...); core re-exports them. A type the relay encodes goes here, not in core.
 - `crates/bowerbird-http/src/rest.rs`, `crates/bowerbird/src/mcp.rs`: surfaces over the registry. They never name an operation.
 - `crates/bowerbird-ui`: embeds the built `ui/` app and serves it as the HTTP fallback. Not a surface, no operations.
 - A new area is a module of the crate it belongs with. A new crate needs one of four reasons:

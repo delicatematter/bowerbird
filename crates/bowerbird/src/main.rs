@@ -102,6 +102,8 @@ use bowerbird::events::Outlets;
 use bowerbird::observability::Observability;
 use bowerbird::server_settings::ServerSettings;
 use bowerbird_auth::Auth;
+use bowerbird_config::config::ConfigFiles;
+use bowerbird_config::{Live, Settings};
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName};
 use bowerbird_core::store::{Store, Tables};
 use bowerbird_core::{EventBus, Registry};
@@ -115,16 +117,14 @@ use bowerbird_indexers::CrossSeedMatch;
 use bowerbird_indexers::script::ScriptHost;
 use bowerbird_profiles::Profiles;
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::config::ConfigFiles;
-use bowerbird_settings::{Live, Settings};
-use bowerbird_wants::Retention;
+use bowerbird_titles::Retention;
 
 use crate::arguments::Arguments;
 pub(crate) use crate::folders::Folders;
 
 /// A crate with tables adds its `TABLES` here.
 const AREAS: &[Tables] = &[
-    bowerbird_wants::TABLES,
+    bowerbird_titles::TABLES,
     bowerbird::events::TABLES,
     bowerbird_auth::TABLES,
     bowerbird_engine::TABLES,
@@ -146,7 +146,7 @@ struct App {
     engine: Engine,
     schedules: Schedules,
     store: Store,
-    saved: Arc<bowerbird_settings::SavedSettings>,
+    saved: Arc<bowerbird_config::SavedSettings>,
     importer: bowerbird_compare::import::Importer,
     /// Shadow's poller; none in Active.
     compare: Option<bowerbird_compare::Poller>,
@@ -234,7 +234,7 @@ fn app(
     let storage_settings = settings.section::<bowerbird_engine::StorageSettings>();
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
     let mut config =
-        bowerbird_settings::config::Config::new(files, store.clone(), bus.clone(), secrets.clone());
+        bowerbird_config::config::Config::new(files, store.clone(), bus.clone(), secrets.clone());
     let profiles = Profiles::new(config.kind()?)
         .with_scoring(bowerbird_engine::scoring_of(scoring_settings.clone()));
     let libraries = config.kind_checked(
@@ -243,14 +243,14 @@ fn app(
     )?;
     automations::claim(&mut config, &store)?;
     let files = config.clone();
-    let library_config = bowerbird_library::LibraryConfig::new(libraries.clone())
+    let live_library = bowerbird_library::LiveLibrary::new(libraries.clone())
         .with_own_folders(own_folders)
         .with_naming(settings.section())
         .with_on_disk(move || {
             // A folder that cannot be read does not say that no Library was set up.
             (files.ids_on_disk::<bowerbird_core::Library>()).map_or(true, |ids| !ids.is_empty())
         });
-    let setup_library = library_config.clone();
+    let setup_library = live_library.clone();
     let auth = Auth::new(
         auth_settings,
         server.get().public_url.as_deref(),
@@ -263,7 +263,7 @@ fn app(
     )?;
     bowerbird_auth::register(&mut registry, &auth)?;
     config.refuse_delete_in_use::<bowerbird_core::Profile>(|connection, id| {
-        bowerbird_wants::want::profile_in_use(
+        bowerbird_titles::want::profile_in_use(
             connection,
             &bowerbird_core::id::ProfileId::new(id.as_str()),
         )
@@ -281,8 +281,8 @@ fn app(
         &store,
         &bus,
         &profiles,
-        &library_config,
-        Arc::new(bowerbird_files::process::HeaderReader),
+        &live_library,
+        Arc::new(bowerbird_media_reader::HeaderReader),
     );
     bowerbird_compare::import::register(&mut registry, &importer)?;
     registry.register(download_folders::DownloadFolderList {
@@ -378,7 +378,7 @@ fn app(
             storage_settings.clone(),
             matching.clone(),
         ),
-        bowerbird_wants::want::title_of(store.clone()),
+        bowerbird_titles::want::title_of(store.clone()),
         decide_of.clone(),
     )?;
     bowerbird_compare::register(
@@ -420,7 +420,7 @@ fn app(
             cross_seeding,
             hit_and_run_threshold,
         ),
-        library_config.clone(),
+        live_library.clone(),
         statting.clone(),
         mode,
     );
@@ -442,13 +442,13 @@ fn app(
         &metadata_source,
         &store,
         &bus,
-        &library_config,
+        &live_library,
         &caches,
         &served,
         mode,
         &engine.refresh_queue_of(),
     )?;
-    bowerbird_wants::register(
+    bowerbird_titles::register(
         &mut registry,
         &store,
         &bus,
@@ -460,7 +460,7 @@ fn app(
         &engine.ask_again_of(),
         &engine.match_at_of(),
         &engine.search_at_of(),
-        &bowerbird_library::media_file::adopt_kept_of(library_config.clone()),
+        &bowerbird_library::media_file::adopt_kept_of(live_library.clone()),
         &engine.pick_of(),
         &profile_remove_refused_of(config.clone()),
         config.files(),
@@ -469,18 +469,18 @@ fn app(
         &mut registry,
         &store,
         &bus,
-        &library_config,
+        &live_library,
         &profiles,
         engine.library_scan(),
         &statting,
-        &media_path_remove_refused_of(config.clone(), library_config.clone()),
+        &media_path_remove_refused_of(config.clone(), live_library.clone()),
         &engine.facts_of(),
     )?;
     let jellyfin_sinks = config.kind::<bowerbird::events::JellyfinSink>()?;
     let plex_servers = config.kind::<bowerbird::events::PlexServer>()?;
     let list_items = config.kind_validated(bowerbird_lists::validate_list(profiles.clone()))?;
     bowerbird::onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
-    bowerbird_settings::config::register(&mut registry, &config)?;
+    bowerbird_config::config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store, &config)?;
     // Every cache holds metadata answers.
     let titles = engine.clone();
@@ -519,7 +519,7 @@ fn app(
             secrets: secrets.clone(),
             profiles: profiles.clone(),
             unplaceable_of: served.unplaceable_of.clone(),
-            adopt_kept_of: bowerbird_library::media_file::adopt_kept_of(library_config.clone()),
+            adopt_kept_of: bowerbird_library::media_file::adopt_kept_of(live_library.clone()),
             pick_of: engine.pick_of(),
         },
     );
@@ -545,7 +545,7 @@ fn app(
     let webhook_settings = settings.section::<webhooks::WebhookSettings>();
     // Every kind and section is claimed, and nothing runs yet.
     let checked = start::check(&config, &settings, &store)?;
-    let saved = Arc::new(bowerbird_settings::SavedSettings::new(settings.finish()));
+    let saved = Arc::new(bowerbird_config::SavedSettings::new(settings.finish()));
     checked.store(&config, &saved.fields(), &store)?;
     checked.write_files(config.files())?;
     automations::started(&store)?;
@@ -607,7 +607,7 @@ fn app(
         mode,
         started_at,
         &store,
-        &library_config,
+        &live_library,
         &indexers,
         &config,
         routing,
@@ -619,16 +619,16 @@ fn app(
     webhooks::make_key(&secrets)?;
     webhooks::register(&mut registry, &secrets)?;
     let webhooks = webhooks::Webhooks::new(secrets.clone(), webhook_settings)?;
-    bowerbird_settings::register(&mut registry, &saved)?;
+    bowerbird_config::register(&mut registry, &saved)?;
     let mut own_secrets = vec![(bowerbird_auth::session_key(), bowerbird_auth::SESSION_USE)];
     own_secrets.push(webhooks::own_secret());
-    bowerbird_settings::config::register_save(
+    bowerbird_config::config::register_save(
         &mut registry,
         &config,
         &saved,
         own_secrets,
         vec![
-            save_path_overlap::joint_check(library_config.clone()),
+            save_path_overlap::joint_check(live_library.clone()),
             adapter_save::joint_check(Arc::clone(&saving)),
             tuning_save::joint_check(engine.clone(), Arc::clone(&saving)),
             password_sign_in::joint_check(auth.clone()),
@@ -643,7 +643,7 @@ fn app(
     )?;
     let config_pointers = config.config_schema_pointers();
     let save_path_overlap = save_path_overlap::SavePathOverlap {
-        library: library_config,
+        library: live_library,
         store: store.clone(),
         bus: bus.clone(),
     };
@@ -692,7 +692,7 @@ fn rename_profile(
     to: &bowerbird_core::id::ProfileId,
     is_default: bool,
 ) -> Result<(), bowerbird_core::store::StoreError> {
-    bowerbird_wants::want::rename_profile(connection, from, to)?;
+    bowerbird_titles::want::rename_profile(connection, from, to)?;
     bowerbird_engine::rename_profile(connection, from, to)?;
     bowerbird_compare::import::rename_profile(connection, from, to)?;
     if is_default {
@@ -701,9 +701,9 @@ fn rename_profile(
     bowerbird_auth::new_want_profile::rename(connection, from, to)
 }
 
-/// [`bowerbird_settings::config::Config::delete_refused`] for Profiles, as `profile_list` asks it.
+/// [`bowerbird_config::config::Config::delete_refused`] for Profiles, as `profile_list` asks it.
 fn profile_remove_refused_of(
-    config: bowerbird_settings::config::Config,
+    config: bowerbird_config::config::Config,
 ) -> bowerbird_core::RemoveRefusedOf<bowerbird_core::id::ProfileId> {
     Arc::new(move |ids| {
         let config = config.clone();
@@ -714,14 +714,14 @@ fn profile_remove_refused_of(
     })
 }
 
-/// [`bowerbird_settings::config::Config::replace_refused`] on the Library without each Media path, as
+/// [`bowerbird_config::config::Config::replace_refused`] on the Library without each Media path, as
 /// `media_path_list` asks it.
 fn media_path_remove_refused_of(
-    config: bowerbird_settings::config::Config,
-    library_config: bowerbird_library::LibraryConfig,
+    config: bowerbird_config::config::Config,
+    live_library: bowerbird_library::LiveLibrary,
 ) -> bowerbird_core::RemoveRefusedOf<bowerbird_core::id::MediaPathId> {
     Arc::new(move |ids| {
-        let (config, library) = (config.clone(), library_config.library());
+        let (config, library) = (config.clone(), live_library.library());
         Box::pin(async move {
             let mut refused = std::collections::BTreeMap::new();
             let Some(library) = library else {
@@ -872,9 +872,9 @@ fn plugins(
         profiles,
         download_client,
         former_client,
-        processor: Some(Arc::new(bowerbird_files::process::Unpack)),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
-        placer: Arc::new(bowerbird_files::placer::FilePlacer),
+        processor: Some(Arc::new(bowerbird_library::Unpack)),
+        container_reader: Arc::new(bowerbird_media_reader::HeaderReader),
+        placer: Arc::new(bowerbird_library::placer::FilePlacer),
         seeding_rules,
         cross_seeding,
         hit_and_run_threshold,
@@ -1139,13 +1139,13 @@ mod tests {
         assert_eq!((polled("active"), polled("shadow")), (false, true));
     }
 
-    /// The wants crate can't depend on the area crates, so its test copy is checked here.
+    /// `bowerbird-titles` can't depend on the area crates, so its test copy is checked here.
     #[test]
     fn test_store_creates_what_the_binary_creates() {
         let tables = |areas: &[Tables]| -> Vec<(&str, &str)> {
             areas.iter().map(|t| (t.area, t.sql)).collect()
         };
-        assert_eq!(tables(bowerbird_wants::testing::AREAS), tables(AREAS));
+        assert_eq!(tables(bowerbird_titles::testing::AREAS), tables(AREAS));
     }
 
     /// Others' numbers: the metadata sources', and a site's as its Adapter gives

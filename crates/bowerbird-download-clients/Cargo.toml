@@ -1,0 +1,61 @@
+[package]
+name = "bowerbird-download-clients"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+# A file in tests/ is a module of tests/main.rs, or alone below: docs/architecture/build.md.
+autotests = false
+
+[dependencies]
+base64.workspace = true
+bowerbird-config.workspace = true
+bowerbird-core.workspace = true
+bowerbird-http.workspace = true
+bowerbird-secrets.workspace = true
+futures.workspace = true
+markup5ever_rcdom.workspace = true
+reqwest = { workspace = true, features = ["form", "http2", "json", "multipart", "query"] }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+url.workspace = true
+xml5ever.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
+bowerbird-core = { workspace = true, features = ["fake"] }
+bowerbird-http = { workspace = true, features = ["testing"] }
+bowerbird-secrets = { workspace = true, features = ["testing"] }
+http.workspace = true
+sha1.workspace = true
+sha2.workspace = true
+tempfile.workspace = true
+tokio = { workspace = true, features = ["test-util"] }
+
+[[test]]
+name = "main"
+path = "tests/main.rs"
+
+[[test]]
+name = "deluge_live"
+path = "tests/deluge_live.rs"
+
+[[test]]
+name = "qbittorrent_live"
+path = "tests/qbittorrent_live.rs"
+
+[[test]]
+name = "rtorrent_live"
+path = "tests/rtorrent_live.rs"
+
+[[test]]
+name = "transmission_live"
+path = "tests/transmission_live.rs"
+
+[lints]
+workspace = true

@@ -16,7 +16,7 @@ use std::time::Duration;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::{PartState, Registry, Release, Want, date};
 use bowerbird_engine::{JobState, OWN};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{Rig, World, levels, now, release_from};
 use serde_json::{Value, json};
 

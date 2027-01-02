@@ -19,7 +19,7 @@ use bowerbird_core::{
     CallContext, ErrorKind, ExternalIds, Kind, Mode, OperationError, PartState, Release,
 };
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{DAY, Rig, World, agent, levels, now, unsized_release as release, user};
 use serde_json::{Value, json};
 

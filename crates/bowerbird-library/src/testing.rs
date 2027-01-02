@@ -3,7 +3,7 @@
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{OperationError, TagOrigin};
-use bowerbird_wants::{tag, want};
+use bowerbird_titles::{tag, want};
 use rusqlite::Connection;
 
 use crate::film_matcher::Unmatchable;

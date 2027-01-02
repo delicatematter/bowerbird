@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, WarningCause, WarningKind};
-use bowerbird_wants::warning::{self, NewWarning, Subject};
+use bowerbird_titles::warning::{self, NewWarning, Subject};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

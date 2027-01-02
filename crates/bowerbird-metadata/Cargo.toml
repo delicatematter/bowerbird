@@ -9,12 +9,12 @@ license.workspace = true
 autotests = false
 
 [dependencies]
+bowerbird-config.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-http.workspace = true
 bowerbird-library.workspace = true
-bowerbird-settings.workspace = true
-bowerbird-upstream.workspace = true
-bowerbird-wants.workspace = true
+bowerbird-metadata-api.workspace = true
+bowerbird-titles.workspace = true
 futures.workspace = true
 rusqlite.workspace = true
 schemars.workspace = true
@@ -39,15 +39,15 @@ workspace = true
 
 [dev-dependencies]
 bowerbird-automations.workspace = true
-bowerbird-library = { workspace = true, features = ["testing"] }
+bowerbird-config = { workspace = true, features = ["testing"] }
 bowerbird-core = { workspace = true, features = ["fake"] }
-bowerbird-settings = { workspace = true, features = ["testing"] }
-bowerbird-wants = { workspace = true, features = ["testing"] }
+bowerbird-library = { workspace = true, features = ["testing"] }
+bowerbird-titles = { workspace = true, features = ["testing"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 bowerbird-http = { workspace = true, features = ["testing"] }
-bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-profiles.workspace = true
+bowerbird-secrets = { workspace = true, features = ["testing"] }
 axum.workspace = true
 reqwest = { workspace = true, features = ["http2", "json", "gzip"] }
 bowerbird-metadata = { path = ".", features = ["testing"] }

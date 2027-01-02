@@ -1,3 +1,4 @@
+use bowerbird_config::Live;
 use bowerbird_core::plugin::{
     EpisodeOrderName, MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery,
 };
@@ -5,7 +6,6 @@ use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
 use bowerbird_http::cache::{CacheError, Caches};
 use bowerbird_http::{HttpClient, MetadataClient, SourceKey};
 use bowerbird_secrets::{Plaintext, SecretUse, Secrets};
-use bowerbird_settings::Live;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
@@ -14,8 +14,8 @@ use tokio::sync::Mutex;
 
 use crate::sources::found;
 use crate::tvdb::tvdb_settings::TvdbSettings;
-use bowerbird_upstream::request::Request;
-use bowerbird_upstream::tvdb::{
+use bowerbird_metadata_api::request::Request;
+use bowerbird_metadata_api::tvdb::{
     self, Answer, ByRemoteId, Episode, EpisodePage, MAX_PAGES, SearchResult, Series, SeriesId,
     SignedIn,
 };

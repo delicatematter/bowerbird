@@ -16,7 +16,7 @@ use bowerbird_core::{
     ErrorKind, Event, Kind, Library, MediaPath, PartState, Registry, Tag, TagOrigin,
 };
 use bowerbird_core::{Want, WarningKind};
-use bowerbird_library::LibraryConfig;
+use bowerbird_library::LiveLibrary;
 use common::{Rig, World, call, hd, now, profiles, release_from};
 use serde_json::{Value, json};
 use tokio::sync::watch;
@@ -27,7 +27,7 @@ type LibrarySender = watch::Sender<Arc<BTreeMap<LibraryId, Library>>>;
 fn world_taking(kinds: &[Kind]) -> (World, LibrarySender) {
     let mut world = World::new();
     let (config, receiver) = watch::channel(taking(&world, kinds));
-    world.library_config = LibraryConfig::new(receiver);
+    world.live_library = LiveLibrary::new(receiver);
     (world, config)
 }
 
@@ -70,7 +70,7 @@ async fn warned(world: &World) -> usize {
 async fn title_create_is_refused_while_no_media_path_takes_the_title() {
     let mut world = World::new();
     let (config, receiver) = watch::channel(Arc::new(BTreeMap::new()));
-    world.library_config = LibraryConfig::new(receiver);
+    world.live_library = LiveLibrary::new(receiver);
     let rig = Rig::with(world, hd(), |_| {});
     let show = json!({"kind": "show", "name": "Severance"});
     for (step, library) in [
@@ -252,16 +252,16 @@ fn library_registry(world: &World) -> Registry {
         &mut registry,
         &world.store,
         &world.bus,
-        &world.library_config,
+        &world.live_library,
         &profiles(hd()),
         &bowerbird_library::LibraryScan::new(
             world.store.clone(),
             world.bus.clone(),
-            world.library_config.clone(),
+            world.live_library.clone(),
             Arc::new(FakeContainerReader),
         ),
         &Default::default(),
-        &bowerbird_wants::testing::no_remove_refused(),
+        &bowerbird_titles::testing::no_remove_refused(),
         &(Arc::new(|_: &_, _: &_, _: &_| Ok(None)) as bowerbird_library::doctor::FactsOf),
     )
     .unwrap();
@@ -302,7 +302,7 @@ async fn a_title_no_rule_takes_goes_to_the_last_media_path_of_its_kind() {
     ] {
         let mut world = World::new();
         let library = defaulting(&world, media_paths);
-        world.library_config = LibraryConfig::new(watch::channel(library).1);
+        world.live_library = LiveLibrary::new(watch::channel(library).1);
         let registry = library_registry(&world);
         let new = json!({"kind": kind, "name": "Paper Lanterns", "tags": ["stand-up"]});
         let added = call(&registry, "title_create", new).await;
@@ -364,7 +364,7 @@ fn tagged_columns(world: &World) -> Arc<BTreeMap<LibraryId, Library>> {
 /// A held film tagged `tag`, its file in Media path `held_in`; `title_explain_placement`'s answer.
 async fn explained_held(held_in: &'static str, tag: &str) -> (World, Value) {
     let mut world = World::new();
-    world.library_config = LibraryConfig::new(watch::channel(tagged_columns(&world)).1);
+    world.live_library = LiveLibrary::new(watch::channel(tagged_columns(&world)).1);
     let registry = library_registry(&world);
     let (want, part) = world
         .matched_film("Paper Lanterns", 2019, "hd", PartState::Available, None)
@@ -374,7 +374,7 @@ async fn explained_held(held_in: &'static str, tag: &str) -> (World, Value) {
     world
         .store
         .call(move |c| {
-            bowerbird_wants::tag::set(c, &id, &tag, TagOrigin::Added)?;
+            bowerbird_titles::tag::set(c, &id, &tag, TagOrigin::Added)?;
             common::hold(
                 c,
                 &part,

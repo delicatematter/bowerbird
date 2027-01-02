@@ -25,6 +25,7 @@ pub mod library;
 mod library_config;
 pub mod library_config_patches;
 mod longer;
+pub mod magnet;
 pub mod missed;
 mod mode;
 pub mod operation;
@@ -64,8 +65,8 @@ pub use access::{
     Access, FilledLink, MAGNET_PLAIN, SecretMarker, mark_unlisted, percent_decode,
     percent_encode_marked,
 };
-pub use bowerbird_upstream::metadata_types::{UnknownVariant, build, certificate, date};
-pub use bowerbird_upstream::text_enum;
+pub use bowerbird_metadata_api::metadata_types::{UnknownVariant, build, certificate, date};
+pub use bowerbird_metadata_api::text_enum;
 pub use comparison::{
     Comparison, ComparisonReason, DecidedBy, Fact, Facts, FileComparison, FileFact, FileFacts,
     HdrSeen, Target,

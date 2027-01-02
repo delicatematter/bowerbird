@@ -15,8 +15,8 @@ use bowerbird_core::{
     TagOrigin, Title, ToolClass,
 };
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::want::{self, NewWant};
-use bowerbird_wants::{cleanup, tag, warning};
+use bowerbird_titles::want::{self, NewWant};
+use bowerbird_titles::{cleanup, tag, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -24,8 +24,8 @@ use serde::{Deserialize, Serialize};
 use crate::episode_matcher;
 use crate::film_matcher::{Unmatchable, is_main_video};
 use crate::found::StoredFound;
-use crate::library_config::LibraryConfig;
 use crate::library_scan::{MediaPathUnmatched, Unmatched, read_unmatched, write_unmatched};
+use crate::live_library::LiveLibrary;
 use crate::media_file::{self, Adopted, Joins, MediaFile, NewMediaFile};
 use crate::recognize::FileRead;
 use crate::same_file;
@@ -83,10 +83,10 @@ pub(crate) fn check_path(path: &LibraryPath) -> Result<(), OperationError> {
 }
 
 fn media_path_dir(
-    library_config: &LibraryConfig,
+    live_library: &LiveLibrary,
     media_path_id: &MediaPathId,
 ) -> Result<std::path::PathBuf, OperationError> {
-    Ok(library_config.media_path(media_path_id)?.path)
+    Ok(live_library.media_path(media_path_id)?.path)
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -130,7 +130,7 @@ pub struct LibraryAdoptOutput {
 pub struct LibraryAdopt {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
-    pub(crate) library_config: LibraryConfig,
+    pub(crate) live_library: LiveLibrary,
     pub(crate) profiles: Profiles,
     pub(crate) reader: Arc<dyn ContainerReader>,
 }
@@ -165,7 +165,7 @@ impl Operation for LibraryAdopt {
             ));
         }
         self.profiles.get(&input.profile_id)?;
-        let media_path = media_path_dir(&self.library_config, &input.media_path_id)?;
+        let media_path = media_path_dir(&self.live_library, &input.media_path_id)?;
         let (id, path) = (input.media_path_id.clone(), input.path.clone());
         let stored = self
             .store
@@ -181,7 +181,7 @@ impl Operation for LibraryAdopt {
             },
         };
         // A listed file that is one held now is no second copy, nor is its hard link elsewhere.
-        if let Some(library) = self.library_config.library() {
+        if let Some(library) = self.live_library.library() {
             settle_same_files(&self.store, &self.bus, &library).await?;
         }
         Ok(output)
@@ -205,7 +205,7 @@ impl LibraryAdopt {
         self.store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                bowerbird_wants::recheck_profile(&profiles, &input.profile_id)?;
+                bowerbird_titles::recheck_profile(&profiles, &input.profile_id)?;
                 let (title_id, _) = picked(&transaction, &input)?;
                 let held = held_below(&transaction, &input, &title_id)?;
                 if held.iter().all(|file| file.path == input.path) {
@@ -284,7 +284,7 @@ impl LibraryAdopt {
         self.store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                bowerbird_wants::recheck_profile(&profiles, &input.profile_id)?;
+                bowerbird_titles::recheck_profile(&profiles, &input.profile_id)?;
                 let media_path_id = &input.media_path_id;
                 if !media_file::live_at(&transaction, media_path_id, &input.path)?.is_empty() {
                     return Err(StoreError::Conflict(format!(
@@ -412,7 +412,7 @@ impl LibraryAdopt {
         self.store
             .call(move |connection| {
                 let transaction = connection.transaction()?;
-                bowerbird_wants::recheck_profile(&profiles, &input.profile_id)?;
+                bowerbird_titles::recheck_profile(&profiles, &input.profile_id)?;
                 let media_path_id = &input.media_path_id;
                 let (title_id, created) = picked(&transaction, &input)?;
                 if let Some(numbering) = stored.numbering().tag().filter(|_| created) {
@@ -817,9 +817,9 @@ const JUDGED_AT_ONCE: usize = 300;
 pub async fn judge_again(
     store: &Store,
     bus: &EventBus,
-    library_config: &LibraryConfig,
+    live_library: &LiveLibrary,
 ) -> Result<(), OperationError> {
-    let Some(library) = library_config.library() else {
+    let Some(library) = live_library.library() else {
         return Ok(());
     };
     let configured = library.clone();
@@ -1038,7 +1038,7 @@ pub struct LibraryIgnoreOutput {
 pub struct LibraryIgnore {
     pub(crate) store: Store,
     pub(crate) bus: EventBus,
-    pub(crate) library_config: LibraryConfig,
+    pub(crate) live_library: LiveLibrary,
 }
 
 impl Operation for LibraryIgnore {
@@ -1057,7 +1057,7 @@ impl Operation for LibraryIgnore {
         input: LibraryIgnoreInput,
     ) -> Result<LibraryIgnoreOutput, OperationError> {
         check_path(&input.path)?;
-        media_path_dir(&self.library_config, &input.media_path_id)?;
+        media_path_dir(&self.live_library, &input.media_path_id)?;
         let by = context.caller.to_string();
         let bus = self.bus.clone();
         self.store

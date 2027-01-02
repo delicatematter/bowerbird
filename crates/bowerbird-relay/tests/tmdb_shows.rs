@@ -5,10 +5,10 @@
 
 use crate::common;
 
-use bowerbird_upstream::metadata_types::metadata::TitleMetadata;
-use bowerbird_upstream::metadata_types::title::Kind;
-use bowerbird_upstream::relay::decode;
-use bowerbird_upstream::tmdb::{Season, Show};
+use bowerbird_metadata_api::metadata_types::metadata::TitleMetadata;
+use bowerbird_metadata_api::metadata_types::title::Kind;
+use bowerbird_metadata_api::relay::decode;
+use bowerbird_metadata_api::tmdb::{Season, Show};
 use common::{Options, Setup, StandIn, clock};
 use serde_json::{Value, json};
 

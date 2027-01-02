@@ -1,6 +1,6 @@
 //! A held file's HDR, as `title_read` serves it. A scan takes it from the file's
 //! headers where they say, else from its name; a placed file keeps its Release's, and its
-//! name says it. Videos are Matroska and MP4 heads built by `bowerbird_files::process::testing`
+//! name says it. Videos are Matroska and MP4 heads built by `bowerbird_media_reader::testing`
 //! and read from disk by `HeaderReader`.
 #![allow(
     clippy::unwrap_used,
@@ -19,10 +19,10 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Parser as _, Unchecked};
 use bowerbird_core::{LibraryPath, PartState, Release};
-use bowerbird_files::process::testing::{self, FrameColor, Video, sequence_header::Hevc};
 use bowerbird_library::media_file::{self, NewMediaFile};
+use bowerbird_media_reader::testing::{self, FrameColor, Video, sequence_header::Hevc};
 use bowerbird_profiles::parser::FilmParser;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{Rig, World, levels, release_gb};
 use serde_json::{Value, json};
 
@@ -31,7 +31,7 @@ fn rig(found: Vec<Release>) -> Rig {
     let profile = json!({ "uhd": levels(&["2160p"]) });
     Rig::with(World::new(), profile, |plugins| {
         plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     })
 }
 

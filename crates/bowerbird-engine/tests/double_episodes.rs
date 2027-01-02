@@ -22,9 +22,9 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, Scope};
-use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_titles::want::{self, NewWant};
 use common::{Rig, World, levels, release_from};
 use serde_json::json;
 
@@ -53,7 +53,7 @@ impl Show {
         let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let own_folders = OwnFolders::config(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
-        world.library_config = world.library_config.clone().with_own_folders(own_folders);
+        world.live_library = world.live_library.clone().with_own_folders(own_folders);
         let episode = |number: u32| PartMetadata {
             absolute: None,
             running_minutes: None,

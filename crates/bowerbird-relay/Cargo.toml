@@ -11,7 +11,7 @@ autotests = false
 # Its own binary: of Bowerbird's crates it links only the one the client shares.
 [dependencies]
 anyhow.workspace = true
-bowerbird-upstream.workspace = true
+bowerbird-metadata-api.workspace = true
 flate2.workspace = true
 http-body-util.workspace = true
 hyper.workspace = true

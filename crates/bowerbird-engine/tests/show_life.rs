@@ -21,12 +21,12 @@ use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{JobId, ProfileId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, PartMetadata, Placed, PlacementMethod, Placer,
-    ReleaseDates, Retire, SourcePath, StorageProbe, TitleMetadata,
+    ReleaseDates, SourcePath, StorageProbe, TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope, Selection};
-use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::OwnFolders;
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_titles::want::{self, NewWant};
 use common::{Rig, World, levels, unsized_release};
 use futures::future::BoxFuture;
 use serde_json::{Value, json};
@@ -121,19 +121,18 @@ struct Watching {
 }
 
 impl Placer for Watching {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         if let Ok(relative) = destination.as_path().strip_prefix(&self.shows) {
             let seen = (relative.display().to_string(), tree(&self.shows));
             self.seen.lock().unwrap().push(seen);
         }
-        FilePlacer.place_file(source, destination, job, methods, retire)
+        FilePlacer.write_placing(source, destination, job, methods)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -193,7 +192,7 @@ impl Show {
         let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let own_folders = OwnFolders::config(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
-        world.library_config = world.library_config.clone().with_own_folders(own_folders);
+        world.live_library = world.live_library.clone().with_own_folders(own_folders);
         let indexer = FakeFeed::new(true);
         let placer = Arc::new(Watching {
             shows: world.path("shows"),
@@ -207,7 +206,7 @@ impl Show {
                 titles: vec![metadata(episodes, specials)],
             });
             plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
-            plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+            plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
             plugins.placer = placer.clone();
         });
         let input = NewWant {

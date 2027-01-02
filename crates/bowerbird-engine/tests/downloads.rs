@@ -21,7 +21,7 @@ use bowerbird_core::{
     ErrorKind, Nudge, OperationError, PartState, Release, RemoveWhen, SeedingRule, date,
 };
 use bowerbird_engine::SeedingRules;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{DAY, Rig, Saved, World, fixed, levels, managed};
 use serde_json::{Value, json};
 

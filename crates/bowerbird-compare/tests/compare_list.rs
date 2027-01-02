@@ -19,7 +19,7 @@ use bowerbird_core::{
 use bowerbird_http::HttpClient;
 use bowerbird_library::media_file::{self, Header, NewMediaFile};
 use bowerbird_secrets::SecretName;
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use serde_json::{Value, json};
 
 const HOUR: i64 = 3600;
@@ -41,7 +41,7 @@ impl World {
     /// With both Sonarr and Radarr stored, or neither.
     async fn new(connected: bool) -> Self {
         let store_dir = tempfile::tempdir().unwrap();
-        let store = bowerbird_wants::testing::store(&store_dir);
+        let store = bowerbird_titles::testing::store(&store_dir);
         let (secrets_dir, secrets) = bowerbird_secrets::testing::secrets_with(&[]);
         let connection = |source: &str| Connection {
             url: connected.then(|| format!("http://{}", bowerbird_http::testing::REFUSING)),
@@ -52,12 +52,12 @@ impl World {
             sonarr: connection("sonarr"),
             radarr: connection("radarr"),
         };
-        let (settings_dir, _saved, live) = bowerbird_settings::testing::started(&settings);
+        let (settings_dir, _saved, live) = bowerbird_config::testing::started(&settings);
         let mut registry = Registry::default();
         let http = HttpClient::new().unwrap();
         let profiles = bowerbird_profiles::Profiles::shipped();
         let engine_settings =
-            bowerbird_settings::Live::fixed(bowerbird_engine::EngineSettings::default());
+            bowerbird_config::Live::fixed(bowerbird_engine::EngineSettings::default());
         bowerbird_compare::register(
             &mut registry,
             live,
@@ -69,8 +69,8 @@ impl World {
                 bowerbird_engine::decide_of(
                     store.clone(),
                     engine_settings.clone(),
-                    bowerbird_settings::Live::fixed(Default::default()),
-                    bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
+                    bowerbird_config::Live::fixed(Default::default()),
+                    bowerbird_config::Live::fixed(bowerbird_engine::MatchingSettings::default()),
                     std::sync::Arc::new(std::collections::BTreeMap::new),
                     profiles.clone(),
                 ),
@@ -80,8 +80,8 @@ impl World {
             ),
             (
                 engine_settings,
-                bowerbird_settings::Live::fixed(Default::default()),
-                bowerbird_settings::Live::fixed(bowerbird_engine::MatchingSettings::default()),
+                bowerbird_config::Live::fixed(Default::default()),
+                bowerbird_config::Live::fixed(bowerbird_engine::MatchingSettings::default()),
             ),
         )
         .unwrap();
@@ -1122,7 +1122,7 @@ async fn a_feed_reject_in_the_films_own_language_is_not_explained_as_a_dub() {
     world
         .with(move |c| {
             let tag = bowerbird_core::Tag::new("korean").unwrap();
-            bowerbird_wants::tag::set(c, &id, &tag, bowerbird_core::TagOrigin::Added).unwrap();
+            bowerbird_titles::tag::set(c, &id, &tag, bowerbird_core::TagOrigin::Added).unwrap();
         })
         .await;
     let (other, _) = world.film("Brass Avenue", 41).await;
@@ -1190,7 +1190,7 @@ async fn a_feed_reject_in_the_films_second_own_language_is_not_explained_as_a_du
         .with(move |c| {
             for language in ["japanese", "korean"] {
                 let tag = bowerbird_core::Tag::new(language).unwrap();
-                bowerbird_wants::tag::set(c, &id, &tag, bowerbird_core::TagOrigin::Added).unwrap();
+                bowerbird_titles::tag::set(c, &id, &tag, bowerbird_core::TagOrigin::Added).unwrap();
             }
         })
         .await;
@@ -2360,7 +2360,7 @@ async fn a_not_seen_grab_carries_bowerbirds_verdict() {
     world
         .with(move |c| {
             let tag = bowerbird_core::Tag::new("korean").unwrap();
-            bowerbird_wants::tag::set(c, &id, &tag, bowerbird_core::TagOrigin::Added).unwrap();
+            bowerbird_titles::tag::set(c, &id, &tag, bowerbird_core::TagOrigin::Added).unwrap();
         })
         .await;
     world
@@ -3039,11 +3039,11 @@ async fn warnings_count_those_not_dismissed() {
                 MetadataSourceName::Tvdb,
             ] {
                 let (reason, message) = ("down".to_owned(), "down".to_owned());
-                bowerbird_wants::warning::source_unavailable(c, &bus, source, reason, message)
+                bowerbird_titles::warning::source_unavailable(c, &bus, source, reason, message)
                     .unwrap();
             }
-            let first = bowerbird_wants::warning::list(c).unwrap().remove(0);
-            bowerbird_wants::warning::dismiss(c, &bus, Some(&first.id), false, "test").unwrap();
+            let first = bowerbird_titles::warning::list(c).unwrap().remove(0);
+            bowerbird_titles::warning::dismiss(c, &bus, Some(&first.id), false, "test").unwrap();
         })
         .await;
     let list = world.list(json!({})).await;

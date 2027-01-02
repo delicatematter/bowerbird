@@ -5,7 +5,7 @@ use bowerbird_automations::{ReleaseValues, Trigger};
 use bowerbird_core::id::JobId;
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{Event, LoggedEvent};
-use bowerbird_wants::automation;
+use bowerbird_titles::automation;
 use rusqlite::Connection;
 
 use crate::job::{self, Job, Transition};

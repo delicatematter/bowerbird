@@ -23,7 +23,7 @@ use bowerbird_core::{
     ExternalIds, KeptApart, Kind, OperationError, PartState, Scope, Selection, Title, Warning,
     WarningKind,
 };
-use bowerbird_wants::want::{self, Commit, NewWant};
+use bowerbird_titles::want::{self, Commit, NewWant};
 use common::{Rig, WEEK, World, now};
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};

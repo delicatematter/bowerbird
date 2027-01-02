@@ -16,14 +16,14 @@ use bowerbird_core::fake::{FakeDownloadClient, FakeFeed, FakePlacer, torrent_of_
 use bowerbird_core::id::{IndexerId, JobId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadClient as _, DownloadClientKind, DownloadFigures,
-    DownloadFile, DownloadState, Placed, PlacedAs, PlacementMethod, Placer, Retire, SourcePath,
+    DownloadFile, DownloadState, Placed, PlacedAs, PlacementMethod, Placer, SourcePath,
     StorageProbe, TorrentFile,
 };
 use bowerbird_core::{
     ErrorKind, Mode, OperationError, PartState, Release, RemoveWhen, Size, TorrentHashes, date,
 };
 use bowerbird_engine::CrossSeedTo;
-use bowerbird_files::placer::FilePlacer;
+use bowerbird_library::placer::FilePlacer;
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 use serde_json::{Value, json};
@@ -97,28 +97,25 @@ struct LinkPlacer {
 }
 
 impl Placer for LinkPlacer {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let (from, to) = (
             source.as_path().to_owned(),
-            destination.as_path().to_owned(),
+            destination.placing_path(job).unwrap(),
         );
         if !to.to_str().unwrap().contains(".bowerbird-seed") {
-            return self
-                .other
-                .place_file(source, destination, job, methods, retire);
+            return self.other.write_placing(source, destination, job, methods);
         }
         assert_eq!(methods, [PlacementMethod::Hardlink], "never a copy");
         let disk = *self.disk.lock().unwrap();
         if disk == Disk::Links {
             *self.links.lock().unwrap() += 1;
-            return FilePlacer.place_file(source, destination, job, methods, retire);
+            return FilePlacer.write_placing(source, destination, job, methods);
         }
         *self.links.lock().unwrap() += 1;
         if disk == Disk::CannotLink {
@@ -901,7 +898,7 @@ async fn no_folder_is_made_in_a_media_path() {
         ("films", world.path("films")),
         ("other", world.path("downloads")),
     ];
-    world.library_config = common::library_config(&folders);
+    world.live_library = common::live_library(&folders);
     partials.rig.restart();
     for minutes in 1..4 {
         partials.at(minutes * MINUTE).await;

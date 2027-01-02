@@ -119,11 +119,11 @@ const OWN_PROGRAM: &[(&str, &str)] = &[
         "its sparse files fill CI's disk",
     ),
     (
-        "crates/bowerbird-indexers/tests/deluge_live.rs",
+        "crates/bowerbird-download-clients/tests/deluge_live.rs",
         "run by hand",
     ),
     (
-        "crates/bowerbird-indexers/tests/rtorrent_live.rs",
+        "crates/bowerbird-download-clients/tests/rtorrent_live.rs",
         "run by hand",
     ),
     (
@@ -135,11 +135,11 @@ const OWN_PROGRAM: &[(&str, &str)] = &[
         "sets the process's log subscriber",
     ),
     (
-        "crates/bowerbird-indexers/tests/qbittorrent_live.rs",
+        "crates/bowerbird-download-clients/tests/qbittorrent_live.rs",
         "run by hand",
     ),
     (
-        "crates/bowerbird-indexers/tests/transmission_live.rs",
+        "crates/bowerbird-download-clients/tests/transmission_live.rs",
         "run by hand",
     ),
     (
@@ -889,12 +889,12 @@ const SECRETS_EXPOSED: &[(&str, usize, &str)] = &[
         "the address of a download link",
     ),
     (
-        "crates/bowerbird-indexers/src/client_download_id.rs",
+        "crates/bowerbird-download-clients/src/client_download_id.rs",
         2,
         "a magnet link's hash",
     ),
     (
-        "crates/bowerbird-indexers/src/deluge/client.rs",
+        "crates/bowerbird-download-clients/src/deluge/client.rs",
         4,
         "requests to Deluge, a magnet link's hash",
     ),
@@ -909,12 +909,12 @@ const SECRETS_EXPOSED: &[(&str, usize, &str)] = &[
         "a feed's address held against another's",
     ),
     (
-        "crates/bowerbird-indexers/src/qbittorrent/client.rs",
+        "crates/bowerbird-download-clients/src/qbittorrent/client.rs",
         7,
         "requests to qBittorrent, a magnet link's hash",
     ),
     (
-        "crates/bowerbird-indexers/src/rtorrent/client.rs",
+        "crates/bowerbird-download-clients/src/rtorrent/client.rs",
         4,
         "requests to rTorrent, a magnet link's hash",
     ),
@@ -924,7 +924,7 @@ const SECRETS_EXPOSED: &[(&str, usize, &str)] = &[
         "an Adapter's Access, a link's host and hashes",
     ),
     (
-        "crates/bowerbird-indexers/src/transmission/client.rs",
+        "crates/bowerbird-download-clients/src/transmission/client.rs",
         3,
         "requests to Transmission, a magnet link's hash",
     ),
@@ -1017,7 +1017,7 @@ const NOT_SECRET: &[(&str, &str, &str)] = &[
         "form-encoded, straight into the request",
     ),
     (
-        "crates/bowerbird-upstream/src/tvdb.rs",
+        "crates/bowerbird-metadata-api/src/tvdb.rs",
         "token: String",
         "without Debug; the client moves it into Plaintext",
     ),
@@ -1171,8 +1171,8 @@ const GUARDS: &[&str] = &[
     "crates/bowerbird-library/src/files.rs",
     // Bowerbird's own folders.
     "crates/bowerbird-core/src/confined.rs",
-    // The rename into the Library, after the Guard's `destination`, and hardlinking.
-    "crates/bowerbird-files/src/placer/placement.rs",
+    // The placing file: a hard link, or a rename out of the Unpack folder.
+    "crates/bowerbird-library/src/placer/placement.rs",
     // The relay binary's own cache and traffic count; it has no Library.
     "crates/bowerbird-relay/src/store/files.rs",
     "crates/bowerbird-relay/src/limit.rs",
@@ -1306,14 +1306,7 @@ fn unlimited_sends(code: &str) -> Vec<String> {
 fn indexer_requests_go_through_the_rate_limit() {
     let mut stray = Vec::new();
     for (relative, text) in sources(&["src"]) {
-        // The download client is local, not a Tracker: no Tracker's limit applies.
-        if !relative.starts_with("crates/bowerbird-indexers/")
-            || ["qbittorrent", "transmission", "deluge", "rtorrent"]
-                .iter()
-                .any(|client| {
-                    relative.starts_with(&format!("crates/bowerbird-indexers/src/{client}"))
-                })
-        {
+        if !relative.starts_with("crates/bowerbird-indexers/") {
             continue;
         }
         let product = tests_start(&text).map_or(text.as_str(), |start| &text[..start]);
@@ -1348,10 +1341,10 @@ fn every_download_client_is_a_torrent_client() {
     assert_eq!(
         clients,
         [
-            "crates/bowerbird-indexers/src/deluge/client.rs: impl DownloadClient for Deluge {",
-            "crates/bowerbird-indexers/src/qbittorrent/client.rs: impl DownloadClient for Qbittorrent {",
-            "crates/bowerbird-indexers/src/rtorrent/client.rs: impl DownloadClient for RTorrent {",
-            "crates/bowerbird-indexers/src/transmission/client.rs: impl DownloadClient for Transmission {",
+            "crates/bowerbird-download-clients/src/deluge/client.rs: impl DownloadClient for Deluge {",
+            "crates/bowerbird-download-clients/src/qbittorrent/client.rs: impl DownloadClient for Qbittorrent {",
+            "crates/bowerbird-download-clients/src/rtorrent/client.rs: impl DownloadClient for RTorrent {",
+            "crates/bowerbird-download-clients/src/transmission/client.rs: impl DownloadClient for Transmission {",
         ]
     );
     let protocol = fs::read_to_string(
@@ -1372,17 +1365,20 @@ fn every_download_client_is_a_torrent_client() {
 /// start, which a save that applies at once cannot reach. A `Live<S>` field is no copy.
 const SECTION_COPIED: &[(&str, &str)] = &[
     // Built from one value and rebuilt at the first use after a save (settings.md).
-    ("crates/bowerbird-indexers/src/deluge/client.rs", "Deluge"),
     (
-        "crates/bowerbird-indexers/src/qbittorrent/client.rs",
+        "crates/bowerbird-download-clients/src/deluge/client.rs",
+        "Deluge",
+    ),
+    (
+        "crates/bowerbird-download-clients/src/qbittorrent/client.rs",
         "Qbittorrent",
     ),
     (
-        "crates/bowerbird-indexers/src/rtorrent/client.rs",
+        "crates/bowerbird-download-clients/src/rtorrent/client.rs",
         "RTorrent",
     ),
     (
-        "crates/bowerbird-indexers/src/transmission/client.rs",
+        "crates/bowerbird-download-clients/src/transmission/client.rs",
         "Transmission",
     ),
 ];
@@ -1658,7 +1654,7 @@ fn the_version_is_the_workspaces_x_y_0_and_stated_from_one_constant() {
         .into_iter()
         .filter(|(relative, text)| {
             text.contains(cargos)
-                && !relative.ends_with("bowerbird-upstream/src/metadata_types/build.rs")
+                && !relative.ends_with("bowerbird-metadata-api/src/metadata_types/build.rs")
         })
         .map(|(relative, _)| relative)
         .collect();

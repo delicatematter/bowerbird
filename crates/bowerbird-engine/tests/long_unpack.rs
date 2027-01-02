@@ -22,10 +22,11 @@ use bowerbird_core::id::WantId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, Processed, Processor, UnpackLimits};
 use bowerbird_core::{OperationError, PartState};
 use bowerbird_engine::{Job, JobState, Stage};
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_files::process::{HeaderReader, Unpack};
 use bowerbird_library::OwnFolders;
-use bowerbird_wants::want;
+use bowerbird_library::Unpack;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_media_reader::HeaderReader;
+use bowerbird_titles::want;
 use common::{Rig, World, levels};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -76,7 +77,7 @@ fn films() -> Films {
     let mut world = World::new();
     let own_folders =
         OwnFolders::config(world.dir.path()).with("the cache folder", world.path("cache"));
-    world.library_config = world.library_config.clone().with_own_folders(own_folders);
+    world.live_library = world.live_library.clone().with_own_folders(own_folders);
     world.storage.allow_unchecked_files = false;
     let found = [PACKED, LOOSE].map(|name| common::release_from("fake", name));
     Films(Rig::with(

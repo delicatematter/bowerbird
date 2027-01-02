@@ -15,12 +15,12 @@ use bowerbird::feedback::Feedback;
 use bowerbird::mcp::{ConfigPointers, McpServer};
 use bowerbird::observability::{Observability, ScrapeRecorder, SetGauges, track_requests};
 use bowerbird_auth::Auth;
+use bowerbird_config::SavedSettings;
 use bowerbird_core::store::Store;
 use bowerbird_core::{Nudge, Registry};
 use bowerbird_engine::Engine;
 use bowerbird_engine::schedules::Schedules;
 use bowerbird_indexers::Indexers;
-use bowerbird_settings::SavedSettings;
 use tokio::net::TcpListener;
 use tokio::signal::{self, unix::SignalKind};
 use tokio::sync::watch;
@@ -142,7 +142,7 @@ fn until_shutdown(
 /// does no clock arithmetic.
 async fn count_down(nudge: impl Fn(Nudge), at: Instant) {
     loop {
-        let seconds = bowerbird_settings::seconds_until(at);
+        let seconds = bowerbird_config::seconds_until(at);
         if seconds == 0 {
             return;
         }
@@ -241,7 +241,7 @@ pub(crate) fn set_gauges(gauged: Gauged) -> SetGauges {
                     let now = bowerbird_core::date::now_seconds();
                     metrics::with_local_recorder(&*into, || {
                         metrics::gauge!("bowerbird_live_streams").set(live_streams as f64);
-                        bowerbird_wants::gauges::set(connection, now)?;
+                        bowerbird_titles::gauges::set(connection, now)?;
                         bowerbird_engine::schedules::gauges::set(connection, now)?;
                         bowerbird::events::gauges::set(connection, now)
                     })

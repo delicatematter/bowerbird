@@ -1,7 +1,7 @@
 use crate::import::{ApiKey, ArrAccess, ImportSource};
+use bowerbird_config::{Need, SettingsSection};
 use bowerbird_core::{ValidationError, url_field};
 use bowerbird_secrets::{SecretName, SecretUse, Secrets};
-use bowerbird_settings::{Need, SettingsSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

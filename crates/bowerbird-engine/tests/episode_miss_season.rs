@@ -19,7 +19,7 @@ use bowerbird_core::plugin::{
     IndexerProtocol, PartMetadata, ReleaseDates, SearchQuery, TitleMetadata,
 };
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError, PartState};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{Answering, GB, Rig, World, levels, now, unsized_release};
 use futures::FutureExt as _;
 use serde_json::{Value, json};

@@ -344,7 +344,7 @@ mod tests {
         .unwrap();
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
         let (_settings, _saved, live) =
-            bowerbird_settings::testing::started(&bowerbird_auth::AuthSettings::default());
+            bowerbird_config::testing::started(&bowerbird_auth::AuthSettings::default());
         let auth = Auth::new(
             live,
             None,

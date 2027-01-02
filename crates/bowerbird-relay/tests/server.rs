@@ -66,7 +66,7 @@ async fn a_stop_finishes_the_answer_in_flight_and_takes_no_new_connection() {
     gate.add_permits(1);
     let got = in_flight.await.unwrap().unwrap();
     assert_eq!(got.status(), 200, "the answer in flight is sent");
-    let film = bowerbird_upstream::relay::decode(&got.bytes().await.unwrap()).unwrap();
+    let film = bowerbird_metadata_api::relay::decode(&got.bytes().await.unwrap()).unwrap();
     assert_eq!(film.name, "The Lighthouse Keeper", "whole");
     (&mut serving).await.unwrap();
 }

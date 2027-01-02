@@ -2,7 +2,7 @@ allow-unwrap-in-tests = true
 allow-expect-in-tests = true
 
 # Every delete, rename or copy onto a path goes through bowerbird_library::Files or
-# bowerbird_core::confined; the Placer's own rename onto a destination never replaces.
+# bowerbird_core::confined; the Placer makes placing files alone.
 disallowed-methods = [
     { path = "std::fs::remove_file", reason = "a file under a Media path goes through bowerbird_library::Files, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },
     { path = "std::fs::remove_dir", reason = "a file under a Media path goes through bowerbird_library::Files, any other through bowerbird_core::confined: docs/architecture/file-safety.md" },

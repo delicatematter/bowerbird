@@ -1,10 +1,10 @@
 //! Keeps the Warnings about Config items true: one that is off, and a field that a person and a
 //! new version both changed.
 
+use bowerbird_config::config::{Config, FailedItem, Items};
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::{Event, EventBus, LoggedEvent, ValidationError, WarningItem};
-use bowerbird_settings::config::{Config, FailedItem, Items};
-use bowerbird_wants::warning::{self, AboutItem};
+use bowerbird_titles::warning::{self, AboutItem};
 use rusqlite::Connection;
 use tokio::sync::broadcast::error::RecvError;
 

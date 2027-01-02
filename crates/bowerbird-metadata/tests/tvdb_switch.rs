@@ -14,8 +14,8 @@ use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_metadata::tvdb::testing::{self, KEY};
 use bowerbird_metadata::tvdb::{Tvdb, TvdbSettings};
-use bowerbird_wants::want::{self, NewWant};
-use bowerbird_wants::warning;
+use bowerbird_titles::want::{self, NewWant};
+use bowerbird_titles::warning;
 
 struct World {
     tvdb: Tvdb,
@@ -31,12 +31,12 @@ async fn world() -> World {
         api_key: Some("tvdb.api_key".parse().unwrap()),
         ..TvdbSettings::default()
     };
-    let (settings_dir, _, live) = bowerbird_settings::testing::started(&settings);
+    let (settings_dir, _, live) = bowerbird_config::testing::started(&settings);
     let caches = Caches::new(dir.path().join("cache"));
     let url = testing::serve().await;
     World {
         tvdb: Tvdb::new(live, &url, HttpClient::new().unwrap(), &caches, secrets).unwrap(),
-        store: bowerbird_wants::testing::store(&dir),
+        store: bowerbird_titles::testing::store(&dir),
         bus: EventBus::default(),
         _dirs: (dir, secrets_dir, settings_dir),
     }
@@ -230,7 +230,7 @@ async fn switching_a_show_between_sources_keeps_its_title_and_says_what_it_canno
                 None,
                 ProfileId::new("any"),
                 &want::all_placeable(),
-                &bowerbird_wants::testing::keep_nowhere(),
+                &bowerbird_titles::testing::keep_nowhere(),
                 "local",
             )
         })

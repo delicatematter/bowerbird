@@ -14,7 +14,7 @@ use bowerbird_core::id::WantId;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{PartState, Release, TitleFlag};
 use bowerbird_engine::{Engine, Plugins};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{World, now};
 use serde_json::json;
 

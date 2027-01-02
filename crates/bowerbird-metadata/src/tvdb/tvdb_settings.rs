@@ -1,6 +1,6 @@
+use bowerbird_config::SettingsSection;
 use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
-use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

@@ -2,6 +2,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use bowerbird_auth::{CallerName, caller_names};
+use bowerbird_config::config::{GivenSecret, NO_KEY_THERE, SecretSource, read_given};
 use bowerbird_core::id::{AdapterId, IndexerId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::store::event_log;
@@ -12,7 +13,6 @@ use bowerbird_core::{
 use bowerbird_core::{ConfigKind, SeedingRule};
 use bowerbird_http::{RateLimit, RateLimitKey};
 use bowerbird_secrets::SecretName;
-use bowerbird_settings::config::{GivenSecret, NO_KEY_THERE, SecretSource, read_given};
 use futures::future::BoxFuture;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

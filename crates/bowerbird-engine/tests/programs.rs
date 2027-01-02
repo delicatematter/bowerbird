@@ -13,7 +13,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeFeed, torrent_of_files};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{PartState, Release};
-use bowerbird_files::placer::FilePlacer;
+use bowerbird_library::placer::FilePlacer;
 use common::{DAY, Rig, Saving, World, hd};
 use serde_json::json;
 
@@ -48,8 +48,8 @@ fn hunt(refuses: bool) -> Hunt {
     let feed = FakeFeed::finding(vec![release(NAME), release(OTHER)]);
     let mut rig = Rig::with(world, hd(), |plugins| {
         plugins.indexers = common::indexers(vec![("fake", feed.clone())]);
-        plugins.processor = Some(Arc::new(bowerbird_files::process::Unpack));
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.processor = Some(Arc::new(bowerbird_library::Unpack));
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         plugins.placer = Arc::new(FilePlacer);
     });
     let (engine, saving) = rig.saving_engine(rig.plugins.clone());

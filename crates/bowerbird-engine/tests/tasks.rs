@@ -15,10 +15,10 @@ use std::time::Duration;
 
 use bowerbird_core::id::{JobId, PartId, TitleId};
 use bowerbird_core::plugin::{
-    DestinationPath, Placed, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
+    DestinationPath, Placed, PlacementMethod, Placer, SourcePath, StorageProbe,
 };
 use bowerbird_core::{ErrorKind, LoggedEvent, Mode, OperationError, PartState};
-use bowerbird_files::placer::FilePlacer;
+use bowerbird_library::placer::FilePlacer;
 use common::{Across, Rig, World, levels, read};
 use futures::FutureExt;
 use futures::future::BoxFuture;
@@ -547,13 +547,12 @@ struct Stuck {
 }
 
 impl Placer for Stuck {
-    fn place_file(
+    fn write_placing(
         &self,
         _: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         _: &[PlacementMethod],
-        _: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let writing = destination.placing_path(job).unwrap();
         async move {

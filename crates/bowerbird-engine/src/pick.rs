@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_automations::{ReleaseValues, Trigger};
+use bowerbird_config::Live;
 use bowerbird_core::condition::Known;
 use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
 use bowerbird_core::missed::{SAME_FILE, SAME_FILE_ASKED};
@@ -25,8 +26,7 @@ use bowerbird_profiles::{
     ChainDecision, CompiledProfile, DecideOf, Decided, Profiles, REJECT_DISC, REJECT_EXTRAS,
     TITLE_MATCH, TrackerOrder, Unmet,
 };
-use bowerbird_settings::Live;
-use bowerbird_wants::{automation, cleanup, want};
+use bowerbird_titles::{automation, cleanup, want};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use tokio::time::Instant;
@@ -1652,7 +1652,7 @@ impl Engine {
         kind: Kind,
         ids: &ExternalIds,
     ) -> Result<want::Described, OperationError> {
-        let Some(library) = self.inner.library_config.library() else {
+        let Some(library) = self.inner.live_library.library() else {
             return Ok(None);
         };
         let mode = self.inner.mode;
@@ -1771,7 +1771,7 @@ impl Engine {
         let metadata = bowerbird_metadata::completed(source, store, title_id, metadata).await?;
         let matched = bowerbird_metadata::with_namesakes(source, metadata).await?;
         let (bus, id) = (self.inner.bus.clone(), want_id.clone());
-        let adopt_kept_of = media_file::adopt_kept_of(self.inner.library_config.clone());
+        let adopt_kept_of = media_file::adopt_kept_of(self.inner.live_library.clone());
         let now = date::now_seconds();
         let today = date::date(now.div_euclid(86_400));
         let written = self

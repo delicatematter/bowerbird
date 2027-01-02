@@ -15,19 +15,19 @@ use crate::common;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use bowerbird_config::Live;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadFile, DownloadState, Placed, PlacementMethod,
-    Placer, Retire, SourcePath, StorageProbe,
+    Placer, SourcePath, StorageProbe,
 };
 use bowerbird_core::want::{FileNumbering, PartNumber};
 use bowerbird_core::{ExternalIds, Kind, OperationError, PartState, Release, Scope};
 use bowerbird_engine::{DownloadSettings, Engine, Job, JobState, Plugins, StepResult};
-use bowerbird_files::placer::{FilePlacer, PlacementError};
 use bowerbird_library::OwnFolders;
-use bowerbird_settings::Live;
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_library::placer::{FilePlacer, PlacementError};
+use bowerbird_titles::want::{self, NewWant};
 use common::{World, read, release_from};
 use futures::future::BoxFuture;
 
@@ -95,21 +95,20 @@ struct Failing {
 }
 
 impl Placer for Failing {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let met = match self.failure {
             Failure::Full => std::io::ErrorKind::StorageFull,
             Failure::ReadOnly => std::io::ErrorKind::ReadOnlyFilesystem,
-            _ => return FilePlacer.place_file(source, destination, job, methods, retire),
+            _ => return FilePlacer.write_placing(source, destination, job, methods),
         };
         if !destination.as_path().starts_with(&self.media) {
-            return FilePlacer.place_file(source, destination, job, methods, retire);
+            return FilePlacer.write_placing(source, destination, job, methods);
         }
         let error = PlacementError::Method {
             method: PlacementMethod::Copy,
@@ -145,7 +144,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
     let mut world = World::with_media_paths(|dir| vec![("media", dir.join("media"))]);
     let own_folders =
         OwnFolders::config(world.dir.path()).with("engine.workspace_dir", world.path("workspaces"));
-    world.library_config = world.library_config.clone().with_own_folders(own_folders);
+    world.live_library = world.live_library.clone().with_own_folders(own_folders);
     // More seeders: `GROUP` is taken first.
     let found = vec![
         Release {
@@ -159,8 +158,8 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         profiles: common::profiles(serde_json::json!({"up": {
             "levels": [{ "resolution": "1080p" }, { "resolution": "720p" }],
         }})),
-        processor: Some(Arc::new(bowerbird_files::process::Unpack)),
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
+        processor: Some(Arc::new(bowerbird_library::Unpack)),
+        container_reader: Arc::new(bowerbird_media_reader::HeaderReader),
         placer: Arc::new(Failing {
             failure,
             media: world.path("media"),
@@ -186,7 +185,7 @@ async fn lib(holder: Holder, failure: Failure) -> Lib {
         world.store.clone(),
         world.bus.clone(),
         plugins,
-        world.library_config.clone(),
+        world.live_library.clone(),
         Default::default(),
         bowerbird_core::Mode::Active,
     );

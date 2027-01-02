@@ -17,8 +17,8 @@ use bowerbird_library::gauges;
 use bowerbird_library::media_path_storage::unplaceable_of;
 use bowerbird_library::{FileAt, LibraryScanInput, LibraryScanStarted, ReadCount};
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::want::{self, Commit};
-use bowerbird_wants::warning;
+use bowerbird_titles::want::{self, Commit};
+use bowerbird_titles::warning;
 use futures::future::BoxFuture;
 use rusqlite::Connection;
 use schemars::{JsonSchema, Schema, SchemaGenerator};
@@ -34,7 +34,7 @@ use crate::library_search::TitlePreviewTask;
 use crate::moving::move_tasks;
 use crate::task::{self, OWN, QUEUED_ALREADY, TaskChange, TaskRecord};
 use crate::webhook_task::WebhookSend;
-use bowerbird_wants::cleanup::Unit;
+use bowerbird_titles::cleanup::Unit;
 
 /// Every kind's handler. A new kind is a handler and a line here.
 pub(crate) static HANDLERS: &[&dyn TaskHandler] = &[
@@ -312,7 +312,7 @@ impl TaskHandler for TitleSetProfile {
     ) -> BoxFuture<'a, Result<Vec<TaskRecord>, OperationError>> {
         Box::pin(async move {
             let set: TitleSetProfileChange = read(change).map_err(invalid)?;
-            bowerbird_wants::check_profile(&engine.inner.plugins.profiles, &set.profile_id)?;
+            bowerbird_titles::check_profile(&engine.inner.plugins.profiles, &set.profile_id)?;
             listed_title(engine, &set.title_id).await?;
             let mut task = TaskRecord::new(change.clone(), by);
             task.searches = Some(
@@ -737,7 +737,7 @@ async fn replace_searches(
     by: &str,
 ) -> Result<u32, OperationError> {
     let inner = &engine.inner;
-    let unplaceable_of = unplaceable_of(inner.library_config.clone(), inner.mode);
+    let unplaceable_of = unplaceable_of(inner.live_library.clone(), inner.mode);
     let (by, profiles) = (by.to_owned(), inner.plugins.profiles.clone());
     let (title_id, searches) = (inner.store)
         .call(move |c| {
@@ -794,7 +794,7 @@ async fn replace(
     task: &TaskRecord,
 ) -> Result<TitleId, OperationError> {
     let inner = &engine.inner;
-    let unplaceable_of = unplaceable_of(inner.library_config.clone(), inner.mode);
+    let unplaceable_of = unplaceable_of(inner.live_library.clone(), inner.mode);
     let (by, unsearched) = (task.by.clone(), task.unsearched);
     let profiles = inner.plugins.profiles.clone();
     let (title_id, logged) = (inner.store)
@@ -1388,7 +1388,7 @@ impl Engine {
                 TaskRecord::new(change, by)
             })
             .collect();
-        let library = self.inner.library_config.library();
+        let library = self.inner.live_library.library();
         // Asked as they are queued: a scan ending in between is either still a Task or ended here.
         let ended = move |c: &Connection, task: &TaskRecord| match (&library, since) {
             (Some(library), Some(since)) => {
@@ -1408,7 +1408,7 @@ impl Engine {
     }
 
     pub(crate) fn media_path_removed(&self, media_path_id: &MediaPathId) -> bool {
-        (self.inner.library_config.library())
+        (self.inner.live_library.library())
             .is_some_and(|library| library.media_path(media_path_id).is_none())
     }
 

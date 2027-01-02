@@ -20,15 +20,16 @@ use bowerbird_core::id::{JobId, MediaPathId, ProfileId};
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, Container, ContainerReader, DestinationPath, DownloadClient,
     DownloadClientKind, DownloadFile, DownloadFiles, FetchedLink, PartMetadata, Placed,
-    PlacementMethod, Placer, Processed, Processor, ReadFailure, ReleaseDates, RemoveFiles, Retire,
+    PlacementMethod, Placer, Processed, Processor, ReadFailure, ReleaseDates, RemoveFiles,
     SourcePath, StorageProbe, TitleMetadata, TorrentFile, UnpackLimits,
 };
 use bowerbird_core::{ExternalIds, Kind, OperationError, Release, Scope};
 use bowerbird_engine::{Engine, Job, JobState, Plugins, Stage};
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_files::process::{HeaderReader, Unpack};
 use bowerbird_library::OwnFolders;
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_library::Unpack;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_media_reader::HeaderReader;
+use bowerbird_titles::want::{self, NewWant};
 use common::{Rig, World, levels, release_from};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -218,13 +219,12 @@ struct Placing {
 }
 
 impl Placer for Placing {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
         let job = job.clone();
         let methods = methods.to_vec();
@@ -237,9 +237,10 @@ impl Placer for Placing {
                 self.crash.die().await;
             }
             let placed = FilePlacer
-                .place_file(source, destination, &job, &methods, retire)
+                .write_placing(source, destination.clone(), &job, &methods)
                 .await;
             if into_library && self.crash.here(Point::Placed) {
+                common::name_written(&destination, &job);
                 self.crash.die().await;
             }
             placed
@@ -270,7 +271,7 @@ fn show() -> Show {
     let mut world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
     let own_folders =
         OwnFolders::config(world.dir.path()).with("the cache folder", world.path("cache"));
-    world.library_config = world.library_config.clone().with_own_folders(own_folders);
+    world.live_library = world.live_library.clone().with_own_folders(own_folders);
     let crash = Arc::new(Crash::default());
     let episode = PartMetadata {
         absolute: None,

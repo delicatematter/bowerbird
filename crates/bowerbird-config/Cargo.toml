@@ -1,0 +1,33 @@
+[package]
+name = "bowerbird-config"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+license.workspace = true
+
+[dependencies]
+bowerbird-core = { workspace = true, features = ["sqlite"] }
+bowerbird-secrets.workspace = true
+schemars.workspace = true
+serde.workspace = true
+serde-saphyr = { workspace = true, features = ["serialize"] }
+serde_json.workspace = true
+serde_path_to_error.workspace = true
+thiserror.workspace = true
+tempfile = { workspace = true, optional = true }
+tokio = { workspace = true, features = ["sync"] }
+rusqlite.workspace = true
+tracing.workspace = true
+url.workspace = true
+
+[features]
+testing = ["dep:tempfile", "bowerbird-secrets/testing"]
+
+[dev-dependencies]
+bowerbird-secrets = { workspace = true, features = ["testing"] }
+tempfile.workspace = true
+tracing-subscriber.workspace = true
+
+[lints]
+workspace = true

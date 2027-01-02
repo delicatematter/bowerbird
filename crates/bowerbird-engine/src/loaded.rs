@@ -14,7 +14,7 @@ use bowerbird_library::{
     Absent, LibraryScanInput, Looks, STANDS_TO_START, absent_by_refusal, gauges, media_file,
     media_path_storage,
 };
-use bowerbird_wants::want::{self, Unplaceable};
+use bowerbird_titles::want::{self, Unplaceable};
 
 use crate::engine::{Engine, folder_exists};
 use crate::task::OWN;
@@ -29,7 +29,7 @@ impl Engine {
         &self,
         title_ids: BTreeSet<TitleId>,
     ) -> Result<BTreeMap<TitleId, Unplaceable>, StoreError> {
-        if let Some(library) = self.inner.library_config.library() {
+        if let Some(library) = self.inner.live_library.library() {
             let (config, ids) = (library.clone(), title_ids.clone());
             let media_paths = (self.inner.store)
                 .read(move |c| media_path_storage::media_paths_for(c, &config, &ids))
@@ -55,7 +55,7 @@ impl Engine {
         if self.not_loaded(library).await?.contains(&media_path.id) {
             return Ok(());
         }
-        let looks = self.inner.library_config.looks().clone();
+        let looks = self.inner.live_library.looks().clone();
         // An older answer that it is not loaded may be out of date: look before keeping it so.
         if looks.known(media_path, stands) == Some(None) {
             return Ok(());
@@ -237,7 +237,7 @@ impl Engine {
     /// At a start: a scan of each Media path kept as not loaded, which closes its Warning if it
     /// is loaded now.
     pub async fn scan_not_loaded(&self) -> Result<(), StoreError> {
-        if let Some(library) = self.inner.library_config.library() {
+        if let Some(library) = self.inner.live_library.library() {
             for id in self.not_loaded(&library).await? {
                 self.scan_one(&id).await;
             }

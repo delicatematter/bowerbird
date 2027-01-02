@@ -22,7 +22,7 @@ use bowerbird_core::{
     Want, WantState, WarningKind,
 };
 use bowerbird_engine::{EngineSettings, Indexers, Job, JobState, Stage, StepOutcome, StepResult};
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::{DAY, GB, Rig, Uncached, WEEK, World, levels};
 use rusqlite::OptionalExtension;
 use serde_json::{Value, json};
@@ -299,11 +299,11 @@ impl Harness {
             &self.plugins.metadata_source,
             &self.store,
             &self.bus,
-            &self.library_config,
+            &self.live_library,
             &bowerbird_http::cache::Caches::new(self.path("cache")),
-            &bowerbird_wants::testing::served(),
+            &bowerbird_titles::testing::served(),
             self.mode,
-            &bowerbird_wants::testing::no_refresh_queue(),
+            &bowerbird_titles::testing::no_refresh_queue(),
         )
         .unwrap();
         common::call(&registry, "title_refresh", json!({ "title_id": title_id })).await;
@@ -571,7 +571,7 @@ async fn a_turned_down_link_marks_the_indexer_failing_until_it_is_removed() {
 
 impl Harness {
     async fn failing(&self) -> Vec<IndexerId> {
-        let failing = (self.store).call(|c| bowerbird_wants::warning::failing_indexers(c));
+        let failing = (self.store).call(|c| bowerbird_titles::warning::failing_indexers(c));
         failing.await.unwrap()
     }
 }
@@ -1473,7 +1473,7 @@ async fn a_show_added_tagged_daily_takes_the_release_dated_each_air_date() {
     });
     let added = h.call("title_create", input).await;
     let title_id: TitleId = serde_json::from_value(added["title"]["id"].clone()).unwrap();
-    let tags = (h.store).call(move |c| bowerbird_wants::tag::list(c, &title_id));
+    let tags = (h.store).call(move |c| bowerbird_titles::tag::list(c, &title_id));
     let tags = tags.await.unwrap();
     assert!(
         (tags.iter()).any(|t| t.tag.as_str() == "daily" && t.origin == TagOrigin::Added),
@@ -1508,7 +1508,7 @@ async fn read_and_place(
 ) -> (Vec<StepResult>, Option<String>, Vec<Option<String>>) {
     let mut h = Harness::over(indexers(vec![release(FILM)]));
     h.world.storage.allow_unchecked_files = allow_unchecked_files;
-    h.plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+    h.plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     h.restart();
     let path = h.path("downloads").join(name);
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -1714,24 +1714,24 @@ async fn with_no_tracker_operations_say_why_nothing_is_searched() {
         let h = Harness::over(indexers.clone());
         // Not `Rig::registry`, which answers that there is always an Indexer.
         let mut registry = bowerbird_core::Registry::default();
-        let config = bowerbird_settings::testing::no_config(&h.store);
+        let config = bowerbird_config::testing::no_config(&h.store);
         bowerbird_engine::register(&mut registry, &h.engine, &h.store, &config).unwrap();
-        bowerbird_wants::register(
+        bowerbird_titles::register(
             &mut registry,
             &h.store,
             &h.bus,
             &h.profiles,
-            h.library_config.config(),
+            h.live_library.config(),
             &h.engine.served(),
             &bowerbird_engine::tracker_order_of(indexers),
-            &bowerbird_wants::testing::default_languages(),
+            &bowerbird_titles::testing::default_languages(),
             &h.engine.ask_again_of(),
             &h.engine.match_at_of(),
             &h.engine.search_at_of(),
-            &bowerbird_library::media_file::adopt_kept_of(h.library_config.clone()),
+            &bowerbird_library::media_file::adopt_kept_of(h.live_library.clone()),
             &h.engine.pick_of(),
-            &bowerbird_wants::testing::no_remove_refused(),
-            &bowerbird_settings::testing::no_files(),
+            &bowerbird_titles::testing::no_remove_refused(),
+            &bowerbird_config::testing::no_files(),
         )
         .unwrap();
         let call = async |name: &str, input: Value| common::call(&registry, name, input).await;

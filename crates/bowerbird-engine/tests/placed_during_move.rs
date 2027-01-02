@@ -16,14 +16,14 @@ use std::sync::{Arc, OnceLock};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{JobId, MediaPathId, TitleId};
 use bowerbird_core::plugin::{
-    ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacementMethod, Placer, Retire,
-    SourcePath, StorageProbe,
+    ClientDownloadId, DestinationPath, DownloadFile, Placed, PlacementMethod, Placer, SourcePath,
+    StorageProbe,
 };
 use bowerbird_core::{OperationError, PartState};
 use bowerbird_engine::{Job, Stage, TaskChange};
-use bowerbird_files::placer::FilePlacer;
 use bowerbird_library::gauges::Statting;
-use bowerbird_wants::want::{self, Commit};
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_titles::want::{self, Commit};
 use common::{Rig, World, levels, release_from, user};
 use futures::future::BoxFuture;
 use serde_json::json;
@@ -40,19 +40,14 @@ struct InThePlan {
 }
 
 impl Placer for InThePlan {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        let job = job.clone();
-        let methods = methods.to_vec();
-        Box::pin(async move {
-            (FilePlacer.place_file(source, destination, &job, &methods, retire)).await
-        })
+        FilePlacer.write_placing(source, destination, job, methods)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {
@@ -193,11 +188,11 @@ async fn a_download_finished_while_a_move_is_queued_is_placed_where_the_title_mo
         &mut registry,
         &gap.store,
         &gap.bus,
-        &gap.library_config,
+        &gap.live_library,
         &gap.profiles,
         gap.engine.library_scan(),
         &Statting::default(),
-        &bowerbird_wants::testing::no_remove_refused(),
+        &bowerbird_titles::testing::no_remove_refused(),
         &gap.engine.facts_of(),
     )
     .unwrap();

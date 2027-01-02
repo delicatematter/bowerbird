@@ -20,7 +20,7 @@ use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::{MetadataSource, ShowStatus, TitleMetadata};
 use bowerbird_core::store::event_log;
 use bowerbird_core::{ExternalIds, Kind};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{ChangingSource, Rig, Uncached, WEEK, World, hd, now};
 use serde_json::{Value, json};
 

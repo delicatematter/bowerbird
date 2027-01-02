@@ -11,7 +11,7 @@ use bowerbird_core::OperationError;
 use bowerbird_core::fake::FakePlacer;
 use bowerbird_core::id::JobId;
 use bowerbird_core::plugin::{
-    DestinationPath, Placed, PlacedAs, PlacementMethod, Placer, Retire, SourcePath, StorageProbe,
+    DestinationPath, Placed, PlacedAs, PlacementMethod, Placer, SourcePath, StorageProbe,
 };
 use common::{Rig, World};
 use futures::future::BoxFuture;
@@ -36,16 +36,14 @@ impl Hanging {
 }
 
 impl Placer for Hanging {
-    fn place_file(
+    fn write_placing(
         &self,
         source: SourcePath,
         destination: DestinationPath,
         job: &JobId,
         methods: &[PlacementMethod],
-        retire: Option<Retire>,
     ) -> BoxFuture<'_, Result<Placed, OperationError>> {
-        self.placer
-            .place_file(source, destination, job, methods, retire)
+        self.placer.write_placing(source, destination, job, methods)
     }
 
     fn probe(&self, dir: PathBuf) -> BoxFuture<'_, Result<StorageProbe, OperationError>> {

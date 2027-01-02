@@ -19,7 +19,7 @@ use bowerbird_profiles::{
     ChainDecision, CompiledProfile, Fit, Measured, OnDisk, Provenance, Rank, Running, Scored,
     TrackerOrder, Unmet,
 };
-use bowerbird_wants::want::{self, TrackerOrderOf};
+use bowerbird_titles::want::{self, TrackerOrderOf};
 use rusqlite::Connection;
 
 use crate::job::{Collect, Collected, Ranking, RuledOut, StepOutcome};

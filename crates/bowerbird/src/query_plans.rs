@@ -14,8 +14,8 @@ use bowerbird_core::{
     Tag, TagOrigin,
 };
 use bowerbird_library::media_file;
-use bowerbird_wants::tag;
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::tag;
+use bowerbird_titles::want::{self, NewWant};
 use rusqlite::Connection;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use serde_json::{Value, json};

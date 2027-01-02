@@ -10,7 +10,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{PartId, WantId};
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, ShowStatus, TitleMetadata};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, date};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{Rig, World, levels};
 use serde_json::{Value, json};
 

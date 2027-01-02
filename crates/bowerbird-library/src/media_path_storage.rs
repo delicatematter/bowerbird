@@ -12,17 +12,17 @@ use bowerbird_core::{
     CallContext, Kind, Library, LoggedEvent, Mode, NoInput, Operation, OperationError, Size, Tag,
     Title, WarningKind, date,
 };
-use bowerbird_wants::tag;
-use bowerbird_wants::want::{
+use bowerbird_titles::tag;
+use bowerbird_titles::want::{
     self, NoMediaPath, NotLoadedMediaPath, ReadOnlyMediaPath, Unplaceable, UnplaceableOf,
 };
-use bowerbird_wants::warning::{self, KeepReadOnly, NewWarning, Subject};
+use bowerbird_titles::warning::{self, KeepReadOnly, NewWarning, Subject};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::library_config::LibraryConfig;
 use crate::library_scan::ScanProgress;
+use crate::live_library::LiveLibrary;
 use crate::media_file::{self, MediaPathHeld};
 use crate::media_path_choice::{self, MediaPathChoice, MediaPathReason};
 use crate::scan_refusal::{self, ScanRefusal};
@@ -247,9 +247,9 @@ pub fn offers_with_state(
 
 /// Why a Title is [`Unplaceable`]: `title_create` refuses it, unless its Media path is only not
 /// loaded, and its Want reads `not_loaded`, `read_only` or `no_place`.
-pub fn unplaceable_of(library_config: LibraryConfig, mode: Mode) -> UnplaceableOf {
+pub fn unplaceable_of(live_library: LiveLibrary, mode: Mode) -> UnplaceableOf {
     Arc::new(move |connection, titles, placed| {
-        let Some(library) = library_config.library() else {
+        let Some(library) = live_library.library() else {
             return Ok((titles.iter())
                 .map(|title| (title.id.clone(), no_media_path(title, true)))
                 .collect());
@@ -473,7 +473,7 @@ pub struct MediaPathStatus {
 
 pub struct MediaPathList {
     pub(crate) store: Store,
-    pub(crate) library_config: LibraryConfig,
+    pub(crate) live_library: LiveLibrary,
     pub(crate) statting: crate::gauges::Statting,
     pub(crate) remove_refused_of: bowerbird_core::RemoveRefusedOf<MediaPathId>,
     pub(crate) scanning: crate::library_scan::Scanning,
@@ -495,7 +495,7 @@ impl Operation for MediaPathList {
         _: CallContext,
         _: NoInput,
     ) -> Result<MediaPathListOutput, OperationError> {
-        let Some(library) = self.library_config.library() else {
+        let Some(library) = self.live_library.library() else {
             let tags = self
                 .store
                 .read(|connection| tag::in_use(connection))
@@ -537,7 +537,7 @@ impl Operation for MediaPathList {
             (self.remove_refused_of)(library.media_path_ids().cloned().collect()).await?;
         let mut spaces = crate::gauges::spaces(&library, &self.statting).await;
         let mut overlaps = {
-            let (own, library) = (self.library_config.own_folders().clone(), library.clone());
+            let (own, library) = (self.live_library.own_folders().clone(), library.clone());
             bowerbird_core::blocking(move || own.overlaps(&library)).await?
         };
         let mut media_paths = Vec::new();

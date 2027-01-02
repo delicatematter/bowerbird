@@ -80,9 +80,9 @@ pub(crate) enum Asks {
 /// What says which Parts are due.
 pub(crate) struct SearchClock<'a> {
     pub history: HashMap<PartId, Vec<PastJob>>,
-    /// [`bowerbird_wants::want::asked`].
+    /// [`bowerbird_titles::want::asked`].
     pub asked: &'a HashSet<PartId>,
-    /// [`bowerbird_wants::want::StoredParts::found_missing`].
+    /// [`bowerbird_titles::want::StoredParts::found_missing`].
     pub found_missing: &'a HashMap<PartId, i64>,
 }
 

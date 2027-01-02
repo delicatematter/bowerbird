@@ -16,7 +16,7 @@ use bowerbird_core::plugin::{
 };
 use bowerbird_core::{PartState, Want, WarningKind, date};
 use bowerbird_engine::Plugins;
-use bowerbird_wants::want::Commit;
+use bowerbird_titles::want::Commit;
 use common::{DAY, World, levels, now, release_from};
 use serde_json::json;
 
@@ -78,7 +78,7 @@ async fn a_removed_titles_files_are_deleted_until_a_save_turns_it_off() {
 async fn allow_unchecked_files_applies_to_the_next_release() {
     let world = World::new();
     let plugins = Plugins {
-        container_reader: Arc::new(bowerbird_files::process::HeaderReader),
+        container_reader: Arc::new(bowerbird_media_reader::HeaderReader),
         ..plugins(&world, dune())
     };
     let (engine, saving) = world.saving_engine(plugins);

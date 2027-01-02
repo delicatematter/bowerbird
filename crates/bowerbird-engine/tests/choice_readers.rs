@@ -18,7 +18,7 @@ use bowerbird_core::{
 };
 use bowerbird_engine::EngineSettings;
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_wants::{tag, want};
+use bowerbird_titles::{tag, want};
 use common::{GB, Rig, World, now};
 use serde_json::{Value, json};
 

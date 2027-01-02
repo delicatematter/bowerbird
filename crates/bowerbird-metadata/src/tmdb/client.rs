@@ -1,18 +1,18 @@
 use std::collections::HashMap;
 
+use bowerbird_config::Live;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::{ErrorKind, ExternalIds, Kind, OperationError};
 use bowerbird_http::cache::{CacheError, Caches};
 use bowerbird_http::{HttpClient, MetadataClient, RateLimitKey, SourceKey};
 use bowerbird_secrets::{Plaintext, SecretUse, Secrets};
-use bowerbird_settings::Live;
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
 use serde::de::DeserializeOwned;
 
 use crate::tmdb::tmdb_settings::TmdbSettings;
-use bowerbird_upstream::request::Request;
-use bowerbird_upstream::tmdb::{
+use bowerbird_metadata_api::request::Request;
+use bowerbird_metadata_api::tmdb::{
     self, FindResponse, Movie, SearchResponse, SearchResult, Show, ShowResult, appended_seasons,
 };
 

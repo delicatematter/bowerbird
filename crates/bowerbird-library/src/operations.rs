@@ -6,16 +6,16 @@ use bowerbird_core::{
     CallContext, EventBus, Operation, OperationError, Registry, RegistryError, Title,
 };
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::tag::{self, TitleTag};
-use bowerbird_wants::want;
+use bowerbird_titles::tag::{self, TitleTag};
+use bowerbird_titles::want;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::doctor::FactsOf;
 use crate::folder_list::FolderList;
 use crate::gauges::Statting;
-use crate::library_config::LibraryConfig;
 use crate::library_scan::{LibraryScan, no_library};
+use crate::live_library::LiveLibrary;
 use crate::media_path_choice::{ByRules, MediaPathChoice};
 use crate::media_path_storage::MediaPathList;
 use crate::unmatched::{LibraryAdopt, LibraryIgnore};
@@ -25,7 +25,7 @@ pub fn register(
     registry: &mut Registry,
     store: &Store,
     bus: &EventBus,
-    library_config: &LibraryConfig,
+    live_library: &LiveLibrary,
     profiles: &Profiles,
     scan: &LibraryScan,
     statting: &Statting,
@@ -35,34 +35,34 @@ pub fn register(
     registry
         .register(MediaPathList {
             store: store.clone(),
-            library_config: library_config.clone(),
+            live_library: live_library.clone(),
             statting: statting.clone(),
             remove_refused_of: remove_refused_of.clone(),
             scanning: scan.scanning(),
             copy_checks: scan.copy_checks().clone(),
         })?
         .register(FolderList {
-            library_config: library_config.clone(),
+            live_library: live_library.clone(),
         })?
         .register(scan.unmatched(facts_of))?
         .register(LibraryAdopt {
             store: store.clone(),
             bus: bus.clone(),
-            library_config: library_config.clone(),
+            live_library: live_library.clone(),
             profiles: profiles.clone(),
             reader: scan.reader(),
         })?
         .register(LibraryIgnore {
             store: store.clone(),
             bus: bus.clone(),
-            library_config: library_config.clone(),
+            live_library: live_library.clone(),
         })?
         .register(TitleListTags {
             store: store.clone(),
         })?
         .register(TitleExplainPlacement {
             store: store.clone(),
-            library_config: library_config.clone(),
+            live_library: live_library.clone(),
         })?;
     Ok(())
 }
@@ -123,7 +123,7 @@ pub struct TitleExplainPlacementOutput {
 
 pub struct TitleExplainPlacement {
     pub(crate) store: Store,
-    pub(crate) library_config: LibraryConfig,
+    pub(crate) live_library: LiveLibrary,
 }
 
 impl Operation for TitleExplainPlacement {
@@ -149,10 +149,10 @@ impl Operation for TitleExplainPlacement {
                 Ok((title, placed))
             })
             .await?;
-        let library = self.library_config.library().ok_or_else(no_library)?;
+        let library = self.live_library.library().ok_or_else(no_library)?;
         let choice = crate::media_path_choice::choose(&library, &title, &placed);
         let by_rules =
-            crate::media_path_choice::by_rules(&library, &self.library_config.naming(), &title);
+            crate::media_path_choice::by_rules(&library, &self.live_library.naming(), &title);
         Ok(TitleExplainPlacementOutput {
             title,
             choice,

@@ -4,13 +4,13 @@
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
+use bowerbird_config::config::{ClientTest, Joint, JointCheck, JointSave};
 use bowerbird_core::OperationError;
 use bowerbird_core::plugin::{ClientState, DownloadClientKind};
+use bowerbird_download_clients::REFUSED_FOR;
+use bowerbird_download_clients::qbittorrent::QbittorrentSettings;
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::REFUSED_FOR;
-use bowerbird_indexers::qbittorrent::QbittorrentSettings;
 use bowerbird_secrets::{Plaintext, Secrets, hashed};
-use bowerbird_settings::config::{ClientTest, Joint, JointCheck, JointSave};
 use serde_json::{Map, Value};
 
 use crate::download_client::{chosen_in, kind, section};

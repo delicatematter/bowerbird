@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use crate::import::{Arr, ImportSource};
+use bowerbird_config::Live;
 use bowerbird_core::Reached;
 use bowerbird_core::{
     CallContext, NoInput, Operation, OperationError, Registry, RegistryError, ToolClass,
@@ -9,8 +10,7 @@ use bowerbird_engine::{EngineSettings, MatchingSettings};
 use bowerbird_http::HttpClient;
 use bowerbird_profiles::{DecideOf, Profiles, ReleaseExplain};
 use bowerbird_secrets::Secrets;
-use bowerbird_settings::Live;
-use bowerbird_wants::want::TrackerOrderOf;
+use bowerbird_titles::want::TrackerOrderOf;
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -40,7 +40,7 @@ pub fn register(
         explain: ReleaseExplain::new(
             profiles.clone(),
             bowerbird_engine::chain_settings_of(engine_settings, storage, matching),
-            bowerbird_wants::want::title_of(store.clone()),
+            bowerbird_titles::want::title_of(store.clone()),
             decide_of,
         ),
         order_of,
@@ -106,11 +106,11 @@ mod tests {
 
     use axum::http::StatusCode;
     use axum::response::IntoResponse as _;
+    use bowerbird_config::SettingsSection as _;
+    use bowerbird_config::testing::{save, started};
     use bowerbird_core::{Caller, id::UserId};
     use bowerbird_http::testing::{Answer, Call, replay};
     use bowerbird_secrets::SecretName;
-    use bowerbird_settings::SettingsSection as _;
-    use bowerbird_settings::testing::{save, started};
     use serde_json::{Value, json};
 
     use super::*;
@@ -159,7 +159,7 @@ mod tests {
         let mut registry = Registry::default();
         let http = HttpClient::new().expect("client");
         let store_dir = tempfile::tempdir().expect("dir");
-        let store = bowerbird_wants::testing::store(&store_dir);
+        let store = bowerbird_titles::testing::store(&store_dir);
         let profiles = Profiles::shipped();
         let engine_settings = Live::fixed(EngineSettings::default());
         let decide_of = bowerbird_engine::decide_of(

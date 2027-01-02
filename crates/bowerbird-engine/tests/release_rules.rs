@@ -13,7 +13,7 @@ use bowerbird_core::id::{ProfileId, TitleId};
 use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleFacts, TitleMetadata};
 use bowerbird_core::store::event_log;
 use bowerbird_core::{ExternalIds, Kind, Language, PartState, Release, Scope};
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::Rig;
 use serde_json::{Value, json};
 

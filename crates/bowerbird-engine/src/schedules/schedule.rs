@@ -4,13 +4,13 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
+use bowerbird_config::{Live, SaveError, SavedSettings, SettingsSection as _};
 use bowerbird_core::Span;
 use bowerbird_core::config::ChangedValue;
 use bowerbird_core::id::{IndexerId, ScheduleId, ScheduleRunId};
 use bowerbird_core::schedule::{self, RunCause, ScheduleName};
 use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date, text_enum};
-use bowerbird_settings::{Live, SaveError, SavedSettings, SettingsSection as _};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -1085,8 +1085,8 @@ fn overlap(name: ScheduleName, since: i64) -> OperationError {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_settings::testing::started;
-    use bowerbird_wants::testing;
+    use bowerbird_config::testing::started;
+    use bowerbird_titles::testing;
 
     use super::*;
 

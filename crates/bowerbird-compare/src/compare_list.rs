@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use crate::import::ImportSource;
+use bowerbird_config::Live;
 use bowerbird_core::comparison::{episode_runs, episode_span};
 use bowerbird_core::id::{IndexerId, JobId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::feed_reject::{self, FeedReject};
@@ -24,8 +25,7 @@ use bowerbird_profiles::{
     ChainSettings, CompiledProfile, ExplainedRelease, HeldFiles, OnDisk, Profiles, ReleaseExplain,
     ReleaseInput, Running, TITLE_MATCH, Unmet,
 };
-use bowerbird_settings::Live;
-use bowerbird_wants::want::{self, TrackerOrderOf};
+use bowerbird_titles::want::{self, TrackerOrderOf};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -549,7 +549,7 @@ impl Operation for CompareList {
                 let warnings: u32 = connection.query_row(
                     &format!(
                         "SELECT count(*) FROM warning WHERE NOT {}",
-                        bowerbird_wants::warning::IS_DISMISSED
+                        bowerbird_titles::warning::IS_DISMISSED
                     ),
                     [],
                     |row| row.get(0),
@@ -2338,7 +2338,7 @@ fn wants(
     connection: &Connection,
     title_ids: &str,
 ) -> Result<HashMap<TitleId, WantRead>, StoreError> {
-    // The empty-Scope test is `open_want!`'s in bowerbird-wants (pub(crate) there): change
+    // The empty-Scope test is `open_want!`'s in bowerbird-titles (pub(crate) there): change
     // both together.
     let mut statement = connection.prepare(&format!(
         "SELECT want.title_id,

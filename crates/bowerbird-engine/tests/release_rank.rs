@@ -17,7 +17,7 @@ use bowerbird_core::id::{MediaFileId, ProfileId, TitleId};
 use bowerbird_core::{Nudge, PartState, Profile, Release, Tag, TagOrigin};
 use bowerbird_engine::{Engine, Job, Plugins, scoring_of};
 use bowerbird_profiles::Profiles;
-use bowerbird_wants::{tag, want};
+use bowerbird_titles::{tag, want};
 use common::{Answering, GB, Saving, World, now};
 use futures::FutureExt as _;
 use serde_json::{Value, json};

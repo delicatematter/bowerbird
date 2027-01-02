@@ -14,7 +14,7 @@ use bowerbird_core::{
     Scope, date,
 };
 use bowerbird_library::media_file::{self, NewMediaFile};
-use bowerbird_wants::want::{self, NewWant};
+use bowerbird_titles::want::{self, NewWant};
 use common::{Rig, World, hd};
 use serde_json::{Value, json};
 

@@ -9,7 +9,7 @@ use crate::common;
 
 use bowerbird_core::{Language, LanguagePoints, PartState, Tag, TagOrigin};
 use bowerbird_engine::EngineSettings;
-use bowerbird_wants::{tag, want};
+use bowerbird_titles::{tag, want};
 use common::{GB, Rig, World, now};
 use serde_json::{Value, json};
 

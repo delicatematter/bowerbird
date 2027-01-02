@@ -10,8 +10,8 @@ use axum::http::{Method, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse as _, Response};
 use axum::routing::get;
+use bowerbird_config::Live;
 use bowerbird_core::prometheus::{Buckets, PrometheusRecorder};
-use bowerbird_settings::Live;
 use tracing_subscriber::filter::{LevelFilter, Targets};
 use tracing_subscriber::layer::SubscriberExt as _;
 use tracing_subscriber::util::{SubscriberInitExt as _, TryInitError};
@@ -99,7 +99,7 @@ impl Observability {
         // series are per method, and an unlabeled one would stay at 0.
         let _ = metrics::histogram!("bowerbird_operation_duration_seconds");
         let _ = metrics::histogram!("bowerbird_want_placed_seconds");
-        metrics::gauge!("bowerbird_build_info", "version" => bowerbird_upstream::metadata_types::build::version())
+        metrics::gauge!("bowerbird_build_info", "version" => bowerbird_metadata_api::metadata_types::build::version())
             .set(1.0);
         // Prometheus's own name for it, which ready-made dashboards read.
         metrics::gauge!("process_start_time_seconds").set(started_at as f64);
@@ -220,10 +220,10 @@ mod tests {
         let written = |level: LogLevel| {
             let targets = filter(level);
             [
-                ("bowerbird_wants", Level::DEBUG),
-                ("bowerbird_wants", Level::INFO),
-                ("bowerbird_wants", Level::WARN),
-                ("bowerbird_wants", Level::ERROR),
+                ("bowerbird_titles", Level::DEBUG),
+                ("bowerbird_titles", Level::INFO),
+                ("bowerbird_titles", Level::WARN),
+                ("bowerbird_titles", Level::ERROR),
                 ("bowerbird_script::host", Level::DEBUG),
                 ("rmcp::service", Level::INFO),
                 ("rmcp::service", Level::WARN),
@@ -235,7 +235,7 @@ mod tests {
             .map(|(target, at)| format!("{target} {at}"))
             .collect::<Vec<_>>()
         };
-        let ours = ["DEBUG", "INFO", "WARN", "ERROR"].map(|at| format!("bowerbird_wants {at}"));
+        let ours = ["DEBUG", "INFO", "WARN", "ERROR"].map(|at| format!("bowerbird_titles {at}"));
         let script = "bowerbird_script::host DEBUG".to_owned();
         let rmcp = "rmcp::service WARN".to_owned();
         let panic = "bowerbird::panic ERROR".to_owned();
@@ -275,16 +275,16 @@ mod tests {
     #[tokio::test]
     async fn a_saved_level_applies_to_the_next_line() {
         let dir = tempfile::tempdir().unwrap();
-        bowerbird_settings::testing::write_settings(dir.path(), "server: {mode: active}\n");
-        let (saved, live) = bowerbird_settings::testing::restarted::<ServerSettings>(dir.path());
+        bowerbird_config::testing::write_settings(dir.path(), "server: {mode: active}\n");
+        let (saved, live) = bowerbird_config::testing::restarted::<ServerSettings>(dir.path());
         let (layer, handle) = reload::Layer::new(filter(live.get().log_level));
         let subscriber = tracing_subscriber::registry().with(layer);
         let _default = tracing::subscriber::set_default(subscriber);
         tokio::spawn(follow(live, handle));
-        let debug_on = || tracing::enabled!(target: "bowerbird_wants", Level::DEBUG);
+        let debug_on = || tracing::enabled!(target: "bowerbird_titles", Level::DEBUG);
         assert!(!debug_on());
 
-        bowerbird_settings::testing::save(&saved, serde_json::json!({"server.log_level": "debug"}));
+        bowerbird_config::testing::save(&saved, serde_json::json!({"server.log_level": "debug"}));
         for _ in 0..10 {
             tokio::task::yield_now().await;
         }
@@ -314,8 +314,8 @@ mod tests {
     #[tokio::test]
     async fn the_metrics_switch_turns_the_endpoint_off_and_on() {
         let dir = tempfile::tempdir().unwrap();
-        bowerbird_settings::testing::write_settings(dir.path(), "server: {mode: active}\n");
-        let (saved, live) = bowerbird_settings::testing::restarted::<ServerSettings>(dir.path());
+        bowerbird_config::testing::write_settings(dir.path(), "server: {mode: active}\n");
+        let (saved, live) = bowerbird_config::testing::restarted::<ServerSettings>(dir.path());
         let reads = Arc::new(Mutex::new(0));
         let counted = Arc::clone(&reads);
         let set_gauges: SetGauges = Arc::new(move |recorder: ScrapeRecorder| {
@@ -334,7 +334,7 @@ mod tests {
         );
         assert!(scrape(&router).await.contains("bowerbird_live_streams 2"));
 
-        bowerbird_settings::testing::save(
+        bowerbird_config::testing::save(
             &saved,
             serde_json::json!({"server.metrics.enabled": false}),
         );
@@ -344,7 +344,7 @@ mod tests {
         );
         assert_eq!(*reads.lock().unwrap(), 1);
 
-        bowerbird_settings::testing::save(
+        bowerbird_config::testing::save(
             &saved,
             serde_json::json!({"server.metrics.enabled": true}),
         );

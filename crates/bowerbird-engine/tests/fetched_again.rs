@@ -21,8 +21,8 @@ use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, ShowStatus};
 use bowerbird_core::{
     CallContext, Caller, ExternalIds, Kind, OperationError, PartState, Release, WarningKind,
 };
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_wants::want;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_titles::want;
 use common::{Rig, World, levels, release_gb};
 use serde_json::{Value, json};
 
@@ -75,7 +75,7 @@ impl Library {
         let profile = json!({ "hd": levels(&["2160p", "1080p"]) });
         let rig = Rig::with(world, profile, |plugins| {
             plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
-            plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+            plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
             plugins.placer = Arc::new(FilePlacer);
         });
         for (relative, bytes) in files {

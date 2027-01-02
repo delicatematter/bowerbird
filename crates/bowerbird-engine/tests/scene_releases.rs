@@ -20,8 +20,9 @@ use bowerbird_core::PartState;
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_engine::JobState;
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_files::process::{HeaderReader, Unpack};
+use bowerbird_library::Unpack;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_media_reader::HeaderReader;
 use common::{Rig, World, levels, release_from};
 use serde_json::json;
 

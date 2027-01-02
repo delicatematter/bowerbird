@@ -768,7 +768,7 @@ mod tests {
     use crate::proxy::testing::{Served, TestKey, keys_address, modulus_and_exponent};
     use crate::session::{SigningKey, session_key};
     use crate::value::{base64url, from_base64url};
-    use bowerbird_settings::SavedSettings;
+    use bowerbird_config::SavedSettings;
 
     async fn whoami(Extension(caller): Extension<Caller>) -> String {
         format!("{caller:?}")
@@ -790,7 +790,7 @@ mod tests {
     const OIDC_PUBLIC_URL: &str = "http://127.0.0.1:7979";
 
     async fn started(settings: AuthSettings, dir: &tempfile::TempDir) -> Auth {
-        let (_settings, _saved, live) = bowerbird_settings::testing::started(&settings);
+        let (_settings, _saved, live) = bowerbird_config::testing::started(&settings);
         // OIDC does not start without one.
         let public_url = settings.oidc.as_ref().map(|_| OIDC_PUBLIC_URL);
         Auth::new(
@@ -1045,7 +1045,7 @@ mod tests {
         let short = Plaintext::new(base64url(b"short"));
         secrets.set(session_key(), short).await.unwrap();
         let (_settings, _saved, live) =
-            bowerbird_settings::testing::started(&AuthSettings::default());
+            bowerbird_config::testing::started(&AuthSettings::default());
         let error = Auth::new(
             live,
             None,
@@ -1374,7 +1374,7 @@ mod tests {
             },
             ..oidc_settings(&url)
         };
-        let (_settings, saved, live) = bowerbird_settings::testing::started(&settings);
+        let (_settings, saved, live) = bowerbird_config::testing::started(&settings);
         let auth = Auth::new(
             live,
             Some(OIDC_PUBLIC_URL),
@@ -1410,7 +1410,7 @@ mod tests {
         }
 
         let raised = json!({"auth.password.tries": "60000/m"});
-        bowerbird_settings::testing::save(&saved, raised);
+        bowerbird_config::testing::save(&saved, raised);
         sign_in(&app).await;
     }
 
@@ -1432,7 +1432,7 @@ mod tests {
             },
             ..oidc_settings(&url)
         };
-        let (_settings, saved, live) = bowerbird_settings::testing::started(&settings);
+        let (_settings, saved, live) = bowerbird_config::testing::started(&settings);
         let auth = Auth::new(
             live,
             Some(OIDC_PUBLIC_URL),
@@ -1468,7 +1468,7 @@ mod tests {
         let caller = auth.verify(&TokenValue::new(by_oidc)).await.unwrap();
         assert!(matches!(caller, Some(Caller::OidcUser(_))), "{caller:?}");
 
-        bowerbird_settings::testing::save(&saved, json!({"auth.password.enabled": true}));
+        bowerbird_config::testing::save(&saved, json!({"auth.password.enabled": true}));
         sign_in(&app).await;
 
         let empty = tempfile::tempdir().unwrap();
@@ -1514,7 +1514,7 @@ mod tests {
                 let name = SecretName::try_new("auth.oidc.client_secret").unwrap();
                 let value = Plaintext::new("client secret".to_owned());
                 secrets(&dir).set(name, value).await.unwrap();
-                let (_settings, _saved, live) = bowerbird_settings::testing::started(&settings);
+                let (_settings, _saved, live) = bowerbird_config::testing::started(&settings);
                 let auth = Auth::new(
                     live,
                     Some(OIDC_PUBLIC_URL),
@@ -1835,7 +1835,7 @@ mod tests {
             let mut settings = pomerium.settings.clone();
             settings.password.enabled = password;
             let dir = tempfile::tempdir().unwrap();
-            let (_settings, _saved, live) = bowerbird_settings::testing::started(&settings);
+            let (_settings, _saved, live) = bowerbird_config::testing::started(&settings);
             let auth = Auth::new(
                 live,
                 None,
@@ -1857,7 +1857,7 @@ mod tests {
     async fn a_list_change_counts_at_the_next_request() {
         let pomerium = Pomerium::new().await;
         let dir = tempfile::tempdir().unwrap();
-        let (_settings, saved, live) = bowerbird_settings::testing::started(&pomerium.settings);
+        let (_settings, saved, live) = bowerbird_config::testing::started(&pomerium.settings);
         let auth = Auth::new(
             live,
             None,
@@ -1873,7 +1873,7 @@ mod tests {
         let call = || through(&app, "GET", "/api/x", &headers, None);
         assert_eq!(call().await.status(), StatusCode::OK);
         let other = json!({"auth.allowed_domains": ["example.org"]});
-        bowerbird_settings::testing::save(&saved, other);
+        bowerbird_config::testing::save(&saved, other);
         assert_eq!(call().await.status(), StatusCode::FORBIDDEN);
     }
 
@@ -1929,7 +1929,7 @@ mod tests {
     async fn login_with(dir: &tempfile::TempDir, settings: AuthSettings) -> Login {
         let clock = Arc::new(AtomicI64::new(now_seconds()));
         let ticks = Arc::clone(&clock);
-        let (settings_dir, saved, live) = bowerbird_settings::testing::started(&settings);
+        let (settings_dir, saved, live) = bowerbird_config::testing::started(&settings);
         let auth = Auth::with_clock(
             live,
             Some(PUBLIC_URL),
@@ -2324,7 +2324,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let login = login(&dir).await;
         let before = login.token().await;
-        bowerbird_settings::testing::save(&login.saved, json!({"auth.token_lifetime": "1d"}));
+        bowerbird_config::testing::save(&login.saved, json!({"auth.token_lifetime": "1d"}));
         let reply = login
             .exchange(&login.code().await, VERIFIER, REDIRECT)
             .await;

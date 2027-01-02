@@ -13,7 +13,7 @@ use bowerbird_core::{ErrorKind, ExternalIds, Kind};
 use bowerbird_http::cache::Caches;
 use bowerbird_http::{Clock, HttpClient, MetadataClient, RelayAddress};
 use bowerbird_metadata::RelayFormat;
-use bowerbird_upstream::relay::{FILM_PATHS, SHOW_PATHS, TMDB_SHOW_PATHS};
+use bowerbird_metadata_api::relay::{FILM_PATHS, SHOW_PATHS, TMDB_SHOW_PATHS};
 use common::{Options, Setup, clock, send};
 use serde_json::Value;
 
@@ -58,7 +58,7 @@ async fn about_serves_the_pace_paths_minimum_version_and_how_long_to_keep_it() {
     assert_eq!(document["keep_secs"], 3600, "the default hour");
     assert_eq!(
         document["version"],
-        bowerbird_upstream::metadata_types::build::version()
+        bowerbird_metadata_api::metadata_types::build::version()
     );
     let prefixes = |upstream: &Value| -> Vec<String> {
         let paths = upstream["paths"].as_array().unwrap();
@@ -254,7 +254,7 @@ async fn the_merged_client_asks_and_reads_as_the_relay_serves() {
         r#"min_version = "1.0.0""#,
         &format!(
             r#"min_version = "{}""#,
-            bowerbird_upstream::metadata_types::build::version()
+            bowerbird_metadata_api::metadata_types::build::version()
         ),
     );
     common::tvdb_show(&setup.tvdb).await;

@@ -26,8 +26,8 @@ use bowerbird_core::plugin::{
 use bowerbird_core::{
     Mode, PartState, Release, Want, WantState, Warning, WarningCause, WarningKind,
 };
-use bowerbird_files::placer::FilePlacer;
-use bowerbird_wants::want;
+use bowerbird_library::placer::FilePlacer;
+use bowerbird_titles::want;
 use common::{GB, Rig, World, hd, levels, release_gb};
 use futures::FutureExt as _;
 use futures::future::BoxFuture;
@@ -63,7 +63,7 @@ fn reading(mode: Mode, profile: Value, found: Vec<Release>) -> Rig {
     world.mode = mode;
     Rig::with(world, profile, |plugins| {
         plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         plugins.placer = Arc::new(FilePlacer);
     })
 }
@@ -145,7 +145,7 @@ async fn run(running: Option<u32>, videos: &[Vec<u8>], unpacked: bool) -> Ran {
         .collect();
     let rig = Rig::with(World::new(), hd(), |plugins| {
         plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         if unpacked {
             plugins.processor = Some(Arc::new(FakeProcessor::default()));
         }

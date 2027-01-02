@@ -6,12 +6,12 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
+use bowerbird_config::Live;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleMetadata, TitleQuery};
 use bowerbird_core::store::Store;
 use bowerbird_core::{ErrorKind, EventBus, ExternalIds, Kind, OperationError, WarningKind};
 use bowerbird_metadata::{MetadataSettings, Routing, ShowSource, Watched};
-use bowerbird_settings::Live;
-use bowerbird_wants::warning;
+use bowerbird_titles::warning;
 use futures::FutureExt as _;
 use futures::future::{self, BoxFuture};
 
@@ -66,7 +66,7 @@ impl MetadataSource for Flaky {
 #[tokio::test]
 async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_wants::TABLES]).unwrap();
+    let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_titles::TABLES]).unwrap();
     let flaky = Arc::new(Flaky::default());
     let watched = Watched::new(
         MetadataSourceName::Tvdb,
@@ -99,13 +99,13 @@ async fn a_refusing_source_raises_one_warning_that_its_next_answer_closes() {
 #[tokio::test]
 async fn a_warning_closes_once_no_call_goes_to_its_source() {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_wants::TABLES]).unwrap();
+    let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_titles::TABLES]).unwrap();
     let bus = EventBus::default();
     let chosen = MetadataSettings {
         shows: ShowSource::Tvdb,
         ..MetadataSettings::default()
     };
-    let (_dir, saved, chosen) = bowerbird_settings::testing::started(&chosen);
+    let (_dir, saved, chosen) = bowerbird_config::testing::started(&chosen);
     let routing = Routing::new(chosen);
     let watched = Watched::new(
         MetadataSourceName::Tvdb,
@@ -129,7 +129,7 @@ async fn a_warning_closes_once_no_call_goes_to_its_source() {
     let open = store.call(|c| warning::list(c)).await.unwrap();
     assert_eq!(open.len(), 1, "shows still go there: {open:#?}");
 
-    bowerbird_settings::testing::save(&saved, serde_json::json!({"metadata.shows": "tmdb"}));
+    bowerbird_config::testing::save(&saved, serde_json::json!({"metadata.shows": "tmdb"}));
     close().await.unwrap();
     let open = store.call(|c| warning::list(c)).await.unwrap();
     assert!(open.is_empty(), "shows go to TMDB: {open:#?}");
@@ -184,7 +184,7 @@ fn no(kind: ErrorKind) -> OperationError {
 /// The Warnings open after `searches` searches of a source failing with `error`, and its calls.
 async fn after_searches(error: OperationError, unusable: bool, searches: usize) -> (usize, usize) {
     let dir = tempfile::tempdir().unwrap();
-    let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_wants::TABLES]).unwrap();
+    let store = Store::open(dir.path().join("bowerbird.db"), &[bowerbird_titles::TABLES]).unwrap();
     let failing = Arc::new(Failing {
         error,
         calls: AtomicUsize::new(0),

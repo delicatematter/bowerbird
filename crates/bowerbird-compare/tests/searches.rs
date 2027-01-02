@@ -256,7 +256,7 @@ async fn a_grab_of_a_film_bowerbird_still_looks_for_costs_no_tracker_call() {
     store
         .call(|c| {
             let title = c.query_row("SELECT title_id FROM want", [], |row| row.get(0))?;
-            bowerbird_wants::want::film_part(c, &title).map(drop)
+            bowerbird_titles::want::film_part(c, &title).map(drop)
         })
         .await
         .unwrap();

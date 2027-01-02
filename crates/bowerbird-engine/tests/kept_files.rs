@@ -23,9 +23,9 @@ use bowerbird_core::plugin::{
     ClientDownloadId, DownloadFile, MetadataSource, PartMetadata, ReleaseDates, TitleMetadata,
 };
 use bowerbird_core::{ExternalIds, Kind, LibraryPath, PartState, Registry};
-use bowerbird_files::placer::FilePlacer;
+use bowerbird_library::placer::FilePlacer;
 use bowerbird_library::{media_file, media_path_storage};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{ChangingSource, GB, Rig, World, now, release_gb};
 use serde_json::{Value, json};
 
@@ -378,7 +378,7 @@ impl Harness {
         let source: Arc<dyn MetadataSource> = self.source.clone();
         let served = want::Served {
             unplaceable_of: media_path_storage::unplaceable_of(
-                self.library_config.clone(),
+                self.live_library.clone(),
                 self.world.mode,
             ),
             has_indexer: Arc::new(|_| true),
@@ -390,11 +390,11 @@ impl Harness {
             &source,
             &self.rig.store,
             &self.rig.bus,
-            &self.rig.library_config,
+            &self.rig.live_library,
             &bowerbird_http::cache::Caches::new(self.rig.path("cache")),
             &served,
             self.rig.world.mode,
-            &bowerbird_wants::testing::no_refresh_queue(),
+            &bowerbird_titles::testing::no_refresh_queue(),
         )
         .unwrap();
     }
@@ -468,11 +468,11 @@ impl Harness {
             &mut self.registry,
             &self.rig.store,
             &self.rig.bus,
-            &self.rig.library_config,
+            &self.rig.live_library,
             &self.rig.profiles,
             self.rig.engine.library_scan(),
             &Default::default(),
-            &bowerbird_wants::testing::no_remove_refused(),
+            &bowerbird_titles::testing::no_remove_refused(),
             &self.rig.engine.facts_of(),
         )
         .unwrap();

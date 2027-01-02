@@ -44,11 +44,11 @@ async fn imports(rig: &Rig) -> bowerbird_core::Registry {
         &mut registry,
         &rig.store,
         &rig.bus,
-        &rig.library_config,
+        &rig.live_library,
         &rig.profiles,
         scan,
         &Default::default(),
-        &bowerbird_wants::testing::no_remove_refused(),
+        &bowerbird_titles::testing::no_remove_refused(),
         &rig.engine.facts_of(),
     )
     .unwrap();

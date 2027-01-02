@@ -6,7 +6,7 @@ use crate::common;
 use std::sync::Arc;
 
 use bowerbird_core::Mode;
-use bowerbird_files::placer::FilePlacer;
+use bowerbird_library::placer::FilePlacer;
 use common::{Rig, World};
 use serde_json::json;
 

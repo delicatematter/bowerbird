@@ -6,7 +6,7 @@ use crate::common;
 
 use std::time::Duration;
 
-use bowerbird_upstream::relay::decode;
+use bowerbird_metadata_api::relay::decode;
 use common::{Options, Setup, TMDB_KEY, clock, gzip_bytes};
 
 /// 2027-01-15T08:00Z to 2027-02-01T00:00Z.

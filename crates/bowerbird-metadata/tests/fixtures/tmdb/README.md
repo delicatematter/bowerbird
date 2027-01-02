@@ -2,7 +2,7 @@
 
 Every file is synthetic: each name, id, date and number is made up, and no value is taken from an answer TMDB gave. Only the format and the genre words are TMDB's, from its [API reference](https://developer.themoviedb.org/reference/intro/getting-started). A new file is written the same way, never recorded. Films have ids from 9300001, shows from 9400001, and IMDb ids start with `tt99`, far above any real one.
 
-`tests/replay` serves a file by the name it gives the call. What a missing or wrong field does is tested on answers built in `bowerbird-upstream`'s `tests/format.rs`. `tests/tmdb_live.rs`, run by hand, compares the format with the real TMDB.
+`tests/replay` serves a file by the name it gives the call. What a missing or wrong field does is tested on answers built in `bowerbird-metadata-api`'s `tests/format.rs`. `tests/tmdb_live.rs`, run by hand, compares the format with the real TMDB.
 
 | Files | What they cover |
 | --- | --- |

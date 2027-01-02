@@ -2,6 +2,7 @@
 
 use std::sync::Arc;
 
+use bowerbird_config::{Live, SettingsSection};
 use bowerbird_core::id::FeedbackId;
 use bowerbird_core::store::{Store, StoreError, Tables};
 use bowerbird_core::{
@@ -10,7 +11,6 @@ use bowerbird_core::{
 };
 use bowerbird_http::FeedbackError;
 use bowerbird_metadata::Relay;
-use bowerbird_settings::{Live, SettingsSection};
 use rusqlite::{Connection, OptionalExtension as _};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

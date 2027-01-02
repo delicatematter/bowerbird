@@ -6,7 +6,7 @@ use std::os::unix::fs::DirBuilderExt as _;
 use std::path::{Path, PathBuf};
 
 use anyhow::Context as _;
-use bowerbird_files::owner;
+use bowerbird_library::owner;
 use rustix::fs::Access;
 use rustix::io::Errno;
 

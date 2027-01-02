@@ -294,22 +294,23 @@ dependencies = [
  "bowerbird-auth",
  "bowerbird-automations",
  "bowerbird-compare",
+ "bowerbird-config",
  "bowerbird-core",
+ "bowerbird-download-clients",
  "bowerbird-engine",
- "bowerbird-files",
  "bowerbird-http",
  "bowerbird-indexers",
  "bowerbird-library",
  "bowerbird-lists",
+ "bowerbird-media-reader",
  "bowerbird-metadata",
+ "bowerbird-metadata-api",
  "bowerbird-profiles",
  "bowerbird-relay",
  "bowerbird-script",
  "bowerbird-secrets",
- "bowerbird-settings",
+ "bowerbird-titles",
  "bowerbird-ui",
- "bowerbird-upstream",
- "bowerbird-wants",
  "futures",
  "http",
  "hyper",
@@ -345,10 +346,10 @@ dependencies = [
  "aws-lc-rs",
  "axum",
  "base64",
+ "bowerbird-config",
  "bowerbird-core",
  "bowerbird-http",
  "bowerbird-secrets",
- "bowerbird-settings",
  "getrandom 0.4.4",
  "hmac",
  "reqwest",
@@ -390,6 +391,7 @@ version = "0.32.0"
 dependencies = [
  "axum",
  "bowerbird-automations",
+ "bowerbird-config",
  "bowerbird-core",
  "bowerbird-engine",
  "bowerbird-http",
@@ -399,8 +401,7 @@ dependencies = [
  "bowerbird-metadata",
  "bowerbird-profiles",
  "bowerbird-secrets",
- "bowerbird-settings",
- "bowerbird-wants",
+ "bowerbird-titles",
  "futures",
  "regex",
  "reqwest",
@@ -416,11 +417,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "bowerbird-config"
+version = "0.32.0"
+dependencies = [
+ "bowerbird-core",
+ "bowerbird-secrets",
+ "rusqlite",
+ "schemars",
+ "serde",
+ "serde-saphyr",
+ "serde_json",
+ "serde_path_to_error",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "url",
+]
+
+[[package]]
 name = "bowerbird-core"
 version = "0.32.0"
 dependencies = [
  "bowerbird-core",
- "bowerbird-upstream",
+ "bowerbird-metadata-api",
  "futures",
  "getrandom 0.4.4",
  "metrics",
@@ -440,6 +461,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "bowerbird-download-clients"
+version = "0.32.0"
+dependencies = [
+ "axum",
+ "base64",
+ "bowerbird-config",
+ "bowerbird-core",
+ "bowerbird-http",
+ "bowerbird-secrets",
+ "futures",
+ "http",
+ "markup5ever_rcdom",
+ "reqwest",
+ "schemars",
+ "serde",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tracing",
+ "url",
+ "xml5ever",
+]
+
+[[package]]
 name = "bowerbird-engine"
 version = "0.32.0"
 dependencies = [
@@ -447,17 +495,17 @@ dependencies = [
  "bowerbird-auth",
  "bowerbird-automations",
  "bowerbird-compare",
+ "bowerbird-config",
  "bowerbird-core",
  "bowerbird-engine",
- "bowerbird-files",
  "bowerbird-http",
  "bowerbird-indexers",
  "bowerbird-library",
+ "bowerbird-media-reader",
  "bowerbird-metadata",
  "bowerbird-profiles",
  "bowerbird-secrets",
- "bowerbird-settings",
- "bowerbird-wants",
+ "bowerbird-titles",
  "futures",
  "metrics",
  "rusqlite",
@@ -468,23 +516,6 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "zip",
-]
-
-[[package]]
-name = "bowerbird-files"
-version = "0.32.0"
-dependencies = [
- "bowerbird-core",
- "bowerbird-library",
- "futures",
- "rars",
- "rustix",
- "serde_json",
- "tempfile",
- "thiserror",
- "tokio",
- "tracing",
  "zip",
 ]
 
@@ -518,16 +549,15 @@ dependencies = [
  "axum",
  "base64",
  "bowerbird-auth",
+ "bowerbird-config",
  "bowerbird-core",
  "bowerbird-http",
  "bowerbird-indexers",
  "bowerbird-script",
  "bowerbird-secrets",
- "bowerbird-settings",
  "flate2",
  "futures",
  "html5ever",
- "http",
  "jiff",
  "markup5ever_rcdom",
  "metrics",
@@ -539,15 +569,11 @@ dependencies = [
  "serde",
  "serde-saphyr",
  "serde_json",
- "sha1",
- "sha2",
  "tempfile",
- "thiserror",
  "tokio",
  "tracing",
  "tracing-subscriber",
  "url",
- "xml5ever",
  "zeroize",
 ]
 
@@ -555,11 +581,13 @@ dependencies = [
 name = "bowerbird-library"
 version = "0.32.0"
 dependencies = [
+ "bowerbird-config",
  "bowerbird-core",
  "bowerbird-profiles",
- "bowerbird-settings",
- "bowerbird-wants",
+ "bowerbird-titles",
+ "futures",
  "metrics",
+ "rars",
  "regex",
  "rusqlite",
  "rustix",
@@ -572,6 +600,7 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+ "zip",
 ]
 
 [[package]]
@@ -582,7 +611,7 @@ dependencies = [
  "bowerbird-http",
  "bowerbird-profiles",
  "bowerbird-secrets",
- "bowerbird-wants",
+ "bowerbird-titles",
  "futures",
  "reqwest",
  "rusqlite",
@@ -594,20 +623,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "bowerbird-media-reader"
+version = "0.32.0"
+dependencies = [
+ "bowerbird-core",
+ "futures",
+ "serde_json",
+ "tempfile",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
 name = "bowerbird-metadata"
 version = "0.32.0"
 dependencies = [
  "axum",
  "bowerbird-automations",
+ "bowerbird-config",
  "bowerbird-core",
  "bowerbird-http",
  "bowerbird-library",
  "bowerbird-metadata",
+ "bowerbird-metadata-api",
  "bowerbird-profiles",
  "bowerbird-secrets",
- "bowerbird-settings",
- "bowerbird-upstream",
- "bowerbird-wants",
+ "bowerbird-titles",
  "futures",
  "reqwest",
  "rusqlite",
@@ -618,6 +659,18 @@ dependencies = [
  "thiserror",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "bowerbird-metadata-api"
+version = "0.32.0"
+dependencies = [
+ "bowerbird-core",
+ "schemars",
+ "serde",
+ "serde_json",
+ "thiserror",
+ "unicode-normalization",
 ]
 
 [[package]]
@@ -642,7 +695,7 @@ dependencies = [
  "bowerbird-core",
  "bowerbird-http",
  "bowerbird-metadata",
- "bowerbird-upstream",
+ "bowerbird-metadata-api",
  "flate2",
  "http-body-util",
  "hyper",
@@ -689,53 +742,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "bowerbird-settings"
-version = "0.32.0"
-dependencies = [
- "bowerbird-core",
- "bowerbird-secrets",
- "rusqlite",
- "schemars",
- "serde",
- "serde-saphyr",
- "serde_json",
- "serde_path_to_error",
- "tempfile",
- "thiserror",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "url",
-]
-
-[[package]]
-name = "bowerbird-ui"
-version = "0.32.0"
-dependencies = [
- "axum",
-]
-
-[[package]]
-name = "bowerbird-upstream"
-version = "0.32.0"
-dependencies = [
- "bowerbird-core",
- "schemars",
- "serde",
- "serde_json",
- "thiserror",
- "unicode-normalization",
-]
-
-[[package]]
-name = "bowerbird-wants"
+name = "bowerbird-titles"
 version = "0.32.0"
 dependencies = [
  "bowerbird-auth",
  "bowerbird-automations",
+ "bowerbird-config",
  "bowerbird-core",
  "bowerbird-profiles",
- "bowerbird-settings",
  "futures",
  "metrics",
  "rusqlite",
@@ -746,6 +760,13 @@ dependencies = [
  "tempfile",
  "tokio",
  "tracing",
+]
+
+[[package]]
+name = "bowerbird-ui"
+version = "0.32.0"
+dependencies = [
+ "axum",
 ]
 
 [[package]]

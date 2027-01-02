@@ -2,14 +2,14 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+use bowerbird_config::Live;
+use bowerbird_config::config::{Change, Config};
 use bowerbird_core::id::{ConfigItemId, ListId};
 use bowerbird_core::{
     ConfigKind as _, ErrorKind, Kind, OperationError, Tag, config::nests, text_enum,
 };
 use bowerbird_lists::{List, ListSource, Readers};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
-use bowerbird_settings::Live;
-use bowerbird_settings::config::{Change, Config};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;

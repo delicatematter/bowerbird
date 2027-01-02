@@ -7,19 +7,19 @@ use std::sync::Arc;
 use bowerbird_compare::import::{ImportInput, Importer};
 use bowerbird_core::{ErrorKind, EventBus};
 use bowerbird_http::HttpClient;
-use bowerbird_library::LibraryConfig;
+use bowerbird_library::LiveLibrary;
 
 #[tokio::test]
 async fn an_import_is_refused_while_no_media_path_exists() {
     let dir = tempfile::tempdir().unwrap();
-    let store = bowerbird_wants::testing::store(dir.path());
+    let store = bowerbird_titles::testing::store(dir.path());
     let libraries = tokio::sync::watch::channel(Arc::new(BTreeMap::new())).1;
     let importer = Importer::new(
         &HttpClient::new().unwrap(),
         &store,
         &EventBus::default(),
         &bowerbird_profiles::Profiles::shipped(),
-        &LibraryConfig::new(libraries),
+        &LiveLibrary::new(libraries),
         std::sync::Arc::new(bowerbird_core::fake::FakeContainerReader),
     );
     // Never dialed: the refusal comes first.

@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use bowerbird_config::config::{Config, Item, KindItems};
 use bowerbird_core::id::{IndexerId, MediaPathId, WarningId};
 use bowerbird_core::plugin::ClientState;
 use bowerbird_core::plugin::MetadataSourceName;
@@ -12,8 +13,7 @@ use bowerbird_core::{
     Registry, RegistryError, TokenScope, ToolClass, Warning, WarningKind, build,
 };
 use bowerbird_engine::Indexers;
-use bowerbird_library::{LibraryConfig, onboarding};
-use bowerbird_settings::config::{Config, Item, KindItems};
+use bowerbird_library::{LiveLibrary, onboarding};
 use schemars::JsonSchema;
 use serde::Serialize;
 
@@ -23,7 +23,7 @@ pub fn register(
     mode: Mode,
     started_at: i64,
     store: &Store,
-    library: &LibraryConfig,
+    library: &LiveLibrary,
     indexers: &Arc<Indexers>,
     config: &Config,
     routing: bowerbird_metadata::Routing,
@@ -164,7 +164,7 @@ pub struct SystemInfo {
     started_at: i64,
     install: bowerbird_http::InstallId,
     store: Store,
-    library: LibraryConfig,
+    library: LiveLibrary,
     indexers: Arc<Indexers>,
     config: Config,
     routing: bowerbird_metadata::Routing,
@@ -189,7 +189,7 @@ impl Operation for SystemInfo {
         context: CallContext,
         _: NoInput,
     ) -> Result<SystemInfoOutput, OperationError> {
-        let library_config = self.library.clone();
+        let live_library = self.library.clone();
         let trackers: Vec<IndexerId> = (self.indexers)().into_keys().collect();
         let files = self.config_files().await?;
         // Files that cannot be read do not say that every Tracker is off.
@@ -197,8 +197,8 @@ impl Operation for SystemInfo {
         let hard_errors = self
             .store
             .read(move |connection| {
-                let open = bowerbird_wants::warning::open_of_kinds(connection, &HARD_ERROR_KINDS)?;
-                let library = library_config.library();
+                let open = bowerbird_titles::warning::open_of_kinds(connection, &HARD_ERROR_KINDS)?;
+                let library = live_library.library();
                 let (media_paths, absent) = match &library {
                     Some(library) => (
                         library.media_paths.iter().map(|m| m.id.clone()).collect(),
@@ -208,7 +208,7 @@ impl Operation for SystemInfo {
                 };
                 let mut errors = hard_errors(&open, &media_paths, &absent, &trackers, switched_on);
                 errors.extend(library.as_ref().and_then(defaults_missing));
-                if onboarding::unfinished(connection, library_config.media_paths())? {
+                if onboarding::unfinished(connection, live_library.media_paths())? {
                     errors.retain(|e| !e.warning_ids.is_empty());
                 }
                 Ok(errors)
@@ -225,7 +225,7 @@ impl Operation for SystemInfo {
             shows_source: self.routing.shows(),
             install_id: self.install.get(),
             certificate: self.custom_certificate.state().await?,
-            runs_as: bowerbird_files::owner::runs_as(),
+            runs_as: bowerbird_library::owner::runs_as(),
             container: std::env::current_exe().is_ok_and(|program| from_the_image(&program)),
         })
     }

@@ -14,7 +14,7 @@ use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::plugin::ShowStatus;
 use bowerbird_core::store::feed_reject;
 use bowerbird_core::{PartState, Scope, WantState};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{ChangingSource, Rig, World, levels, now, show};
 use serde_json::{Value, json};
 

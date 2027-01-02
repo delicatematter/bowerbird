@@ -1,7 +1,7 @@
+use bowerbird_config::SettingsSection;
 use bowerbird_core::ValidationError;
 use bowerbird_http::RateLimit;
 use bowerbird_secrets::SecretName;
-use bowerbird_settings::SettingsSection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -30,7 +30,7 @@ impl Default for TmdbSettings {
     fn default() -> Self {
         Self {
             api_key: None,
-            image_url: bowerbird_upstream::tmdb::IMAGES.to_owned(),
+            image_url: bowerbird_metadata_api::tmdb::IMAGES.to_owned(),
             cache_hours: 24,
             rate_limit: RateLimit::per_minute(120, 20),
         }
@@ -53,7 +53,7 @@ impl SettingsSection for TmdbSettings {
 mod tests {
     use std::collections::BTreeMap;
 
-    use bowerbird_settings::testing::{save, started};
+    use bowerbird_config::testing::{save, started};
     use serde_json::json;
 
     use super::*;

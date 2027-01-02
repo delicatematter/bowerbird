@@ -17,8 +17,8 @@ mod found;
 pub mod gauges;
 pub mod guard;
 pub mod in_flight;
-mod library_config;
 mod library_scan;
+mod live_library;
 pub mod media_file;
 pub mod media_path_choice;
 pub mod media_path_storage;
@@ -29,6 +29,8 @@ mod naming_settings;
 pub mod onboarding;
 mod operations;
 mod own_folders;
+pub mod owner;
+pub mod placer;
 mod re_added;
 mod recognize;
 mod same_file;
@@ -37,10 +39,11 @@ mod scan_refusal;
 pub mod testing;
 mod torrent_contents;
 mod unmatched;
+mod unpack;
 
 pub use absent::{Absent, Looks, STANDS, STANDS_TO_START, absent};
 pub use archive::{Archive, archive};
-pub use bowerbird_wants::want::TitleSummary;
+pub use bowerbird_titles::want::TitleSummary;
 pub use episode_matcher::{
     file_numbers, named_by_folder, names_no_episode, names_no_episode_at_all,
 };
@@ -51,13 +54,13 @@ pub use files::{
 pub use files_name::{FilesName, files_name};
 pub use film_matcher::{Identified, Unmatchable, is_main_video, is_sample};
 pub use found::{FoundOnDisk, StoredFound};
-pub use library_config::LibraryConfig;
 pub use library_scan::{
     FEATURE_LENGTH, Joined, LibraryScan, LibraryScanInput, LibraryScanOutput, LibraryScanStarted,
     LibraryUnmatched, LibraryUnmatchedInput, LibraryUnmatchedOutput, MediaPathScan,
     MediaPathUnmatched, ReadCount, ScanProgress, Unmatched, certain, folders_in, missing_from_disk,
     numbered_set,
 };
+pub use live_library::LiveLibrary;
 pub use media_file::{Adopted, MediaFile, NewMediaFile, TABLES};
 pub use media_path_choice::{
     MediaPathChoice, MediaPathReason, TitleMediaPaths, library_on_save, unreadable,
@@ -81,6 +84,7 @@ pub use unmatched::{
     LibraryAdoptInput, LibraryAdoptOutput, LibraryIgnoreInput, LibraryIgnoreOutput, adopt_known,
     judge_again, warn_not_imported,
 };
+pub use unpack::Unpack;
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;

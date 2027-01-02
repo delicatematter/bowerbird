@@ -25,10 +25,10 @@ use crate::job::{self, JobState, Stage};
 use crate::last_search::{self, LastSearch};
 use crate::pick::{RankedBy, Subject, judge, ruled_out_words, ruling_rule, stored};
 use crate::{EngineSettings, ScoringSettings};
+use bowerbird_config::SettingsSection;
 use bowerbird_library::media_file;
 use bowerbird_profiles::{CompiledProfile, Fit, Scored};
-use bowerbird_settings::SettingsSection;
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 
 use crate::engine::held_on_disk;
 

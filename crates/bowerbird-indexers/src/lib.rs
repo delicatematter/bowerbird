@@ -8,13 +8,7 @@ pub mod adapter_config_patches;
 mod adapter_contract;
 mod adapter_fixture;
 mod capabilities;
-mod client_download_id;
-mod client_now;
-mod client_paths;
-mod client_sign_in;
-mod client_text;
 mod days_sign_ins;
-pub mod deluge;
 mod direct_site;
 mod gauges;
 mod host_functions;
@@ -25,10 +19,8 @@ mod listing;
 mod operations;
 mod protocol_input;
 pub mod prowlarr;
-pub mod qbittorrent;
 mod recent_responses;
 mod recorded;
-pub mod rtorrent;
 mod same_site;
 pub mod script;
 mod script_protocol;
@@ -38,7 +30,6 @@ mod site_request;
 mod stored_rate_limits;
 mod tracker_config;
 pub mod tracker_config_patches;
-pub mod transmission;
 mod variable;
 
 pub use adapter::{Adapters, SHIPPED, check_source, shipped};
@@ -58,9 +49,6 @@ pub use adapter_fixture::{
     AdapterFixtureRemove, AdapterFixtureRemoved, FixtureExpect, FixtureName, FixtureSource,
     delete_fixtures, restore_fixtures,
 };
-pub use client_now::{REFUSED_FOR, following};
-pub use client_paths::{NOT_MAPPED, PathMapping, theirs};
-pub use client_text::client_address;
 pub use direct_site::{DirectSite, NamedDirectSite};
 pub use host_functions::register_host_functions;
 pub use html::HtmlNode;

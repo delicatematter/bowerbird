@@ -27,7 +27,7 @@ fn tvdb_at(url: &str, key: &str) -> Running {
         api_key: Some("tvdb.api_key".parse().unwrap()),
         ..TvdbSettings::default()
     };
-    let (settings_dir, _, live) = bowerbird_settings::testing::started(&settings);
+    let (settings_dir, _, live) = bowerbird_config::testing::started(&settings);
     let cache = tempfile::tempdir().unwrap();
     let caches = Caches::new(cache.path().to_path_buf());
     let tvdb = Tvdb::new(live, url, HttpClient::new().unwrap(), &caches, secrets).unwrap();

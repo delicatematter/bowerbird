@@ -16,7 +16,7 @@ use bowerbird_core::plugin::IndexerProtocol;
 use bowerbird_core::store::feed_reject;
 use bowerbird_core::{Kind, PartState, Release, Tag, UsedForRule};
 use bowerbird_engine::{EngineSettings, Indexers, Plugins};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use common::{GB, Rig, World, now};
 use serde_json::json;
 

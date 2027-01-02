@@ -15,7 +15,7 @@ use bowerbird_core::{
     Resolution, WarningCause, text_enum,
 };
 use bowerbird_profiles::parser::{FilmParser, ShowParser};
-use bowerbird_wants::{cleanup, want, warning};
+use bowerbird_titles::{cleanup, want, warning};
 use rusqlite::Connection;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -23,7 +23,7 @@ use serde::{Deserialize, Serialize};
 use crate::files::{FileAt, Identity};
 use crate::film_matcher::Unmatchable;
 use crate::guard::{self, Clearance, Cleared, Guard};
-use crate::library_config::LibraryConfig;
+use crate::live_library::LiveLibrary;
 use crate::media_file::{self, MediaFile, NewMediaFile};
 use crate::recognize::FileRead;
 use crate::unmatched::{self, check_path};
@@ -436,10 +436,10 @@ pub struct Kept {
 /// The headers of the file to keep; [`keep`] refuses one that is not there.
 pub async fn read_kept(
     reader: &dyn ContainerReader,
-    library_config: &LibraryConfig,
+    live_library: &LiveLibrary,
     kept: &FileAt,
 ) -> FileRead {
-    let library = library_config.library();
+    let library = live_library.library();
     let media_path = (library.as_ref()).and_then(|library| library.media_path(&kept.media_path_id));
     match media_path {
         Some(media_path) => FileRead::of(reader, &media_path.path, &kept.path).await,

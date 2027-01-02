@@ -15,9 +15,9 @@ use bowerbird_core::{
 use bowerbird_http::cache::{CacheError, Caches};
 use bowerbird_library::media_file;
 use bowerbird_library::media_path_storage::{self, MediaPathOffer};
-use bowerbird_library::{LibraryConfig, MediaPathChoice, TitleMediaPaths, media_path_choice};
-use bowerbird_wants::want::Served;
-use bowerbird_wants::{automation, want};
+use bowerbird_library::{LiveLibrary, MediaPathChoice, TitleMediaPaths, media_path_choice};
+use bowerbird_titles::want::Served;
+use bowerbird_titles::{automation, want};
 use futures::future;
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -46,7 +46,7 @@ pub fn register(
     source: &Arc<dyn MetadataSource>,
     store: &Store,
     bus: &EventBus,
-    library_config: &LibraryConfig,
+    live_library: &LiveLibrary,
     caches: &Caches,
     served: &Served,
     mode: Mode,
@@ -63,7 +63,7 @@ pub fn register(
         .register(MetadataLookup {
             source: Arc::clone(source),
             store: store.clone(),
-            library_config: library_config.clone(),
+            live_library: live_library.clone(),
             served: served.clone(),
             mode,
         })?
@@ -71,7 +71,7 @@ pub fn register(
             source: Arc::clone(source),
             store: store.clone(),
             bus: bus.clone(),
-            library_config: library_config.clone(),
+            live_library: live_library.clone(),
             queue: refresh_queue_of.clone(),
         })?;
     Ok(())
@@ -432,7 +432,7 @@ pub struct MetadataLookupOutput {
 pub struct MetadataLookup {
     source: Arc<dyn MetadataSource>,
     store: Store,
-    library_config: LibraryConfig,
+    live_library: LiveLibrary,
     served: Served,
     mode: Mode,
 }
@@ -491,7 +491,7 @@ impl Operation for MetadataLookup {
         };
         let metadata = title.clone();
         let served = self.served.clone();
-        let (library_config, mode) = (self.library_config.clone(), self.mode);
+        let (live_library, mode) = (self.live_library.clone(), self.mode);
         let (known, media_path_choice, media_paths, tags, stored_parts) = self
             .store
             .call(move |connection| {
@@ -531,7 +531,7 @@ impl Operation for MetadataLookup {
                         title.tags.push(tag);
                     }
                 }
-                let Some(library) = library_config.library() else {
+                let Some(library) = live_library.library() else {
                     return Ok((known, None, Vec::new(), title.tags, parts));
                 };
                 let choice = media_path_choice::choose(&library, &title, &placed);
@@ -604,7 +604,7 @@ pub struct TitleRefresh {
     source: Arc<dyn MetadataSource>,
     store: Store,
     bus: EventBus,
-    library_config: LibraryConfig,
+    live_library: LiveLibrary,
     queue: want::RefreshQueueOf,
 }
 
@@ -687,7 +687,7 @@ impl TitleRefresh {
         let source = self.source.as_ref();
         let metadata = completed(source, &self.store, &want.title.id, metadata).await?;
         let bus = self.bus.clone();
-        let adopt_kept_of = media_file::adopt_kept_of(self.library_config.clone());
+        let adopt_kept_of = media_file::adopt_kept_of(self.live_library.clone());
         let (title_id, added) = self
             .store
             .call(move |c| {

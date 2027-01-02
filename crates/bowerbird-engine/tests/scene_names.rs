@@ -14,7 +14,7 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeFeed, torrent_of_files};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{PartState, RefusalCause, Release};
-use bowerbird_files::placer::FilePlacer;
+use bowerbird_library::placer::FilePlacer;
 use common::{Rig, World, hd, release_from};
 
 const FILM: &[u8] = include_bytes!("fixtures/ffmpeg/film-1h52m-1920x800.avi");
@@ -29,8 +29,8 @@ fn rig_finding(found: Arc<FakeFeed>) -> Rig {
     world.storage.allow_unchecked_files = false;
     Rig::with(world, hd(), |plugins| {
         plugins.indexers = common::indexers(vec![("fake", found)]);
-        plugins.processor = Some(Arc::new(bowerbird_files::process::Unpack));
-        plugins.container_reader = Arc::new(bowerbird_files::process::HeaderReader);
+        plugins.processor = Some(Arc::new(bowerbird_library::Unpack));
+        plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         plugins.placer = Arc::new(FilePlacer);
     })
 }

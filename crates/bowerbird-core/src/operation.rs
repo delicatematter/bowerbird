@@ -397,7 +397,7 @@ fn input_error(error: serde_path_to_error::Error<serde_json::Error>) -> Operatio
 }
 
 /// serde's `expected u32` and the like, as a client reads it. Keep the words in step with
-/// bowerbird-settings' `Field::wording`, which core cannot use: serde's message names only
+/// bowerbird-config' `Field::wording`, which core cannot use: serde's message names only
 /// the Rust type, never the schema's range.
 fn plain_types(message: &str) -> String {
     const WORDS: [(&str, &str); 12] = [

@@ -136,11 +136,11 @@ If one moved, nothing is written and the job runs again from the top. A feed pol
 **Revisit if:** something other than a page needs to filter jobs by outcome in SQL.
 
 ### Why a want took nothing is read from its job's steps
-**Chose:** a `decide` that takes nothing records a `Missed` as the detail of its failed `choose` step. `title_list_wanted` and `title_read`, in the wants crate, read it from each missing part's latest failed job.
+**Chose:** a `decide` that takes nothing records a `Missed` as the detail of its failed `choose` step. `title_list_wanted` and `title_read`, in `bowerbird-titles`, read it from each missing part's latest failed job.
 **Over:** a column on the part or want; working it out from the `judged` steps at each read.
 **Because:** a folded job keeps only its latest search's steps, so the step already is the last look. Retention keeps each part's latest job. Naming the best that missed needs a ranking only `decide` has.
 
-The cost: the wants crate reads the engine's tables, so its tests create every area's tables (`bowerbird_wants::testing`). It finds the detail by its serde tag `"missed"`, since it cannot see `StepDetail`. **Renaming that variant silently empties `WantDetail::missed`.**
+The cost: `bowerbird-titles` reads the engine's tables, so its tests create every area's tables (`bowerbird_titles::testing`). It finds the detail by its serde tag `"missed"`, since it cannot see `StepDetail`. **Renaming that variant silently empties `WantDetail::missed`.**
 **Revisit if:** listing wants slows on that read per want.
 
 ## Stopping a job

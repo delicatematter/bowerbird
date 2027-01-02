@@ -10,11 +10,11 @@ use std::path::{Path, PathBuf};
 use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{FileFault, Library, LibraryPath, OperationError, PartState};
-use bowerbird_wants::want;
+use bowerbird_titles::want;
 use rusqlite::{Connection, Transaction};
 
 use crate::files::{self, Confirmed, FileAt, Identity, To, Version, Why};
-use crate::library_config::LibraryConfig;
+use crate::live_library::LiveLibrary;
 use crate::media_file::{self, MediaFile};
 use crate::{absent, in_flight};
 
@@ -35,10 +35,10 @@ impl Guard {
     pub fn new(
         connection: &Connection,
         library: Library,
-        library_config: &LibraryConfig,
+        live_library: &LiveLibrary,
     ) -> Result<Self, StoreError> {
-        let overlaps = library_config.own_folders().overlaps(&library);
-        let looks = library_config.looks();
+        let overlaps = live_library.own_folders().overlaps(&library);
+        let looks = live_library.looks();
         let mut absent = BTreeMap::new();
         for media_path in &library.media_paths {
             let id = &media_path.id;
@@ -710,7 +710,7 @@ mod tests {
     struct Dune {
         dir: tempfile::TempDir,
         store: Store,
-        config: LibraryConfig,
+        config: LiveLibrary,
         part: PartId,
         rows: [MediaFileId; 2],
     }
@@ -727,7 +727,7 @@ mod tests {
                 library(&[("films", films)]),
             )]);
             let (_, receiver) = tokio::sync::watch::channel(Arc::new(items));
-            let store = bowerbird_wants::testing::store(&dir);
+            let store = bowerbird_titles::testing::store(&dir);
             let (part, rows) = (store.call(|c| {
                 let ids = bowerbird_core::ExternalIds::default();
                 let title = want::title_for(c, bowerbird_core::Kind::Film, "Dune", None, &ids)?;
@@ -746,7 +746,7 @@ mod tests {
             .await
             .unwrap();
             Self {
-                config: LibraryConfig::new(receiver),
+                config: LiveLibrary::new(receiver),
                 dir,
                 store,
                 part,
