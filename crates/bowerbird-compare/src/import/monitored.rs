@@ -130,13 +130,14 @@ impl ShowMonitoring {
 
     /// A season with every episode monitored is a chosen season, which also takes episodes
     /// announced later; one monitored in part is left out, as a Want takes whole seasons only.
-    /// Every season whole is `"all"`, with `specials` when season 0 is whole too; season 0
-    /// left out entirely still counts as whole. Following is `future`.
+    /// Every season whole and following is `"all"` with `future`, and `specials` when season 0 is
+    /// whole too; season 0 left out entirely still counts as whole. Not following, the seasons are
+    /// named: `"all"` would leave out the later episodes of the one airing.
     ///
     /// An episode in `outside`, held by the source outside every Media path, counts as not monitored.
     pub fn scope(&self, outside: &BTreeSet<PartNumber>) -> Scope {
         let mut seasons = BTreeSet::new();
-        let mut whole = self.seasons.iter().any(|season| season.number != 0);
+        let mut whole = self.follow && self.seasons.iter().any(|season| season.number != 0);
         let mut specials = false;
         for season in &self.seasons {
             let at = |episode: &EpisodeMonitoring| PartNumber {
@@ -160,7 +161,7 @@ impl ShowMonitoring {
         if whole {
             return Scope {
                 selection: Selection::All,
-                future: self.follow,
+                future: true,
                 specials,
             };
         }
@@ -227,13 +228,25 @@ mod tests {
                 "specials monitored with every season",
                 show(
                     vec![season(0, true, &[true]), season(1, true, &[true, true])],
-                    false,
+                    true,
                 ),
                 Scope {
                     selection: Selection::All,
-                    future: false,
+                    future: true,
                     specials: true,
                 },
+            ),
+            (
+                "every season monitored, new ones not: the one airing takes its later episodes",
+                show(
+                    vec![
+                        season(0, true, &[true]),
+                        season(1, true, &[true]),
+                        season(2, true, &[true]),
+                    ],
+                    false,
+                ),
+                chosen(&[0, 1, 2], false),
             ),
             (
                 "one special monitored of two leaves the specials out",
@@ -246,11 +259,7 @@ mod tests {
             (
                 "every episode monitored, their season not",
                 show(vec![season(1, false, &[true, true])], false),
-                Scope {
-                    selection: Selection::All,
-                    future: false,
-                    specials: false,
-                },
+                chosen(&[1], false),
             ),
             (
                 "one season monitored, new ones not",

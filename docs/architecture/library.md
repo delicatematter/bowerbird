@@ -31,7 +31,7 @@ Every scan checks what is known again under the store's lock before it adopts, s
 **Revisit if:** two scans at once are seen to adopt or mark gone the same file twice.
 
 ### The worker scans a media path as soon as config adds it
-**Chose:** the worker's probe loop wakes on every library change. A media path it had not seen, or whose path changed, is probed, then its scan alone is queued. That scan searches for nothing it finds. New kinds, tags or order do neither. In shadow it is scanned without the probe, which writes a file. A start scans nothing by this route; the schedule does.
+**Chose:** the worker's probe loop wakes on every library change. A media path it had not seen, or whose path changed, is probed, then its scan alone is queued. That scan searches for nothing it finds. New kinds, tags or order do neither. In shadow it is scanned without the probe, which writes a file. A start scans nothing by this route. The schedule does, and so does [the first start in active after shadow](compare.md#the-first-start-in-active-scans-before-a-job-decides).
 **Over:** the Settings page calling `library_scan` after its save.
 **Because:** a media path added by setup, Settings or an agent is then scanned the same way, and a page closed mid-save leaves no path unscanned.
 

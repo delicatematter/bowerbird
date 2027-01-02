@@ -735,9 +735,9 @@ const MODE_ASKED: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/bowerbird-engine/src/engine.rs",
-        5,
+        6,
         "start probes no media path; remove_title and keep_file refuse to delete files; follow_room starts no job; \
-         the Fetch arm: in shadow a pick is recorded and waits, in active one goes back to Search",
+         the first start in active after shadow scans before a job decides; the Fetch arm: in shadow a pick is recorded and waits, in active one goes back to Search",
     ),
     (
         "crates/bowerbird-engine/src/moving.rs",

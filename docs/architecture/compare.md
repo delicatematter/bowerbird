@@ -225,6 +225,18 @@ The first cause that holds is given. A kept search that would take nothing then 
 **Because:** the list is whole on the first day and needs no tracker, and it cannot disagree with what active later replaces. Language and tracker points are the same on both sides, so they never list a file.
 **Revisit if:** a title is listed that nothing on its trackers can improve, often enough to matter.
 
+### Skip and Lock leave jobs that only fill
+**Chose:** `shadow_leave` marks each waiting choice it keeps `JobRecord::fills_only`, and the job's `decide` in active judges the title as if Locked. So a pack brings only what is missing. The mark goes with a search a tracker's limit holds back (`OwedSearch::fills_only`) and with a job started for the rest of the parts. Queue clears it.
+**Over:** taking only the held episodes from the choice, where the new search finds the same pack and replaces the rest of the season; canceling every choice that would replace a file, which leaves a season's missing episodes with no search; a lock on the title for a time.
+**Because:** active decides each choice afresh, so what the person answered has to reach that search. A feed's release starts a job with no mark, so later upgrades come as usual.
+**Revisit if:** a second kind of search should replace nothing.
+
+### The first start in active scans before a job decides
+**Chose:** with shadow choices waiting, the first round in active queues a scan of every media path. Until the scans end, no job at `search` or `decide` goes on, and no shadow choice is decided again. A scan that is refused ends the wait too.
+**Over:** a scan inside `shadow_leave`, which takes minutes on a large library and misses what comes in before the restart; a scan at every start.
+**Because:** the shadow import is hourly and the library scan runs every 6 hours, so a file Radarr or Sonarr just placed is not known here. Active imports nothing from them.
+**Revisit if:** downloads wait too long after a switch on a very large library.
+
 ### Queue spaces its searches with `not_before`
 **Chose:** one `title.search` task per listed title, `SEARCH_SPACING` apart.
 **Over:** a schedule, or a pace of its own.

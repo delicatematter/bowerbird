@@ -289,6 +289,9 @@ pub(crate) struct OwedSearch {
     /// As `JobRecord::followed_only`, of the Job held back.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub followed_only: bool,
+    /// As `JobRecord::fills_only`, of the Job held back.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fills_only: bool,
     /// A staggered search: a Part no longer missing is left out.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub missing_only: bool,
@@ -303,6 +306,7 @@ impl OwedSearch {
             trackers: Vec::new(),
             job_id: None,
             followed_only: false,
+            fills_only: false,
             missing_only: false,
             since: date::now_seconds(),
         }
@@ -1688,7 +1692,9 @@ pub(crate) fn owe(
     }
     for search in owed {
         let same = |known: &&mut OwedSearch| {
-            known.part_ids == search.part_ids && known.followed_only == search.followed_only
+            known.part_ids == search.part_ids
+                && known.followed_only == search.followed_only
+                && known.fills_only == search.fills_only
         };
         match (task.owed.iter_mut()).find(same) {
             Some(known) if known.trackers.is_empty() || search.trackers.is_empty() => {

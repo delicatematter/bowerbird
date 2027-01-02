@@ -87,7 +87,7 @@ use crate::seeding;
 use crate::stall::{self, At, StuckFor, Watch};
 use crate::storage_settings::StorageSettings;
 use crate::task::{self, OWN, Owed, OwedSearch, TaskRecord};
-use crate::task_handlers::{TITLE_LOOKUP, TITLE_REFRESH, not_deleted};
+use crate::task_handlers::{MEDIA_PATH_SCAN, TITLE_LOOKUP, TITLE_REFRESH, not_deleted};
 use crate::transfer::{self, Transfer};
 use crate::verify;
 
@@ -220,6 +220,7 @@ pub(crate) struct Inner {
     /// What each waiting Shadow choice was last judged from in this process. Empty at start,
     /// so a new build judges every choice once.
     judged_from: Mutex<HashMap<JobId, JudgedFrom>>,
+    left_shadow: Mutex<LeftShadow>,
     /// Each stuck Download's `stuck`, for the Live read, which never reads the store.
     pub(crate) stuck: Mutex<HashMap<ClientDownloadId, Stuck>>,
     /// The Downloads the last [`Engine::give_up_stuck`] found past their limit, and why. Not
@@ -747,6 +748,18 @@ fn alternatives(accepted: &[Judged], taken: Option<&Release>) -> Vec<Release> {
     kept
 }
 
+/// Whether the first start in active after Shadow has read the Library ([`Engine::scans_first`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+enum LeftShadow {
+    /// Before the first round: whether Shadow left choices is not known.
+    #[default]
+    Unread,
+    /// Its scans wait or run, and no Job decides.
+    Scans,
+    /// No scan is waited for, for the rest of the process.
+    Decides,
+}
+
 /// What [`Engine::search_and_decide`] judges and whether it may go on choosing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Judging {
@@ -864,6 +877,7 @@ impl Engine {
                 watches: Mutex::default(),
                 lists_read: Mutex::default(),
                 judged_from: Mutex::default(),
+                left_shadow: Mutex::default(),
                 stuck: Mutex::default(),
                 given_up: Mutex::default(),
                 former_silent: Mutex::default(),
@@ -1971,9 +1985,14 @@ impl Engine {
             }
         }
         let polled = self.poll(&running).await;
+        let scanning_first = self.scans_first(&running).await;
         // Jobs another took Parts from this round: their rows above are stale.
         let mut took_from = HashSet::new();
         for mut job in running {
+            let undecided = matches!(job.job.stage, Stage::Search | Stage::Decide);
+            if scanning_first && (undecided || job.job.is_shadow_choice()) {
+                continue;
+            }
             if took_from.contains(&job.job.id) {
                 let id = job.job.id.clone();
                 job = self.inner.store.call(move |c| job::get(c, &id)).await?;
@@ -2010,6 +2029,37 @@ impl Engine {
         }
         self.remove_left_folders().await;
         Ok(())
+    }
+
+    /// Whether no Job decides yet: at the first start in active with Shadow choices, a scan of
+    /// every Media path ends first. Another program may have placed files since the last one, and
+    /// what is on disk is not downloaded again (BEHAVIORS.md 5.10).
+    async fn scans_first(&self, running: &[JobRow]) -> bool {
+        let mut left = self.inner.left_shadow.lock().await;
+        if *left == LeftShadow::Unread {
+            let leaves = !self.inner.mode.is_shadow()
+                && running.iter().any(|row| row.job.is_shadow_choice());
+            *left = if !leaves {
+                LeftShadow::Decides
+            } else if let Err(error) = self.queue_scans(LibraryScanInput::default(), OWN).await {
+                tracing::error!(%error, "queuing the scan before shadow's choices are made again");
+                LeftShadow::Decides
+            } else {
+                LeftShadow::Scans
+            };
+        }
+        if *left == LeftShadow::Scans {
+            let kinds = self.kinds();
+            let scans = (self.inner.store)
+                .call(move |c| task::waiting_tasks(c, &kinds, MEDIA_PATH_SCAN))
+                .await;
+            match scans {
+                Ok(scans) if scans.is_empty() => *left = LeftShadow::Decides,
+                Ok(_) => {}
+                Err(error) => tracing::error!(%error, "reading the scans that still run"),
+            }
+        }
+        *left == LeftShadow::Scans
     }
 
     /// Every Download the running Jobs watch in Fetch, in one call to the client.
@@ -3455,6 +3505,9 @@ impl Engine {
                     if search.followed_only {
                         job::follow_only(&transaction, &started)?;
                     }
+                    if search.fills_only {
+                        job::fill_only(&transaction, &started)?;
+                    }
                     transaction.commit()?;
                     Ok(started)
                 })
@@ -4737,6 +4790,7 @@ impl Engine {
         {
             let search = OwedSearch {
                 followed_only: running.followed_only,
+                fills_only: running.fills_only,
                 ..OwedSearch::whole(job.part_ids.clone())
             };
             return waits(steps, Owed { search, wait });
@@ -4748,6 +4802,7 @@ impl Engine {
                 trackers,
                 job_id: Some(job.id.clone()),
                 followed_only: running.followed_only,
+                fills_only: running.fills_only,
                 missing_only: false,
                 since: date::now_seconds(),
             },
@@ -4784,7 +4839,8 @@ impl Engine {
         };
         let found = releases.len();
         let parser = bowerbird_profiles::parser::for_kind(title.kind);
-        let (decide_title, job_parts) = (title.clone(), job.part_ids.clone());
+        let (mut decide_title, job_parts) = (title.clone(), job.part_ids.clone());
+        decide_title.locked |= running.fills_only;
         let missed_job = job.id.clone();
         let terms = asked_terms(&steps);
         let all_parts = parts.clone();

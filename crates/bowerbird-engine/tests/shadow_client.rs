@@ -199,6 +199,8 @@ async fn a_stuck_download_from_active_has_its_next_try_recorded_in_shadow() {
     assert_eq!(h.taken(), [FIRST], "a day on in shadow");
 
     h.restart(Mode::Active);
+    h.rounds(1).await;
+    h.engine.run_tasks().await;
     h.rounds(5).await;
     assert_eq!(h.taken(), [FIRST, SECOND], "added once back in active");
     h.after(HOUR).await;
