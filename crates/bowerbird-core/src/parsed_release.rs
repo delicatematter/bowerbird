@@ -25,25 +25,18 @@ pub struct ParsedRelease {
     pub several_tracks: bool,
     pub hardcoded_subs: Option<HardcodedSubs>,
     /// Empty for a film. Several for a multi-season pack; `0` holds specials.
-    #[serde(default)]
     pub seasons: Vec<u32>,
     /// Numbers within the season, as `Part::number`. Empty for a season pack.
-    #[serde(default)]
     pub numbers: Vec<u32>,
     /// A part's place counting across all seasons, as anime names it.
-    #[serde(default)]
     pub absolute_numbers: Vec<u32>,
     /// A daily show's part, `YYYY-MM-DD`.
-    #[serde(default)]
     pub air_date: Option<String>,
     /// The `2` of `S03 Part 2` or `S03 Vol.2`: some of the season's parts, not which.
-    #[serde(default)]
     pub season_part: Option<u32>,
     /// The words between a show's numbering and its tags, read as the episode's name.
-    #[serde(default)]
     pub episode_name: Option<String>,
     /// A pack of extras (`S08.EXTRAS`, `S02.Featurettes`): it holds no part.
-    #[serde(default)]
     pub extras: bool,
 }
 
@@ -106,14 +99,11 @@ pub struct Quality {
     pub source: Option<Source>,
     pub resolution: Option<Resolution>,
     pub modifier: Option<Modifier>,
-    #[serde(default)]
     pub codec: Option<Codec>,
-    #[serde(default)]
     pub hdr: Option<Hdr>,
     /// Where a release's or a disc image's `hdr` was read; absent with no HDR.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hdr_from: Option<HdrFrom>,
-    #[serde(default)]
     pub audio: Option<Audio>,
     /// Full 3D, side-by-side or over-under.
     pub three_d: bool,
@@ -125,7 +115,6 @@ pub struct Quality {
     /// Bytes per part: the film, or one episode of a pack (its size over the parts it
     /// holds). A name never gives it; `decide` takes it from the release and the library from
     /// the file. Levels read it per hour of running time.
-    #[serde(default)]
     pub size: Option<u64>,
 }
 

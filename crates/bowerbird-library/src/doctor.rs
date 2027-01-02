@@ -80,7 +80,7 @@ pub struct FileCopy {
     pub title_id: Option<TitleId>,
     pub bytes: u64,
     pub resolution: Option<Resolution>,
-    /// Why its resolution is not known; none for a file no scan read since this was kept.
+    /// Why its resolution is not known; none while its headers are not read.
     pub no_resolution: Option<Unchecked>,
     /// None without a profile to read it under.
     pub hdr: Option<HdrSeen>,

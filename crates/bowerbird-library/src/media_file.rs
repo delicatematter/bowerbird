@@ -2048,7 +2048,7 @@ pub struct MediaFile {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     #[schemars(skip)]
     pub by_hand: bool,
-    /// The release a job placed it from; none for an adopted file or one placed before.
+    /// The release a job placed it from; none for an adopted file.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_name: Option<String>,
     /// The tracker of that release: an upgrade ranks it as a release is ranked.

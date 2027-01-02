@@ -242,14 +242,13 @@ pub(crate) struct TaskRecord {
 
 /// The runs of a Task that failed, by what its next wait grows with.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
 pub struct Failures {
     /// In a row, by a fault that ends without the Title changing.
     pub faults: u32,
     /// Answers that the source does not know the Title.
     pub not_known: u32,
     /// Of a `webhook.send` alone: its first try, Unix seconds.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub since: Option<i64>,
 }
 

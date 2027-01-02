@@ -150,7 +150,6 @@ pub struct Facts {
     /// Its name states another language too.
     pub beside_another: bool,
     /// Absent when not known: an adopted file's, and `release_explain`'s.
-    #[serde(default)]
     pub tracker: Option<TrackerId>,
     /// Absent for a file below every level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -159,7 +158,6 @@ pub struct Facts {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub incomplete: bool,
     /// Its own level's, shown beside its size; absent with no level or no target there.
-    #[serde(default)]
     pub target: Option<Target>,
     /// Its own level's max, when a held file's size is over it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -184,7 +182,6 @@ pub struct Comparison {
     pub held: Facts,
     pub release: Facts,
     /// The parts with this verdict and these held facts, `S03E07–E09`; absent for a film.
-    #[serde(default)]
     pub parts: Option<String>,
     /// The score increase `score_up` and `score_short` were judged by; absent on other
     /// reasons.
@@ -258,15 +255,11 @@ text_enum! {
 /// A video as its headers read: a downloaded one, or the held file it would replace.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct FileFacts {
-    #[serde(default)]
     pub running_seconds: Option<u64>,
     /// Absent when its tracks were never read.
-    #[serde(default)]
     pub audio: Option<Vec<AudioTrack>>,
-    #[serde(default)]
     pub resolution: Option<Resolution>,
     /// Its own bytes over its running time.
-    #[serde(default)]
     pub bytes_per_hour: Option<u64>,
 }
 
@@ -312,7 +305,6 @@ impl FileFacts {
 pub struct FileComparison {
     pub decided: FileFact,
     /// Absent when nothing is held.
-    #[serde(default)]
     pub held: Option<FileFacts>,
     pub new: FileFacts,
 }

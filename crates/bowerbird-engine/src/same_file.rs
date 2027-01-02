@@ -24,7 +24,7 @@ pub(crate) struct PlacedFrom {
     pub tracker_id: Option<TrackerId>,
     pub site_id: Option<String>,
     pub info_hash: Option<InfoHash>,
-    /// `None` for an adopted file, and one placed before it was kept.
+    /// `None` for an adopted file, and when its Tracker gave no size.
     pub bytes: Option<u64>,
 }
 

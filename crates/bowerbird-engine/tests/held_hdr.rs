@@ -210,26 +210,6 @@ async fn a_scan_takes_an_episodes_hdr_from_its_headers_and_first_frame_else_from
     // A later scan reads none of them again.
     scan(&rig).await;
     assert_eq!(served(&rig, &want.title.id).await, read, "scanned again");
-
-    // The first two as held before scans read HDR: a Header, the name's HDR, no mark
-    // of an HDR read.
-    rig.store
-        .call(|c| {
-            c.execute(
-                "UPDATE media_file SET body = json_remove(body, '$.headers_read', '$.quality.hdr')
-                 WHERE path LIKE '%S01E01 %' OR path LIKE '%S01E02 %'",
-                [],
-            )?;
-            Ok(())
-        })
-        .await
-        .unwrap();
-    let before = served(&rig, &want.title.id).await;
-    let hdr = [&before[0].1, &before[1].1];
-    assert_eq!(hdr, [&Value::Null; 2], "held before HDR was read");
-    scan(&rig).await;
-    let after = served(&rig, &want.title.id).await;
-    assert_eq!(after, read, "held before HDR was read, scanned");
 }
 
 /// A film taken as a Dolby Vision web Release, whose headers carry no color: it is placed

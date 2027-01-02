@@ -245,7 +245,6 @@ pub struct BestMissed {
     pub reason: String,
     /// When it met no level, why, read after its quality, with the numbers for the title in
     /// hand: `32.9GB/h, max 28GB/h`.
-    #[serde(default)]
     pub lacked: Option<String>,
     /// A file the title holds came from this release, by what the import stored.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]

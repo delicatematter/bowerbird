@@ -7,12 +7,10 @@ CREATE TABLE IF NOT EXISTS title (
 ) STRICT;
 
 -- What each List reads whose id a Title's `lists` holds. Another place under the same id is
--- another list: `listed::settle` takes the id off every Title then. Nothing reads `account`; an
--- installed store has the column, and open refuses a table that differs.
+-- another list: `listed::settle` takes the id off every Title then.
 CREATE TABLE IF NOT EXISTS list_identity (
     list_id TEXT PRIMARY KEY,
-    place TEXT NOT NULL,
-    account TEXT
+    place TEXT NOT NULL
 ) STRICT;
 
 -- `body` is its `PartRecord`.

@@ -29,7 +29,6 @@ pub struct FeedReject {
     /// Secrets stand as markers, as in every stored Release.
     pub link: DownloadLink,
     pub info_url: Option<String>,
-    #[serde(default)]
     pub category_language: Option<Language>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub added_dub: Option<Language>,

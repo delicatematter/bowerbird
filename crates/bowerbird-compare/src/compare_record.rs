@@ -253,7 +253,7 @@ pub(crate) fn read_to(
 
 /// Keeps the records not kept before, moves the read point to `newest`, the newest record
 /// read, kept or not, and the last read to `read_at`; in one transaction, so a stop between
-/// them never happens. How many were new or gained their size.
+/// them never happens. How many were new.
 pub(crate) fn keep(
     connection: &mut Connection,
     source: ImportSource,
@@ -264,14 +264,9 @@ pub(crate) fn keep(
     let transaction = connection.transaction()?;
     let mut new = 0;
     {
-        // A record kept before `bytes` or `grabbed_from` was read gains it when read again.
         let mut insert = transaction.prepare(
             "INSERT INTO compare_record (source, id, body) VALUES (?1, ?2, ?3)
-             ON CONFLICT DO UPDATE SET body = excluded.body
-             WHERE (json_extract(compare_record.body, '$.bytes') IS NULL
-                     AND json_extract(excluded.body, '$.bytes') IS NOT NULL)
-                 OR (json_extract(compare_record.body, '$.grabbed_from') IS NULL
-                     AND json_extract(excluded.body, '$.grabbed_from') IS NOT NULL)",
+             ON CONFLICT DO NOTHING",
         )?;
         for (id, kept) in records {
             new += insert.execute((source.as_str(), id, record::encode(kept)?))?;

@@ -24,7 +24,7 @@ The poller fills the store: their history, and one search for some of their grab
 **Revisit if:** a poller is down long enough that one answer gets large. It is read whole, up to 256 MiB.
 
 ### The first read goes back 30 days
-**Chose:** a source with no `compare_last_read` row, one that never answered, starts its read 30 days back. A record kept without its size gains it when read again.
+**Chose:** a source with no `compare_last_read` row, one that never answered, starts its read 30 days back.
 **Over:** reading back at every start; a table marking the read back done; a setting; waiting for both sides to act on the same film or episode.
 **Because:** a source's grabs before it is compared are no rows, but Compare must know of them. Without them, a choice of Bowerbird's for a film they had just grabbed would say that they chose nothing. A read back at every start would fetch weeks of records, each with its show and episode attached. The last read already says that a source answered, in the transaction that keeps its records. To read a store back again, delete its `compare_last_read` rows.
 **Revisit if:** 30 days of a large library nears the 256 MiB answer limit.

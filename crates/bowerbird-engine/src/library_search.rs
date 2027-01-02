@@ -45,8 +45,9 @@ struct LibrarySearchRecord {
     started_at: Option<String>,
 }
 
-/// A row of `library_search_title`.
+/// A row of `library_search_title`; `{}` until its Title is searched.
 #[derive(Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
 struct TitleSearched {
     done: bool,
     not_searched: Option<String>,
@@ -267,8 +268,8 @@ fn titles(
     for (id, body) in rows {
         let title = want::title(connection, &id)?;
         if !title.removed {
-            // One another build wrote that does not read is searched again.
-            titles.push((title, serde_json::from_str(&body).unwrap_or_default()));
+            let searched = record::decode("library_search_title", id.as_str(), &body)?;
+            titles.push((title, searched));
         }
     }
     titles.sort_by_cached_key(|(title, _)| title.name.to_lowercase());
