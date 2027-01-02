@@ -166,7 +166,7 @@ impl Engine {
     ) -> Result<Vec<(TaskId, impl Future<Output = Result<(), StoreError>>)>, StoreError>
     where
         S: Fn(DueWebhook) -> F + Clone,
-        F: Future<Output = Result<(), String>>,
+        F: Future<Output = Result<(), String>> + Send + 'static,
     {
         self.queue_webhooks().await?;
         let kinds = self.kinds();
@@ -203,7 +203,7 @@ impl Engine {
         send: impl Fn(DueWebhook) -> F,
     ) -> Result<(), StoreError>
     where
-        F: Future<Output = Result<(), String>>,
+        F: Future<Output = Result<(), String>> + Send + 'static,
     {
         let store = &self.inner.store;
         let webhook = match read::<WebhookSendChange>(&task.change) {
@@ -219,7 +219,7 @@ impl Engine {
         let Some(webhook) = webhook else {
             return (store.call(move |c| task::cancel_open(c, &task.id))).await;
         };
-        let error = send(webhook.clone()).await.err();
+        let error = (task::or_crash(send(webhook.clone())).await.flatten()).err();
         if let Some(error) = &error {
             tracing::warn!(automation = %webhook.automation_id, "{error}");
         }

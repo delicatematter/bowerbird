@@ -9,7 +9,7 @@ A task is one change to one title or media path, from a list. A job is an attemp
   <img src="../diagrams/tasks-light.svg" alt="Changes are planned first: a refused one is never queued, the rest become tasks. The queue takes moves and removals first, then changes that search, then bulk work. A task starts only when one of four places is free, or one of eight for a scan, no task of its title runs, no other task works on files when it changes them, and fewer than three search when it searches. Otherwise it waits. A running task ends done or failed by its handler's own rule, and a restart runs it again.">
 </picture>
 
-The queue itself is simple. It knows the order, the limits and whether a task is alive. Everything about one kind sits in its handler (`TaskHandler` in `task_handlers.rs`): how it is planned, how it runs, and when it gives up.
+The queue itself is simple. It knows the order, the limits and when a handler ends or crashes. Everything about one kind sits in its handler (`TaskHandler` in `task_handlers.rs`): how it is planned, how it runs, and when it gives up.
 
 The kinds and when each quits are in BEHAVIORS.md 8.43, their order in 8.39.
 
@@ -20,18 +20,19 @@ The kinds and when each quits are in BEHAVIORS.md 8.43, their order in 8.39.
 **Over:** tasks as a job stage; a queue only in memory.
 **Because:** a job has no waiting state and no order: the worker advances every running job each round. A profile change or a removal as a job would show on every page that reads jobs. Search jobs are already the stored, paced queue for searches, so searches as tasks would be a second one.
 
-### A task's handler decides when it ends; the queue only marks it alive
+### A task ends when its handler does, or crashes
 **Chose:** each kind, `entity.action`, has one handler in `HANDLERS`. The queue names a kind only where an order or a limit is about it: first look-ups, searches and webhooks.
 
 - Every read of `task` rows takes only kinds with a handler, and a run counts as the kind of its first task. So another build's kinds are never read, counted or changed.
-- While a handler runs, the worker stores `last_alive_at` once a minute and waits however long it takes.
-- A running task whose mark is 30 minutes old fails as `SILENT` and frees its place. If its handler ends later, the task stays failed.
+- A handler runs however long it takes. No part of the queue times it.
+- Each run is a runtime task of its own (`or_crash`). A panic in it comes back at once as its text. The task then ends Failed with it. A look-up, a background refresh and a webhook count it as one more failed try.
+- At start nothing runs, so each running task is queued again (`requeue_cut_short_tasks`).
 
 Task times come from `TaskClock`: the wall clock at start, moved on by the runtime's clock.
-**Over:** the queue giving up on a task after a time limit; a typed enum of kinds; counting old runs again at start.
-**Because:** a queue that gives up on a stalled move starts the next task beside it, and trying it again piles up tasks on one file. Only the handler knows what progress is. The worker marks a task alive while it polls the handler, so a slow handler never goes silent. An old mark means a blocked thread, or an end the store did not take. Half an hour is far past any handler's own rule.
+**Over:** a time limit per kind; a stored sign of life, with a task failed once it is old; a typed enum of kinds; counting old runs again at start.
+**Because:** a queue that gives up on a stalled move starts the next task beside it, and trying it again piles up tasks on one file. Only the handler knows what progress is, and the runtime tells when it ended or crashed. Work too large for one task is split: a move per file, a scan per media path, a refresh per title, a search for what is missing per season.
 
-A copy stuck in the kernel cannot be stopped from user space. The move stops waiting. The stuck thread removes the copy when the disk answers, and gives it no name. `TaskClock` lets a test's paused clock drive the marks. A wall-clock jump while running is not followed, which only shifts marks.
+A copy stuck in the kernel cannot be stopped from user space. The move stops waiting. The stuck thread removes the copy when the disk answers, and gives it no name. `TaskClock` lets a test's paused clock drive the waits. A wall-clock jump while running is not followed.
 **Revisit if:** a kind needs a restart rule other than queuing again.
 
 ### Up to four tasks at once, one on files and three searching, with scans beside them
@@ -79,7 +80,7 @@ A job's unpack and placement keep [their own limit of one](engine.md#process-and
 
 The task records the file's identity when queued, and [names its destination](file-safety.md#a-file-the-job-named-is-its-own-and-is-placed-again) before it writes there. So a run after a restart reads its progress from the disk. A file at both places is [copied again](file-safety.md#a-file-the-job-named-is-its-own-and-is-placed-again). The files the store holds as the title's own go last, and until they move the title is listed where it was (`NEWEST_FILE_MEDIA_PATH`).
 
-Tables `task_counts` and `task_title_counts` hold the counts of each run and title. They are written in the transaction that changes a task. The next task is read through index `task_state`. Ended tasks are deleted after 30 days (`KEPT_SECONDS`): a whole run once it ended, or one by one while a task of the run waits.
+Tables `task_counts` and `task_title_counts` hold the counts of each run and title. They are written in the transaction that changes a task. The next task is read through index `task_state`. Ended tasks are deleted after 30 days (`KEPT_SECONDS`): a whole run once it ended, or one by one while a task of the run waits. A queued task is deleted 7 days after it could start (`QUEUED_AT_MOST`). A run is named by its first task, so when that one goes, the run takes the name of the oldest left. The worker looks each hour, beside its runs, since a long queue keeps them going for days.
 **Over:** a Move to job that copies the whole folder, then renames once; counting a run by reading its tasks.
 **Because:** a restart mid-move leaves one file in question, and each task says which files moved and which are left. Reading a run of 20,000 tasks whole for each next one is quadratic.
 **Revisit if:** a title with tens of thousands of files makes a task per file slower than one copy of the folder.

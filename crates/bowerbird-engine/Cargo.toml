@@ -13,6 +13,7 @@ bowerbird-auth.workspace = true
 bowerbird-automations.workspace = true
 bowerbird-config.workspace = true
 bowerbird-core = { workspace = true, features = ["sqlite"] }
+bowerbird-http.workspace = true
 bowerbird-library.workspace = true
 bowerbird-metadata.workspace = true
 bowerbird-profiles.workspace = true

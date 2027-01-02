@@ -29,10 +29,7 @@ use crate::last_search::{self, LastSearch};
 use crate::pick::{RankedBy, Subject, judge_as_job, stored};
 use crate::release_rank::{RankedRelease, held_row, ranked_row};
 use crate::task::{self, OwedSearch, TaskChange, TaskRecord, TaskWait};
-use crate::task_handlers::{
-    SEARCH_QUIT, SEARCH_QUIT_AFTER, TITLE_PREVIEW, TaskHandler, read as change_of, tagged,
-    within_paced,
-};
+use crate::task_handlers::{TITLE_PREVIEW, TaskHandler, read as change_of, tagged};
 
 /// The one row of `library_search`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -829,13 +826,9 @@ impl TaskHandler for TitlePreviewTask {
     ) -> BoxFuture<'a, Result<Option<String>, String>> {
         Box::pin(async move {
             let searching: LibrarySearchChange = change_of(&task.change)?;
-            let paced = || engine.inner.tracker_lines.paced(&searching.title_id);
-            let search = async {
-                (engine.preview_title(&task.id, &searching.title_id).await)
-                    .map(|()| None)
-                    .map_err(|error| error.message)
-            };
-            within_paced(SEARCH_QUIT_AFTER, SEARCH_QUIT, paced, search).await
+            (engine.preview_title(&task.id, &searching.title_id).await)
+                .map(|()| None)
+                .map_err(|error| error.message)
         })
     }
 }

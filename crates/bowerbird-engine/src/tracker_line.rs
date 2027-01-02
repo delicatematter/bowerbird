@@ -5,15 +5,9 @@
 
 use std::collections::{HashMap, VecDeque};
 use std::sync::{Mutex, MutexGuard};
-use std::time::Duration;
 
 use bowerbird_core::id::{TitleId, TrackerId};
 use tokio::sync::oneshot;
-use tokio::time::Instant;
-
-/// How long a search may hold a turn and still be waiting for the Tracker's pace: past the
-/// Rate limit's longest wait and the call itself, it is stuck.
-const TURN_AT_MOST: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Default)]
 pub(crate) struct TrackerLines(Mutex<HashMap<TrackerId, Line>>);
@@ -22,8 +16,6 @@ pub(crate) struct TrackerLines(Mutex<HashMap<TrackerId, Line>>);
 struct Line {
     /// The Title the turn was last handed to: it goes after every other Title waiting.
     last: TitleId,
-    /// When it was handed.
-    since: Instant,
     waiting: VecDeque<(TitleId, VecDeque<oneshot::Sender<()>>)>,
 }
 
@@ -66,7 +58,6 @@ impl TrackerLines {
                 None => {
                     let line = Line {
                         last: title.clone(),
-                        since: Instant::now(),
                         waiting: VecDeque::new(),
                     };
                     lines.insert(id.clone(), line);
@@ -100,14 +91,6 @@ impl TrackerLines {
         }
     }
 
-    /// Whether a search of `title` waits in a line, or was handed its turn lately.
-    pub(crate) fn paced(&self, title: &TitleId) -> bool {
-        (self.lines().values()).any(|line| {
-            line.waiting.iter().any(|(of, _)| of == title)
-                || (line.last == *title && line.since.elapsed() < TURN_AT_MOST)
-        })
-    }
-
     /// Hands the Tracker's turn to the first search still waiting of the next Title round;
     /// with none waiting the line goes.
     fn pass(&self, id: &TrackerId) {
@@ -125,7 +108,6 @@ impl TrackerLines {
                         line.waiting.push_back((title.clone(), searches));
                     }
                     line.last = title;
-                    line.since = Instant::now();
                     return;
                 }
             }

@@ -5002,8 +5002,6 @@ export type Task = {
   /** A move's file. */
   file: LibraryPath | null;
   id: TaskId;
-  /** When its handler last worked on it. */
-  last_alive_at: string | null;
   /** Of a queued `title.lookup`: what its last run came to, which it waits out. */
   look_up: AttemptOutcome | null;
   /** Its title's name, or the id of its media path or automation. */
@@ -5017,6 +5015,8 @@ export type Task = {
   run_now: boolean;
   /** Running, and waiting until no search of its title runs. */
   searching: boolean;
+  /** When it last started. */
+  started_at: string | null;
   state: TaskState;
   /** Queued until its trackers take a search again. */
   waits: TaskWait | null;

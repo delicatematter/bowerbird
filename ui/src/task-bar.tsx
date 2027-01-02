@@ -325,7 +325,7 @@ function TaskRow({ task, dim }: { task: Task; dim?: boolean }) {
         <Why>{task.reason && taskRefusalWords(task.reason)}</Why>
       </td>
       <td data-label="When" className={`${dim ? "tone-info" : "tone-primary"} nowrap num`}>
-        <When at={task.ended_at ?? task.last_alive_at ?? task.queued_at} />
+        <When at={task.ended_at ?? task.started_at ?? task.queued_at} />
       </td>
     </TableRow>
   );

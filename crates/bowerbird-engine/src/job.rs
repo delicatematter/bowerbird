@@ -13,7 +13,7 @@ use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
     Comparison, ErrorKind, Event, Facts, FileFault, JobStep, Kind, Languages, LoggedEvent, Missed,
     OperationError, PartState, Quality, Release, ReplacedFile, Score, SearchFailure, StepName,
-    TRACKER_STEP, Title, TitleFlag, date, text_enum,
+    Title, TitleFlag, date, text_enum,
 };
 use bowerbird_core::{DecidedBy, FileComparison, Library};
 pub use bowerbird_core::{JobState, Stage};
@@ -3084,45 +3084,6 @@ pub(crate) fn found_ruled_out(
     Ok(steps.last().is_some_and(|step| {
         step.outcome == StepOutcome::Failed && step.release_name.as_deref() == Some(release_name)
     }))
-}
-
-/// The label of a one-episode Job's search for its season, after the episode found nothing.
-pub(crate) const SEASON_LABEL: &str = "Sxx";
-/// The reason a one-episode Job did not ask a Tracker for the season.
-pub(crate) const SEASON_ASKED: &str = "season asked lately";
-
-/// The Trackers that answered a search for the Title's `season` after `since`:
-/// a Job's first search when it held more than one Part of it, or a one-episode Job's `Sxx`
-/// search. A season Job whose Release held one Part reads as an episode search. Its time is
-/// the Job's last change, as pacing reads a search ([`crate::pacing::Searched::of`]).
-pub(crate) fn season_asked(
-    connection: &Connection,
-    title_id: &TitleId,
-    season: u32,
-    since: i64,
-) -> Result<HashSet<TrackerId>, StoreError> {
-    let mut statement = connection.prepare(
-        "SELECT DISTINCT json_extract(step_result.body, '$.detail.tracker_ids[0]') AS tracker
-         FROM job JOIN step_result ON step_result.job_id = job.id
-         WHERE job.title_id = ?1
-             AND unixepoch(json_extract(job.body, '$.updated_at')) > ?3
-             AND json_extract(step_result.body, '$.outcome') = 'ok'
-             AND json_extract(step_result.body, '$.detail.name') = 'searched'
-             AND json_extract(step_result.body, '$.detail.feed') = 0
-             AND EXISTS (SELECT 1 FROM job_part JOIN part ON part.id = job_part.part_id
-                 WHERE job_part.job_id = job.id AND json_extract(part.body, '$.season') = ?2)
-             AND (json_extract(step_result.body, '$.step') = ?5 || tracker || ' (' || ?4 || ')'
-                 OR (json_extract(step_result.body, '$.step') = ?5 || tracker
-                     AND (SELECT count(*) FROM job_part WHERE job_part.job_id = job.id) > 1))",
-    )?;
-    let asked = statement
-        .query_map(
-            (title_id, season, since, SEASON_LABEL, TRACKER_STEP),
-            |row| row.get::<_, String>(0),
-        )?
-        .map(|id| id.map(TrackerId::new))
-        .collect::<Result<_, _>>()?;
-    Ok(asked)
 }
 
 /// The Trackers that answered a search for the Part after `since`.
