@@ -7,7 +7,7 @@ use bowerbird_auth::Auth;
 use bowerbird_config::config::KindReceiver;
 use bowerbird_core::id::{ConfigItemId, EventId};
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_core::{ConfigKind, EventBus, Nudge, WatchHistory};
+use bowerbird_core::{ConfigKind, Nudge, WatchHistory};
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::Secrets;
 use tokio::task::AbortHandle;
@@ -37,18 +37,16 @@ impl Outlets {
         jellyfin_sinks: KindReceiver<JellyfinSink>,
         plex_servers: KindReceiver<PlexServer>,
         store: Store,
-        bus: EventBus,
         http: HttpClient,
         secrets: Secrets,
     ) -> Self {
         Self {
             jellyfin_sinks,
             plex_servers,
-            live: Live::new(store.clone(), bus.clone()),
+            live: Live::new(store.clone()),
             sink_pace: SinkPace::default(),
             runner: Runner {
                 store,
-                bus,
                 http,
                 secrets,
             },
@@ -69,8 +67,7 @@ impl Outlets {
             .watch(self.jellyfin_sinks.clone(), move |name, sink, cursor| {
                 let (http, secrets) = (runner.http.clone(), runner.secrets.clone());
                 let jellyfin = Jellyfin::new(name.clone(), sink.clone(), http, secrets);
-                let (store, bus) = (runner.store.clone(), runner.bus.clone());
-                media_server::run(store, bus, name, jellyfin, cursor, pace)
+                media_server::run(runner.store.clone(), name, jellyfin, cursor, pace)
             })
             .await?;
         let runner = self.runner.clone();
@@ -78,8 +75,7 @@ impl Outlets {
             .watch(self.plex_servers.clone(), move |name, server, cursor| {
                 let (http, secrets) = (runner.http.clone(), runner.secrets.clone());
                 let plex = Plex::new(name.clone(), server.clone(), http, secrets);
-                let (store, bus) = (runner.store.clone(), runner.bus.clone());
-                media_server::run(store, bus, name, plex, cursor, pace)
+                media_server::run(runner.store.clone(), name, plex, cursor, pace)
             })
             .await
     }
@@ -131,7 +127,7 @@ impl Outlets {
 
     /// Sends `nudge` to every open Live stream when called.
     pub fn nudger(&self) -> impl Fn(Nudge) + Send + Sync + 'static {
-        let bus = self.runner.bus.clone();
+        let bus = self.runner.store.bus().clone();
         move |nudge| bus.nudge(nudge)
     }
 
@@ -150,7 +146,6 @@ struct Running<K> {
 #[derive(Clone)]
 pub(crate) struct Runner {
     store: Store,
-    bus: EventBus,
     pub(crate) http: HttpClient,
     pub(crate) secrets: Secrets,
 }
@@ -262,7 +257,6 @@ mod tests {
     fn runner(store: &Store) -> Runner {
         Runner {
             store: store.clone(),
-            bus: EventBus::default(),
             http: HttpClient::new().unwrap(),
             secrets: bowerbird_secrets::testing::secrets_with(&[("key", "s")]).1,
         }

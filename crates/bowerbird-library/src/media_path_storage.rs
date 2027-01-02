@@ -9,8 +9,8 @@ use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::plugin::StorageProbe;
 use bowerbird_core::store::{Store, StoreError, record};
 use bowerbird_core::{
-    CallContext, Kind, Library, LoggedEvent, Mode, NoInput, Operation, OperationError, Size, Tag,
-    Title, WarningKind, date,
+    CallContext, Kind, Library, Mode, NoInput, Operation, OperationError, Size, Tag, Title,
+    WarningKind, date,
 };
 use bowerbird_titles::tag;
 use bowerbird_titles::want::{
@@ -55,13 +55,14 @@ impl MediaPathProbe {
 
 /// Records a probe. One that finds the Media path read-only raises its `read_only` Warning
 /// unless one is open or a person kept it; one that could write there closes it and forgets
-/// the `keep`. A probe error changes neither, so a mount that comes up late keeps both.
+/// the `keep`. A probe error changes neither, so a mount that comes up late keeps both. Answers
+/// whether it raised or closed one.
 pub fn record(
     connection: &mut Connection,
     media_path_id: &MediaPathId,
     path: &std::path::Path,
     probed: &Result<StorageProbe, String>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<bool, StoreError> {
     let (found, error) = match probed {
         Ok(found) => (Some(found.clone()), None),
         Err(error) => (None, Some(error.clone())),
@@ -81,31 +82,33 @@ pub fn record(
     write(&transaction, &probe)?;
     let subject = Subject::MediaPath(media_path_id.clone());
     let open = warning::open_about(&transaction, &subject, WarningKind::ReadOnly)?;
-    let mut logged = Vec::new();
-    match probed {
+    let changed = match probed {
         Ok(found) if found.read_only => {
-            if !kept && open.is_empty() {
+            let raises = !kept && open.is_empty();
+            if raises {
                 let media_path = ReadOnlyMediaPath {
                     media_path_id: media_path_id.clone(),
                     path: path.to_owned(),
                     holds_files: false,
                 };
-                logged.push(warning::raise(
+                warning::raise(
                     &transaction,
                     &NewWarning {
                         reason: found.denied.clone(),
                         ..NewWarning::new(WarningKind::ReadOnly, subject, media_path.fact())
                     },
-                )?);
+                )?;
             }
+            raises
         }
         Ok(_) => {
-            logged = warning::close_all(&transaction, &subject, WarningKind::ReadOnly)?;
+            warning::close_all(&transaction, &subject, WarningKind::ReadOnly)?;
+            !open.is_empty()
         }
-        Err(_) => {}
-    }
+        Err(_) => false,
+    };
     transaction.commit()?;
-    Ok(logged)
+    Ok(changed)
 }
 
 /// The Media paths of `library` whose last probe found their path read-only. None in Shadow,
@@ -308,10 +311,7 @@ pub fn media_paths_for(
 /// Raises one `no_media_path` Warning per [`NoMediaPath::cause`] among the Titles of matched Wants, and closes
 /// those whose cause no Title has now. Logs in the caller's transaction. Unfinished Onboarding
 /// has not reached the Media paths yet: none is raised.
-pub fn warn_no_media_path(
-    connection: &Connection,
-    library: &Library,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn warn_no_media_path(connection: &Connection, library: &Library) -> Result<(), StoreError> {
     let mut causes: BTreeMap<String, Vec<Title>> = BTreeMap::new();
     if crate::onboarding::unfinished(connection, Some(library.media_paths.len()))? {
         return warning::no_media_path(connection, &causes);

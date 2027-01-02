@@ -9,9 +9,9 @@ use std::time::Duration;
 
 use bowerbird_core::id::{IdError, JobId, MediaPathId, TaskId, TitleId};
 use bowerbird_core::plugin::SourcePath;
-use bowerbird_core::store::StoreError;
+use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::{
-    ErrorKind, Event, FileFault, LibraryPath, LoggedEvent, OperationError, Title, blocking, date,
+    ErrorKind, Event, FileFault, LibraryPath, OperationError, Title, blocking, date,
 };
 use bowerbird_library::guard::{self, Clearance, Guard, JudgedFiles};
 use bowerbird_library::{
@@ -174,7 +174,7 @@ enum Found {
 
 /// What came of a rename to the other Media path.
 enum Renamed {
-    Done(Box<Option<LoggedEvent>>),
+    Done,
     /// The disk refused it as to another disk. Nothing changed.
     OtherDisk,
 }
@@ -240,20 +240,16 @@ impl Engine {
             files: 0,
             copied: false,
         });
-        let logged = (self.inner.store)
+        (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
                 want::pick_media_path(&transaction, &id, &to)?;
-                let logged = moved
-                    .map(|event| bowerbird_core::store::event_log::append(&transaction, &event))
-                    .transpose()?;
-                transaction.commit()?;
-                Ok(logged)
+                if let Some(event) = moved {
+                    event_log::append(&transaction, &event)?;
+                }
+                Ok(transaction.commit()?)
             })
             .await?;
-        if let Some(logged) = logged {
-            self.inner.bus.publish(logged);
-        }
         Ok(())
     }
 
@@ -289,11 +285,11 @@ impl Engine {
             folders: (from_dir, to_dir),
         };
         let mut old = file.version();
-        let mut logged = match found {
-            Found::Placed if moved.copied => None,
+        match found {
+            Found::Placed if moved.copied => {}
             Found::Placed => {
                 let moved = moved.clone();
-                self.in_store(move |c| record(c, &moved)).await?
+                self.in_store(move |c| record(c, &moved)).await?;
             }
             Found::Ready(source, version, at) => {
                 old = version;
@@ -304,21 +300,20 @@ impl Engine {
                     self.rename_into_place(&moved, at, version).await?
                 };
                 match renamed {
-                    Renamed::Done(logged) => *logged,
+                    Renamed::Done => {}
                     Renamed::OtherDisk => {
                         moved.copied = true;
                         self.copy_into_place(&moved, &source, at).await?;
-                        None
                     }
                 }
             }
-        };
+        }
         let mut kept = None;
         if moved.copied {
             // Before the record: a power cut until here leaves the file recorded where it is.
             let confirmed = self.confirm_copy(&moved).await;
             let recorded = moved.clone();
-            logged = self.in_store(move |c| record(c, &recorded)).await?;
+            self.in_store(move |c| record(c, &recorded)).await?;
             kept = match confirmed {
                 Ok(new) => self.delete_old(&moved, old, new).await?,
                 Err(why) => Some(why),
@@ -327,9 +322,6 @@ impl Engine {
         let (files, left) = (self.inner.files.clone(), moved.at(&moved.from));
         if let Err(error) = blocking(move || files.remove_empty_folders(&left)).await {
             tracing::error!(%error, "removing a moved file's folders");
-        }
-        if let Some(logged) = logged {
-            self.inner.bus.publish(logged);
         }
         Ok(kept)
     }
@@ -412,7 +404,8 @@ impl Engine {
                     _ => Err(error.message),
                 });
             }
-            record(c, &moved).map(|logged| Ok(Renamed::Done(Box::new(logged))))
+            record(c, &moved)?;
+            Ok(Ok(Renamed::Done))
         });
         renamed.await.map_err(|error| error.to_string())?
     }
@@ -816,7 +809,7 @@ fn find(
 
 /// Records the file at the destination, and the destination as the Title's pick. The Task
 /// that moves the Title's last file out of `from` logs the move.
-fn record(connection: &mut Connection, moved: &Moved) -> Result<Option<LoggedEvent>, StoreError> {
+fn record(connection: &mut Connection, moved: &Moved) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     let rows = media_file::move_file(
         &transaction,
@@ -826,7 +819,6 @@ fn record(connection: &mut Connection, moved: &Moved) -> Result<Option<LoggedEve
         &moved.to,
     )?;
     want::pick_media_path(&transaction, &moved.title_id, &moved.to)?;
-    let mut logged = None;
     if rows > 0 && !media_file::title_has_file_in(&transaction, &moved.title_id, &moved.from)? {
         let folder = moved
             .path
@@ -848,13 +840,9 @@ fn record(connection: &mut Connection, moved: &Moved) -> Result<Option<LoggedEve
             files: u32::try_from(files).unwrap_or(u32::MAX),
             copied: moved.copied,
         };
-        logged = Some(bowerbird_core::store::event_log::append(
-            &transaction,
-            &event,
-        )?);
+        event_log::append(&transaction, &event)?;
     }
-    transaction.commit()?;
-    Ok(logged)
+    Ok(transaction.commit()?)
 }
 
 fn read_for_move(
@@ -1265,9 +1253,7 @@ pub(crate) mod testing {
     use bowerbird_core::id::{LibraryId, ProfileId};
     use bowerbird_core::plugin::DownloadClient;
     use bowerbird_core::store::Store;
-    use bowerbird_core::{
-        EventBus, ExternalIds, Kind, Library, MediaPath, Mode, PartState, Revision, Scope,
-    };
+    use bowerbird_core::{ExternalIds, Kind, Library, MediaPath, Mode, PartState, Revision, Scope};
     use bowerbird_library::placer::FilePlacer;
     use bowerbird_library::{LiveLibrary, NewMediaFile};
     use bowerbird_profiles::Profiles;
@@ -1329,7 +1315,6 @@ pub(crate) mod testing {
             cross_seeding: Arc::new(|_| None),
             hit_and_run_threshold: Arc::new(|_| None),
         };
-        let bus = EventBus::default();
         let engine = Engine::new(
             Live::fixed(EngineSettings::default()),
             Live::fixed(Default::default()),
@@ -1340,7 +1325,6 @@ pub(crate) mod testing {
             Live::fixed(ScheduleSettings::default()),
             Live::fixed(Default::default()),
             store.clone(),
-            bus.clone(),
             plugins,
             live_library,
             Default::default(),
@@ -1356,7 +1340,7 @@ pub(crate) mod testing {
                     scope: Scope::default(),
                     profile_id: ProfileId::new("hd"),
                 };
-                let title_id = want::add(c, &bus, new, "local")?.title.id;
+                let title_id = want::add(c, new, "local")?.title.id;
                 let part_id = want::film_part(c, &title_id)?;
                 want::set_part_state(c, &part_id, PartState::Available)?;
                 media_file::record(

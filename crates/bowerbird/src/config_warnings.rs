@@ -3,10 +3,9 @@
 
 use bowerbird_config::config::{Config, FailedItem, Items};
 use bowerbird_core::store::{Store, StoreError};
-use bowerbird_core::{Event, EventBus, LoggedEvent, ValidationError, WarningItem};
+use bowerbird_core::{Event, ValidationError, WarningItem};
 use bowerbird_titles::warning::{self, AboutItem};
 use rusqlite::Connection;
-use tokio::sync::broadcast::error::RecvError;
 
 use crate::warning_checks;
 
@@ -14,13 +13,12 @@ use crate::warning_checks;
 pub(crate) struct ConfigWarnings {
     pub(crate) config: Config,
     pub(crate) store: Store,
-    pub(crate) bus: EventBus,
 }
 
 impl ConfigWarnings {
     async fn check(&self) -> anyhow::Result<()> {
         let config = self.config.clone();
-        warning_checks::store_and_publish(&self.store, &self.bus, move |connection| {
+        warning_checks::in_transaction(&self.store, move |connection| {
             keep(connection, &config, &config.failed(), Vec::new())
         })
         .await
@@ -28,17 +26,12 @@ impl ConfigWarnings {
 
     /// Checks after each save. The start itself stored what it found.
     pub(crate) fn start(self) {
-        let mut events = self.bus.subscribe();
+        let mut saves =
+            (self.store.bus()).listen(|event| matches!(event, Event::ConfigUpdated { .. }));
         tokio::spawn(async move {
-            loop {
-                match events.recv().await {
-                    Ok(logged) if !matches!(logged.event, Event::ConfigUpdated { .. }) => {}
-                    Ok(_) | Err(RecvError::Lagged(_)) => {
-                        if let Err(error) = self.check().await {
-                            tracing::warn!(%error, "checking the config items");
-                        }
-                    }
-                    Err(RecvError::Closed) => break,
+            while saves.heard().await.is_some() {
+                if let Err(error) = self.check().await {
+                    tracing::warn!(%error, "checking the config items");
                 }
             }
         });
@@ -51,7 +44,7 @@ pub(crate) fn keep(
     config: &Config,
     off: &[FailedItem],
     conflicts: Vec<AboutItem>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let off: Vec<AboutItem> = (off.iter())
         .map(|failed| AboutItem {
             item: WarningItem {
@@ -63,12 +56,11 @@ pub(crate) fn keep(
             reason: (failed.errors.iter().map(says).collect::<Vec<_>>()).join("; "),
         })
         .collect();
-    let mut logged = warning::items_off(connection, &off)?;
-    logged.extend(warning::update_conflicts(connection, conflicts, |item| {
+    warning::items_off(connection, &off)?;
+    warning::update_conflicts(connection, conflicts, |item| {
         let field = item.field.as_deref().unwrap_or_default();
         (config.files().differing(&item.kind, &item.id, field)).is_some()
-    })?);
-    Ok(logged)
+    })
 }
 
 /// `error` with its field.

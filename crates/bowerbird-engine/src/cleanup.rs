@@ -110,20 +110,18 @@ impl Operation for CleanupApprove {
     ) -> Result<CleanupApproveOutput, OperationError> {
         let by = context.caller.to_string();
         let CleanupApproveInput { title_id, season } = input;
-        let logged = (self.engine.inner.store)
+        let approved = (self.engine.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let now = date::now_seconds();
-                let logged = cleanup::approve(&transaction, &title_id, season, now, &by)?;
+                let approved = cleanup::approve(&transaction, &title_id, season, now, &by)?;
                 transaction.commit()?;
-                Ok(logged)
+                Ok(approved)
             })
             .await?;
-        let change = logged.is_some().then(|| "approved".to_owned());
-        if let Some(event) = logged {
-            self.engine.inner.bus.publish(event);
-        }
-        Ok(CleanupApproveOutput { change })
+        Ok(CleanupApproveOutput {
+            change: approved.then(|| "approved".to_owned()),
+        })
     }
 }
 
@@ -133,17 +131,14 @@ impl Engine {
         let Some(after) = self.inner.cleanup.get().approves_after() else {
             return Ok(());
         };
-        let logged = (self.inner.store)
+        (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let logged = cleanup::approve_older(&transaction, date::now_seconds(), after)?;
+                cleanup::approve_older(&transaction, date::now_seconds(), after)?;
                 transaction.commit()?;
-                Ok(logged)
+                Ok(())
             })
             .await?;
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         Ok(())
     }
 
@@ -181,21 +176,15 @@ impl Engine {
                 .await?;
             marked += usize::from(done.marked);
             runs.extend(done.runs);
-            for event in done.logged {
-                self.inner.bus.publish(event);
-            }
         }
-        let logged = store
+        store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let logged = steps.note(&transaction, runs)?;
+                steps.note(&transaction, runs)?;
                 transaction.commit()?;
-                Ok(logged)
+                Ok(())
             })
             .await?;
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         Ok(Outcome::nothing_if(
             marked == 0,
             match marked {

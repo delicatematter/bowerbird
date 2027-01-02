@@ -9,8 +9,8 @@ use bowerbird_core::plugin::{
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::want::AttemptOutcome;
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, ExternalIds, Kind, Mode, Nudge, Operation, OperationError,
-    Registry, RegistryError, Scope, Tag, Title, ToolClass, Want, WantState,
+    CallContext, ErrorKind, ExternalIds, Kind, Mode, Nudge, Operation, OperationError, Registry,
+    RegistryError, Scope, Tag, Title, ToolClass, Want, WantState,
 };
 use bowerbird_http::cache::{CacheError, Caches};
 use bowerbird_library::media_file;
@@ -45,7 +45,6 @@ pub fn register(
     registry: &mut Registry,
     source: &Arc<dyn MetadataSource>,
     store: &Store,
-    bus: &EventBus,
     live_library: &LiveLibrary,
     caches: &Caches,
     served: &Served,
@@ -70,7 +69,6 @@ pub fn register(
         .register(TitleRefresh {
             source: Arc::clone(source),
             store: store.clone(),
-            bus: bus.clone(),
             live_library: live_library.clone(),
             queue: refresh_queue_of.clone(),
         })?;
@@ -603,7 +601,6 @@ pub struct RefreshedTitle {
 pub struct TitleRefresh {
     source: Arc<dyn MetadataSource>,
     store: Store,
-    bus: EventBus,
     live_library: LiveLibrary,
     queue: want::RefreshQueueOf,
 }
@@ -641,7 +638,7 @@ impl Operation for TitleRefresh {
         }
         match want.filter(|want| !want.matched) {
             Some(want) => self.match_wanted(want, by).await,
-            None => refresh(self.source.as_ref(), &self.store, &self.bus, title_id).await,
+            None => refresh(self.source.as_ref(), &self.store, title_id).await,
         }
     }
 }
@@ -667,9 +664,9 @@ impl TitleRefresh {
             Ok(matched) => matched,
             Err(miss) => {
                 if miss.needs_pick {
-                    let (bus, id) = (self.bus.clone(), want.id.clone());
+                    let id = want.id.clone();
                     self.store
-                        .call(move |c| want::mark_needs_pick(c, &bus, &id, Some(&by)))
+                        .call(move |c| want::mark_needs_pick(c, &id, Some(&by)))
                         .await?;
                 }
                 let title = &want.title;
@@ -686,7 +683,6 @@ impl TitleRefresh {
         } = matched;
         let source = self.source.as_ref();
         let metadata = completed(source, &self.store, &want.title.id, metadata).await?;
-        let bus = self.bus.clone();
         let adopt_kept_of = media_file::adopt_kept_of(self.live_library.clone());
         let (title_id, added) = self
             .store
@@ -697,7 +693,6 @@ impl TitleRefresh {
                 }
                 let want = want::match_title(
                     c,
-                    &bus,
                     &want.id,
                     &metadata,
                     namesakes,
@@ -735,16 +730,11 @@ impl TitleRefresh {
         let found = match find_for_adopted(source, &self.store, &title).await? {
             Ok(found) => found,
             Err(unmatched) => {
-                let (bus, id, miss, by) = (
-                    self.bus.clone(),
-                    title_id.clone(),
-                    unmatched.clone(),
-                    by.clone(),
-                );
+                let (id, miss, by) = (title_id.clone(), unmatched.clone(), by.clone());
                 self.store
                     .call(move |connection| {
                         let now = bowerbird_core::date::now_seconds();
-                        leave_adopted_unmatched(connection, &bus, &id, &miss, now, Some(&by))
+                        leave_adopted_unmatched(connection, &id, &miss, now, Some(&by))
                     })
                     .await?;
                 return Err(OperationError::new(
@@ -759,7 +749,7 @@ impl TitleRefresh {
             }
         };
         let today = bowerbird_core::date::today();
-        let (bus, id) = (self.bus.clone(), title_id.clone());
+        let id = title_id.clone();
         let (matched_id, added) = self
             .store
             .call(move |connection| {
@@ -768,15 +758,8 @@ impl TitleRefresh {
                     metadata,
                     namesakes,
                 } = &found;
-                let (matched, joined) = want::match_adopted(
-                    connection,
-                    &bus,
-                    &id,
-                    metadata,
-                    *namesakes,
-                    &today,
-                    Some(&by),
-                )?;
+                let (matched, joined) =
+                    want::match_adopted(connection, &id, metadata, *namesakes, &today, Some(&by))?;
                 if let Some(added) = joined {
                     return Ok((matched.id, added));
                 }
@@ -827,7 +810,6 @@ fn suggest(found: &[TitleMetadata]) -> String {
 pub async fn refresh(
     source: &dyn MetadataSource,
     store: &Store,
-    bus: &EventBus,
     title_id: TitleId,
 ) -> Result<TitleRefreshOutput, OperationError> {
     let title = store.call(move |c| want::title(c, &title_id)).await?;
@@ -839,7 +821,7 @@ pub async fn refresh(
         .with_hint("title_update's match_ids matches it"));
     }
     let today = bowerbird_core::date::today();
-    let refreshed = past_the_cache(refresh_one(source, store, bus, &title, &today)).await?;
+    let refreshed = past_the_cache(refresh_one(source, store, &title, &today)).await?;
     Ok(TitleRefreshOutput {
         refreshed: vec![refreshed],
         refreshing: 0,
@@ -849,17 +831,16 @@ pub async fn refresh(
 async fn refresh_one(
     source: &dyn MetadataSource,
     store: &Store,
-    bus: &EventBus,
     title: &Title,
     today: &str,
 ) -> Result<RefreshedTitle, OperationError> {
     let metadata = source.lookup(title.kind, &title.ids).await?;
     let metadata = completed(source, store, &title.id, metadata).await?;
-    let (today, bus_, id) = (today.to_owned(), bus.clone(), title.id.clone());
+    let (today, id) = (today.to_owned(), title.id.clone());
     let refreshed = store
-        .call(move |c| want::refresh_title(c, &bus_, &id, &metadata, &today))
+        .call(move |c| want::refresh_title(c, &id, &metadata, &today))
         .await?;
-    bus.nudge(Nudge::Title {
+    store.bus().nudge(Nudge::Title {
         title_id: title.id.clone(),
     });
     Ok(RefreshedTitle {
@@ -875,9 +856,8 @@ async fn refresh_one(
 pub async fn refresh_cached(
     source: &dyn MetadataSource,
     store: &Store,
-    bus: &EventBus,
     title_id: TitleId,
 ) -> Result<RefreshedTitle, OperationError> {
     let title = store.call(move |c| want::title(c, &title_id)).await?;
-    refresh_one(source, store, bus, &title, &bowerbird_core::date::today()).await
+    refresh_one(source, store, &title, &bowerbird_core::date::today()).await
 }

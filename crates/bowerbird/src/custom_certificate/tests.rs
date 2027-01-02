@@ -302,7 +302,7 @@ async fn started(enabled: bool) -> Started {
         },
         ..ServerSettings::default()
     });
-    let custom = CustomCertificate::new(settings, store.clone(), EventBus::default());
+    let custom = CustomCertificate::new(settings, store.clone());
     let tcp = TcpListener::bind("127.0.0.1:0").await.expect("bound");
     let address = tcp.local_addr().expect("address");
     serve(tcp, &custom);
@@ -410,7 +410,7 @@ async fn the_files_are_served_and_a_bad_pair_leaves_the_last_good_one() {
 #[tokio::test]
 async fn an_open_page_hears_of_a_renewed_certificate() {
     let s = started(true).await;
-    let mut nudges = s.custom.0.bus.subscribe_nudges();
+    let mut nudges = s.custom.0.store.bus().subscribe_nudges();
     for (case, years, told) in [
         ("the first", (2000, 2100), true),
         ("read again", (2000, 2100), false),

@@ -115,7 +115,7 @@ async fn a_judged_release_keeps_its_tracker_category() {
 
 /// Quiet Harbor (2019), matched to metadata whose original language is `code`.
 async fn in_own_language(rig: &Rig, code: &str) -> TitleId {
-    let (bus, code) = (rig.bus.clone(), code.to_owned());
+    let code = code.to_owned();
     let matched = rig.store.call(move |c| {
         let new = NewWant {
             kind: Kind::Film,
@@ -125,7 +125,7 @@ async fn in_own_language(rig: &Rig, code: &str) -> TitleId {
             scope: Scope::default(),
             profile_id: ProfileId::new("hd"),
         };
-        let want = want::add(c, &bus, new, "local")?;
+        let want = want::add(c, new, "local")?;
         let metadata = TitleMetadata {
             ids: ExternalIds {
                 tmdb_id: Some(7_000_001),
@@ -146,7 +146,6 @@ async fn in_own_language(rig: &Rig, code: &str) -> TitleId {
         };
         want::match_title(
             c,
-            &bus,
             &want.id,
             &metadata,
             None,

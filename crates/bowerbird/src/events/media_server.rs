@@ -10,12 +10,12 @@ use std::time::Duration;
 use bowerbird_core::id::EventId;
 use bowerbird_core::path_mapping::{self, OtherSide};
 use bowerbird_core::store::{Store, event_log};
-use bowerbird_core::{Event, EventBus, LoggedEvent, ValidationError};
+use bowerbird_core::{Event, LoggedEvent, ValidationError};
 use serde::Serialize;
 use tokio::time::Instant;
 
 use crate::events::sink::{SinkError, SinkName};
-use crate::events::sink_runner::{self, BATCH, POLL};
+use crate::events::sink_runner::{self, BATCH};
 
 /// A media server a Sink tells which folders changed.
 pub(crate) trait MediaServer: Send + Sync {
@@ -201,7 +201,6 @@ impl Batch {
 /// cursor only once the server took it. A failure keeps the batch and tries again later.
 pub(crate) async fn run(
     store: Store,
-    bus: EventBus,
     name: SinkName,
     server: impl MediaServer,
     cursor: Option<EventId>,
@@ -209,9 +208,9 @@ pub(crate) async fn run(
 ) {
     let mut batch = Batch::new(pace);
     let mut read = cursor;
-    let mut wake = bus.subscribe();
+    // Every Event, since the cursor moves past those that change no folder too.
+    let mut told = store.bus().listen(|_| true);
     loop {
-        wake = wake.resubscribe();
         let events = match store
             .call({
                 let read = read.clone();
@@ -222,7 +221,7 @@ pub(crate) async fn run(
             Ok(events) => events,
             Err(error) => {
                 tracing::error!(sink = %name, %error, "reading the event log");
-                tokio::time::sleep(POLL).await;
+                tokio::time::sleep(pace.first_retry).await;
                 continue;
             }
         };
@@ -234,7 +233,7 @@ pub(crate) async fn run(
             read = Some(last.id.clone());
             // Nothing waits to be announced, so the cursor can move past these.
             if batch.is_empty() {
-                sink_runner::save(&store, &bus, &name, &last.id, false).await;
+                sink_runner::save(&store, &name, &last.id, false).await;
             }
         }
         if events.len() == BATCH as usize {
@@ -248,20 +247,22 @@ pub(crate) async fn run(
             }
         };
         tokio::select! {
-            _ = wake.recv() => continue,
-            () = tokio::time::sleep(POLL) => continue,
+            heard = told.heard() => match heard {
+                Some(()) => continue,
+                None => return,
+            },
             () = announce => {}
         }
         match server.announce(&batch.changes).await {
             Ok(()) => {
                 if let Some(through) = &batch.through {
-                    sink_runner::save(&store, &bus, &name, through, true).await;
+                    sink_runner::save(&store, &name, through, true).await;
                 }
                 batch.sent(Instant::now());
             }
             Err(error) => {
                 tracing::warn!(sink = %name, %error, "announcing changed folders; retrying later");
-                sink_runner::failing(&store, &bus, &name, error.to_string()).await;
+                sink_runner::failing(&store, &name, error.to_string()).await;
                 batch.failed(Instant::now());
             }
         }

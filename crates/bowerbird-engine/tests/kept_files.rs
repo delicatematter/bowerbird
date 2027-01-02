@@ -389,7 +389,6 @@ impl Harness {
             &mut self.registry,
             &source,
             &self.rig.store,
-            &self.rig.bus,
             &self.rig.live_library,
             &bowerbird_http::cache::Caches::new(self.rig.path("cache")),
             &served,
@@ -467,7 +466,6 @@ impl Harness {
         bowerbird_library::register(
             &mut self.registry,
             &self.rig.store,
-            &self.rig.bus,
             &self.rig.live_library,
             &self.rig.profiles,
             self.rig.engine.library_scan(),

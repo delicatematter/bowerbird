@@ -102,9 +102,9 @@ use bowerbird::server_settings::ServerSettings;
 use bowerbird_auth::Auth;
 use bowerbird_config::config::ConfigFiles;
 use bowerbird_config::{Live, Settings};
+use bowerbird_core::Registry;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName};
 use bowerbird_core::store::{Store, Tables};
-use bowerbird_core::{EventBus, Registry};
 use bowerbird_engine::schedules::Schedules;
 use bowerbird_engine::{
     CrossSeedTo, CrossSeeding, DownloadClientNow, Engine, FormerClient, HitAndRunThreshold,
@@ -191,7 +191,6 @@ fn app(
     let download_settings = settings.section::<bowerbird_engine::DownloadSettings>();
     let (download_client, former_client) =
         download_client::chosen(&mut settings, download_settings.clone(), &http, &secrets)?;
-    let bus = EventBus::default();
     let store = Store::open(database, AREAS)?;
     http.keep_rate_limits(Arc::new(bowerbird_trackers::StoredRateLimits::new(
         store.clone(),
@@ -208,7 +207,6 @@ fn app(
         &http,
         &caches,
         &store,
-        &bus,
         &secrets,
         sources,
         install.clone(),
@@ -216,7 +214,6 @@ fn app(
     let feedback = bowerbird::feedback::register(
         &mut registry,
         &store,
-        &bus,
         settings.section(),
         Arc::clone(&relay),
     )?;
@@ -225,8 +222,8 @@ fn app(
     })?;
     let auth_settings: Live<bowerbird_auth::AuthSettings> = settings.section();
     let custom_certificate =
-        custom_certificate::CustomCertificate::new(server.clone(), store.clone(), bus.clone());
-    let retention = Retention::new(store.clone(), bus.clone(), settings.section());
+        custom_certificate::CustomCertificate::new(server.clone(), store.clone());
+    let retention = Retention::new(store.clone(), settings.section());
     let engine_settings = settings.section::<bowerbird_engine::EngineSettings>();
     let scoring_settings = settings.section::<bowerbird_engine::ScoringSettings>();
     let matching = settings.section::<bowerbird_engine::MatchingSettings>();
@@ -234,8 +231,7 @@ fn app(
     let cleanup_settings = settings.section::<bowerbird_engine::CleanupSettings>();
     let storage_settings = settings.section::<bowerbird_engine::StorageSettings>();
     // A crate with a Config kind claims it here and hands the receiver to whatever uses it.
-    let mut config =
-        bowerbird_config::config::Config::new(files, store.clone(), bus.clone(), secrets.clone());
+    let mut config = bowerbird_config::config::Config::new(files, store.clone(), secrets.clone());
     let profiles = Profiles::new(config.kind()?)
         .with_scoring(bowerbird_engine::scoring_of(scoring_settings.clone()));
     let libraries = config.kind_checked(
@@ -256,7 +252,6 @@ fn app(
         auth_settings,
         server.get().public_url.as_deref(),
         store.clone(),
-        bus.clone(),
         secrets.clone(),
         Arc::new(move |c| {
             bowerbird_library::onboarding::setup_unfinished(c, setup_library.media_paths())
@@ -280,7 +275,6 @@ fn app(
     let importer = bowerbird_compare::import::Importer::new(
         &http,
         &store,
-        &bus,
         &profiles,
         &live_library,
         Arc::new(bowerbird_media_reader::HeaderReader),
@@ -411,7 +405,6 @@ fn app(
         schedule_settings.clone(),
         cleanup_settings,
         store.clone(),
-        bus.clone(),
         plugins(
             Arc::clone(&metadata_source),
             (Arc::clone(&trackers), Arc::clone(&tracker_order)),
@@ -431,7 +424,6 @@ fn app(
             &http,
             &secrets,
             &store,
-            &bus,
             importer.clone(),
             &engine,
             &profiles,
@@ -442,7 +434,6 @@ fn app(
         &mut registry,
         &metadata_source,
         &store,
-        &bus,
         &live_library,
         &caches,
         &served,
@@ -452,7 +443,6 @@ fn app(
     bowerbird_titles::register(
         &mut registry,
         &store,
-        &bus,
         &profiles,
         &libraries,
         &served,
@@ -469,7 +459,6 @@ fn app(
     bowerbird_library::register(
         &mut registry,
         &store,
-        &bus,
         &live_library,
         &profiles,
         engine.library_scan(),
@@ -480,7 +469,7 @@ fn app(
     let jellyfin_sinks = config.kind::<bowerbird::events::JellyfinSink>()?;
     let plex_servers = config.kind::<bowerbird::events::PlexServer>()?;
     let list_items = config.kind_validated(bowerbird_lists::validate_list(profiles.clone()))?;
-    bowerbird::onboarding::register(&mut registry, &store, &bus, &config, &metadata_source)?;
+    bowerbird::onboarding::register(&mut registry, &store, &config, &metadata_source)?;
     bowerbird_config::config::register(&mut registry, &config)?;
     bowerbird_engine::register(&mut registry, &engine, &store, &config)?;
     // Every cache holds metadata answers.
@@ -503,7 +492,6 @@ fn app(
     bowerbird_trackers::register(
         &mut registry,
         &tested,
-        &bus,
         feed_pages,
         engine.tracker_worked_of(),
         prowlarr.secret_source(),
@@ -516,7 +504,6 @@ fn app(
         list_readers,
         bowerbird_lists::Handles {
             store: store.clone(),
-            bus: bus.clone(),
             secrets: secrets.clone(),
             profiles: profiles.clone(),
             unplaceable_of: served.unplaceable_of.clone(),
@@ -537,7 +524,6 @@ fn app(
         jellyfin_sinks,
         plex_servers,
         store.clone(),
-        bus.clone(),
         http.clone(),
         secrets.clone(),
     );
@@ -555,13 +541,12 @@ fn app(
             folders.config.clone(),
             install.clone(),
         ));
-        runtime.spawn(routing.clone().follow(store.clone(), bus.clone()));
+        runtime.spawn(routing.clone().follow(store.clone()));
         runtime.spawn(relay.follow_rate_limit(Arc::clone(&saved)));
     }
     let trackers_on = Arc::clone(&trackers);
     let schedules = Schedules::new(
         store.clone(),
-        bus.clone(),
         schedule_settings,
         Arc::clone(&saved),
         schedule_work::works(
@@ -646,22 +631,18 @@ fn app(
     let save_path_overlap = save_path_overlap::SavePathOverlap {
         library: live_library,
         store: store.clone(),
-        bus: bus.clone(),
     };
     let password_sign_in = password_sign_in::PasswordSignIn {
         auth: auth.clone(),
         store: store.clone(),
-        bus: bus.clone(),
     };
     let settings_needed = settings_needed::SettingsNeeded {
         saved: Arc::clone(&saved),
         store: store.clone(),
-        bus: bus.clone(),
     };
     let config_warnings = config_warnings::ConfigWarnings {
         config,
         store: store.clone(),
-        bus,
     };
     Ok(App {
         registry,
@@ -752,7 +733,6 @@ fn metadata_source(
     http: &HttpClient,
     caches: &bowerbird_http::cache::Caches,
     store: &Store,
-    bus: &EventBus,
     secrets: &Secrets,
     sources: SourceConstants,
     install: bowerbird_http::InstallId,
@@ -783,13 +763,7 @@ fn metadata_source(
     let routing = Routing::new(metadata_settings.clone());
     let watched = |name, source: Arc<dyn MetadataSource>| -> Arc<dyn MetadataSource> {
         let routing = routing.clone();
-        Arc::new(Watched::new(
-            name,
-            source,
-            routing,
-            store.clone(),
-            bus.clone(),
-        ))
+        Arc::new(Watched::new(name, source, routing, store.clone()))
     };
     let tvdb = Arc::new(bowerbird_metadata::tvdb::Tvdb::new(
         tvdb_settings,

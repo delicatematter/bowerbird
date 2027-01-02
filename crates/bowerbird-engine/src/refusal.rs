@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use bowerbird_core::id::{JobId, PartId, RefusalId, ReleaseId, TitleId, TrackerId};
 use bowerbird_core::plugin::ClientDownloadId;
 use bowerbird_core::store::{StoreError, event_log, record};
-use bowerbird_core::{Event, FileComparison, LoggedEvent, RefusalCause, Release, date};
+use bowerbird_core::{Event, FileComparison, RefusalCause, Release, date};
 use bowerbird_titles::want;
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
@@ -236,14 +236,14 @@ fn list_all(connection: &Connection, parts: &[PartId]) -> Result<Vec<Refusal>, S
 }
 
 /// Deletes the Title's Refusals named, or with none all of them, and what is kept of the same
-/// links' earlier failures. Answers how many, and a
-/// `title.refusal_cleared` for each Part that lost one, to publish after commit.
+/// links' earlier failures. Answers how many, and logs a
+/// `title.refusal_cleared` for each Part that lost one.
 pub(crate) fn clear(
     connection: &mut Connection,
     title_id: &TitleId,
     ids: &[RefusalId],
     by: &str,
-) -> Result<(u32, Vec<LoggedEvent>), StoreError> {
+) -> Result<u32, StoreError> {
     let transaction = connection.transaction()?;
     let title = want::title(&transaction, title_id)?;
     let parts = want::parts(&transaction, title_id)?;
@@ -253,7 +253,7 @@ pub(crate) fn clear(
         return Err(StoreError::NotFound(format!("refusal {id} of {title_id}")));
     }
     let named = |one: &Refusal| ids.is_empty() || ids.contains(&one.id);
-    let (mut total, mut logged) = (0, Vec::new());
+    let mut total = 0;
     for part in parts {
         let mut cleared = 0;
         for refusal in refusals.iter().filter(|one| one.part_id == part.id) {
@@ -275,11 +275,11 @@ pub(crate) fn clear(
                 part,
                 cleared,
             };
-            logged.push(event_log::append(&transaction, &event)?);
+            event_log::append(&transaction, &event)?;
         }
     }
     transaction.commit()?;
-    Ok((total, logged))
+    Ok(total)
 }
 
 #[cfg(test)]

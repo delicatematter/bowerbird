@@ -181,8 +181,8 @@ mod tests {
         MediaPathId, PartId, ProfileId, ReleaseId, TitleId, TokenId, TrackerId, UserId,
     };
     use bowerbird_core::{
-        Access, CallContext, Caller, DownloadLink, EventBus, ExternalIds, FileNumbering, Kind,
-        LibraryPath, PartNumber, PartState, Quality, Release, Resolution, Scope, Source,
+        Access, CallContext, Caller, DownloadLink, ExternalIds, FileNumbering, Kind, LibraryPath,
+        PartNumber, PartState, Quality, Release, Resolution, Scope, Source,
     };
     use bowerbird_library::media_file;
     use bowerbird_titles::want::{self, NewWant};
@@ -215,7 +215,7 @@ mod tests {
                     scope: Scope::default(),
                     profile_id: profile,
                 };
-                let added = want::add(c, &EventBus::default(), new, "local")?;
+                let added = want::add(c, new, "local")?;
                 c.execute(
                     "UPDATE want SET body = json_set(body, '$.matched_at', '2026-12-11T00:00:00Z')
                      WHERE id = ?1",
@@ -536,7 +536,7 @@ mod tests {
                         scope: Scope::seasons([1].into(), false),
                         profile_id: ProfileId::new("mine"),
                     };
-                    let added = want::add(c, &EventBus::default(), new, "local")?;
+                    let added = want::add(c, new, "local")?;
                     c.execute(
                         "UPDATE want SET body = json_set(body, '$.matched_at', '2026-12-11T00:00:00Z')
                          WHERE id = ?1",

@@ -13,8 +13,8 @@ use bowerbird_core::store::Store;
 use bowerbird_core::store::feed_reject::{self, FeedReject};
 use bowerbird_core::want::Announced;
 use bowerbird_core::{
-    Access, CallContext, Caller, DownloadLink, Event, EventBus, ExternalIds, Kind, LibraryPath,
-    Part, Quality, Registry, Release, Resolution, Scope, SearchFailure, SearchTerms, Title, date,
+    Access, CallContext, Caller, DownloadLink, Event, ExternalIds, Kind, LibraryPath, Part,
+    Quality, Registry, Release, Resolution, Scope, SearchFailure, SearchTerms, Title, date,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_library::media_file::{self, Header, NewMediaFile};
@@ -586,9 +586,7 @@ fn add(c: &mut rusqlite::Connection, kind: Kind, name: &str, ids: ExternalIds) -
         scope: Scope::default(),
         profile_id: ProfileId::new("1080p-compressed"),
     };
-    want::add(c, &EventBus::default(), input, "test")
-        .unwrap()
-        .title
+    want::add(c, input, "test").unwrap().title
 }
 
 fn matched(c: &mut rusqlite::Connection, title: &Title) {
@@ -1286,7 +1284,7 @@ fn done(c: &mut rusqlite::Connection, title: &Title) {
 
 fn cancel(c: &mut rusqlite::Connection, title: &Title) {
     let held = want::of_title(c, &title.id).unwrap().unwrap();
-    want::cancel(c, &EventBus::default(), &held.id, "test").unwrap();
+    want::cancel(c, &held.id, "test").unwrap();
 }
 
 fn rescope(c: &mut rusqlite::Connection, title: &Title, scope: Scope) {
@@ -3030,18 +3028,16 @@ async fn warnings_count_those_not_dismissed() {
     let world = World::new(false).await;
     world
         .with(|c| {
-            let bus = EventBus::default();
             for source in [
                 MetadataSourceName::Tmdb,
                 MetadataSourceName::Relay,
                 MetadataSourceName::Tvdb,
             ] {
                 let (reason, message) = ("down".to_owned(), "down".to_owned());
-                bowerbird_titles::warning::source_unavailable(c, &bus, source, reason, message)
-                    .unwrap();
+                bowerbird_titles::warning::source_unavailable(c, source, reason, message).unwrap();
             }
             let first = bowerbird_titles::warning::list(c).unwrap().remove(0);
-            bowerbird_titles::warning::dismiss(c, &bus, Some(&first.id), false, "test").unwrap();
+            bowerbird_titles::warning::dismiss(c, Some(&first.id), false, "test").unwrap();
         })
         .await;
     let list = world.list(json!({})).await;

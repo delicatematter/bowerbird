@@ -3,7 +3,7 @@
 //! tables (`job`, `refusal`, `sink_cursor`, `credential`, `feedback`): the binary always creates them.
 
 use bowerbird_config::Live;
-use bowerbird_core::{Event, EventBus, JobStep, Span};
+use bowerbird_core::{Event, JobStep, Span};
 use rusqlite::Connection;
 
 use crate::pruning_settings::PruningSettings;
@@ -180,7 +180,6 @@ pub fn forget_feedback(connection: &Connection, before: i64) -> Result<(), Store
 #[derive(Debug, Clone)]
 pub struct Retention {
     store: Store,
-    bus: EventBus,
     settings: Live<PruningSettings>,
 }
 
@@ -196,12 +195,8 @@ pub struct Pruned {
 }
 
 impl Retention {
-    pub fn new(store: Store, bus: EventBus, settings: Live<PruningSettings>) -> Self {
-        Self {
-            store,
-            bus,
-            settings,
-        }
+    pub fn new(store: Store, settings: Live<PruningSettings>) -> Self {
+        Self { store, settings }
     }
 
     /// Deletes what `pruning.keep_activity` and `pruning.keep_jobs` let go and Feed rejects past
@@ -214,11 +209,9 @@ impl Retention {
                 events: pruned.events,
                 jobs: pruned.jobs,
             };
-            let logged = self
-                .store
+            self.store
                 .call(move |connection| event_log::append(connection, &event))
                 .await?;
-            self.bus.publish(logged);
         }
         Ok(pruned)
     }
@@ -630,7 +623,7 @@ mod tests {
     async fn reports_go_with_activity() {
         let dir = tempfile::tempdir().unwrap();
         let (_settings, _saved, live) = started(&PruningSettings::default());
-        let retention = Retention::new(store(&dir), EventBus::default(), live);
+        let retention = Retention::new(store(&dir), live);
         let now = date::now_seconds();
         let sent = |c: &Connection, id: &str, at: i64| {
             let body = format!(r#"{{"sent_at":"{}"}}"#, date::timestamp(at));
@@ -661,7 +654,7 @@ mod tests {
     async fn retention_logs_what_it_pruned_and_a_day_with_nothing_to_prune_adds_nothing() {
         let dir = tempfile::tempdir().unwrap();
         let (_settings, _saved, live) = started(&PruningSettings::default());
-        let retention = Retention::new(store(&dir), EventBus::default(), live);
+        let retention = Retention::new(store(&dir), live);
         let now = date::now_seconds();
         retention
             .store
@@ -702,7 +695,7 @@ mod tests {
             keep_jobs: Span::ZERO,
         };
         let (_settings, _saved, live) = started(&forever);
-        let retention = Retention::new(store(&dir), EventBus::default(), live);
+        let retention = Retention::new(store(&dir), live);
         let now = date::now_seconds();
         let title = bowerbird_core::id::TitleId::generate();
         let seen = |name: &str, at: i64| {
@@ -777,14 +770,11 @@ mod tests {
         removed: bool,
     ) -> TitleId {
         let matched = retention.store.call(move |c| {
-            let bus = EventBus::default();
-            let want = want::add(c, &bus, input, "local")?;
+            let want = want::add(c, input, "local")?;
             let now = date::now_seconds();
             let adopts = want::adopts_nothing();
             let today = "2026-12-11";
-            want::match_title(
-                c, &bus, &want.id, &metadata, None, today, now, &adopts, None,
-            )?;
+            want::match_title(c, &want.id, &metadata, None, today, now, &adopts, None)?;
             if removed {
                 let transaction = c.transaction()?;
                 want::remove_title(&transaction, &want.title.id, "local")?;
@@ -818,7 +808,7 @@ mod tests {
         ] {
             let dir = tempfile::tempdir().unwrap();
             let (_settings, _saved, live) = started(&PruningSettings::default());
-            let retention = Retention::new(store(&dir), EventBus::default(), live);
+            let retention = Retention::new(store(&dir), live);
             let metadata = described(kind);
             let now = date::now_seconds();
             let id = matched(&retention, asked(kind), metadata.clone(), removed).await;
@@ -860,14 +850,14 @@ mod tests {
     async fn a_title_asked_for_again_after_its_text_went_is_due_for_a_refresh() {
         let dir = tempfile::tempdir().unwrap();
         let (_settings, _saved, live) = started(&PruningSettings::default());
-        let retention = Retention::new(store(&dir), EventBus::default(), live);
+        let retention = Retention::new(store(&dir), live);
         let later = date::now_seconds() + 151 * DAY;
         let id = matched(&retention, asked(Kind::Show), described(Kind::Show), true).await;
         retention.prune(later).await.unwrap();
 
         let asking = retention.store.call(move |c| {
             let gone = want::filled_titles(c)?;
-            let again = want::add(c, &EventBus::default(), asked(Kind::Show), "local")?;
+            let again = want::add(c, asked(Kind::Show), "local")?;
             Ok((gone, again, want::filled_titles(c)?))
         });
         let (gone, again, filled) = asking.await.unwrap();
@@ -882,7 +872,7 @@ mod tests {
     async fn a_saved_jobs_length_applies_at_the_next_run() {
         let dir = tempfile::tempdir().unwrap();
         let (_settings, saved, live) = started(&PruningSettings::default());
-        let retention = Retention::new(store(&dir), EventBus::default(), live);
+        let retention = Retention::new(store(&dir), live);
         let now = date::now_seconds();
         retention
             .store

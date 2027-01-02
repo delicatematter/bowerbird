@@ -13,35 +13,47 @@ use super::{Store, StoreError};
 #[derive(Debug, Default)]
 pub(super) struct Changes {
     counts: Mutex<HashMap<String, u64>>,
-    /// The tables the running call changed.
-    touched: Arc<Mutex<BTreeSet<String>>>,
+    touched: Arc<Mutex<Touched>>,
+}
+
+/// What the running call changed.
+#[derive(Debug, Default)]
+struct Touched {
+    tables: BTreeSet<String>,
+    /// The `rowid` of each Event it inserted, also one it rolled back.
+    events: Vec<i64>,
 }
 
 impl Changes {
     /// Sees every row the writer changes. SQLite leaves out a `DELETE` with no `WHERE`.
     pub(super) fn watch(&self, writer: &mut Connection) -> Result<(), StoreError> {
         let touched = Arc::clone(&self.touched);
-        writer.update_hook(Some(move |_: Action, _: &str, table: &str, _: i64| {
-            let mut touched = touched.lock().unwrap_or_else(PoisonError::into_inner);
-            if !touched.contains(table) {
-                touched.insert(table.to_owned());
-            }
-        }))?;
+        writer.update_hook(Some(
+            move |action: Action, _: &str, table: &str, rowid: i64| {
+                let mut touched = touched.lock().unwrap_or_else(PoisonError::into_inner);
+                if !touched.tables.contains(table) {
+                    touched.tables.insert(table.to_owned());
+                }
+                if table == "event" && action == Action::SQLITE_INSERT {
+                    touched.events.push(rowid);
+                }
+            },
+        ))?;
         Ok(())
     }
 
     /// Counts what a call changed. After its commit, never before: a read between the two would
-    /// keep the old rows under the new count.
-    pub(super) fn settle(&self) {
+    /// keep the old rows under the new count. Answers the `rowid` of each Event it inserted.
+    pub(super) fn settle(&self) -> Vec<i64> {
         let touched =
             std::mem::take(&mut *self.touched.lock().unwrap_or_else(PoisonError::into_inner));
-        if touched.is_empty() {
-            return;
+        if !touched.tables.is_empty() {
+            let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
+            for table in touched.tables {
+                *counts.entry(table).or_default() += 1;
+            }
         }
-        let mut counts = self.counts.lock().unwrap_or_else(PoisonError::into_inner);
-        for table in touched {
-            *counts.entry(table).or_default() += 1;
-        }
+        touched.events
     }
 
     fn now(&self) -> HashMap<String, u64> {

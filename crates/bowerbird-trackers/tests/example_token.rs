@@ -18,7 +18,7 @@ use axum::response::{AppendHeaders, IntoResponse, Response};
 use bowerbird_core::id::TrackerId;
 use bowerbird_core::plugin::{SearchQuery, TrackerProtocol};
 use bowerbird_core::words::UNAUTHORIZED;
-use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, Registry};
+use bowerbird_core::{CallContext, Caller, ErrorKind, Registry};
 use bowerbird_http::testing::StandInProxy;
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_trackers::Trackers;
@@ -322,7 +322,6 @@ impl Run {
         bowerbird_trackers::register(
             &mut registry,
             &self.trackers,
-            &EventBus::default(),
             10,
             Arc::new(|_| Box::pin(async {})),
             bowerbird_config::config::no_source(),

@@ -826,7 +826,7 @@ async fn a_changed_reason_is_told_to_open_pages() {
     shelf.film("Too large", 50, 90).await;
     shelf.approve_all().await;
     shelf.look().await;
-    let mut nudges = shelf.bus.subscribe_nudges();
+    let mut nudges = shelf.store.bus().subscribe_nudges();
     let mut told = async |free: u64| {
         shelf.disks.set(FILMS, free);
         shelf.look().await;

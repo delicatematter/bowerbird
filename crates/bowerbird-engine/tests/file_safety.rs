@@ -2485,7 +2485,6 @@ async fn a_scanned_set_not_clearly_one_film_keeps_its_other_film_at_an_upgrade()
 async fn scan_confirmed(lib: &Lib) -> LibraryScanOutput {
     let scan = bowerbird_library::LibraryScan::new(
         lib.store.clone(),
-        lib.bus.clone(),
         lib.live_library.clone(),
         lib.plugins.container_reader.clone(),
     );
@@ -2614,7 +2613,6 @@ async fn say_which(lib: &Lib, title_id: &TitleId, path: &str, at: Option<(u32, u
     bowerbird_library::register(
         &mut registry,
         &lib.store,
-        &lib.bus,
         &lib.live_library,
         &lib.profiles,
         lib.engine.library_scan(),

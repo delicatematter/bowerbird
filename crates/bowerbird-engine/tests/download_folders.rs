@@ -142,7 +142,6 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
         &mut registry,
         &rig.plugins.metadata_source,
         &rig.store,
-        &rig.bus,
         &rig.live_library,
         &bowerbird_http::cache::Caches::new(rig.path("cache")),
         &bowerbird_titles::testing::served(),

@@ -10,13 +10,12 @@ use std::sync::Arc;
 use bowerbird_config::config::{Change, Joint, JointCheck, JointSave, SaveFieldError};
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::Store;
-use bowerbird_core::{ConfigKind, Event, EventBus, Library, LoggedEvent, MediaPath};
+use bowerbird_core::{ConfigKind, Event, Library, MediaPath};
 use bowerbird_download_clients::{NOT_MAPPED, PathMapping, theirs};
 use bowerbird_library::{
     LiveLibrary, Overlap, download_folder_of, save_path_refusal, save_path_warning,
 };
 use bowerbird_titles::warning;
-use tokio::sync::broadcast::{Receiver, error::RecvError};
 
 use crate::download_client::path_mappings;
 use crate::warning_checks;
@@ -143,7 +142,6 @@ fn why(
 pub(crate) struct SavePathOverlap {
     pub(crate) library: LiveLibrary,
     pub(crate) store: Store,
-    pub(crate) bus: EventBus,
 }
 
 impl SavePathOverlap {
@@ -170,17 +168,26 @@ impl SavePathOverlap {
             found
         })
         .await?;
-        warning_checks::store_and_publish(&self.store, &self.bus, move |c| {
-            warning::save_path_overlaps(c, &found)
-        })
-        .await
+        warning_checks::in_transaction(&self.store, move |c| warning::save_path_overlaps(c, &found))
+            .await
     }
 
-    /// Subscribes first, so a save or scan during the first check is checked again. A slow disk
+    /// Checks now, after each save, and after each scan, which sees the disk again.
+    /// Listens first, so a save or scan during the first check is checked again. A slow disk
     /// must not hold the start.
     pub(crate) fn start(self) {
-        let events = self.bus.subscribe();
-        self.follow(events);
+        let mut seen = (self.store.bus()).listen(|event| {
+            matches!(
+                event,
+                Event::ConfigUpdated { .. } | Event::MediaPathScanned { .. }
+            )
+        });
+        tokio::spawn(async move {
+            self.check_logged().await;
+            while seen.heard().await.is_some() {
+                self.check_logged().await;
+            }
+        });
     }
 
     /// A failed check must not stop the start.
@@ -188,24 +195,6 @@ impl SavePathOverlap {
         if let Err(error) = self.check().await {
             tracing::warn!(%error, "checking the download folders against the media paths");
         }
-    }
-
-    /// Checks now, after each save, and after each scan, which sees the disk again.
-    fn follow(self, mut events: Receiver<LoggedEvent>) {
-        tokio::spawn(async move {
-            self.check_logged().await;
-            loop {
-                match events.recv().await {
-                    Ok(logged)
-                        if !matches!(
-                            logged.event,
-                            Event::ConfigUpdated { .. } | Event::MediaPathScanned { .. }
-                        ) => {}
-                    Ok(_) | Err(RecvError::Lagged(_)) => self.check_logged().await,
-                    Err(RecvError::Closed) => break,
-                }
-            }
-        });
     }
 }
 
@@ -409,7 +398,7 @@ mod tests {
         let answer = call(&app, "settings_save", other).await;
         assert_eq!(answer["errors"], json!([]), "another save: {answer}");
 
-        let mut events = app.save_path_overlap.bus.subscribe();
+        let mut events = app.save_path_overlap.store.bus().subscribe();
         app.save_path_overlap.clone().start();
         let mut save = library(&[("all", &all)]);
         save["config"][0]["item"]["media_paths"][0]["download_folder"] =

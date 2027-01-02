@@ -22,7 +22,7 @@ async fn a_failed_read_at_start_is_a_warning_and_the_poller_reads_every_poll_aft
     let stand_in = StandIn::default();
     let url = stand_in.serve().await;
     let world = World::new();
-    let mut nudges = world.bus.subscribe_nudges();
+    let mut nudges = world.store.bus().subscribe_nudges();
     let sonarr = Some(format!("{url}/sonarr"));
     let name = SecretName::try_new("compare.sonarr.api_key").unwrap();
     let refused = Plaintext::new("refused".to_owned());
@@ -67,7 +67,7 @@ async fn a_source_that_answers_a_moment_after_a_start_raises_no_warning() {
     let stand_in = StandIn::default();
     let url = stand_in.serve().await;
     let world = World::new();
-    let mut nudges = world.bus.subscribe_nudges();
+    let mut nudges = world.store.bus().subscribe_nudges();
     let sonarr = Some(format!("{url}/sonarr"));
     stand_in.set(1);
     stand_in.down_tries(3);
@@ -95,7 +95,7 @@ async fn a_source_that_never_answers_after_a_start_is_one_warning_after_the_trie
     let stand_in = StandIn::default();
     let url = stand_in.serve().await;
     let world = World::new();
-    let mut nudges = world.bus.subscribe_nudges();
+    let mut nudges = world.store.bus().subscribe_nudges();
     stand_in.set(1);
     stand_in.down_tries(START_WAITS.len() + 1);
     world.poller(Some(format!("{url}/sonarr")), None).start();

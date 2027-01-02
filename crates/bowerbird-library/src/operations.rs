@@ -2,9 +2,7 @@
 
 use bowerbird_core::id::{MediaPathId, TitleId};
 use bowerbird_core::store::Store;
-use bowerbird_core::{
-    CallContext, EventBus, Operation, OperationError, Registry, RegistryError, Title,
-};
+use bowerbird_core::{CallContext, Operation, OperationError, Registry, RegistryError, Title};
 use bowerbird_profiles::Profiles;
 use bowerbird_titles::tag::{self, TitleTag};
 use bowerbird_titles::want;
@@ -24,7 +22,6 @@ use crate::unmatched::{LibraryAdopt, LibraryIgnore};
 pub fn register(
     registry: &mut Registry,
     store: &Store,
-    bus: &EventBus,
     live_library: &LiveLibrary,
     profiles: &Profiles,
     scan: &LibraryScan,
@@ -47,14 +44,12 @@ pub fn register(
         .register(scan.unmatched(facts_of))?
         .register(LibraryAdopt {
             store: store.clone(),
-            bus: bus.clone(),
             live_library: live_library.clone(),
             profiles: profiles.clone(),
             reader: scan.reader(),
         })?
         .register(LibraryIgnore {
             store: store.clone(),
-            bus: bus.clone(),
             live_library: live_library.clone(),
         })?
         .register(TitleListTags {

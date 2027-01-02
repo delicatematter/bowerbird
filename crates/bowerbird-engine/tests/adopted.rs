@@ -147,7 +147,6 @@ impl Harness {
             &mut registry,
             &self.source,
             &self.store,
-            &self.bus,
             &self.live_library,
             &bowerbird_http::cache::Caches::new(self.path("cache")),
             &bowerbird_titles::testing::served(),
@@ -252,7 +251,6 @@ impl Harness {
 
     /// A Want as a person adds one, under `hd`.
     async fn want(&self, kind: Kind, name: &str, year: Option<u16>, ids: ExternalIds) -> Want {
-        let bus = self.bus.clone();
         let new = NewWant {
             kind,
             name: name.into(),
@@ -262,7 +260,7 @@ impl Harness {
             profile_id: ProfileId::new("hd"),
         };
         self.store
-            .call(move |c| want::add(c, &bus, new, "local"))
+            .call(move |c| want::add(c, new, "local"))
             .await
             .unwrap()
     }
@@ -297,7 +295,7 @@ async fn an_adopted_film_with_one_fit_gets_what_the_source_says_and_serves_it() 
         ..ExternalIds::default()
     };
     let by_id = h.adopt("stirb langsam", 1988, ids).await;
-    let mut events = h.bus.subscribe();
+    let mut events = h.store.bus().subscribe();
 
     h.match_adopted(now()).await;
 
@@ -397,7 +395,7 @@ async fn a_long_show_name_is_matched_by_its_start_at_one_more_call() {
 async fn an_exact_tie_takes_the_sources_first_and_a_want_for_the_second_is_its_own_title() {
     let h = Harness::new();
     let id = h.adopt("Halloween", 2007, ExternalIds::default()).await;
-    let mut events = h.bus.subscribe();
+    let mut events = h.store.bus().subscribe();
 
     h.match_adopted(now()).await;
 
@@ -707,7 +705,7 @@ async fn a_matched_show_is_matched_again_and_keeps_its_files_and_want() {
     assert_eq!(wanted.title.id, id, "the adopted title is reused");
     let matched = json!({"title_id": id, "match_ids": {"tmdb_id": 7_001}});
     h.call("title_update", matched).await;
-    let mut events = h.bus.subscribe();
+    let mut events = h.store.bus().subscribe();
 
     let again = json!({"title_id": id, "match_ids": {"tmdb_id": 7_002}});
     h.call("title_update", again.clone()).await;

@@ -84,14 +84,13 @@ pub enum Nudge {
     Certificate,
 }
 
-/// Room for a burst; a subscriber that falls further behind gets `Lagged` and should
-/// catch up from the event log.
+/// Room for a burst; a subscriber that falls further behind gets `Lagged`.
 const CAPACITY: usize = 1024;
 /// A Live stream whose Nudges lag tells the browser to re-read.
 const NUDGE_CAPACITY: usize = 64;
 
-/// The in-process bus. Publish only Events already committed to the event log, so a
-/// subscriber can always fall back to reading the log. Cheap to clone.
+/// Where a [`Store`](crate::store::Store) tells of each Event it committed, and where Nudges go
+/// out. Only a store makes one. Cheap to clone.
 #[derive(Debug, Clone)]
 pub struct EventBus {
     sender: broadcast::Sender<LoggedEvent>,
@@ -100,23 +99,55 @@ pub struct EventBus {
     live_streams: Arc<watch::Sender<usize>>,
 }
 
-impl Default for EventBus {
-    fn default() -> Self {
+/// Hears of the Events one reader acts on; see [`EventBus::listen`].
+#[derive(Debug)]
+pub struct Listener {
+    events: broadcast::Receiver<LoggedEvent>,
+    acts_on: fn(&Event) -> bool,
+}
+
+impl Listener {
+    /// Waits for an Event it acts on, or for a burst so long that it missed some. Answers for
+    /// every Event committed so far, so read the store after it. `None` once the store is gone.
+    pub async fn heard(&mut self) -> Option<()> {
+        loop {
+            match self.events.recv().await {
+                Ok(logged) if !(self.acts_on)(&logged.event) => {}
+                Ok(_) | Err(broadcast::error::RecvError::Lagged(_)) => {
+                    self.events = self.events.resubscribe();
+                    return Some(());
+                }
+                Err(broadcast::error::RecvError::Closed) => return None,
+            }
+        }
+    }
+}
+
+impl EventBus {
+    pub(crate) fn new() -> Self {
         Self {
             sender: broadcast::Sender::new(CAPACITY),
             nudges: broadcast::Sender::new(NUDGE_CAPACITY),
             live_streams: Arc::new(watch::Sender::new(0)),
         }
     }
-}
 
-impl EventBus {
-    pub fn publish(&self, event: LoggedEvent) {
+    /// For the store alone, after the commit.
+    pub(crate) fn send(&self, event: LoggedEvent) {
         count(&event);
         // No subscribers is normal (no Sink, no open page); the log has the Event anyway.
         let _ = self.sender.send(event);
     }
 
+    /// From now on. Listen before the first read, so nothing falls between the two.
+    pub fn listen(&self, acts_on: fn(&Event) -> bool) -> Listener {
+        Listener {
+            events: self.sender.subscribe(),
+            acts_on,
+        }
+    }
+
+    /// Each Event itself, for a test.
     pub fn subscribe(&self) -> broadcast::Receiver<LoggedEvent> {
         self.sender.subscribe()
     }
@@ -151,7 +182,7 @@ impl Drop for LiveStreamOpen {
     }
 }
 
-// On publish, which follows the commit, so the counts never run ahead of the log.
+// After the commit, so the counts never run ahead of the log.
 fn count(logged: &LoggedEvent) {
     let event = &logged.event;
     metrics::counter!("bowerbird_events_total", "event" => event.name()).increment(1);
@@ -174,5 +205,33 @@ fn count(logged: &LoggedEvent) {
             }
         }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::prometheus::PrometheusRecorder;
+
+    /// A completed Want is timed from when it was added.
+    #[test]
+    fn a_completed_want_records_its_wait() {
+        let recorder = PrometheusRecorder::default();
+        let completed = LoggedEvent {
+            id: EventId::generate(),
+            happened_at: "2026-12-11T02:00:00Z".into(),
+            event: Event::TitleCompleted {
+                want: crate::event::tests::want(),
+                parts: Vec::new(),
+            },
+        };
+        metrics::with_local_recorder(&recorder, || EventBus::new().send(completed));
+        let rendered = recorder.render();
+        for line in [
+            "bowerbird_want_placed_seconds_count 1",
+            "bowerbird_want_placed_seconds_sum 7200",
+        ] {
+            assert!(rendered.lines().any(|is| is == line), "{rendered}");
+        }
     }
 }

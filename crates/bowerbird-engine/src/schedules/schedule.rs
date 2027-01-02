@@ -10,7 +10,7 @@ use bowerbird_core::config::ChangedValue;
 use bowerbird_core::id::{ScheduleId, ScheduleRunId, TrackerId};
 use bowerbird_core::schedule::{self, RunCause, ScheduleName};
 use bowerbird_core::store::{Store, StoreError, event_log, record};
-use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date, text_enum};
+use bowerbird_core::{ErrorKind, Event, Nudge, OperationError, date, text_enum};
 use rusqlite::{Connection, params};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -237,7 +237,6 @@ pub struct Schedules {
 
 struct Inner {
     store: Store,
-    bus: EventBus,
     defaults: Vec<(ScheduleDefault, Work)>,
     settings: Live<ScheduleSettings>,
     saved: Arc<SavedSettings>,
@@ -277,7 +276,6 @@ impl Schedules {
     /// `works` gives each Schedule its work.
     pub fn new(
         store: Store,
-        bus: EventBus,
         settings: Live<ScheduleSettings>,
         saved: Arc<SavedSettings>,
         works: impl Fn(ScheduleName) -> Work,
@@ -292,7 +290,6 @@ impl Schedules {
         Self {
             inner: Arc::new(Inner {
                 store,
-                bus,
                 defaults,
                 settings,
                 saved,
@@ -535,7 +532,7 @@ impl Schedules {
             next_not_written = next.is_some() && !moved_on,
             "a schedule's run started"
         );
-        self.inner.bus.nudge(Nudge::Schedule {
+        self.inner.store.bus().nudge(Nudge::Schedule {
             schedule_id: schedule.id.clone(),
             running: true,
         });
@@ -617,7 +614,8 @@ impl Schedules {
             running: false,
         };
         let stored = run.clone();
-        let logged = self
+        let logs = event.is_some();
+        let stored = self
             .inner
             .store
             .call(move |c| {
@@ -636,19 +634,19 @@ impl Schedules {
                       ORDER BY json_extract(body, '$.started_at') DESC, id DESC LIMIT ?2)",
                     params![schedule_id.as_str(), KEEP_RUNS],
                 )?;
-                let logged = event
-                    .map(|event| event_log::append(&transaction, &event))
-                    .transpose()?;
+                if let Some(event) = event {
+                    event_log::append(&transaction, &event)?;
+                }
                 transaction.commit()?;
                 // Released while the store's one connection is held: whoever reads the run
                 // as ended finds the Schedule free to run again.
                 drop(claim);
-                Ok(logged)
+                Ok(())
             })
             .await;
-        match logged {
-            Ok(Some(logged)) => self.inner.bus.publish(logged),
-            Ok(None) => self.inner.bus.nudge(nudge),
+        match stored {
+            Ok(()) if logs => {}
+            Ok(()) => self.inner.store.bus().nudge(nudge),
             Err(error) => tracing::error!(schedule = %name, %error, "recording a run"),
         }
         self.inner.wake.notify_one();
@@ -778,10 +776,9 @@ impl Schedules {
             next_run_at: schedule.next_run_at.map(date::timestamp),
             values,
         };
-        let logged = (self.inner.store)
+        (self.inner.store)
             .call(move |c| event_log::append(c, &event))
             .await?;
-        self.inner.bus.publish(logged);
         self.inner.wake.notify_one();
         Ok((
             self.schedule(schedule, default).await?,
@@ -842,14 +839,13 @@ impl Schedules {
         }
     }
 
-    /// Waits for the run to end and answers it as stored, for tests. Watches the bus, as an
-    /// open page does: `finish` publishes after it writes. A run pruned past [`KEEP_RUNS`]
-    /// answers NotFound.
+    /// Waits for the run to end and answers it as stored, for tests. Watches the bus as an
+    /// open page does. A run pruned past [`KEEP_RUNS`] answers NotFound.
     #[cfg(feature = "testing")]
     pub async fn ended(&self, run_id: &ScheduleRunId) -> Result<ScheduleRun, StoreError> {
         use tokio::sync::broadcast::error::RecvError;
-        let mut events = self.inner.bus.subscribe();
-        let mut nudges = self.inner.bus.subscribe_nudges();
+        let mut events = self.inner.store.bus().listen(|_| true);
+        let mut nudges = self.inner.store.bus().subscribe_nudges();
         loop {
             let id = run_id.clone();
             match self.inner.store.call(move |c| read_run(c, &id)).await? {
@@ -858,7 +854,7 @@ impl Schedules {
                 None => return Err(StoreError::NotFound(format!("run {run_id}"))),
             }
             let closed = tokio::select! {
-                event = events.recv() => matches!(event, Err(RecvError::Closed)),
+                heard = events.heard() => heard.is_none(),
                 nudge = nudges.recv() => matches!(nudge, Err(RecvError::Closed)),
             };
             if closed {
@@ -1099,7 +1095,6 @@ mod tests {
         let (_settings, saved, live) = started(&ScheduleSettings::default());
         let schedules = Schedules::new(
             store.clone(),
-            EventBus::default(),
             live,
             Arc::new(saved),
             move |_| nothing.clone(),
@@ -1141,7 +1136,6 @@ mod tests {
         let (_settings, saved, live) = started(&ScheduleSettings::default());
         let schedules = Schedules::new(
             store.clone(),
-            EventBus::default(),
             live,
             Arc::new(saved),
             move |_| nothing.clone(),
@@ -1210,7 +1204,6 @@ mod tests {
         let (_settings, saved, live) = started(&ScheduleSettings::default());
         let schedules = Schedules::new(
             store.clone(),
-            EventBus::default(),
             live,
             Arc::new(saved),
             move |_| nothing.clone(),

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bowerbird_core::plugin::{MetadataSource, PartMetadata, TitleMetadata, TitleQuery};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, EventBus, ExternalIds, Kind, Mode, OperationError, Registry,
+    CallContext, Caller, ErrorKind, ExternalIds, Kind, Mode, OperationError, Registry,
 };
 use bowerbird_http::cache::Caches;
 use futures::FutureExt as _;
@@ -96,7 +96,6 @@ fn registry(dir: &tempfile::TempDir, source: Arc<dyn MetadataSource>) -> Registr
         &mut registry,
         &source,
         &store,
-        &EventBus::default(),
         &bowerbird_library::LiveLibrary::new(libraries),
         &Caches::new(dir.path().join("cache")),
         &bowerbird_titles::testing::served(),

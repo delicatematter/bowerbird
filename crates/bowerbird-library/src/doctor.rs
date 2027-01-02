@@ -11,8 +11,8 @@ use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId};
 use bowerbird_core::plugin::{Container, ContainerReader, Parser, ReadFailure, Unchecked};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
-    Facts, HdrSeen, Incomplete, Language, Library, LibraryPath, LoggedEvent, MediaPath, PartState,
-    Resolution, WarningCause, text_enum,
+    Facts, HdrSeen, Incomplete, Language, Library, LibraryPath, MediaPath, PartState, Resolution,
+    WarningCause, text_enum,
 };
 use bowerbird_profiles::parser::{FilmParser, ShowParser};
 use bowerbird_titles::{cleanup, want, warning};
@@ -432,7 +432,6 @@ pub struct Kept {
     pub cleared: Vec<Cleared>,
     /// The Titles a drop left with no file, removed.
     pub removed: Vec<TitleId>,
-    pub logged: Vec<LoggedEvent>,
 }
 
 /// The headers of the file to keep; [`keep`] refuses one that is not there.
@@ -599,12 +598,9 @@ pub fn keep(
         }
     }
     for loser in losers {
-        done.logged.extend(warning::close_not_merged_between(
-            connection, &title_id, &loser,
-        )?);
+        warning::close_not_merged_between(connection, &title_id, &loser)?;
         if media_file::live_of_title(connection, &loser)?.is_empty() {
-            done.logged
-                .extend(want::remove_title(connection, &loser, by)?.1);
+            want::remove_title(connection, &loser, by)?;
             done.removed.push(loser);
         }
     }

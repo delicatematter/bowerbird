@@ -101,14 +101,13 @@ fn film(name: &str) -> NewWant {
 }
 
 async fn wanted(world: &World, name: &str, ids: ExternalIds) -> WantId {
-    let bus = world.bus.clone();
     let new = NewWant {
         year: Some(2003),
         ids,
         ..film(name)
     };
     (world.store)
-        .call(move |c| Ok(want::add(c, &bus, new, "local")?.id))
+        .call(move |c| Ok(want::add(c, new, "local")?.id))
         .await
         .unwrap()
 }
@@ -180,12 +179,12 @@ async fn a_want_whose_ids_find_nothing_three_times_warns_once_until_one_of_them_
 /// The film `name` with `metadata_at` and no id, its file
 /// held at 720p, below `p`. Its Want has `matched_at` when `matched`; else it has none.
 async fn left_without_id(world: &World, name: &str, matched: bool) -> TitleId {
-    let (bus, name) = (world.bus.clone(), name.to_owned());
+    let name = name.to_owned();
     let path = format!("{name}.mkv");
     std::fs::write(world.path("films").join(&path), b"").unwrap();
     (world.store)
         .call(move |c| {
-            let want = want::add(c, &bus, film(&name), "local")?;
+            let want = want::add(c, film(&name), "local")?;
             let title_id = want.title.id.clone();
             c.execute(
                 "UPDATE title SET body = json_set(body, '$.metadata_at', '2026-12-14T00:00:00Z')
@@ -265,9 +264,8 @@ async fn a_want_on_a_title_with_no_id_needs_a_match_and_is_never_searched() {
     let world = World::new();
     let quill = left_without_id(&world, "Nora Quill Evergreen", true).await;
     let bonus = left_without_id(&world, "Glass Orchard Bonus Disc", false).await;
-    let bus = world.bus.clone();
     (world.store)
-        .call(move |c| want::add(c, &bus, film("Glass Orchard Bonus Disc"), "local"))
+        .call(move |c| want::add(c, film("Glass Orchard Bonus Disc"), "local"))
         .await
         .unwrap();
     let before = rows(&world).await;
@@ -429,7 +427,6 @@ impl MetadataSource for EvergreenSource {
 /// "Nora Quill Evergreen" left kept apart from "Evergreen Nora Quill", with a source that finds the other.
 async fn kept_apart() -> (TitleId, Rig, Arc<EvergreenSource>) {
     let world = World::new();
-    let bus = world.bus.clone();
     let holder = (world.store)
         .call(move |c| {
             let new = NewWant {
@@ -440,7 +437,7 @@ async fn kept_apart() -> (TitleId, Rig, Arc<EvergreenSource>) {
                 },
                 ..film("Evergreen Nora Quill")
             };
-            let want = want::add(c, &bus, new, "local")?;
+            let want = want::add(c, new, "local")?;
             c.execute(
                 "UPDATE want SET body = json_set(body, '$.matched_at', '2026-12-18T00:00:00Z')
                  WHERE id = ?1",

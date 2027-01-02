@@ -187,7 +187,6 @@ async fn a_download_finished_while_a_move_is_queued_is_placed_where_the_title_mo
     bowerbird_library::register(
         &mut registry,
         &gap.store,
-        &gap.bus,
         &gap.live_library,
         &gap.profiles,
         gap.engine.library_scan(),

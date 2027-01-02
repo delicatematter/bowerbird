@@ -707,7 +707,7 @@ mod tests {
     use crate::{Settings, SettingsSection};
     use bowerbird_core::id::{TokenId, UserId};
     use bowerbird_core::store::Store;
-    use bowerbird_core::{Caller, ConfigKind, EventBus};
+    use bowerbird_core::{Caller, ConfigKind};
     use bowerbird_secrets::Secrets;
     use serde_json::json;
     use tempfile::TempDir;
@@ -811,7 +811,7 @@ mod tests {
             KindFile::of::<Note>(&[], &[]),
         ];
         let files = config_files(&state, kinds);
-        let mut config = Config::new(files.clone(), store, EventBus::default(), secrets);
+        let mut config = Config::new(files.clone(), store, secrets);
         config.kind::<Hook>().unwrap();
         config.kind::<Note>().unwrap();
         let mut settings = Settings::load(&files);

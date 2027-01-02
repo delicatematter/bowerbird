@@ -403,7 +403,7 @@ async fn running_downloads_are_read_every_two_seconds_only_while_a_live_stream_i
             .set_status(&id(n), DownloadState::Downloading, 0.1, figures(10));
     }
     rig.engine.tick_at(common::now()).await.unwrap();
-    let mut nudges = rig.bus.subscribe_nudges();
+    let mut nudges = rig.store.bus().subscribe_nudges();
     tokio::time::pause();
     let reader = rig.engine.clone();
     let reading = tokio::spawn(async move { reader.read_live_progress().await });
@@ -412,7 +412,7 @@ async fn running_downloads_are_read_every_two_seconds_only_while_a_live_stream_i
     pass(Duration::from_secs(60)).await;
     assert_eq!(rig.client.downloads_calls(), before, "no page open");
 
-    let open = rig.bus.open_live_stream();
+    let open = rig.store.bus().open_live_stream();
     let stored = writes(&rig).await;
     for step in 1..=4u32 {
         rig.client.set_status(
@@ -463,7 +463,7 @@ async fn with_nothing_in_fetch_an_open_page_asks_nothing() {
     tokio::time::pause();
     let reader = rig.engine.clone();
     let reading = tokio::spawn(async move { reader.read_live_progress().await });
-    let _open = rig.bus.open_live_stream();
+    let _open = rig.store.bus().open_live_stream();
     pass(Duration::from_secs(60)).await;
     assert_eq!(rig.client.downloads_calls(), 0);
     reading.abort();
@@ -545,10 +545,10 @@ async fn a_download_reads_one_word_in_title_read_title_list_wanted_and_download_
 /// Opens a page until the Live read stores `state`, as its Nudge says. Waits on the Nudge,
 /// not the clock.
 async fn live_read(rig: &Rig, state: DownloadState) {
-    let mut nudges = rig.bus.subscribe_nudges();
+    let mut nudges = rig.store.bus().subscribe_nudges();
     let reader = rig.engine.clone();
     let reading = tokio::spawn(async move { reader.read_live_progress().await });
-    let open = rig.bus.open_live_stream();
+    let open = rig.store.bus().open_live_stream();
     let stored = async {
         loop {
             if let Ok(Nudge::Download { download }) = nudges.recv().await

@@ -22,8 +22,8 @@ use bowerbird_core::plugin::{ClientState, MetadataSourceName, ReleaseDates};
 use bowerbird_core::words;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
-    Dismissal, Event, EventBus, FileFault, KeptApart, LoggedEvent, Part, PartState, Title, Warning,
-    WarningAnswer, WarningCause, WarningItem, WarningKind, WebhookSave, date,
+    Dismissal, Event, FileFault, KeptApart, Part, PartState, Title, Warning, WarningAnswer,
+    WarningCause, WarningItem, WarningKind, WebhookSave, date,
 };
 use rusqlite::{Connection, OptionalExtension, params};
 use schemars::JsonSchema;
@@ -166,9 +166,9 @@ fn read(connection: &Connection, id: &WarningId) -> Result<WarningRecord, StoreE
         .ok_or_else(|| StoreError::NotFound(format!("warning {id}")))
 }
 
-/// Logs `warning.raised` in the caller's transaction; publish the Event after commit.
+/// Logs `warning.raised` in the caller's transaction.
 /// Open Warnings of the same kind about the same subject are raised again with it.
-pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, StoreError> {
+pub fn raise(connection: &Connection, new: &NewWarning) -> Result<(), StoreError> {
     for id in open_ids(connection, &new.subject, new.kind)? {
         let mut open = read(connection, &id)?;
         if open.dismissed.take().is_some() {
@@ -180,7 +180,7 @@ pub fn raise(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, S
 
 /// [`raise`] when this transaction already raised one of the same kind and subject; the
 /// caller tracks that.
-pub fn raise_another(connection: &Connection, new: &NewWarning) -> Result<LoggedEvent, StoreError> {
+pub fn raise_another(connection: &Connection, new: &NewWarning) -> Result<(), StoreError> {
     insert(connection, new, Vec::new())
 }
 
@@ -189,7 +189,7 @@ fn insert(
     connection: &Connection,
     new: &NewWarning,
     title_ids: Vec<TitleId>,
-) -> Result<LoggedEvent, StoreError> {
+) -> Result<(), StoreError> {
     insert_kept_apart(connection, new, title_ids, None)
 }
 
@@ -199,7 +199,7 @@ fn insert_kept_apart(
     new: &NewWarning,
     title_ids: Vec<TitleId>,
     kept_apart: Option<KeptApart>,
-) -> Result<LoggedEvent, StoreError> {
+) -> Result<(), StoreError> {
     let mut warning = WarningRecord {
         id: WarningId::generate(),
         kind: new.kind,
@@ -448,7 +448,6 @@ fn offered(
 /// changes nothing.
 pub fn dismiss(
     connection: &mut Connection,
-    bus: &EventBus,
     id: Option<&WarningId>,
     undo: bool,
     by: &str,
@@ -464,7 +463,6 @@ pub fn dismiss(
             .collect::<Result<Vec<_>, _>>()?,
     };
     let mut changed = Vec::new();
-    let mut logged = Vec::new();
     for id in &ids {
         let mut record = read(&transaction, id)?;
         if record.dismissed.is_some() != undo {
@@ -492,34 +490,28 @@ pub fn dismiss(
         } else {
             Event::WarningDismissed { by, warning: shown }
         };
-        logged.push(event_log::append(&transaction, &event)?);
+        event_log::append(&transaction, &event)?;
         changed.push(warning);
     }
     transaction.commit()?;
-    for event in logged {
-        bus.publish(event);
-    }
     Ok(changed)
 }
 
 /// Stores a changed open Warning and logs `warning.raised` in the caller's transaction.
-fn write_raised(
-    connection: &Connection,
-    warning: &WarningRecord,
-) -> Result<LoggedEvent, StoreError> {
+fn write_raised(connection: &Connection, warning: &WarningRecord) -> Result<(), StoreError> {
     write(connection, warning)?;
     let warning = get(connection, &warning.id)?;
     event_log::append(connection, &Event::WarningRaised { warning })
 }
 
 /// The condition an open Warning is about came back: a dismissed one shows again, logging
-/// `warning.raised` in the caller's transaction. `None` when it was not dismissed.
-pub fn again(connection: &Connection, id: &WarningId) -> Result<Option<LoggedEvent>, StoreError> {
+/// `warning.raised` in the caller's transaction.
+pub fn again(connection: &Connection, id: &WarningId) -> Result<(), StoreError> {
     let mut record = read(connection, id)?;
     if record.dismissed.take().is_none() {
-        return Ok(None);
+        return Ok(());
     }
-    write_raised(connection, &record).map(Some)
+    write_raised(connection, &record)
 }
 
 /// Takes settled Parts off an open Warning in place: no Event, and the dismissal stays.
@@ -537,7 +529,7 @@ pub(crate) fn narrow(
 
 /// Closes a Warning nobody answered because what it asked about settled itself; logs
 /// `warning.closed` in the caller's transaction.
-pub fn close(connection: &Connection, id: &WarningId) -> Result<LoggedEvent, StoreError> {
+pub fn close(connection: &Connection, id: &WarningId) -> Result<(), StoreError> {
     close_by(connection, id, None)
 }
 
@@ -545,7 +537,7 @@ fn close_by(
     connection: &Connection,
     id: &WarningId,
     saved: Option<WebhookSave>,
-) -> Result<LoggedEvent, StoreError> {
+) -> Result<(), StoreError> {
     let warning = get(connection, id)?;
     record::delete(connection, "warning", "id", id.as_str())?;
     event_log::append(connection, &Event::WarningClosed { warning, saved })
@@ -556,11 +548,10 @@ pub fn close_all(
     connection: &Connection,
     subject: &Subject,
     kind: WarningKind,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     open_ids(connection, subject, kind)?
         .iter()
-        .map(|id| close(connection, id))
-        .collect()
+        .try_for_each(|id| close(connection, id))
 }
 
 /// A scan's `file_incomplete`, and every `file_longer`, is about a held file, not a Want: it
@@ -572,34 +563,26 @@ pub fn about_held_file(kind: WarningKind, release_id: Option<&ReleaseId>) -> boo
 
 /// Closes every open Warning about the Want, which is going. One about a held file stays
 /// open and no longer names the Want.
-pub fn close_of_want(
-    connection: &Connection,
-    want_id: &WantId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn close_of_want(connection: &Connection, want_id: &WantId) -> Result<(), StoreError> {
     let mut statement = connection.prepare("SELECT id FROM warning WHERE want_id = ?1")?;
     let ids = statement
         .query_map([want_id], |row| row.get::<_, WarningId>(0))?
         .collect::<Result<Vec<_>, _>>()?;
-    let mut logged = Vec::new();
     for id in &ids {
         let mut open = read(connection, id)?;
         if about_held_file(open.kind, open.release_id.as_ref()) {
             open.want_id = None;
             write(connection, &open)?;
         } else {
-            logged.push(close(connection, id)?);
+            close(connection, id)?;
         }
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// Closes each `still_wanted` Warning about the Title none of whose Parts is still
 /// waiting: found, placed or no longer wanted, the question no longer applies.
-pub fn close_settled(
-    connection: &Connection,
-    title_id: &TitleId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut logged = Vec::new();
+pub fn close_settled(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
     let subject = Subject::Title(title_id.clone());
     for warning in open_about(connection, &subject, WarningKind::StillWanted)? {
         let mut settled = true;
@@ -607,18 +590,15 @@ pub fn close_settled(
             settled &= !waiting(connection, part)?;
         }
         if settled {
-            logged.push(close(connection, &warning.id)?);
+            close(connection, &warning.id)?;
         }
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// Closes each open `file_gone` Warning, of `title_id` or of every Title, whose Parts all
 /// have a live file again: the file came back, or another took its place.
-pub fn close_back(
-    connection: &Connection,
-    title_id: Option<&TitleId>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn close_back(connection: &Connection, title_id: Option<&TitleId>) -> Result<(), StoreError> {
     let open = match title_id {
         Some(id) => open_about(
             connection,
@@ -627,21 +607,20 @@ pub fn close_back(
         )?,
         None => open_of_kinds(connection, &[WarningKind::FileGone])?,
     };
-    let mut logged = Vec::new();
     for warning in open {
         let mut back = true;
         for part in &warning.parts {
             back &= want::has_file(connection, &part.id)?;
         }
         if back {
-            logged.push(close(connection, &warning.id)?);
+            close(connection, &warning.id)?;
             // With a Title, `fulfill` is the caller and settles the Want itself after this.
             if let (None, Some(title)) = (title_id, &warning.title) {
-                logged.extend(want::fulfill(connection, &title.id)?);
+                want::fulfill(connection, &title.id)?;
             }
         }
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// Closes each `file_incomplete` about the Title all of whose Parts are among `placed`,
@@ -650,15 +629,14 @@ pub fn close_placed(
     connection: &Connection,
     title_id: &TitleId,
     placed: &[PartId],
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let subject = Subject::Title(title_id.clone());
-    let mut logged = Vec::new();
     for open in open_about(connection, &subject, WarningKind::FileIncomplete)? {
         if open.parts.iter().all(|part| placed.contains(&part.id)) {
-            logged.push(close(connection, &open.id)?);
+            close(connection, &open.id)?;
         }
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// A Part `still_wanted` asks about: wanted, nothing found for it yet, and not dropped,
@@ -748,32 +726,29 @@ fn open_ids(
     Ok(ids)
 }
 
-/// Raises a `metadata_unavailable` about `source` and publishes it, unless one is open.
+/// Raises a `metadata_unavailable` about `source`, unless one is open.
 pub fn source_unavailable(
     connection: &mut Connection,
-    bus: &EventBus,
     source: MetadataSourceName,
     reason: String,
     message: String,
 ) -> Result<(), StoreError> {
     let kind = WarningKind::MetadataUnavailable;
-    raise_about_source(connection, bus, kind, source, reason, message)
+    raise_about_source(connection, kind, source, reason, message)
 }
 
-/// Raises the relay's `relay_too_old` and publishes it, unless one is open.
+/// Raises the relay's `relay_too_old`, unless one is open.
 pub fn relay_too_old(
     connection: &mut Connection,
-    bus: &EventBus,
     reason: String,
     message: String,
 ) -> Result<(), StoreError> {
     let (kind, source) = (WarningKind::RelayTooOld, MetadataSourceName::Relay);
-    raise_about_source(connection, bus, kind, source, reason, message)
+    raise_about_source(connection, kind, source, reason, message)
 }
 
 fn raise_about_source(
     connection: &mut Connection,
-    bus: &EventBus,
     kind: WarningKind,
     source: MetadataSourceName,
     reason: String,
@@ -784,7 +759,7 @@ fn raise_about_source(
     if !open_about(&transaction, &subject, kind)?.is_empty() {
         return Ok(());
     }
-    let logged = raise(
+    raise(
         &transaction,
         &NewWarning {
             reason: Some(reason),
@@ -792,39 +767,34 @@ fn raise_about_source(
         },
     )?;
     transaction.commit()?;
-    bus.publish(logged);
     Ok(())
 }
 
 /// `source` answered: closes its `metadata_unavailable`, if open. Whether one was.
 pub fn source_available(
     connection: &mut Connection,
-    bus: &EventBus,
     source: MetadataSourceName,
 ) -> Result<bool, StoreError> {
-    close_about_source(connection, bus, WarningKind::MetadataUnavailable, source)
+    close_about_source(connection, WarningKind::MetadataUnavailable, source)
 }
 
 /// A relay answered, or no call goes to it: closes `relay_too_old`, if open. Whether one was.
-pub fn relay_not_too_old(connection: &mut Connection, bus: &EventBus) -> Result<bool, StoreError> {
+pub fn relay_not_too_old(connection: &mut Connection) -> Result<bool, StoreError> {
     let (kind, source) = (WarningKind::RelayTooOld, MetadataSourceName::Relay);
-    close_about_source(connection, bus, kind, source)
+    close_about_source(connection, kind, source)
 }
 
 fn close_about_source(
     connection: &mut Connection,
-    bus: &EventBus,
     kind: WarningKind,
     source: MetadataSourceName,
 ) -> Result<bool, StoreError> {
     let transaction = connection.transaction()?;
-    let logged = close_all(&transaction, &Subject::MetadataSource(source), kind)?;
+    let subject = Subject::MetadataSource(source);
+    let open = !open_ids(&transaction, &subject, kind)?.is_empty();
+    close_all(&transaction, &subject, kind)?;
     transaction.commit()?;
-    let closed = !logged.is_empty();
-    for logged in logged {
-        bus.publish(logged);
-    }
-    Ok(closed)
+    Ok(open)
 }
 
 /// Raises the Tracker's `tracker_failing`, or rewords the open one to `error`, its
@@ -837,7 +807,7 @@ pub fn tracker_failing(
     tracker_id: &TrackerId,
     reason: &str,
     error: &str,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let subject = Subject::Tracker(tracker_id.clone());
     let reason = if error == UNAUTHORIZED { error } else { reason };
     let message = if error == reason || error.starts_with(&format!("{reason}: ")) {
@@ -864,7 +834,7 @@ fn raise_or_reword(
     kind: WarningKind,
     (reason, client): (&str, Option<ClientState>),
     message: String,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     raise_or_reword_kept_apart(
         connection,
         (subject, titles),
@@ -883,7 +853,7 @@ fn raise_or_reword_kept_apart(
     (reason, client): (&str, Option<ClientState>),
     message: String,
     kept_apart: Option<KeptApart>,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let mut open = None;
     for id in open_ids(connection, &subject, kind)? {
         if read(connection, &id)?.title_ids == titles {
@@ -896,7 +866,7 @@ fn raise_or_reword_kept_apart(
             client,
             ..NewWarning::new(kind, subject, message)
         };
-        return insert_kept_apart(connection, &new, titles.to_vec(), kept_apart).map(Some);
+        return insert_kept_apart(connection, &new, titles.to_vec(), kept_apart);
     };
     let mut record = read(connection, &open)?;
     let same_problem = record.reason.as_deref() == Some(reason)
@@ -905,7 +875,7 @@ fn raise_or_reword_kept_apart(
     // Words that change every poll (a `MostlyDropped` count) log a `warning.raised` each poll:
     // the open Warning has to say the latest failure.
     if same_problem && record.message == message {
-        return Ok(None);
+        return Ok(());
     }
     record.message = message;
     if !same_problem {
@@ -914,7 +884,7 @@ fn raise_or_reword_kept_apart(
         record.kept_apart = kept_apart;
         record.dismissed = None;
     }
-    write_raised(connection, &record).map(Some)
+    write_raised(connection, &record)
 }
 
 /// Raises the Tracker's `tracker_unavailable` unless one is open, logging `warning.raised`
@@ -924,11 +894,11 @@ pub fn tracker_unavailable(
     tracker_id: &TrackerId,
     since: i64,
     error: &str,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let subject = Subject::Tracker(tracker_id.clone());
     let kind = WarningKind::TrackerUnavailable;
     if !open_ids(connection, &subject, kind)?.is_empty() {
-        return Ok(None);
+        return Ok(());
     }
     let since = date::timestamp(since);
     let new = NewWarning {
@@ -939,7 +909,7 @@ pub fn tracker_unavailable(
             format!("{tracker_id}: not answering since {since}: {error}"),
         )
     };
-    insert(connection, &new, Vec::new()).map(Some)
+    insert(connection, &new, Vec::new())
 }
 
 /// Raises `source`'s `history_unreadable`, or rewords the open one when its cause changed.
@@ -948,21 +918,21 @@ pub fn history_unreadable(
     connection: &Connection,
     source: &str,
     message: String,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let Some(open) = open_history(connection, source)? else {
         let new = NewWarning {
             reason: Some(source.to_owned()),
             ..NewWarning::new(WarningKind::HistoryUnreadable, Subject::History, message)
         };
-        return insert(connection, &new, Vec::new()).map(Some);
+        return insert(connection, &new, Vec::new());
     };
     let mut record = read(connection, &open)?;
     if record.message == message {
-        return Ok(None);
+        return Ok(());
     }
     record.message = message;
     record.dismissed = None;
-    write_raised(connection, &record).map(Some)
+    write_raised(connection, &record)
 }
 
 /// Raises an Automation's `kind`, `automation_failed` or `webhook_failed`, or rewords the open
@@ -973,7 +943,7 @@ pub fn automation_failed(
     id: &AutomationId,
     name: &str,
     error: &str,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let message = format!("{name}: {error}");
     let item = WarningItem {
         kind: "automation".to_owned(),
@@ -987,16 +957,16 @@ pub fn automation_failed(
             reason: Some(id.as_str().to_owned()),
             ..NewWarning::new(kind, Subject::Automation, message)
         };
-        return insert(connection, &new, Vec::new()).map(Some);
+        return insert(connection, &new, Vec::new());
     };
     let mut record = read(connection, &open)?;
     if record.message == message {
-        return Ok(None);
+        return Ok(());
     }
     record.message = message;
     record.item = Some(item);
     record.dismissed = None;
-    write_raised(connection, &record).map(Some)
+    write_raised(connection, &record)
 }
 
 /// What [`automation_failed`] was told, while its Warning is open.
@@ -1021,21 +991,20 @@ pub fn automation_fixed(
     kind: WarningKind,
     id: &AutomationId,
     saved: Option<WebhookSave>,
-) -> Result<Option<LoggedEvent>, StoreError> {
-    (open_for(connection, &Subject::Automation, kind, id.as_str())?)
-        .map(|open| close_by(connection, &open, saved))
-        .transpose()
+) -> Result<(), StoreError> {
+    match open_for(connection, &Subject::Automation, kind, id.as_str())? {
+        Some(open) => close_by(connection, &open, saved),
+        None => Ok(()),
+    }
 }
 
 /// `source`'s history answered: closes its `history_unreadable`, if open, logging
 /// `warning.closed` in the caller's transaction.
-pub fn history_read(
-    connection: &Connection,
-    source: &str,
-) -> Result<Option<LoggedEvent>, StoreError> {
-    open_history(connection, source)?
-        .map(|id| close(connection, &id))
-        .transpose()
+pub fn history_read(connection: &Connection, source: &str) -> Result<(), StoreError> {
+    match open_history(connection, source)? {
+        Some(id) => close(connection, &id),
+        None => Ok(()),
+    }
 }
 
 fn open_history(connection: &Connection, source: &str) -> Result<Option<WarningId>, StoreError> {
@@ -1062,7 +1031,7 @@ fn open_for(
 pub fn settings_needed(
     connection: &Connection,
     needed: &BTreeSet<String>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let message = |key: &str| format!("{key}: not set, so what needs it is off");
     about_keys(connection, WarningKind::SettingNeeded, needed, |key| {
         NewWarning::new(WarningKind::SettingNeeded, Subject::Settings, message(key))
@@ -1074,15 +1043,14 @@ fn about_keys(
     kind: WarningKind,
     found: &BTreeSet<String>,
     new: impl Fn(&str) -> NewWarning,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut logged = Vec::new();
+) -> Result<(), StoreError> {
     let mut open = BTreeSet::new();
     for id in open_ids(connection, &Subject::Settings, kind)? {
         let reason = read(connection, &id)?.reason.unwrap_or_default();
         if found.contains(&reason) {
             open.insert(reason);
         } else {
-            logged.push(close(connection, &id)?);
+            close(connection, &id)?;
         }
     }
     for key in found.difference(&open) {
@@ -1090,9 +1058,9 @@ fn about_keys(
             reason: Some(key.clone()),
             ..new(key)
         };
-        logged.push(insert(connection, &new, Vec::new())?);
+        insert(connection, &new, Vec::new())?;
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// What an `update_conflict` or an `item_off` says.
@@ -1103,10 +1071,7 @@ pub struct AboutItem {
 }
 
 /// Keeps one `item_off` open for each of `off`, in the caller's transaction.
-pub fn items_off(
-    connection: &Connection,
-    off: &[AboutItem],
-) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn items_off(connection: &Connection, off: &[AboutItem]) -> Result<(), StoreError> {
     let message = |about: &AboutItem| format!("{} is off: {}", about.item.name, about.reason);
     about_items(connection, WarningKind::ItemOff, off, message)
 }
@@ -1117,7 +1082,7 @@ pub fn update_conflicts(
     connection: &Connection,
     new: Vec<AboutItem>,
     differing: impl Fn(&WarningItem) -> bool,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let kind = WarningKind::UpdateConflict;
     let mut found = new;
     for id in open_ids(connection, &Subject::Settings, kind)? {
@@ -1158,7 +1123,7 @@ pub fn held_back(connection: &Connection) -> Result<Vec<HeldBack>, StoreError> {
 pub fn newer_files(
     connection: &Connection,
     newer: &BTreeMap<String, Option<String>>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let files = newer.keys().cloned().collect();
     let written_by = |file: &str| newer.get(file).cloned().flatten();
     let message = |file: &str| {
@@ -1181,14 +1146,13 @@ fn about_items(
     kind: WarningKind,
     found: &[AboutItem],
     message: impl Fn(&AboutItem) -> String,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut logged = Vec::new();
+) -> Result<(), StoreError> {
     let mut open = Vec::new();
     for id in open_ids(connection, &Subject::Settings, kind)? {
         let mut record = read(connection, &id)?;
         let about = (found.iter()).find(|about| Some(&about.item) == record.item.as_ref());
         let Some(about) = about else {
-            logged.push(close(connection, &id)?);
+            close(connection, &id)?;
             continue;
         };
         open.push(&about.item);
@@ -1196,7 +1160,7 @@ fn about_items(
             record.reason = Some(about.reason.clone());
             record.message = message(about);
             record.dismissed = None;
-            logged.push(write_raised(connection, &record)?);
+            write_raised(connection, &record)?;
         }
     }
     for about in found.iter().filter(|about| !open.contains(&&about.item)) {
@@ -1205,26 +1169,20 @@ fn about_items(
             reason: Some(about.reason.clone()),
             ..NewWarning::new(kind, Subject::Settings, message(about))
         };
-        logged.push(insert(connection, &new, Vec::new())?);
+        insert(connection, &new, Vec::new())?;
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// Keeps one `password_sign_in` open exactly while `open`. An open one is left as it is, so
 /// a dismissed one stays dismissed. Logs in the caller's transaction.
-pub fn password_sign_in(
-    connection: &Connection,
-    open: bool,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn password_sign_in(connection: &Connection, open: bool) -> Result<(), StoreError> {
     let message = "auth.password.enabled: on while auth.provider signs people in";
     about_sign_in(connection, WarningKind::PasswordSignIn, open, message)
 }
 
 /// Keeps one `provider_allows_no_one` open exactly while `open`, as [`password_sign_in`] does.
-pub fn provider_allows_no_one(
-    connection: &Connection,
-    open: bool,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn provider_allows_no_one(connection: &Connection, open: bool) -> Result<(), StoreError> {
     let message = "auth.allowed_emails and auth.allowed_domains are empty, so auth.provider signs \
                    nobody in";
     about_sign_in(connection, WarningKind::ProviderAllowsNoOne, open, message)
@@ -1235,15 +1193,15 @@ fn about_sign_in(
     kind: WarningKind,
     open: bool,
     message: &str,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     if !open {
         return close_all(connection, &Subject::Settings, kind);
     }
     if !open_ids(connection, &Subject::Settings, kind)?.is_empty() {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let new = NewWarning::new(kind, Subject::Settings, message.to_owned());
-    Ok(vec![insert(connection, &new, Vec::new())?])
+    insert(connection, &new, Vec::new())
 }
 
 /// Makes `certificate_failed` and `certificate_ending` match the custom certificate: why its files
@@ -1252,24 +1210,23 @@ pub fn certificate(
     connection: &Connection,
     failed: Option<&str>,
     ending: Option<&str>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut logged = Vec::new();
+) -> Result<(), StoreError> {
     for (kind, reason) in [
         (WarningKind::CertificateFailed, failed),
         (WarningKind::CertificateEnding, ending),
     ] {
         match reason {
-            None => logged.extend(close_all(connection, &Subject::Settings, kind)?),
-            Some(reason) => logged.extend(raise_or_reword(
+            None => close_all(connection, &Subject::Settings, kind)?,
+            Some(reason) => raise_or_reword(
                 connection,
                 (Subject::Settings, &[]),
                 kind,
                 (reason, None),
                 format!("server.custom_certificate: {reason}"),
-            )?),
+            )?,
         }
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// Makes the open `save_path_overlap` Warnings match `found` (Media path to why): raised or
@@ -1277,9 +1234,8 @@ pub fn certificate(
 pub fn save_path_overlaps(
     connection: &Connection,
     found: &BTreeMap<MediaPathId, String>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let kind = WarningKind::SavePathOverlap;
-    let mut logged = Vec::new();
     let open: Vec<WarningId> = connection
         .prepare("SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1 ORDER BY id")?
         .query_map([kind.as_str()], |row| row.get(0))?
@@ -1287,20 +1243,14 @@ pub fn save_path_overlaps(
     for id in open {
         let about = read(connection, &id)?.media_path_id;
         if about.is_none_or(|media_path_id| !found.contains_key(&media_path_id)) {
-            logged.push(close(connection, &id)?);
+            close(connection, &id)?;
         }
     }
     for (media_path_id, why) in found {
         let subject = (Subject::MediaPath(media_path_id.clone()), &[][..]);
-        logged.extend(raise_or_reword(
-            connection,
-            subject,
-            kind,
-            (why, None),
-            why.clone(),
-        )?);
+        raise_or_reword(connection, subject, kind, (why, None), why.clone())?;
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// Raises the Media path's `media_path_full`: a file of `bytes` did not fit, or a Download that
@@ -1312,16 +1262,16 @@ pub fn media_path_full(
     media_path_id: &MediaPathId,
     bytes: u64,
     waiting: bool,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let kind = WarningKind::MediaPathFull;
     let subject = Subject::MediaPath(media_path_id.clone());
     for id in open_ids(connection, &subject, kind)? {
         if read(connection, &id)?.bytes >= Some(bytes) {
-            return Ok(None);
+            return Ok(());
         }
     }
     let size = words::size(bytes);
-    let logged = raise_or_reword(
+    raise_or_reword(
         connection,
         (subject.clone(), &[]),
         kind,
@@ -1334,7 +1284,7 @@ pub fn media_path_full(
         record.waiting = waiting;
         write(connection, &record)?;
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// An open `media_path_full`: `bytes` is the most that did not fit.
@@ -1371,7 +1321,7 @@ pub fn client_unavailable(
     connection: &Connection,
     state: ClientState,
     reason: &str,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let message = format!("download client: {reason}");
     let kind = WarningKind::ClientUnavailable;
     let cause = (reason, Some(state));
@@ -1382,15 +1332,14 @@ pub fn client_unavailable(
 /// The download client answered: closes its open `client_unavailable`, logging
 /// `warning.closed` in the caller's transaction, except one marked `error`, which a call that
 /// worked says nothing about.
-pub fn client_available(connection: &Connection) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn client_available(connection: &Connection) -> Result<(), StoreError> {
     let kind = WarningKind::ClientUnavailable;
-    let mut closed = Vec::new();
     for id in open_ids(connection, &Subject::DownloadClient, kind)? {
         if get(connection, &id)?.client_down() {
-            closed.push(close(connection, &id)?);
+            close(connection, &id)?;
         }
     }
-    Ok(closed)
+    Ok(())
 }
 
 /// Makes the open `no_media_path` Warnings match `causes`, each cause with the Titles it holds
@@ -1399,20 +1348,19 @@ pub fn client_available(connection: &Connection) -> Result<Vec<LoggedEvent>, Sto
 pub fn no_media_path(
     connection: &Connection,
     causes: &BTreeMap<String, Vec<Title>>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let kind = WarningKind::NoMediaPath;
     let message = |cause: &str, titles: &[Title]| {
         let names: Vec<&str> = titles.iter().map(|title| title.name.as_str()).collect();
         format!("no media path takes these {cause}: {}", names.join(", "))
     };
     let ids = |titles: &[Title]| -> Vec<TitleId> { titles.iter().map(|t| t.id.clone()).collect() };
-    let mut logged = Vec::new();
     let mut open = BTreeSet::new();
     for id in open_ids(connection, &Subject::Library, kind)? {
         let mut record = read(connection, &id)?;
         let cause = record.reason.clone().unwrap_or_default();
         let Some(titles) = causes.get(&cause) else {
-            logged.push(close(connection, &id)?);
+            close(connection, &id)?;
             continue;
         };
         open.insert(cause.clone());
@@ -1420,7 +1368,7 @@ pub fn no_media_path(
             record.message = message(&cause, titles);
             record.title_ids = ids(titles);
             record.dismissed = None;
-            logged.push(write_raised(connection, &record)?);
+            write_raised(connection, &record)?;
         }
     }
     for (cause, titles) in causes {
@@ -1431,37 +1379,34 @@ pub fn no_media_path(
             reason: Some(cause.clone()),
             ..NewWarning::new(kind, Subject::Library, message(cause, titles))
         };
-        logged.push(insert(connection, &new, ids(titles))?);
+        insert(connection, &new, ids(titles))?;
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// Makes the one `not_imported` name `paths`: raised when a scan finds one, raised again when
 /// another joins, closed when none is left. One leaving is taken off in place, with no Event and
 /// the dismissal kept. Logs in the caller's transaction.
-pub fn not_imported(
-    connection: &Connection,
-    paths: Vec<String>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn not_imported(connection: &Connection, paths: Vec<String>) -> Result<(), StoreError> {
     let kind = WarningKind::NotImported;
     let message = format!("on disk and not imported: {}", paths.len());
     let open = open_ids(connection, &Subject::Library, kind)?;
     let Some(open) = open.first() else {
         if paths.is_empty() {
-            return Ok(Vec::new());
+            return Ok(());
         }
         let new = NewWarning {
             paths,
             ..NewWarning::new(kind, Subject::Library, message)
         };
-        return Ok(vec![insert(connection, &new, Vec::new())?]);
+        return insert(connection, &new, Vec::new());
     };
     if paths.is_empty() {
-        return Ok(vec![close(connection, open)?]);
+        return close(connection, open);
     }
     let mut record = read(connection, open)?;
     if record.paths == paths {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let had: BTreeSet<&String> = record.paths.iter().collect();
     let joined = paths.iter().any(|path| !had.contains(path));
@@ -1471,10 +1416,9 @@ pub fn not_imported(
         record.dismissed = None;
     }
     if !joined {
-        write(connection, &record)?;
-        return Ok(Vec::new());
+        return write(connection, &record);
     }
-    Ok(vec![write_raised(connection, &record)?])
+    write_raised(connection, &record)
 }
 
 /// Keeps the one `files_copied` naming `media_paths`. `raise` opens it, or not: only a start does.
@@ -1483,7 +1427,7 @@ pub fn files_copied(
     connection: &Connection,
     media_paths: &BTreeSet<MediaPathId>,
     raise: bool,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let kind = WarningKind::FilesCopied;
     let paths: Vec<String> = media_paths.iter().map(ToString::to_string).collect();
     let message = format!(
@@ -1492,24 +1436,24 @@ pub fn files_copied(
     );
     let Some(open) = open_ids(connection, &Subject::Library, kind)?.pop() else {
         if paths.is_empty() || !raise {
-            return Ok(None);
+            return Ok(());
         }
         let new = NewWarning {
             paths,
             ..NewWarning::new(kind, Subject::Library, message)
         };
-        return insert(connection, &new, Vec::new()).map(Some);
+        return insert(connection, &new, Vec::new());
     };
     let mut record = read(connection, &open)?;
     if record.dismissed.is_none() && paths.is_empty() {
-        return close(connection, &open).map(Some);
+        return close(connection, &open);
     }
     if !paths.is_empty() && record.paths != paths {
         record.paths = paths;
         record.message = message;
         write(connection, &record)?;
     }
-    Ok(None)
+    Ok(())
 }
 
 /// Tries in a row a Want's ids find nothing before its `no_match` is raised.
@@ -1522,10 +1466,10 @@ pub fn no_match(
     title_id: &TitleId,
     want_id: &WantId,
     tried: &[String],
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let kind = WarningKind::NoMatch;
     if !open_of_want(connection, want_id, kind)?.is_empty() {
-        return Ok(None);
+        return Ok(());
     }
     let tried = tried.join(", ");
     let new = NewWarning {
@@ -1533,17 +1477,13 @@ pub fn no_match(
         reason: Some(tried.clone()),
         ..NewWarning::new(kind, Subject::Title(title_id.clone()), tried)
     };
-    insert(connection, &new, Vec::new()).map(Some)
+    insert(connection, &new, Vec::new())
 }
 
 /// Closes the Want's `no_match`: it matched.
-pub fn close_no_match(
-    connection: &Connection,
-    want_id: &WantId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn close_no_match(connection: &Connection, want_id: &WantId) -> Result<(), StoreError> {
     (open_of_want(connection, want_id, WarningKind::NoMatch)?.iter())
-        .map(|id| close(connection, id))
-        .collect()
+        .try_for_each(|id| close(connection, id))
 }
 
 fn open_of_want(
@@ -1571,7 +1511,7 @@ pub fn not_merged(
     other: &TitleId,
     (kept_apart, reason): (KeptApart, &str),
     message: String,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let subject = Subject::Title(title_id.clone());
     let titles = std::slice::from_ref(other);
     let kind = WarningKind::NotMerged;
@@ -1617,26 +1557,22 @@ pub fn close_not_merged_apart(
     connection: &Connection,
     title_id: &TitleId,
     apart: &[TitleId],
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let subject = Subject::Title(title_id.clone());
-    let mut logged = Vec::new();
     for id in open_ids(connection, &subject, WarningKind::NotMerged)? {
         if !read(connection, &id)?
             .title_ids
             .iter()
             .any(|t| apart.contains(t))
         {
-            logged.push(close(connection, &id)?);
+            close(connection, &id)?;
         }
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// Closes each open `not_merged` about or naming `title_id`, which is being removed.
-pub fn close_not_merged_of(
-    connection: &Connection,
-    title_id: &TitleId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+pub fn close_not_merged_of(connection: &Connection, title_id: &TitleId) -> Result<(), StoreError> {
     let mut statement = connection.prepare(
         "SELECT id FROM warning WHERE json_extract(body, '$.kind') = ?1
          AND (title_id = ?2 OR EXISTS
@@ -1649,7 +1585,7 @@ pub fn close_not_merged_of(
             |row| row.get::<_, WarningId>(0),
         )?
         .collect::<Result<Vec<_>, _>>()?;
-    ids.iter().map(|id| close(connection, id)).collect()
+    ids.iter().try_for_each(|id| close(connection, id))
 }
 
 /// Closes the open `not_merged` of `one` and `other`, raised about either.
@@ -1657,17 +1593,16 @@ pub fn close_not_merged_between(
     connection: &Connection,
     one: &TitleId,
     other: &TitleId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut logged = Vec::new();
+) -> Result<(), StoreError> {
     for (about, named) in [(one, other), (other, one)] {
         let subject = Subject::Title(about.clone());
         for id in open_ids(connection, &subject, WarningKind::NotMerged)? {
             if read(connection, &id)?.title_ids.contains(named) {
-                logged.push(close(connection, &id)?);
+                close(connection, &id)?;
             }
         }
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// The Trackers with an open `tracker_failing` (a closed Warning is deleted).
@@ -1710,7 +1645,6 @@ pub type KeepReadOnly =
 )]
 pub fn answer(
     connection: &mut Connection,
-    bus: &EventBus,
     id: &WarningId,
     answer: WarningAnswer,
     profile_id: Option<ProfileId>,
@@ -1740,14 +1674,14 @@ pub fn answer(
     if !stays {
         record::delete(&transaction, "warning", "id", id.as_str())?;
     }
-    let mut logged = vec![event_log::append(
+    event_log::append(
         &transaction,
         &Event::WarningAnswered {
             by: by.to_owned(),
             warning: warning.clone(),
             answer,
         },
-    )?];
+    )?;
     let mut want_id = None;
     let mut title_removed = false;
     match (warning.kind, answer, &warning.want_id) {
@@ -1756,12 +1690,7 @@ pub fn answer(
             want_id = Some(kept.clone());
         }
         (WarningKind::StillWanted, WarningAnswer::Cancel, Some(stopped)) => {
-            logged.extend(want::stop_looking(
-                &transaction,
-                stopped,
-                &warning.parts,
-                by,
-            )?);
+            want::stop_looking(&transaction, stopped, &warning.parts, by)?;
         }
         (WarningKind::ReadOnly, WarningAnswer::Keep, _) => {
             if let Some(media_path_id) = &warning.media_path_id {
@@ -1774,7 +1703,7 @@ pub fn answer(
             }
         }
         (WarningKind::FileGone, WarningAnswer::Want, _) => {
-            let (wanted, events) = want_again(
+            let wanted = want_again(
                 &transaction,
                 &warning,
                 profile_id,
@@ -1783,10 +1712,9 @@ pub fn answer(
                 by,
             )?;
             want_id = Some(wanted);
-            logged.extend(events);
         }
         (WarningKind::FileIncomplete, WarningAnswer::Want, _) => {
-            let (wanted, events) = want_file_again(
+            let wanted = want_file_again(
                 &transaction,
                 &warning,
                 profile_id,
@@ -1798,7 +1726,6 @@ pub fn answer(
             open.want_id = Some(wanted.clone());
             write(&transaction, &open)?;
             want_id = Some(wanted);
-            logged.extend(events);
         }
         (WarningKind::FileGone, WarningAnswer::Remove, _) => {
             // A show with other files on disk keeps them; its gone Parts stay unwanted.
@@ -1806,10 +1733,9 @@ pub fn answer(
             // the two in step.
             let title_id = &titled(&warning)?.id;
             if !has_live_file(&transaction, title_id)? {
-                let (_, canceled) = want::remove_title(&transaction, title_id, by)?;
-                logged.extend(canceled);
+                want::remove_title(&transaction, title_id, by)?;
                 let title = want::title(&transaction, title_id)?;
-                logged.push(event_log::append(
+                event_log::append(
                     &transaction,
                     &Event::TitleRemoved {
                         by: by.to_owned(),
@@ -1818,7 +1744,7 @@ pub fn answer(
                         files: Vec::new(),
                         kept: Vec::new(),
                     },
-                )?);
+                )?;
                 title_removed = true;
             }
         }
@@ -1826,12 +1752,9 @@ pub fn answer(
     }
     // The closed `file_gone` no longer holds its Title's Want from Done.
     if warning.kind == WarningKind::FileGone && !title_removed {
-        logged.extend(want::fulfill(&transaction, &titled(&warning)?.id)?);
+        want::fulfill(&transaction, &titled(&warning)?.id)?;
     }
     transaction.commit()?;
-    for event in logged {
-        bus.publish(event);
-    }
     Ok(Answered {
         warning,
         want_id,
@@ -1862,7 +1785,7 @@ fn want_again(
     fallback: ProfileId,
     unplaceable_of: &want::UnplaceableOf,
     by: &str,
-) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
+) -> Result<WantId, StoreError> {
     let title = titled(warning)?;
     let part_ids: Vec<&PartId> = warning.parts.iter().map(|part| &part.id).collect();
     if let Some(media_path_id) = gone_media_path(connection, &part_ids)? {
@@ -1896,7 +1819,7 @@ fn want_file_again(
     fallback: ProfileId,
     unplaceable_of: &want::UnplaceableOf,
     by: &str,
-) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
+) -> Result<WantId, StoreError> {
     let asked = Asked {
         profile_id,
         fallback,
@@ -1928,7 +1851,7 @@ pub fn want_parts_again(
     parts: &[Part],
     asked: Asked<'_>,
     unplaceable_of: &want::UnplaceableOf,
-) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
+) -> Result<WantId, StoreError> {
     want::refuse_unplaceable(connection, unplaceable_of, title)?;
     // Missing before the Want is made, so it does not read done.
     for part in parts {
@@ -1946,7 +1869,7 @@ fn ask_for_parts(
     title: &bowerbird_core::Title,
     parts: &[Part],
     asked: Asked<'_>,
-) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
+) -> Result<WantId, StoreError> {
     let Asked {
         profile_id,
         fallback,
@@ -1964,7 +1887,7 @@ fn ask_for_parts(
         scope: want::asked_scope(title.kind, parts),
         profile_id,
     };
-    want::add_in(
+    let asked = want::add_in(
         connection,
         input,
         Some(title.id.clone()),
@@ -1973,7 +1896,8 @@ fn ask_for_parts(
         // Warnings, so no answer brings a removed Title back: nothing kept to adopt.
         &want::adopts_nothing(),
         Some(by),
-    )
+    )?;
+    Ok(asked.want_id)
 }
 
 /// A `file_gone` and a `file_incomplete` always name their Title.
@@ -2021,7 +1945,6 @@ fn gone_media_path(
 /// goes on meanwhile. Returns how many it raised.
 pub fn ask_still_wanted(
     connection: &mut Connection,
-    bus: &EventBus,
     today: &str,
     after_days: u32,
 ) -> Result<u32, StoreError> {
@@ -2048,7 +1971,7 @@ pub fn ask_still_wanted(
         })?;
         rows.collect::<Result<_, _>>()?
     };
-    let mut logged = Vec::new();
+    let mut raised = 0;
     for (want_id, matched_at, kept_at) in candidates {
         let recent = |at: Option<&str>| at.and_then(date::days).is_some_and(|at| at > cutoff);
         if recent(Some(&matched_at)) || recent(kept_at.as_deref()) {
@@ -2073,7 +1996,7 @@ pub fn ask_still_wanted(
             _ => format!("{}: {} episodes", want.title.name, asked.len()),
         };
         let message = format!("{what} out {after_days}+ days, nothing found");
-        logged.push(raise(
+        raise(
             &transaction,
             &NewWarning {
                 want_id: Some(want_id),
@@ -2084,12 +2007,9 @@ pub fn ask_still_wanted(
                     message,
                 )
             },
-        )?);
+        )?;
+        raised += 1;
     }
     transaction.commit()?;
-    let raised = u32::try_from(logged.len()).unwrap_or(u32::MAX);
-    for event in logged {
-        bus.publish(event);
-    }
     Ok(raised)
 }

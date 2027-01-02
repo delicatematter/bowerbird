@@ -43,7 +43,6 @@ async fn imports(rig: &Rig) -> bowerbird_core::Registry {
     bowerbird_library::register(
         &mut registry,
         &rig.store,
-        &rig.bus,
         &rig.live_library,
         &rig.profiles,
         scan,

@@ -28,7 +28,7 @@ async fn scan_after_adding_shows(world: &World, wait: Duration) -> Option<MediaP
     let (config, receiver) = watch::channel(library(std::slice::from_ref(&films)));
     let live_library = LiveLibrary::new(receiver);
     let engine = world.engine_in(world.settings(), world.plugins(), live_library);
-    let mut nudges = world.bus.subscribe_nudges();
+    let mut nudges = world.store.bus().subscribe_nudges();
     engine.start();
     assert_eq!(next_scanned(&mut nudges).await, "films", "never scanned");
 
@@ -118,7 +118,7 @@ async fn only_an_added_or_moved_media_path_is_scanned_and_nothing_is_searched() 
     engine.tick_at(now).await.unwrap();
     assert_eq!(feed.searches(), 1, "its own first search");
 
-    let mut nudges = world.bus.subscribe_nudges();
+    let mut nudges = world.store.bus().subscribe_nudges();
     engine.start();
     assert_eq!(next_scanned(&mut nudges).await, "films", "never scanned");
     let two = library(&[("films", films.clone()), ("shows", shows.clone())]);
@@ -163,7 +163,7 @@ async fn a_start_scans_a_media_path_never_scanned() {
     // Never started: left running, it could take the next one's scan, of a path it does not know.
     let before = engine(library(std::slice::from_ref(&films)));
     before.scan_library().await.unwrap();
-    let mut nudges = world.bus.subscribe_nudges();
+    let mut nudges = world.store.bus().subscribe_nudges();
     engine(library(&[films, shows])).start();
     assert_eq!(next_scanned(&mut nudges).await, "shows");
 }
@@ -202,7 +202,7 @@ async fn an_added_media_path_scanned_while_it_is_probed_is_scanned_once() {
     let (config, receiver) = watch::channel(library(&[("films", films.clone())]));
     let live_library = LiveLibrary::new(receiver);
     let engine = world.engine_in(world.settings(), world.plugins(), live_library);
-    let mut nudges = world.bus.subscribe_nudges();
+    let mut nudges = world.store.bus().subscribe_nudges();
     engine.start();
     assert_eq!(next_scanned(&mut nudges).await, "films", "never scanned");
     let two = [("films", films), ("shows", shows)];
@@ -238,7 +238,7 @@ async fn a_removed_media_path_takes_its_listed_files() {
     let (config, receiver) = watch::channel(one.clone());
     let live_library = LiveLibrary::new(receiver);
     let engine = world.engine_in(world.settings(), world.plugins(), live_library);
-    let mut nudges = world.bus.subscribe_nudges();
+    let mut nudges = world.store.bus().subscribe_nudges();
     engine.start();
     assert_eq!(next_scanned(&mut nudges).await, "films", "never scanned");
     config.send_replace(library(&[("films", films), ("more", more)]));

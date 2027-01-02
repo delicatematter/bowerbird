@@ -5,12 +5,11 @@ use bowerbird_core::fake::FakeMetadataSource;
 use bowerbird_core::id::{MediaFileId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::Store;
-use bowerbird_core::{EventBus, ExternalIds, Kind, Part, Scope};
+use bowerbird_core::{ExternalIds, Kind, Part, Scope};
 use bowerbird_titles::want::{self, NewWant};
 
 struct World {
     store: Store,
-    bus: EventBus,
 }
 
 async fn hold(store: &Store, part_id: &PartId) {
@@ -40,7 +39,6 @@ async fn switching_a_film_between_sources_keeps_its_title_and_file() {
     let dir = tempfile::tempdir().unwrap();
     let world = World {
         store: bowerbird_titles::testing::store(&dir),
-        bus: EventBus::default(),
     };
     let film = |name: &str| TitleMetadata {
         kind: Kind::Film,
@@ -62,13 +60,12 @@ async fn switching_a_film_between_sources_keeps_its_title_and_file() {
         tmdb_parts: Vec::new(),
         language_names: Vec::new(),
     };
-    let (bus, metadata) = (world.bus.clone(), film("Arrow Lake"));
+    let metadata = film("Arrow Lake");
     let wanted = world
         .store
         .call(move |connection| {
             let want = want::add(
                 connection,
-                &bus,
                 NewWant {
                     kind: Kind::Film,
                     name: "Arrow Lake".into(),
@@ -81,7 +78,6 @@ async fn switching_a_film_between_sources_keeps_its_title_and_file() {
             )?;
             want::match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -100,7 +96,7 @@ async fn switching_a_film_between_sources_keeps_its_title_and_file() {
     let other = FakeMetadataSource {
         titles: vec![film("The Arrow Lake")],
     };
-    bowerbird_metadata::refresh(&other, &world.store, &world.bus, title_id.clone())
+    bowerbird_metadata::refresh(&other, &world.store, title_id.clone())
         .await
         .unwrap();
     let after = parts(&world.store, &title_id).await;

@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use bowerbird_core::id::MediaPathId;
 use bowerbird_core::store::{StoreError, record};
-use bowerbird_core::{ErrorKind, Library, LoggedEvent, OperationError, WarningCause, WarningKind};
+use bowerbird_core::{ErrorKind, Library, OperationError, WarningCause, WarningKind};
 use bowerbird_titles::warning::{self, NewWarning, Subject};
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -126,7 +126,7 @@ pub(crate) fn refused(
     media_path_id: &MediaPathId,
     path: &Path,
     refusal: &ScanRefusal,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<bool, StoreError> {
     let transaction = connection.transaction()?;
     let last = last_of(&transaction, media_path_id)?;
     let moved = last.as_ref().is_some_and(|last| last.path != path);
@@ -156,11 +156,10 @@ pub(crate) fn refused(
         before.is_none_or(|before| discriminant(&before.cause) == discriminant(&refusal.cause));
     if !open.is_empty() && same && !moved {
         transaction.commit()?;
-        return Ok(Vec::new());
+        return Ok(false);
     }
-    let mut logged = Vec::new();
     for open in open {
-        logged.push(warning::close(&transaction, &open.id)?);
+        warning::close(&transaction, &open.id)?;
     }
     let (about, cause) = match refusal.cause {
         ScanRefusalCause::NoneFound { .. }
@@ -169,27 +168,27 @@ pub(crate) fn refused(
         ScanRefusalCause::Overlap | ScanRefusalCause::Failed => (media_path_id.as_str(), None),
     };
     let message = format!("{about}: {}", says(refusal));
-    logged.push(warning::raise(
+    warning::raise(
         &transaction,
         &NewWarning {
             reason: Some(refusal.reason.clone()),
             cause,
             ..NewWarning::new(WarningKind::ScanRefused, subject, message)
         },
-    )?);
+    )?;
     transaction.commit()?;
-    Ok(logged)
+    Ok(true)
 }
 
 /// The Media path is not loaded: keeps the refusal a scan makes of it, raises its Warning, and
 /// shows its files as not found. An unreadable one says nothing of where its files are. Run it
-/// under the store's lock.
+/// under the store's lock. Answers whether it raised the Warning.
 pub fn refuse_absent(
     connection: &mut Connection,
     media_path_id: &MediaPathId,
     path: &Path,
     absent: &Absent,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<bool, StoreError> {
     if !matches!(absent, Absent::Unreadable { .. }) {
         let live = media_file::live_paths(connection, media_path_id)?;
         media_file::set_not_found(connection, media_path_id, &live.into_iter().collect())?;
@@ -225,7 +224,7 @@ pub const CHECK_MOUNTED: &str = "check the media path is mounted";
 pub(crate) fn close(
     connection: &Connection,
     media_path_id: &MediaPathId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     if record::delete(
         connection,
         "library_scan_refusal",
@@ -237,8 +236,7 @@ pub(crate) fn close(
     let subject = Subject::MediaPath(media_path_id.clone());
     warning::open_about(connection, &subject, WarningKind::ScanRefused)?
         .iter()
-        .map(|open| warning::close(connection, &open.id))
-        .collect()
+        .try_for_each(|open| warning::close(connection, &open.id))
 }
 
 /// Closes the `scan_refused` and `read_only` Warnings of Media paths no longer in the Library,
@@ -246,7 +244,7 @@ pub(crate) fn close(
 pub(crate) fn close_gone_media_paths(
     connection: &Connection,
     media_paths: &BTreeSet<MediaPathId>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let kept: Vec<String> = connection
         .prepare("SELECT media_path_id FROM library_scan_refusal")?
         .query_map([], |row| row.get(0))?
@@ -261,7 +259,6 @@ pub(crate) fn close_gone_media_paths(
             )?;
         }
     }
-    let mut logged = Vec::new();
     let about_media_path = [WarningKind::ScanRefused, WarningKind::ReadOnly];
     for open in warning::open_of_kinds(connection, &about_media_path)? {
         let gone = open
@@ -269,10 +266,10 @@ pub(crate) fn close_gone_media_paths(
             .as_ref()
             .is_some_and(|id| !media_paths.contains(id));
         if gone {
-            logged.push(warning::close(connection, &open.id)?);
+            warning::close(connection, &open.id)?;
         }
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// The kept refusal of each Media path at its configured path.

@@ -178,13 +178,13 @@ impl Operation for UserAdd {
             password_hash,
         };
         let by = context.caller.to_string();
-        let (user, logged) = self
+        let user = self
             .auth
             .store()
             .call(move |connection| {
                 let transaction = connection.transaction()?;
                 let user = user::add(&transaction, new)?;
-                let logged = event_log::append(
+                event_log::append(
                     &transaction,
                     &Event::UserAdded {
                         by,
@@ -194,11 +194,10 @@ impl Operation for UserAdd {
                     },
                 )?;
                 transaction.commit()?;
-                Ok((user, logged))
+                Ok(user)
             })
             .await
             .map_err(|error| conflict(error, message))?;
-        self.auth.bus().publish(logged);
         Ok(user)
     }
 }
@@ -316,7 +315,7 @@ impl Operation for UserSet {
         let caller = context.caller.clone();
         let by = caller.to_string();
         let now = self.auth.now();
-        let (user, change, logged) = self
+        let (user, change) = self
             .auth
             .store()
             .call(move |connection| {
@@ -343,9 +342,8 @@ impl Operation for UserSet {
                     user::set_password(&transaction, &user_id, &hash)?;
                 }
                 let user = user::by_id(&transaction, &user_id)?;
-                let mut logged = Vec::new();
                 if display_name.is_some() || password {
-                    logged.push(event_log::append(
+                    event_log::append(
                         &transaction,
                         &Event::UserChanged {
                             by,
@@ -355,19 +353,16 @@ impl Operation for UserSet {
                             display_name,
                             password,
                         },
-                    )?);
+                    )?;
                 }
                 if password {
                     // After a leak, the new password should be the only way back in.
-                    logged.extend(token::revoke_all(&transaction, &user_id, &caller, now)?);
+                    token::revoke_all(&transaction, &user_id, &caller, now)?;
                 }
                 transaction.commit()?;
-                Ok((user, change, logged))
+                Ok((user, change))
             })
             .await?;
-        for logged in logged {
-            self.auth.bus().publish(logged);
-        }
         Ok(UserSetOutput { user, change })
     }
 }
@@ -397,12 +392,11 @@ impl Operation for UserRemove {
         input: UserRemoveInput,
     ) -> Result<User, OperationError> {
         by_a_person(&context, "remove a user")?;
-        let (user, logged) = self
+        let user = self
             .auth
             .store()
             .call(move |connection| user::remove(connection, &input.email, &context.caller))
             .await?;
-        self.auth.bus().publish(logged);
         Ok(user)
     }
 }
@@ -552,7 +546,7 @@ impl Operation for TokenSet {
         by_a_person(&context, "change a token")?;
         some_scope(&input.scopes)?;
         let now = self.auth.now();
-        let (token, logged) = self
+        let (token, change) = self
             .auth
             .store()
             .call(move |connection| {
@@ -561,22 +555,7 @@ impl Operation for TokenSet {
                 token::set_scopes(connection, &input.token_id, &input.scopes, was, by, now)
             })
             .await?;
-        let Some(logged) = logged else {
-            return Ok(TokenSetOutput {
-                token,
-                change: None,
-            });
-        };
-        let mut change = Vec::new();
-        if let Event::TokenChanged { added, removed, .. } = &logged.event {
-            change.extend(added.iter().map(|scope| format!("{scope} on")));
-            change.extend(removed.iter().map(|scope| format!("{scope} off")));
-        }
-        self.auth.bus().publish(logged);
-        Ok(TokenSetOutput {
-            token,
-            change: Some(change.join(" · ")),
-        })
+        Ok(TokenSetOutput { token, change })
     }
 }
 
@@ -606,14 +585,13 @@ impl Operation for TokenRemove {
     ) -> Result<Token, OperationError> {
         by_a_person(&context, "revoke a token")?;
         let now = self.auth.now();
-        let (token, logged) = self
+        let token = self
             .auth
             .store()
             .call(move |connection| {
                 token::revoke(connection, &input.token_id, &context.caller, now)
             })
             .await?;
-        self.auth.bus().publish(logged);
         Ok(token)
     }
 }

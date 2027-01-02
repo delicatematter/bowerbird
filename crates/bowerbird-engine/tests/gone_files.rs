@@ -303,7 +303,6 @@ impl Harness {
         bowerbird_library::register(
             &mut registry,
             &self.store,
-            &self.bus,
             &self.live_library,
             &self.profiles,
             scan,
@@ -322,16 +321,15 @@ impl Harness {
 
     /// The match the worker makes of the Want.
     async fn matched(&self, metadata: TitleMetadata) -> (Scope, Vec<Part>) {
-        let (bus, today) = (self.bus.clone(), bowerbird_core::date::today());
+        let today = bowerbird_core::date::today();
         self.store
             .call(move |c| {
                 let found = want::find(c, metadata.kind, &metadata.name, None, &metadata.ids)?;
                 let title = found.unwrap();
                 let want = want::of_title(c, &title.id)?.unwrap();
                 let (none, now) = (want::adopts_nothing(), now());
-                let matched = want::match_title(
-                    c, &bus, &want.id, &metadata, None, &today, now, &none, None,
-                )?;
+                let matched =
+                    want::match_title(c, &want.id, &metadata, None, &today, now, &none, None)?;
                 Ok((matched.scope, want::parts(c, &title.id)?))
             })
             .await

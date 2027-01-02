@@ -26,12 +26,11 @@ use bowerbird_core::store::{Store, StoreError, event_log};
 use bowerbird_core::title::clean_name;
 use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
-    ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact, FileFacts,
-    FileFault, Incomplete, JobStep, Kind, LanguagePoints, Languages, Library, LibraryPath,
-    LoggedEvent, MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber,
-    PartState, Percent, Profile, Quality, RefusalCause, Release, SearchFailure, SearchTerms,
-    SeedingRule, Size, Spoken, StepName, TRACKER_STEP, Title, TitleFlag, Want, Warning,
-    WarningKind, date,
+    ChosenWhy, ErrorKind, Event, ExternalIds, FileComparison, FileFact, FileFacts, FileFault,
+    Incomplete, JobStep, Kind, LanguagePoints, Languages, Library, LibraryPath, MediaPath, Mode,
+    NotSearched, Nudge, Numbering, OperationError, Part, PartNumber, PartState, Percent, Profile,
+    Quality, RefusalCause, Release, SearchFailure, SearchTerms, SeedingRule, Size, Spoken,
+    StepName, TRACKER_STEP, Title, TitleFlag, Want, Warning, WarningKind, date,
 };
 use bowerbird_library::copy_checks::CopyCheck;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles};
@@ -50,7 +49,6 @@ use bowerbird_profiles::{
 use bowerbird_titles::cleanup;
 use bowerbird_titles::want::{self, TitleChange, WantedPart};
 use bowerbird_titles::warning::{self, NewWarning, Subject};
-use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{Mutex, Notify, watch};
 use tokio::task::AbortHandle;
 use tokio::time::Instant as TokioInstant;
@@ -189,7 +187,6 @@ pub(crate) struct Inner {
     pub(crate) downloads: Live<DownloadSettings>,
     pub(crate) schedule_settings: Live<ScheduleSettings>,
     pub(crate) store: Store,
-    pub(crate) bus: EventBus,
     pub(crate) plugins: Plugins,
     pub(crate) files: Files,
     pub(crate) live_library: LiveLibrary,
@@ -847,7 +844,6 @@ impl Engine {
         schedule_settings: Live<ScheduleSettings>,
         cleanup: Live<CleanupSettings>,
         store: Store,
-        bus: EventBus,
         plugins: Plugins,
         live_library: LiveLibrary,
         statting: gauges::Statting,
@@ -855,7 +851,6 @@ impl Engine {
     ) -> Self {
         let scan = LibraryScan::new(
             store.clone(),
-            bus.clone(),
             live_library.clone(),
             plugins.container_reader.clone(),
         );
@@ -906,7 +901,6 @@ impl Engine {
                 storage,
                 downloads,
                 store,
-                bus,
                 plugins,
                 files,
                 live_library,
@@ -1045,21 +1039,17 @@ impl Engine {
             changed = true;
         }
         if changed {
-            self.inner.bus.nudge(Nudge::CopyCheck);
+            self.inner.store.bus().nudge(Nudge::CopyCheck);
         }
         if changed || raise {
             let copying = checks.copying();
-            let logged = (self.inner.store)
+            (self.inner.store)
                 .call(move |c| {
                     let transaction = c.transaction()?;
-                    let logged = warning::files_copied(&transaction, &copying, raise)?;
-                    transaction.commit()?;
-                    Ok(logged)
+                    warning::files_copied(&transaction, &copying, raise)?;
+                    Ok(transaction.commit()?)
                 })
                 .await?;
-            if let Some(event) = logged {
-                self.inner.bus.publish(event);
-            }
         }
         Ok(())
     }
@@ -1200,21 +1190,12 @@ impl Engine {
                 }
             }
         });
-        // Subscribed before returning, so an Event right after `start` is not missed.
-        let mut events = self.inner.bus.subscribe();
+        // Listens before returning, so an Event right after `start` is not missed.
+        let mut events = self.inner.store.bus().listen(wakes_worker);
         let woken = self.clone();
         tokio::spawn(async move {
-            loop {
-                match events.recv().await {
-                    Ok(logged) if wakes_worker(&logged.event) => woken.inner.wake.notify_one(),
-                    Ok(_) => {}
-                    Err(RecvError::Lagged(skipped)) => {
-                        tracing::debug!(skipped, "the worker missed events; waking it");
-                        woken.inner.wake.notify_one();
-                    }
-                    // Never: `woken` keeps the bus sender alive.
-                    Err(RecvError::Closed) => return,
-                }
+            while events.heard().await.is_some() {
+                woken.inner.wake.notify_one();
             }
         });
         let live = self.clone();
@@ -1382,15 +1363,9 @@ impl Engine {
             .call(move |c| media_path_storage::record(c, &id, &path, &found))
             .await;
         match recorded {
-            Ok(logged) => {
-                if !logged.is_empty() {
-                    // Once writable, the Wants headed for it may search now.
-                    self.inner.wake.notify_one();
-                }
-                for event in logged {
-                    self.inner.bus.publish(event);
-                }
-            }
+            // Once writable, the Wants headed for it may search now.
+            Ok(true) => self.inner.wake.notify_one(),
+            Ok(false) => {}
             Err(error) => {
                 tracing::error!(media_path = %media_path.id, %error, "recording a media path's probe")
             }
@@ -1448,16 +1423,12 @@ impl Engine {
         let raised = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let logged = warning::media_path_full(&transaction, &id, bytes, waiting)?;
-                transaction.commit()?;
-                Ok(logged)
+                warning::media_path_full(&transaction, &id, bytes, waiting)?;
+                Ok(transaction.commit()?)
             })
             .await;
-        match raised {
-            Ok(logged) => logged.into_iter().for_each(|e| self.inner.bus.publish(e)),
-            Err(error) => {
-                tracing::error!(media_path = %media_path_id, %error, "raising a full media path")
-            }
+        if let Err(error) = raised {
+            tracing::error!(media_path = %media_path_id, %error, "raising a full media path");
         }
     }
 
@@ -1620,12 +1591,10 @@ impl Engine {
         if settled.is_empty() && go_on.is_empty() && again.is_empty() {
             return Ok(());
         }
-        let (logged, moved) = (self.inner.store)
+        let moved = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let logged = (settled.iter())
-                    .map(|id| warning::close(&transaction, id))
-                    .collect::<Result<Vec<_>, _>>()?;
+                (settled.iter()).try_for_each(|id| warning::close(&transaction, id))?;
                 let mut moved = go_on;
                 for job_id in &moved {
                     job::room_found(&transaction, job_id)?;
@@ -1635,12 +1604,9 @@ impl Engine {
                     moved.extend(started.into_iter().map(|job| job.id));
                 }
                 transaction.commit()?;
-                Ok((logged, moved))
+                Ok(moved)
             })
             .await?;
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         self.started(&moved);
         Ok(())
     }
@@ -2307,7 +2273,7 @@ impl Engine {
             .await;
         match stopped {
             // Pages showing it Seeding re-read.
-            Ok(()) => self.inner.bus.nudge(Nudge::Job {
+            Ok(()) => self.inner.store.bus().nudge(Nudge::Job {
                 job_id: job_id.clone(),
             }),
             Err(error) => tracing::error!(%job_id, %error, "forgetting a seeding download"),
@@ -2414,15 +2380,14 @@ impl Engine {
     /// they are still wanted. Errors are logged; the next tick retries. A round that changed
     /// nothing they read leaves the next with nothing to do.
     async fn settle_wants(&self) {
-        let bus = self.inner.bus.clone();
         let after_days = (self.inner.schedule_settings.get()).ask_if_still_wanted_after_days();
         let today = date::today();
         let settled = self
             .inner
             .store
             .call_kept(&self.inner.settled, (today.clone(), after_days), move |c| {
-                let fulfilled = want::fulfill_all(c, &bus)?;
-                let asked = warning::ask_still_wanted(c, &bus, &today, after_days)?;
+                let fulfilled = want::fulfill_all(c)?;
+                let asked = warning::ask_still_wanted(c, &today, after_days)?;
                 if (fulfilled, asked) != (0, 0) {
                     tracing::info!(fulfilled, asked, "settled wants");
                 }
@@ -2591,7 +2556,6 @@ impl Engine {
                 let metadata =
                     bowerbird_metadata::completed(source, &self.inner.store, &title_id, metadata)
                         .await?;
-                let bus = self.inner.bus.clone();
                 let today = date::date(now.div_euclid(86_400));
                 let (id, title) = (want_id.clone(), title_id.clone());
                 let adopt_kept_of = media_file::adopt_kept_of(self.inner.live_library.clone());
@@ -2601,7 +2565,6 @@ impl Engine {
                     .call(move |c| {
                         let want = want::match_title(
                             c,
-                            &bus,
                             &id,
                             &metadata,
                             namesakes,
@@ -2617,13 +2580,19 @@ impl Engine {
                     })
                     .await;
                 match matched {
-                    Ok(want) if want.matched => {
-                        tracing::info!(want_id = %want.id, title = %want.title.name, "matched");
-                        return Ok(());
+                    Ok(want) => {
+                        // A match nobody picked logs nothing, so open pages hear of it here.
+                        self.inner.store.bus().nudge(Nudge::Title {
+                            title_id: want.title.id.clone(),
+                        });
+                        if want.matched {
+                            tracing::info!(want_id = %want.id, title = %want.title.name, "matched");
+                            return Ok(());
+                        }
+                        // Its ids stayed with a Title it was kept apart from: the next try
+                        // waits out the backoff like a miss.
+                        store_refused("kept apart, no id left".into())
                     }
-                    // Its ids stayed with a Title it was kept apart from: the next try
-                    // waits out the backoff like a miss.
-                    Ok(_) => store_refused("kept apart, no id left".into()),
                     // Matched by an agent meanwhile, or a Kind that disagrees.
                     Err(StoreError::Conflict(reason)) => store_refused(reason),
                     Err(error) => return Err(error),
@@ -2634,19 +2603,15 @@ impl Engine {
         tracing::info!(%want_id, reason = %unmatched.reason, needs_pick = unmatched.needs_pick,
             "left pending for an agent");
         let by_ids = !want.title.ids.is_empty();
-        let bus = self.inner.bus.clone();
         self.inner
             .store
             .call(move |c| {
                 let attempt = bowerbird_metadata::record_attempt(c, &title_id, &unmatched, now)?;
                 if by_ids && attempt.not_found_in_row >= warning::NO_MATCH_AFTER {
-                    let raised = warning::no_match(c, &title_id, &want_id, &attempt.ids_tried)?;
-                    if let Some(raised) = raised {
-                        bus.publish(raised);
-                    }
+                    warning::no_match(c, &title_id, &want_id, &attempt.ids_tried)?;
                 }
                 if unmatched.needs_pick {
-                    want::mark_needs_pick(c, &bus, &want_id, None)?;
+                    want::mark_needs_pick(c, &want_id, None)?;
                 }
                 Ok(())
             })
@@ -2671,7 +2636,6 @@ impl Engine {
                 metadata,
                 namesakes,
             }) => {
-                let bus = self.inner.bus.clone();
                 let today = date::today();
                 let id = title_id.clone();
                 let matched = self
@@ -2679,7 +2643,7 @@ impl Engine {
                     .store
                     .call(move |c| {
                         let (title, _) =
-                            want::match_adopted(c, &bus, &id, &metadata, namesakes, &today, None)?;
+                            want::match_adopted(c, &id, &metadata, namesakes, &today, None)?;
                         bowerbird_metadata::clear_attempt(c, &id)?;
                         Ok(title)
                     })
@@ -2699,13 +2663,10 @@ impl Engine {
         };
         tracing::info!(%title_id, reason = %unmatched.reason, needs_pick = unmatched.needs_pick,
             "adopted title left unmatched");
-        let bus = self.inner.bus.clone();
         self.inner
             .store
             .call(move |c| {
-                bowerbird_metadata::leave_adopted_unmatched(
-                    c, &bus, &title_id, &unmatched, now, None,
-                )
+                bowerbird_metadata::leave_adopted_unmatched(c, &title_id, &unmatched, now, None)
             })
             .await
     }
@@ -2865,11 +2826,11 @@ impl Engine {
         let store = &self.inner.store;
         let metadata = bowerbird_metadata::completed(source, store, &title_id, metadata).await?;
         let today = date::today();
-        let (id, bus) = (title_id.clone(), self.inner.bus.clone());
+        let id = title_id.clone();
         let refreshed = self
             .inner
             .store
-            .call(move |c| want::refresh_title(c, &bus, &id, &metadata, &today))
+            .call(move |c| want::refresh_title(c, &id, &metadata, &today))
             .await;
         match refreshed {
             Ok(refreshed) if refreshed.added.is_empty() && refreshed.redated.is_empty() => {
@@ -2955,19 +2916,14 @@ impl Engine {
         let Some(library) = self.inner.live_library.library() else {
             return Ok(());
         };
-        let bus = self.inner.bus.clone();
         (self.inner.store)
             .call_kept(
                 &self.inner.warned_no_media_path,
                 library.clone(),
                 move |c| {
                     let transaction = c.transaction()?;
-                    let logged = media_path_storage::warn_no_media_path(&transaction, &library)?;
-                    transaction.commit()?;
-                    for event in logged {
-                        bus.publish(event);
-                    }
-                    Ok(())
+                    media_path_storage::warn_no_media_path(&transaction, &library)?;
+                    Ok(transaction.commit()?)
                 },
             )
             .await?;
@@ -3200,7 +3156,7 @@ impl Engine {
         let mut any = false;
         for job_id in job_ids {
             any = true;
-            self.inner.bus.nudge(Nudge::Job {
+            self.inner.store.bus().nudge(Nudge::Job {
                 job_id: job_id.clone(),
             });
         }
@@ -3242,16 +3198,16 @@ impl Engine {
         self.check_placeable(&title_id).await?;
         let profiles = self.inner.plugins.profiles.clone();
         let (trackers, kinds) = ((self.inner.plugins.trackers)(), self.kinds());
-        let (mut jobs, started, choices, logged) = self
+        let (mut jobs, started, choices) = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 // BEHAVIORS.md 1.2: nothing is searched, and no running Job asked.
                 if want::is_not_matched(&transaction, &title_id)? {
-                    return Ok((Vec::new(), Vec::new(), false, Vec::new()));
+                    return Ok((Vec::new(), Vec::new(), false));
                 }
-                let (only, logged) = want_season(&transaction, &title_id, ask.as_ref())?;
+                let only = want_season(&transaction, &title_id, ask.as_ref())?;
                 let title = want::title(&transaction, &title_id)?;
                 // Asking for the best again lets picked files be bettered.
                 job::forget_picks(&transaction, &title_id, only.as_ref())?;
@@ -3278,12 +3234,9 @@ impl Engine {
                 task::ask(&transaction, &kinds, &title_id, &owed, None)?;
                 let started = start_search_now(&transaction, &profiles, &title, only.as_ref())?;
                 transaction.commit()?;
-                Ok((asked, started, !owed.is_empty(), logged))
+                Ok((asked, started, !owed.is_empty()))
             })
             .await?;
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         if choices {
             self.searches_owed();
         }
@@ -3369,35 +3322,30 @@ impl Engine {
         let profiles = self.inner.plugins.profiles.clone();
         let (trackers, kinds) = ((self.inner.plugins.trackers)(), self.kinds());
         let id = title_id.clone();
-        let logged = (self.inner.store)
+        (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let (groups, logged) = match owes {
+                let groups = match owes {
                     Owes::Held(seasons) => {
                         let title = want::title(&transaction, &id)?;
-                        let held = search_held(&transaction, &profiles, &title, seasons.as_ref())?;
-                        (held, Vec::new())
+                        search_held(&transaction, &profiles, &title, seasons.as_ref())?
                     }
                     Owes::Whole(ask) => {
-                        let (only, logged) = want_season(&transaction, &id, ask.as_ref())?;
+                        let only = want_season(&transaction, &id, ask.as_ref())?;
                         let title = want::title(&transaction, &id)?;
                         job::forget_picks(&transaction, &id, only.as_ref())?;
                         let choices = search_choices(&transaction, &profiles, &title)?;
                         let owed = owed_choices(within(choices, only.as_ref()), &trackers, &title);
                         task::ask(&transaction, &kinds, &id, &owed, Some(wait))?;
                         let groups = search_now(&transaction, &profiles, &title)?;
-                        (within(groups, only.as_ref()), logged)
+                        within(groups, only.as_ref())
                     }
                 };
                 let owed = groups.into_iter().map(OwedSearch::whole).collect();
                 task::owe(&transaction, &kinds, &id, owed, wait)?;
-                transaction.commit()?;
-                Ok(logged)
+                Ok(transaction.commit()?)
             })
             .await?;
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         self.searches_owed();
         Ok(())
     }
@@ -3630,7 +3578,7 @@ impl Engine {
             .call(move |c| {
                 // As `search_title` searches; dropping the transaction rolls it back.
                 let transaction = c.transaction()?;
-                let (only, _) = want_season(&transaction, &title_id, ask.as_ref())?;
+                let only = want_season(&transaction, &title_id, ask.as_ref())?;
                 job::forget_picks(&transaction, &title_id, only.as_ref())?;
                 let title = want::title(&transaction, &title_id)?;
                 let mut groups = search_now(&transaction, &profiles, &title)?;
@@ -3806,9 +3754,9 @@ impl Engine {
                     }
                     let added =
                         want::ask_held_in(&transaction, &id, &profile_id, false, Some(by.clone()))?;
-                    let Some((_, added)) = added else {
+                    if added.is_none() {
                         return Err(holds_nothing_asked(&before));
-                    };
+                    }
                     let title = want::set_title_in(&transaction, &id, &change)?;
                     let from = before.profile_id.as_ref().map_or("none", ProfileId::as_str);
                     let mut did = Vec::new();
@@ -3842,24 +3790,20 @@ impl Engine {
                         )));
                     };
                     let want_id = want.id.clone();
-                    let mut events = added;
                     let changed = Event::TitleProfileUpdated {
                         by: Some(by.clone()),
                         title: title.clone(),
                         change: words(None),
                     };
-                    events.push(event_log::append(&transaction, &changed)?);
+                    event_log::append(&transaction, &changed)?;
                     if let Some(event) = locked_event(&before, &title, Some(by), None) {
-                        events.push(event_log::append(&transaction, &event)?);
+                        event_log::append(&transaction, &event)?;
                     }
                     transaction.commit()?;
-                    Ok(Some((title, events, said, started, want_id)))
+                    Ok(Some((title, said, started, want_id)))
                 })
                 .await?;
-            if let Some((title, events, said, started, want_id)) = adopted {
-                for event in events {
-                    self.inner.bus.publish(event);
-                }
+            if let Some((title, said, started, want_id)) = adopted {
                 self.started(started.iter().map(|job| &job.id));
                 if let Some(why) = unsearched {
                     self.owe_title(&title.id, why).await?;
@@ -4011,7 +3955,6 @@ impl Engine {
                 let unchanged = unchanged.len() - kept;
                 let mut did = Vec::new();
                 let mut jobs = Vec::new();
-                let mut events = Vec::new();
                 let mut nudges = Vec::new();
                 for (running, _, transition) in rejudged {
                     // The worker may have chosen meanwhile; its choice stands. One whose
@@ -4030,7 +3973,6 @@ impl Engine {
                     did.push(rejudged_words(&transition));
                     // A Decide transition places nothing, so retires no file.
                     let applied = job::apply(&transaction, &running.job, transition, None, now)?;
-                    events.extend(applied.events);
                     nudges.extend(applied.folded);
                     nudges.extend(applied.took_from);
                     jobs.push(job::get(&transaction, &running.job.id)?.job);
@@ -4101,18 +4043,15 @@ impl Engine {
                     not_searched: unsearched,
                 };
                 for event in &changes {
-                    events.push(event_log::append(&transaction, event)?);
+                    event_log::append(&transaction, event)?;
                 }
                 transaction.commit()?;
-                Ok(Some((title, changed, events, nudges)))
+                Ok(Some((title, changed, nudges)))
             })
             .await?;
-        let Some((title, changed, events, nudges)) = set else {
+        let Some((title, changed, nudges)) = set else {
             return Ok(None);
         };
-        for event in events {
-            self.inner.bus.publish(event);
-        }
         self.started(&nudges);
         Ok(Some((title, changed, unlocked)))
     }
@@ -4484,11 +4423,10 @@ impl Engine {
                 let kept = applied.kept.drain(..);
                 stayed.extend(kept.map(|why| format!("{why}; {LISTED_BESIDE}")));
                 let placed = applied.placed.take();
-                match job::record_deleted(c, &job.id, stage, placed, went, &stayed) {
-                    Ok(logged) => applied.events.extend(logged),
-                    Err(error) => {
-                        tracing::error!(job_id = %job.id, %error, ?stayed, "recording what came of old files")
-                    }
+                if let Err(error) =
+                    job::record_deleted(c, &job.id, stage, placed, went, &stayed)
+                {
+                    tracing::error!(job_id = %job.id, %error, ?stayed, "recording what came of old files");
                 }
                 Ok(Some(applied))
             })
@@ -4497,18 +4435,15 @@ impl Engine {
             tracing::info!(%job_id, "the job or its title changed while judging");
             return Ok(Advanced::Moved);
         };
-        for event in applied.events {
-            self.inner.bus.publish(event);
-        }
         if let Some(job_id) = applied.folded {
-            self.inner.bus.nudge(Nudge::Job { job_id });
+            self.inner.store.bus().nudge(Nudge::Job { job_id });
         }
         if owes {
             self.searches_owed();
         }
         self.started(applied.started.iter());
         self.started(applied.took_from.iter());
-        self.inner.bus.nudge(Nudge::Job { job_id });
+        self.inner.store.bus().nudge(Nudge::Job { job_id });
         if applied.took_from.is_empty() {
             Ok(Advanced::Moved)
         } else {
@@ -4521,21 +4456,18 @@ impl Engine {
     async fn took_waiting(&self, title_id: &TitleId) -> Result<bool, StoreError> {
         let take = media_file::adopt_kept_of(self.inner.live_library.clone());
         let title_id = title_id.clone();
-        let (took, logged) = (self.inner.store)
+        let took = (self.inner.store)
             .call(move |connection| {
                 let transaction = connection.transaction()?;
                 let held =
                     |c: &_| Ok::<_, StoreError>(media_file::live_of_title(c, &title_id)?.len());
                 let before = held(&transaction)?;
-                let logged = take(&transaction, &title_id)?;
+                take(&transaction, &title_id)?;
                 let took = held(&transaction)? != before;
                 transaction.commit()?;
-                Ok((took, logged))
+                Ok(took)
             })
             .await?;
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         Ok(took)
     }
 
@@ -5465,35 +5397,26 @@ impl Engine {
     ) {
         let id = tracker_id.clone();
         let now = bowerbird_core::date::now_seconds();
-        let logged = self
+        let marked = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
                 feed::failed(&transaction, &id, cause, &reason, now)?;
-                let mut logged = Vec::from_iter(warning::tracker_failing(
-                    &transaction,
-                    &id,
-                    cause.words(),
-                    &reason,
-                )?);
+                warning::tracker_failing(&transaction, &id, cause.words(), &reason)?;
                 if feed::answered(&transaction, &id)? {
-                    logged.extend(warning::close_all(
+                    warning::close_all(
                         &transaction,
                         &Subject::Tracker(id.clone()),
                         WarningKind::TrackerUnavailable,
-                    )?);
+                    )?;
                 }
-                transaction.commit()?;
-                Ok(logged)
+                Ok(transaction.commit()?)
             })
             .await;
-        match logged {
-            Ok(logged) => {
-                for logged in logged {
-                    self.inner.bus.publish(logged);
-                }
-                self.inner.bus.nudge(Nudge::Feed {
+        match marked {
+            Ok(()) => {
+                self.inner.store.bus().nudge(Nudge::Feed {
                     tracker_id: tracker_id.clone(),
                 });
             }
@@ -5516,35 +5439,31 @@ impl Engine {
                     refusal::links_work(&transaction, &id)?;
                 }
                 let unanswered = feed::answered(&transaction, &id)?;
-                let mut closed = Vec::new();
                 if failing {
-                    closed.extend(warning::close_all(
+                    warning::close_all(
                         &transaction,
                         &Subject::Tracker(id.clone()),
                         WarningKind::TrackerFailing,
-                    )?);
+                    )?;
                 }
                 if unanswered {
-                    closed.extend(warning::close_all(
+                    warning::close_all(
                         &transaction,
                         &Subject::Tracker(id.clone()),
                         WarningKind::TrackerUnavailable,
-                    )?);
+                    )?;
                 }
                 transaction.commit()?;
-                Ok((failing || unanswered || changed).then_some(closed))
+                Ok(failing || unanswered || changed)
             })
             .await;
         match recorded {
-            Ok(Some(closed)) => {
-                for logged in closed {
-                    self.inner.bus.publish(logged);
-                }
-                self.inner.bus.nudge(Nudge::Feed {
+            Ok(true) => {
+                self.inner.store.bus().nudge(Nudge::Feed {
                     tracker_id: tracker_id.clone(),
                 });
             }
-            Ok(None) => {}
+            Ok(false) => {}
             Err(error) => {
                 tracing::error!(%tracker_id, %error, "recording the tracker answered");
             }
@@ -5596,25 +5515,20 @@ impl Engine {
         + 'static,
     ) {
         let (id, error) = (tracker_id.clone(), error.to_owned());
-        let raised = self
+        let recorded = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let raised = match record(&transaction, &id)? {
-                    Some(since) => warning::tracker_unavailable(&transaction, &id, since, &error)?,
-                    None => None,
-                };
-                transaction.commit()?;
-                Ok(raised)
+                if let Some(since) = record(&transaction, &id)? {
+                    warning::tracker_unavailable(&transaction, &id, since, &error)?;
+                }
+                Ok(transaction.commit()?)
             })
             .await;
-        match raised {
-            Ok(raised) => {
-                if let Some(logged) = raised {
-                    self.inner.bus.publish(logged);
-                }
-                self.inner.bus.nudge(Nudge::Feed {
+        match recorded {
+            Ok(()) => {
+                self.inner.store.bus().nudge(Nudge::Feed {
                     tracker_id: tracker_id.clone(),
                 });
             }
@@ -5671,41 +5585,34 @@ impl Engine {
     pub async fn trackers_changed(&self, changed: BTreeSet<TrackerId>) {
         self.forget_calls(changed.clone()).await;
         for tracker_id in changed {
-            self.inner.bus.nudge(Nudge::Feed { tracker_id });
+            self.inner.store.bus().nudge(Nudge::Feed { tracker_id });
         }
     }
 
     async fn forget_calls(&self, trackers: BTreeSet<TrackerId>) {
-        let closed = self
+        let forgotten = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let mut closed = Vec::new();
                 for id in &trackers {
                     feed::forget_calls(&transaction, id)?;
-                    closed.extend(warning::close_all(
+                    warning::close_all(
                         &transaction,
                         &Subject::Tracker(id.clone()),
                         WarningKind::TrackerFailing,
-                    )?);
-                    closed.extend(warning::close_all(
+                    )?;
+                    warning::close_all(
                         &transaction,
                         &Subject::Tracker(id.clone()),
                         WarningKind::TrackerUnavailable,
-                    )?);
+                    )?;
                 }
-                transaction.commit()?;
-                Ok(closed)
+                Ok(transaction.commit()?)
             })
             .await;
-        match closed {
-            Ok(closed) => {
-                for logged in closed {
-                    self.inner.bus.publish(logged);
-                }
-            }
-            Err(error) => tracing::error!(%error, "forgetting what trackers' calls came to"),
+        if let Err(error) = forgotten {
+            tracing::error!(%error, "forgetting what trackers' calls came to");
         }
     }
 
@@ -7117,22 +7024,17 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let kept = want::set_download(&transaction, &progress)?;
-                let logged = if kept.now_stuck {
-                    automated::download(&transaction, Trigger::TitleDownloadStalled, &job_id)?
-                } else {
-                    Vec::new()
-                };
+                if kept.now_stuck {
+                    automated::download(&transaction, Trigger::TitleDownloadStalled, &job_id)?;
+                }
                 transaction.commit()?;
-                Ok((kept.changed, logged))
+                Ok(kept.changed)
             })
             .await;
         match written {
-            Ok((changed, logged)) => {
-                for event in logged {
-                    self.inner.bus.publish(event);
-                }
+            Ok(changed) => {
                 if changed {
-                    self.inner.bus.nudge(Nudge::Download {
+                    self.inner.store.bus().nudge(Nudge::Download {
                         download: Box::new(download),
                     });
                 }
@@ -8371,16 +8273,14 @@ impl Engine {
     }
 
     async fn client_warning(&self, said: ClientSaid) {
-        let logged = self
+        let recorded = self
             .inner
             .store
             .call(move |c| {
                 let transaction = c.transaction()?;
-                let logged = match &said {
+                match &said {
                     ClientSaid::Unavailable(state, reason) => {
-                        warning::client_unavailable(&transaction, *state, reason)?
-                            .into_iter()
-                            .collect()
+                        warning::client_unavailable(&transaction, *state, reason)?;
                     }
                     ClientSaid::Answered => warning::client_available(&transaction)?,
                     ClientSaid::Settled => warning::close_all(
@@ -8388,18 +8288,12 @@ impl Engine {
                         &Subject::DownloadClient,
                         WarningKind::ClientUnavailable,
                     )?,
-                };
-                transaction.commit()?;
-                Ok(logged)
+                }
+                Ok(transaction.commit()?)
             })
             .await;
-        match logged {
-            Ok(logged) => {
-                for event in logged {
-                    self.inner.bus.publish(event);
-                }
-            }
-            Err(error) => tracing::error!(%error, "recording the download client's state"),
+        if let Err(error) = recorded {
+            tracing::error!(%error, "recording the download client's state");
         }
     }
 
@@ -9520,7 +9414,7 @@ impl Engine {
         let unplaceable_of = self.unplaceable_of();
         let hit_and_runs = self.hit_and_runs();
         let disk = self.inner.files.clone();
-        let (title, hit_and_run, files, went, kept, logged, removed) = self
+        let (title, hit_and_run, files, went, kept, removed) = self
             .inner
             .store
             .call(move |c| {
@@ -9565,17 +9459,9 @@ impl Engine {
                 // Removed already: a repeat changes nothing and logs nothing.
                 if plan || title.removed {
                     let removes = !title.removed;
-                    return Ok(Ok((
-                        title,
-                        stopped,
-                        files,
-                        cleared.len(),
-                        kept,
-                        Vec::new(),
-                        removes,
-                    )));
+                    return Ok(Ok((title, stopped, files, cleared.len(), kept, removes)));
                 }
-                let (_, mut logged) = want::remove_title(&transaction, &title_id, &by)?;
+                want::remove_title(&transaction, &title_id, &by)?;
                 if delete {
                     for file in &files {
                         media_file::mark_gone(
@@ -9600,13 +9486,10 @@ impl Engine {
                     files: went.clone(),
                     kept: kept.clone(),
                 };
-                logged.push(bowerbird_core::store::event_log::append(c, &event)?);
-                Ok(Ok((title, stopped, files, went.len(), kept, logged, true)))
+                event_log::append(c, &event)?;
+                Ok(Ok((title, stopped, files, went.len(), kept, true)))
             })
             .await??;
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         let change = removed.then(|| match went {
             0 => "removed".to_owned(),
             1 => "removed · 1 file deleted".to_owned(),
@@ -9654,7 +9537,7 @@ impl Engine {
         let read = read.await;
         let files = self.inner.files.clone();
         let (unplaceable_of, hit_and_runs) = (self.unplaceable_of(), self.hit_and_runs());
-        let (keeping, logged) = (self.inner.store)
+        let keeping = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let Some(library) = live_library.library() else {
@@ -9697,9 +9580,8 @@ impl Engine {
                     title_id,
                 };
                 if plan {
-                    return Ok(Ok((keeping, Vec::new())));
+                    return Ok(Ok(keeping));
                 }
-                let mut logged = done.logged;
                 for removed in &done.removed {
                     let event = Event::TitleRemoved {
                         by: by.clone(),
@@ -9708,10 +9590,7 @@ impl Engine {
                         files: Vec::new(),
                         kept: Vec::new(),
                     };
-                    logged.push(bowerbird_core::store::event_log::append(
-                        &transaction,
-                        &event,
-                    )?);
+                    event_log::append(&transaction, &event)?;
                 }
                 let title = want::title(&transaction, &keeping.title_id)?;
                 let going = done.cleared.into_iter().map(|file| {
@@ -9742,18 +9621,12 @@ impl Engine {
                     files_deleted: delete,
                     files: went.iter().filter_map(path_of).collect(),
                 };
-                logged.push(bowerbird_core::store::event_log::append(
-                    &transaction,
-                    &event,
-                )?);
+                event_log::append(&transaction, &event)?;
                 transaction.commit()?;
-                Ok(Ok((keeping, logged)))
+                Ok(Ok(keeping))
             })
             .await?
             .map_err(|refused| OperationError::new(ErrorKind::Conflict, refused))?;
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         Ok(keeping)
     }
 
@@ -11675,14 +11548,14 @@ pub(crate) struct SeasonAsk {
 }
 
 /// Makes the season of `ask` wanted, as a pick does ([`want::ask_pick`]). Answers its Parts, none
-/// with no `ask`, and the Events to publish after commit.
+/// with no `ask`.
 fn want_season(
     transaction: &rusqlite::Connection,
     title_id: &TitleId,
     ask: Option<&SeasonAsk>,
-) -> Result<(Option<HashSet<PartId>>, Vec<LoggedEvent>), StoreError> {
+) -> Result<Option<HashSet<PartId>>, StoreError> {
     let Some(SeasonAsk { season, by }) = ask else {
-        return Ok((None, Vec::new()));
+        return Ok(None);
     };
     let title = want::title(transaction, title_id)?;
     if title.removed {
@@ -11704,9 +11577,9 @@ fn want_season(
             title.name
         )));
     }
-    let (_, logged) = want::ask_pick(transaction, title_id, &parts, by)?;
+    want::ask_pick(transaction, title_id, &parts, by)?;
     let only = parts.into_iter().map(|part| part.id).collect();
-    Ok((Some(only), logged))
+    Ok(Some(only))
 }
 
 /// `groups` with only the Parts of `only`, all with none.

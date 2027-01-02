@@ -2,11 +2,9 @@
 //! bus only wakes a Sink; the log is the source, so Events written just before a restart
 //! still go out.
 
-use std::time::Duration;
-
 use bowerbird_core::id::EventId;
 use bowerbird_core::store::{Store, StoreError, event_log, record};
-use bowerbird_core::{Event, EventBus, Nudge, date};
+use bowerbird_core::{Event, Nudge, date};
 use rusqlite::{Connection, OptionalExtension};
 
 use crate::events::operations::SinkStatus;
@@ -18,9 +16,6 @@ pub const TABLES: bowerbird_core::store::Tables = bowerbird_core::store::Tables 
 };
 
 pub(crate) const BATCH: u32 = 100;
-/// An Event whose caller hung up after its write committed is in the log but never on
-/// the bus: the write's blocking task outlives the dropped future, the publish does not.
-pub(crate) const POLL: Duration = Duration::from_secs(10);
 
 /// A Sink seen for the first time starts at the newest Event, not at the whole history.
 /// `None`: before the first Event.
@@ -102,13 +97,7 @@ pub(crate) fn all(connection: &Connection) -> Result<Vec<SinkStatus>, StoreError
 
 /// Moves the Sink's cursor; when `sent`, also clears its failure. A failed write is only
 /// logged: the next save covers it, and at worst a restart resends.
-pub(crate) async fn save(
-    store: &Store,
-    bus: &EventBus,
-    sink: &SinkName,
-    cursor: &EventId,
-    sent: bool,
-) {
+pub(crate) async fn save(store: &Store, sink: &SinkName, cursor: &EventId, sent: bool) {
     let (name, cursor) = (sink.clone(), cursor.clone());
     let changed = store
         .call(move |connection| {
@@ -130,7 +119,7 @@ pub(crate) async fn save(
         })
         .await;
     match changed {
-        Ok(true) => bus.nudge(Nudge::Sink {
+        Ok(true) => store.bus().nudge(Nudge::Sink {
             kind: sink.kind.to_owned(),
             id: sink.id.clone(),
         }),
@@ -141,14 +130,14 @@ pub(crate) async fn save(
 
 /// Marks the Sink failing. `sink.failed` is logged only for a new reason, so a receiver
 /// down for a day is one Event, not one per try.
-pub(crate) async fn failing(store: &Store, bus: &EventBus, sink: &SinkName, reason: String) {
+pub(crate) async fn failing(store: &Store, sink: &SinkName, reason: String) {
     let name = sink.clone();
-    let logged = store
+    let recorded = store
         .call(move |connection| {
             let transaction = connection.transaction()?;
             if let Some(mut status) = read(&transaction, &name)? {
                 if status.failing.as_deref() == Some(reason.as_str()) {
-                    return Ok(None);
+                    return Ok(());
                 }
                 status.failing = Some(reason.clone());
                 status
@@ -161,15 +150,12 @@ pub(crate) async fn failing(store: &Store, bus: &EventBus, sink: &SinkName, reas
                 sink_id: name.id,
                 reason,
             };
-            let logged = event_log::append(&transaction, &event)?;
-            transaction.commit()?;
-            Ok(Some(logged))
+            event_log::append(&transaction, &event)?;
+            Ok(transaction.commit()?)
         })
         .await;
-    match logged {
-        Ok(Some(logged)) => bus.publish(logged),
-        Ok(None) => {}
-        Err(error) => tracing::warn!(%sink, %error, "recording a sink failure"),
+    if let Err(error) = recorded {
+        tracing::warn!(%sink, %error, "recording a sink failure");
     }
 }
 
@@ -183,20 +169,19 @@ mod tests {
     async fn a_sink_cursor_survives_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("bowerbird.db");
-        let bus = EventBus::default();
         let name = SinkName {
             kind: "jellyfin_sink",
             id: ConfigItemId::try_new("home").unwrap(),
         };
         let store = Store::open(path.clone(), &[crate::events::TABLES]).unwrap();
         assert_eq!(cursor(&store, &name).await.unwrap(), None);
-        failing(&store, &bus, &name, "down".into()).await;
+        failing(&store, &name, "down".into()).await;
         let last = store
             .call(|c| event_log::last_id(c))
             .await
             .unwrap()
             .unwrap();
-        save(&store, &bus, &name, &last, true).await;
+        save(&store, &name, &last, true).await;
         drop(store);
 
         let store = Store::open(path, &[crate::events::TABLES]).unwrap();

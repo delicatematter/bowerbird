@@ -9,7 +9,7 @@ use bowerbird_core::id::{MediaPathId, ProfileId};
 use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::store::{Store, event_log};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, EventBus, Nudge, Operation, OperationError, Registry,
+    CallContext, Caller, ErrorKind, Event, Nudge, Operation, OperationError, Registry,
     RegistryError, ToolClass, date,
 };
 use bowerbird_engine::Trackers;
@@ -27,7 +27,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::Mutex;
-use tokio::sync::broadcast::error::RecvError;
 
 use crate::CompareSettings;
 use crate::compare_list::tracker_named;
@@ -77,7 +76,6 @@ impl Importer {
     pub fn new(
         http: &HttpClient,
         store: &Store,
-        bus: &EventBus,
         profiles: &Profiles,
         live_library: &LiveLibrary,
         reader: Arc<dyn ContainerReader>,
@@ -91,7 +89,6 @@ impl Importer {
         Self(Arc::new(Shared {
             http: http.clone(),
             store: store.clone(),
-            bus: bus.clone(),
             profiles: profiles.clone(),
             live_library: live_library.clone(),
             reader,
@@ -145,17 +142,16 @@ impl Importer {
     fn watch(&self) {
         let shared = Arc::downgrade(&self.0);
         let mut changes = self.0.live_library.config().clone();
-        let mut events = self.0.bus.subscribe();
+        let mut skipped =
+            (self.0.store.bus()).listen(|event| matches!(event, Event::OnboardingSkipped { .. }));
         tokio::spawn(async move {
             loop {
                 tokio::select! {
                     changed = changes.changed() => if changed.is_err() {
                         return;
                     },
-                    event = events.recv() => match event {
-                        Ok(logged) if !matches!(logged.event, Event::OnboardingSkipped { .. }) => continue,
-                        Ok(_) | Err(RecvError::Lagged(_)) => {}
-                        Err(RecvError::Closed) => return,
+                    heard = skipped.heard() => if heard.is_none() {
+                        return;
                     },
                 }
                 let Some(shared) = shared.upgrade() else {
@@ -244,7 +240,6 @@ enum Asked {
 struct Shared {
     http: HttpClient,
     store: Store,
-    bus: EventBus,
     profiles: Profiles,
     live_library: LiveLibrary,
     reader: Arc<dyn ContainerReader>,
@@ -652,7 +647,7 @@ impl Shared {
         *waiting = None;
         let started = state.clone();
         drop(state);
-        self.bus.nudge(Nudge::Import { running: true });
+        self.store.bus().nudge(Nudge::Import { running: true });
         Ok(started)
     }
 
@@ -696,7 +691,7 @@ impl Shared {
         by: Option<String>,
     ) {
         match incoming {
-            Ok(None) => self.bus.nudge(Nudge::Import { running: false }),
+            Ok(None) => self.store.bus().nudge(Nudge::Import { running: false }),
             Ok(Some(incoming)) => self.bring_in(Ok(incoming), profile_id, by, true).await,
             Err(failed) => self.bring_in(Err(failed), profile_id, by, true).await,
         }
@@ -894,7 +889,7 @@ impl Shared {
             state.counts.done
         };
         if done % NUDGE_EVERY == 0 {
-            self.bus.nudge(Nudge::Import { running: true });
+            self.store.bus().nudge(Nudge::Import { running: true });
         }
         Ok(())
     }
@@ -1054,7 +1049,7 @@ impl Shared {
         state.unseen = unseen;
         let answered = state.clone();
         drop(state);
-        self.bus.nudge(Nudge::Import {
+        self.store.bus().nudge(Nudge::Import {
             running: answered.running,
         });
         if answered.running
@@ -1130,7 +1125,7 @@ impl Shared {
         };
         self.refuse_absent_paths(held_absent).await;
         // Before the run ends: what a scan listed before its Title was made is that Title's now.
-        if let Err(error) = judge_again(&self.store, &self.bus, &self.live_library).await {
+        if let Err(error) = judge_again(&self.store, &self.live_library).await {
             tracing::error!(%error, "judging the listed files again after an import failed");
         }
         let counts = {
@@ -1162,12 +1157,11 @@ impl Shared {
                 .store
                 .call(move |connection| event_log::append(connection, &event))
                 .await;
-            match logged {
-                Ok(logged) => self.bus.publish(logged),
-                Err(failed) => tracing::warn!(error = %failed, "logging import.finished failed"),
+            if let Err(failed) = logged {
+                tracing::warn!(error = %failed, "logging import.finished failed");
             }
         }
-        self.bus.nudge(Nudge::Import { running: false });
+        self.store.bus().nudge(Nudge::Import { running: false });
     }
 
     /// Keeps what was read of each source, for Compare and [`library_compared`]; `whole` when
@@ -1332,7 +1326,7 @@ impl Shared {
                 state.counts.list(source.arr.source(), listed.len());
             }
         }
-        self.bus.nudge(Nudge::Import { running: true });
+        self.store.bus().nudge(Nudge::Import { running: true });
     }
 
     /// Each quality profile the source lists, by its id there.
@@ -1508,9 +1502,6 @@ impl Shared {
                 Ok(brought)
             })
             .await?;
-        for logged in brought.logged {
-            self.bus.publish(logged);
-        }
         let mut counts = brought.counts;
         counts.files_outside = files_outside;
         counts.files_not_found = located.not_found;
@@ -1534,7 +1525,7 @@ impl Shared {
             state.counts.done
         };
         if done % NUDGE_EVERY == 0 {
-            self.bus.nudge(Nudge::Import { running: true });
+            self.store.bus().nudge(Nudge::Import { running: true });
         }
         Ok(held_absent)
     }
@@ -1558,19 +1549,12 @@ impl Shared {
                         Some(absent) => {
                             bowerbird_library::refuse_absent(connection, &id, &path, &absent)
                         }
-                        None => Ok(Vec::new()),
+                        None => Ok(false),
                     }
                 })
                 .await;
-            match refused {
-                Ok(logged) => {
-                    for event in logged {
-                        self.bus.publish(event);
-                    }
-                }
-                Err(failed) => {
-                    tracing::warn!(media_path = %media_path_id, error = %failed, "raising scan_refused failed");
-                }
+            if let Err(failed) = refused {
+                tracing::warn!(media_path = %media_path_id, error = %failed, "raising scan_refused failed");
             }
         }
     }

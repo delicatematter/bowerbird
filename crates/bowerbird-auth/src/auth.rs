@@ -7,9 +7,7 @@ use bowerbird_config::Live;
 use bowerbird_core::id::{SessionId, TokenId, UserId};
 use bowerbird_core::operation::ScopeRefused;
 use bowerbird_core::store::{Store, StoreError, event_log};
-use bowerbird_core::{
-    Caller, ErrorKind, Event, EventBus, OperationError, Span, TokenScope, duration_words,
-};
+use bowerbird_core::{Caller, ErrorKind, Event, OperationError, Span, TokenScope, duration_words};
 use bowerbird_secrets::Secrets;
 use rusqlite::Connection;
 use schemars::JsonSchema;
@@ -113,7 +111,6 @@ impl std::fmt::Debug for Auth {
 
 struct Inner {
     store: Store,
-    bus: EventBus,
     /// The provider and `server.public_url` are built into `oidc`, `proxy` and `mcp_login` at
     /// start; the rest is read live.
     settings: Live<AuthSettings>,
@@ -147,7 +144,6 @@ impl Auth {
         settings: Live<AuthSettings>,
         public_url: Option<&str>,
         store: Store,
-        bus: EventBus,
         secrets: Secrets,
         setup_unfinished: SetupUnfinished,
     ) -> Result<Self, AuthError> {
@@ -155,7 +151,6 @@ impl Auth {
             settings,
             public_url,
             store,
-            bus,
             secrets,
             setup_unfinished,
             Arc::new(bowerbird_core::date::now_seconds),
@@ -166,7 +161,6 @@ impl Auth {
         settings: Live<AuthSettings>,
         public_url: Option<&str>,
         store: Store,
-        bus: EventBus,
         secrets: Secrets,
         setup_unfinished: SetupUnfinished,
         clock: Clock,
@@ -189,7 +183,6 @@ impl Auth {
         Ok(Self {
             inner: Arc::new(Inner {
                 store,
-                bus,
                 settings,
                 key,
                 oidc,
@@ -206,10 +199,6 @@ impl Auth {
 
     pub(crate) fn store(&self) -> &Store {
         &self.inner.store
-    }
-
-    pub(crate) fn bus(&self) -> &EventBus {
-        &self.inner.bus
     }
 
     /// OIDC, once its client secret is set: the page sets it with no restart.
@@ -515,7 +504,7 @@ impl Auth {
             .call(move |connection| {
                 let transaction = connection.transaction()?;
                 if let Some(user) = user::find(&transaction, &vouched.email)? {
-                    return Ok(Some((user.id, None)));
+                    return Ok(Some(user.id));
                 }
                 if user::was_removed(&transaction, &vouched.email)? {
                     return Ok(None);
@@ -531,7 +520,7 @@ impl Auth {
                 };
                 let user = user::add(&transaction, new)?;
                 tracing::info!(user = %user.id, "adding a user at their first sign-in");
-                let logged = event_log::append(
+                event_log::append(
                     &transaction,
                     &Event::UserAdded {
                         by: caller(user.id.clone()).to_string(),
@@ -541,17 +530,14 @@ impl Auth {
                     },
                 )?;
                 transaction.commit()?;
-                Ok(Some((user.id, Some(logged))))
+                Ok(Some(user.id))
             })
             .await?;
-        let Some((user_id, logged)) = found else {
+        let Some(user_id) = found else {
             return Err(AuthError::Refused(
                 "this user was removed: a person signed in must add them again".into(),
             ));
         };
-        if let Some(logged) = logged {
-            self.bus().publish(logged);
-        }
         Ok(user_id)
     }
 
@@ -612,9 +598,8 @@ impl Auth {
         let logged = (self.store())
             .call(move |connection| event_log::append(connection, &event))
             .await;
-        match logged {
-            Ok(logged) => self.bus().publish(logged),
-            Err(error) => tracing::error!(%error, "logging a refused call"),
+        if let Err(error) = logged {
+            tracing::error!(%error, "logging a refused call");
         }
     }
 
@@ -639,24 +624,20 @@ impl Auth {
             expires_at: Some(now + lifetime),
         };
         let jwt = self.key().mint(&new.claims())?;
-        let logged = self
+        let added = self
             .store()
             .call(move |connection| {
                 let still = match &by {
                     Grantor::Session(claims) => credential::valid(connection, claims)?,
                     Grantor::ProxyUser(id) => user::read(connection, id)?.is_some(),
                 };
-                if !still {
-                    return Ok(None);
+                if still {
+                    token::add(connection, &new, now)?;
                 }
-                Ok(Some(token::add(connection, &new, now)?.1))
+                Ok(still)
             })
             .await?;
-        let Some(logged) = logged else {
-            return Ok(None);
-        };
-        self.bus().publish(logged);
-        Ok(Some((jwt, lifetime)))
+        Ok(added.then_some((jwt, lifetime)))
     }
 
     /// A new Token a person made, and its JWT. Without a `lifetime` one that only reads
@@ -682,11 +663,10 @@ impl Auth {
             expires_at,
         };
         let jwt = self.key().mint(&new.claims())?;
-        let (token, logged) = self
+        let token = self
             .store()
             .call(move |connection| token::add(connection, &new, now))
             .await?;
-        self.bus().publish(logged);
         Ok((token, jwt))
     }
 
@@ -716,15 +696,7 @@ mod tests {
         let (_secrets, secrets) = bowerbird_secrets::testing::secrets();
         let (_settings, _saved, live) =
             bowerbird_config::testing::started(&AuthSettings::default());
-        Auth::new(
-            live,
-            None,
-            store,
-            EventBus::default(),
-            secrets,
-            Arc::new(|_| Ok(false)),
-        )
-        .unwrap()
+        Auth::new(live, None, store, secrets, Arc::new(|_| Ok(false))).unwrap()
     }
 
     async fn auth(dir: &tempfile::TempDir) -> (Auth, UserId) {

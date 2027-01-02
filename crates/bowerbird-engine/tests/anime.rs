@@ -69,10 +69,9 @@ async fn season_two_wanted(rig: &Rig, tagged: bool) -> Want {
         },
         profile_id: ProfileId::new("hd"),
     };
-    let bus = rig.bus.clone();
     rig.store
         .call(move |c| {
-            let want = want::add(c, &bus, input, "local")?;
+            let want = want::add(c, input, "local")?;
             if tagged {
                 let anime = Tag::new("anime").unwrap();
                 bowerbird_titles::tag::set(c, &want.title.id, &anime, TagOrigin::Added)?;

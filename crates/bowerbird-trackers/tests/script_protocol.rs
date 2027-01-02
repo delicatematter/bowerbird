@@ -20,8 +20,8 @@ use bowerbird_core::store::Store;
 use bowerbird_core::want::NotSearched;
 use bowerbird_core::words::UNAUTHORIZED;
 use bowerbird_core::{
-    Access, CallContext, Caller, DownloadLink, ErrorKind, EventBus, ExternalIds, Kind,
-    OperationError, Registry, SecretMarker,
+    Access, CallContext, Caller, DownloadLink, ErrorKind, ExternalIds, Kind, OperationError,
+    Registry, SecretMarker,
 };
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::{Plaintext, SecretName};
@@ -279,8 +279,8 @@ fn row(id: u64, title: &str, uploaded: i64) -> Value {
 
 struct Run {
     trackers: Arc<Trackers>,
+    store: Store,
     url: String,
-    bus: EventBus,
     asked: Asked,
     arrived: Arrived,
     _dir: TempDir,
@@ -339,19 +339,20 @@ impl Run {
             ("nas.example", &["fd12::20".parse().unwrap()]),
         ])
         .unwrap();
+        let store = Store::open(dir.path().join("bowerbird.db"), &[TABLES]).unwrap();
         let trackers = Arc::new(Trackers::new(
             watch::channel(Arc::new(trackers)).1,
             adapters,
             Arc::new(host),
             http,
             secrets,
-            Store::open(dir.path().join("bowerbird.db"), &[TABLES]).unwrap(),
+            store.clone(),
             Arc::new(|| None),
         ));
         Self {
             trackers,
+            store,
             url,
-            bus: EventBus::default(),
             asked,
             arrived,
             _dir: dir,
@@ -364,7 +365,6 @@ impl Run {
         bowerbird_trackers::register(
             &mut registry,
             &self.trackers,
-            &self.bus,
             10,
             Arc::new(|_| Box::pin(async {})),
             bowerbird_config::config::no_source(),
@@ -860,7 +860,6 @@ async fn tracker_list_says_signed_in_refused_and_paused() {
     bowerbird_trackers::register(
         &mut registry,
         &run.trackers,
-        &bowerbird_core::EventBus::default(),
         10,
         Arc::new(|_| Box::pin(async {})),
         bowerbird_config::config::no_source(),
@@ -1738,7 +1737,6 @@ async fn tracker_test_answers_each_listing_with_secrets_as_markers() {
     bowerbird_trackers::register(
         &mut registry,
         &run.trackers,
-        &bowerbird_core::EventBus::default(),
         10,
         Arc::new(|_| Box::pin(async {})),
         bowerbird_config::config::no_source(),
@@ -2226,7 +2224,7 @@ fn adapter(yaml: &str) -> Value {
 #[tokio::test]
 async fn an_unsaved_tracker_sends_one_page_under_its_rate_limit() {
     let run = Run::new(&[]).await;
-    let mut events = run.bus.subscribe();
+    let mut events = run.store.bus().subscribe();
     let input = json!({
         "tracker_id": "draft",
         "tracker": unsaved(&run, json!({

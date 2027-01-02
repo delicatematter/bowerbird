@@ -202,7 +202,7 @@ async fn every_poll_nudges_whether_it_keeps_records_keeps_none_or_fails() {
     let stand_in = StandIn::default();
     let url = stand_in.serve().await;
     let world = World::new();
-    let mut nudges = world.bus.subscribe_nudges();
+    let mut nudges = world.store.bus().subscribe_nudges();
     let compare_nudges = |nudges: &mut tokio::sync::broadcast::Receiver<Nudge>| {
         std::iter::from_fn(|| nudges.try_recv().ok())
             .filter(|nudge| *nudge == Nudge::Compare)
@@ -298,7 +298,6 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
     }
 
     // A person gives Lantern Bay another Profile and cancels Copper Hill.
-    let bus = world.bus.clone();
     world
         .store
         .call(move |c| {
@@ -316,7 +315,7 @@ async fn the_hourly_import_gives_a_new_film_its_want_and_keeps_a_persons_changes
             let copper =
                 want::find(c, Kind::Film, "Copper Hill", Some(2023), &ids(910003))?.unwrap();
             let copper = want::of_title(c, &copper.id)?.unwrap();
-            want::cancel(c, &bus, &copper.id, "user_a")?;
+            want::cancel(c, &copper.id, "user_a")?;
             Ok(())
         })
         .await

@@ -12,8 +12,8 @@ use bowerbird_core::id::{AutomationId, TitleId, WebhookId};
 use bowerbird_core::plugin::TitleMetadata;
 use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::{
-    ConfigKind as _, Event, KindReceiver, LoggedEvent, Tag, Title, WarningKind, WebhookSave,
-    WebhookSaveChange, date,
+    ConfigKind as _, Event, KindReceiver, Tag, Title, WarningKind, WebhookSave, WebhookSaveChange,
+    date,
 };
 use rusqlite::{Connection, OptionalExtension};
 use schemars::JsonSchema;
@@ -280,40 +280,36 @@ pub fn drop_webhook(connection: &Connection, id: &WebhookId) -> Result<bool, Sto
 }
 
 /// It was sent, which closes the Automation's `webhook_failed`, or `error` says why not, which
-/// raises it. Publish the Events after commit.
+/// raises it.
 pub fn webhook_tried(
     connection: &mut Connection,
     tried: &DueWebhook,
     error: Option<&str>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let transaction = connection.transaction()?;
     // Not once the Automation was deleted meanwhile.
     if webhook(&transaction, &tried.id)?.is_none() {
-        return Ok(Vec::new());
+        return Ok(());
     }
     if error.is_none() {
         drop_webhook(&transaction, &tried.id)?;
     }
     let id = &tried.automation_id;
-    let logged = match error {
+    match error {
         None => warning::automation_fixed(&transaction, WarningKind::WebhookFailed, id, None)?,
         Some(error) => {
             let name = name(&transaction, id)?.unwrap_or_default();
             let kind = WarningKind::WebhookFailed;
-            warning::automation_failed(&transaction, kind, id, &name, error)?
+            warning::automation_failed(&transaction, kind, id, &name, error)?;
         }
-    };
-    transaction.commit()?;
-    Ok(logged.into_iter().collect())
+    }
+    Ok(transaction.commit()?)
 }
 
 /// Notes that each ran, keeps the webhooks they asked for, and raises a Warning for each that
 /// failed. Of one that ran for many Titles the first failure counts. A failure stands, as its
 /// Warning does, until a save.
-pub(crate) fn note_runs(
-    connection: &Connection,
-    runs: &[Run],
-) -> Result<Vec<LoggedEvent>, StoreError> {
+pub(crate) fn note_runs(connection: &Connection, runs: &[Run]) -> Result<(), StoreError> {
     let mut each = BTreeMap::new();
     for run in runs {
         if let Some(request) = &run.webhook {
@@ -322,7 +318,6 @@ pub(crate) fn note_runs(
         let (_, error) = each.entry(&run.id).or_insert((&run.name, None));
         *error = error.or(run.error.as_ref());
     }
-    let mut logged = Vec::new();
     for (id, (name, error)) in each {
         let at = date::timestamp(date::now_seconds());
         record::put(
@@ -334,12 +329,10 @@ pub(crate) fn note_runs(
         )?;
         if let Some(error) = error {
             let (kind, error) = (WarningKind::AutomationFailed, error.to_string());
-            logged.extend(warning::automation_failed(
-                connection, kind, id, name, &error,
-            )?);
+            warning::automation_failed(connection, kind, id, name, &error)?;
         }
     }
-    Ok(logged)
+    Ok(())
 }
 
 /// The Title's files in the Library, for a script to read.
@@ -444,33 +437,32 @@ pub(crate) fn event_of(
 }
 
 /// Runs the Automations of `trigger` for a Title, in the transaction of the step it tells of, once
-/// that is written, and logs the Tags that changed. A Tag this changes fires nothing again. Publish
-/// the Events after commit. `title.metadata_refreshed` has [`refreshed`].
+/// that is written, and logs the Tags that changed. A Tag this changes fires nothing again.
+/// `title.metadata_refreshed` has [`refreshed`].
 pub fn fire(
     connection: &Connection,
     trigger: Trigger,
     title_id: &TitleId,
     release: Option<ReleaseValues>,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let step = step(connection, trigger)?;
     if step.is_empty() {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let mut title = want::read_title(connection, title_id)?;
     let before = title.title();
     let runs = run(connection, &step, &mut title, release)?;
     let after = title.title();
     let change = want::tags_changed(&before, &after, &too_long(&runs));
-    let mut logged = Vec::new();
     if !change.is_empty() {
         want::write_title(connection, &title)?;
         if title.removed_at.is_none() {
             let event = tags_updated(&runs, &before, after, &change);
-            logged.push(event_log::append(connection, &event)?);
+            event_log::append(connection, &event)?;
         }
     }
-    logged.extend(note_runs(connection, &runs)?);
-    Ok(logged)
+    note_runs(connection, &runs)?;
+    Ok(())
 }
 
 /// The Event of the Tags that `runs` changed, naming each Automation whose change is in it.

@@ -219,7 +219,7 @@ async fn a_film_added_there_after_setup_is_searched_at_once() {
         there.stand_in.set(2);
         if by_hand {
             let input = json!({"radarr_url": radarr, "radarr_api_key": common::KEY});
-            let mut nudges = world.bus.subscribe_nudges();
+            let mut nudges = world.store.bus().subscribe_nudges();
             world.import_run(input).await;
             while nudges.recv().await.unwrap() != (Nudge::Import { running: false }) {}
         } else {

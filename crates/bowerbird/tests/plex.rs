@@ -11,7 +11,7 @@ use axum::response::IntoResponse as _;
 use bowerbird::events::{Outlets, PlexServer};
 use bowerbird_core::id::{PlexServerId, UserId};
 use bowerbird_core::store::Store;
-use bowerbird_core::{CallContext, Caller, ConfigKind as _, EventBus, Registry};
+use bowerbird_core::{CallContext, Caller, ConfigKind as _, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_http::testing::{Answer, Call, REFUSING, replay};
 use serde_json::{Value, json};
@@ -205,7 +205,6 @@ async fn a_test_reads_each_plex_in_the_client_state_words() {
         watch::channel(Arc::default()).1,
         watch::channel(Arc::new(servers)).1,
         store.clone(),
-        EventBus::default(),
         HttpClient::new().unwrap(),
         secrets,
     );

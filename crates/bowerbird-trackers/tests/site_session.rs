@@ -18,7 +18,7 @@ use bowerbird_core::id::{AdapterId, TrackerId, UserId};
 use bowerbird_core::plugin::FeedPage;
 use bowerbird_core::store::Store;
 use bowerbird_core::words::UNAUTHORIZED;
-use bowerbird_core::{Access, CallContext, Caller, EventBus, OperationError, Registry};
+use bowerbird_core::{Access, CallContext, Caller, OperationError, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
 use bowerbird_trackers::script::{ScriptHost, ScriptLimits};
@@ -293,7 +293,6 @@ impl Instance {
         bowerbird_trackers::register(
             &mut registry,
             &self.trackers,
-            &EventBus::default(),
             10,
             Arc::new(|_| Box::pin(async {})),
             bowerbird_config::config::no_source(),

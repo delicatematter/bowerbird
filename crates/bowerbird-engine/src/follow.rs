@@ -335,7 +335,7 @@ impl Engine {
                 .store
                 .call(move |c| feed::put(c, &put_id, &row))
                 .await?;
-            self.inner.bus.nudge(Nudge::Feed {
+            self.inner.store.bus().nudge(Nudge::Feed {
                 tracker_id: id.clone(),
             });
             return Ok(ended);
@@ -447,7 +447,7 @@ impl Engine {
             .increment(seen_count);
         metrics::counter!("bowerbird_feed_releases_matched_total", "tracker" => tracker)
             .increment(matched_count);
-        self.inner.bus.nudge(Nudge::Feed { tracker_id: id });
+        self.inner.store.bus().nudge(Nudge::Feed { tracker_id: id });
         Ok(())
     }
 

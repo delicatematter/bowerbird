@@ -4,9 +4,9 @@ use std::sync::{Arc, Mutex};
 
 use bowerbird_config::testing::save;
 use bowerbird_config::{SavedSettings, Settings};
+use bowerbird_core::Kind;
 use bowerbird_core::plugin::{MetadataSource, MetadataSourceName, TitleQuery};
 use bowerbird_core::store::Store;
-use bowerbird_core::{EventBus, Kind};
 use bowerbird_http::testing::{Answer, replay};
 use bowerbird_http::{HttpClient, RateLimitKey};
 use bowerbird_secrets::{Plaintext, SecretName, Secrets};
@@ -71,7 +71,6 @@ async fn the_source_choice_and_tmdb_apply_at_the_next_call() {
         &http,
         &bowerbird_http::cache::Caches::new(folders.cache.clone()),
         &Store::open(folders.config.join("bowerbird.db"), crate::AREAS).unwrap(),
-        &EventBus::default(),
         &secrets,
         sources,
         bowerbird_http::InstallId::parse("made-up-install").unwrap(),

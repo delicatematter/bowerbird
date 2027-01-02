@@ -5,7 +5,6 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bowerbird_config::{Effective, SavedSettings};
-use bowerbird_core::EventBus;
 use bowerbird_core::store::Store;
 use bowerbird_titles::warning;
 
@@ -16,7 +15,6 @@ use crate::warning_checks;
 pub(crate) struct SettingsNeeded {
     pub(crate) saved: Arc<SavedSettings>,
     pub(crate) store: Store,
-    pub(crate) bus: EventBus,
 }
 
 /// The keys the features that are on lack.
@@ -34,19 +32,17 @@ fn needed(settings: &Effective) -> BTreeSet<String> {
 impl SettingsNeeded {
     pub(crate) async fn check(&self) -> anyhow::Result<()> {
         let needed = needed(&self.saved.next()?);
-        warning_checks::store_and_publish(&self.store, &self.bus, move |c| {
-            warning::settings_needed(c, &needed)
-        })
-        .await
+        warning_checks::in_transaction(&self.store, move |c| warning::settings_needed(c, &needed))
+            .await
     }
 
     pub(crate) async fn start(self) {
-        let bus = self.bus.clone();
+        let store = self.store.clone();
         let check = move || {
             let this = self.clone();
             async move { this.check().await }
         };
-        warning_checks::check_each_save(&bus, "settings needed", check).await;
+        warning_checks::check_each_save(&store, "settings needed", check).await;
     }
 }
 

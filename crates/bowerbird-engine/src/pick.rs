@@ -1574,7 +1574,7 @@ impl Engine {
         let parts: Vec<PartId> = picked.iter().map(|part| part.id.clone()).collect();
         let by = caller.to_string();
         let unplaceable_of = self.unplaceable_of();
-        let (job, widened, logged) = self
+        let (job, widened) = self
             .inner
             .store
             .call(move |c| {
@@ -1587,7 +1587,7 @@ impl Engine {
                     let other = bowerbird_core::title::name_and_year(&other.name, other.year);
                     return Err(StoreError::Conflict(format!("{other} is downloading it")));
                 }
-                let (widened, mut logged) = want::ask_pick(&transaction, &title_id, &picked, &by)?;
+                let widened = want::ask_pick(&transaction, &title_id, &picked, &by)?;
                 let chosen = || {
                     let read = ReleaseValues::new(&release, parts.len());
                     automation::fire(&transaction, Trigger::TitleMatched, &title_id, Some(read))
@@ -1606,9 +1606,9 @@ impl Engine {
                             parts: parts.clone(),
                         };
                         let job = job::ask_pick_over(&transaction, replacing, pick, &steps, by)?;
-                        logged.extend(chosen()?);
+                        chosen()?;
                         transaction.commit()?;
-                        return Ok((job, widened, logged));
+                        return Ok((job, widened));
                     }
                     let taken: Vec<PartId> = (replacing.part_ids.iter())
                         .filter(|part| in_pick(part))
@@ -1616,17 +1616,13 @@ impl Engine {
                         .collect();
                     job::give_to_pick(&transaction, replacing, &taken, &release)?;
                 }
-                let (job, started) =
+                let job =
                     job::start_picked(&transaction, &title_id, &parts, &release, &steps, &by)?;
-                logged.push(started);
-                logged.extend(chosen()?);
+                chosen()?;
                 transaction.commit()?;
-                Ok((job, widened, logged))
+                Ok((job, widened))
             })
             .await?;
-        for event in logged {
-            self.inner.bus.publish(event);
-        }
         self.started([&job.id]);
         Ok((job, widened))
     }
@@ -1786,7 +1782,7 @@ impl Engine {
         let (store, title_id) = (&self.inner.store, &current.title.id);
         let metadata = bowerbird_metadata::completed(source, store, title_id, metadata).await?;
         let matched = bowerbird_metadata::with_namesakes(source, metadata).await?;
-        let (bus, id) = (self.inner.bus.clone(), want_id.clone());
+        let id = want_id.clone();
         let adopt_kept_of = media_file::adopt_kept_of(self.inner.live_library.clone());
         let now = date::now_seconds();
         let today = date::date(now.div_euclid(86_400));
@@ -1796,7 +1792,6 @@ impl Engine {
             .call(move |c| {
                 want::match_title(
                     c,
-                    &bus,
                     &id,
                     &matched.metadata,
                     matched.namesakes,
@@ -1808,7 +1803,11 @@ impl Engine {
             })
             .await;
         match written {
-            Ok(_) => Ok(()),
+            Ok(want) => {
+                let title_id = want.title.id;
+                self.inner.store.bus().nudge(Nudge::Title { title_id });
+                Ok(())
+            }
             // The worker, woken by the new Want, matched it first: as good.
             Err(StoreError::Conflict(reason)) => {
                 let id = want_id.clone();
@@ -2040,7 +2039,7 @@ impl Engine {
                 ))
             });
             engine.inner.pick_lists.lock().await.end(list, answers);
-            engine.inner.bus.nudge(Nudge::ReleaseList);
+            engine.inner.store.bus().nudge(Nudge::ReleaseList);
         });
     }
 
@@ -2052,7 +2051,7 @@ impl Engine {
         (steps, releases): (&[NewStepResult], Option<Vec<Release>>),
     ) {
         (self.inner.pick_lists.lock().await).answered(list, id, asked_terms(steps), releases);
-        self.inner.bus.nudge(Nudge::ReleaseList);
+        self.inner.store.bus().nudge(Nudge::ReleaseList);
     }
 
     /// Refuses a Title no Tracker is searched for.

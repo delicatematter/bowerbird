@@ -10,8 +10,8 @@ use bowerbird_core::store::StoreError;
 use bowerbird_core::store::event_log;
 use bowerbird_core::title::name_and_year;
 use bowerbird_core::{
-    Event, ExternalIds, FileNumbering, Kind, Library, LibraryPath, LoggedEvent, PartNumber,
-    PartState, Scope, Tag, TagOrigin, Title, WantState, date,
+    Event, ExternalIds, FileNumbering, Kind, Library, LibraryPath, PartNumber, PartState, Scope,
+    Tag, TagOrigin, Title, WantState, date,
 };
 use bowerbird_library::{FileRead, adopt_known, media_file};
 use bowerbird_titles::{cleanup, tag, want};
@@ -114,8 +114,6 @@ pub struct Brought {
     pub skipped: Option<SkipReason>,
     /// The Want it made, if any.
     pub want_added: Option<WantId>,
-    /// To publish after commit.
-    pub logged: Vec<LoggedEvent>,
 }
 
 impl Brought {
@@ -415,7 +413,7 @@ pub fn import_item(
         ));
     }
     for change in changes {
-        brought.logged.push(event_log::append(
+        event_log::append(
             connection,
             &Event::TitleFileMatched {
                 by: by.map(str::to_owned),
@@ -423,12 +421,12 @@ pub fn import_item(
                 file: None,
                 change: Some(change),
             },
-        )?);
+        )?;
     }
     let counts = &brought.counts;
     if counts.files_adopted + counts.files_moved > 0 {
         // A Part these made `available` may finish the Want.
-        brought.logged.extend(want::fulfill(connection, &title_id)?);
+        want::fulfill(connection, &title_id)?;
     }
     let title = want::title(connection, &title_id)?;
     let held = want::of_title(connection, &title_id)?;
@@ -461,12 +459,11 @@ pub fn import_item(
         Some(held) if held.state == WantState::Canceled => {}
         Some(held) => {
             let today = date::today();
-            let (widened, logged) = want::widen_imported(connection, &held.id, &scope, &today, by)?;
+            let widened = want::widen_imported(connection, &held.id, &scope, &today, by)?;
             let missing = (widened.unskipped.iter())
                 .filter(|change| change.to == PartState::Missing)
                 .map(|change| &change.part.id);
             want::found_missing(connection, missing)?;
-            brought.logged.extend(logged);
         }
         None => {
             let new = want::NewWant {
@@ -478,7 +475,7 @@ pub fn import_item(
                 // A Profile a person chose stands.
                 profile_id: title.profile_id.unwrap_or_else(|| profile_id.clone()),
             };
-            let (want_id, logged) = want::add_in(
+            let asked = want::add_in(
                 connection,
                 new,
                 Some(title_id.clone()),
@@ -488,10 +485,9 @@ pub fn import_item(
                 &want::adopts_nothing(),
                 by,
             )?;
-            want::set_imported(connection, &want_id)?;
-            brought.logged.extend(logged);
+            want::set_imported(connection, &asked.want_id)?;
             brought.counts.wants_added = 1;
-            brought.want_added = Some(want_id);
+            brought.want_added = Some(asked.want_id);
         }
     }
     Ok(brought)
@@ -1757,10 +1753,8 @@ mod tests {
             ..TitleMetadata::new(Kind::Show, "Copper Street", Some(2009))
         };
         let held = want::of_title(connection, title_id)?.unwrap();
-        let bus = bowerbird_core::EventBus::default();
         want::match_title(
             connection,
-            &bus,
             &held.id,
             &metadata,
             None,
@@ -1806,8 +1800,7 @@ mod tests {
             assert_eq!(state(connection, &title.id), WantState::Missing, "reopened");
 
             let held = want::of_title(connection, &title.id)?.unwrap();
-            let bus = bowerbird_core::EventBus::default();
-            want::cancel(connection, &bus, &held.id, "local")?;
+            want::cancel(connection, &held.id, "local")?;
             run(connection, &items);
             assert_eq!(state(connection, &title.id), WantState::Canceled);
             Ok(())
@@ -2148,7 +2141,7 @@ mod tests {
                 profile_id: ProfileId::new("any"),
             };
             let adopts = want::adopts_nothing();
-            let (want_id, _) = want::add_in(
+            let asked = want::add_in(
                 connection,
                 new,
                 Some(title_id.clone()),
@@ -2156,8 +2149,7 @@ mod tests {
                 &adopts,
                 None,
             )?;
-            let bus = bowerbird_core::EventBus::default();
-            want::cancel(connection, &bus, &want_id, "local")?;
+            want::cancel(connection, &asked.want_id, "local")?;
             let first = run(connection, &[(copper_street(), copper_street_files())]);
             assert_eq!(first.wants_added, 0, "{first:?}");
             assert_eq!(state(connection, &title_id), WantState::Canceled);

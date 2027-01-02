@@ -26,7 +26,7 @@ impl Engine {
     /// Runs for the life of the process; `start` spawns it. Asks nothing while no Live stream
     /// is open, nothing is in Fetch or there is no client.
     pub async fn read_live_progress(&self) {
-        let mut streams = self.inner.bus.live_streams();
+        let mut streams = self.inner.store.bus().live_streams();
         let mut fetching = self.inner.fetching.subscribe();
         // One keeper apart from the reads, so a slow store never slows them, and only the
         // newest read waiting: writes stay in order and never pile up.
@@ -73,7 +73,7 @@ impl Engine {
                         })
                         .collect();
                     if !downloads.is_empty() {
-                        self.inner.bus.nudge(Nudge::Downloads { downloads });
+                        self.inner.store.bus().nudge(Nudge::Downloads { downloads });
                     }
                     keep.send_replace(Some((read, now)));
                 }
@@ -127,7 +127,7 @@ impl Engine {
         match kept {
             Ok(kept) => {
                 for download in kept {
-                    self.inner.bus.nudge(Nudge::Download {
+                    self.inner.store.bus().nudge(Nudge::Download {
                         download: Box::new(download),
                     });
                 }

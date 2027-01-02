@@ -13,7 +13,7 @@ use bowerbird_core::plugin::ContainerReader;
 use bowerbird_core::plugin::Parser as _;
 use bowerbird_core::store::{Store, StoreError};
 use bowerbird_core::title::comparable;
-use bowerbird_core::{EventBus, Library, LibraryPath, OperationError, Part, Title};
+use bowerbird_core::{Library, LibraryPath, OperationError, Part, Title};
 use bowerbird_profiles::parser::ShowParser;
 use bowerbird_titles::{want, warning};
 use rusqlite::Connection;
@@ -77,7 +77,6 @@ struct Pair {
 #[allow(clippy::too_many_arguments, reason = "one scan's parts, passed once")]
 pub(crate) async fn follow(
     store: &Store,
-    bus: &EventBus,
     reader: &dyn ContainerReader,
     reads: &ReadCount,
     library: &Library,
@@ -200,9 +199,8 @@ pub(crate) async fn follow(
             })
         })
         .collect();
-    let bus = bus.clone();
     Ok(store
-        .call(move |connection| commit(connection, &bus, &moves))
+        .call(move |connection| commit(connection, &moves))
         .await?)
 }
 
@@ -466,7 +464,6 @@ struct Move {
 /// answers. One transaction. A new path in flight is a placement's own file.
 fn commit(
     connection: &mut Connection,
-    bus: &EventBus,
     moves: &[Move],
 ) -> Result<BTreeMap<MediaPathId, u32>, StoreError> {
     let transaction = connection.transaction()?;
@@ -491,11 +488,8 @@ fn commit(
             *moved.entry(each.from_media_path.clone()).or_default() += 1;
         }
     }
-    let logged = warning::close_back(&transaction, None)?;
+    warning::close_back(&transaction, None)?;
     transaction.commit()?;
-    for event in logged {
-        bus.publish(event);
-    }
     Ok(moved)
 }
 

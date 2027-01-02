@@ -120,7 +120,7 @@ impl Site {
                 all
             });
         });
-        let events = rig.bus.subscribe();
+        let events = rig.store.bus().subscribe();
         Self {
             rig,
             events,

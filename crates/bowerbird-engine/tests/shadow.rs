@@ -208,13 +208,12 @@ async fn a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active
         assert_eq!(h.fetched(), NOTHING, "client {client}: a day on");
         assert_eq!(h.taken(), NOTHING, "client {client}: a day on");
 
-        let bus = h.bus.clone();
         let asked = h.store.call(move |c| {
             c.execute(
                 "UPDATE part SET body = json_set(body, '$.release_dates.digital', '2026-01-01')",
                 [],
             )?;
-            warning::ask_still_wanted(c, &bus, "2027-06-01", 30)
+            warning::ask_still_wanted(c, "2027-06-01", 30)
         });
         assert_eq!(asked.await.unwrap(), 0, "client {client}: still_wanted");
 

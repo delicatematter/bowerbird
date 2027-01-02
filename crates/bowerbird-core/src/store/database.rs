@@ -7,9 +7,10 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
 
+use super::event_log;
 use super::kept::Changes;
 use crate::confined::PRIVATE;
-use crate::{ErrorKind, OperationError};
+use crate::{ErrorKind, EventBus, OperationError};
 use rusqlite::functions::FunctionFlags;
 use rusqlite::trace::{TraceEvent, TraceEventCodes};
 use rusqlite::{Connection, OpenFlags};
@@ -108,6 +109,7 @@ struct Inner {
     lookups: Mutex<Connection>,
     changes: Changes,
     config: ConfigSources,
+    bus: EventBus,
 }
 
 /// Each Config kind a statement reads, and where its items come from.
@@ -162,6 +164,20 @@ impl ConfigSources {
     }
 }
 
+impl Inner {
+    /// After a call, with the writer still held, so Events go out in the log's order.
+    fn settle(&self, connection: &Connection) {
+        let inserted = self.changes.settle();
+        if inserted.is_empty() {
+            return;
+        }
+        match event_log::committed(connection, &inserted) {
+            Ok(events) => events.into_iter().for_each(|event| self.bus.send(event)),
+            Err(error) => tracing::error!(%error, "reading the events just stored"),
+        }
+    }
+}
+
 impl Store {
     /// Opens the file, creating it and its directory, and runs [`TABLES`] then `areas` in
     /// this order.
@@ -213,8 +229,14 @@ impl Store {
                 lookups,
                 changes,
                 config,
+                bus: EventBus::new(),
             }),
         })
+    }
+
+    /// Where every Event is heard once it is committed. Nudges go out there too.
+    pub fn bus(&self) -> &EventBus {
+        &self.inner.bus
     }
 
     /// Gives every statement the items of `kind` in force, as SQL `config(kind)`.
@@ -238,7 +260,8 @@ impl Store {
     }
 
     /// Runs `f` on the connection on tokio's blocking pool, never on the async runtime.
-    /// Wrap writes that belong together in `connection.transaction()`.
+    /// Wrap writes that belong together in `connection.transaction()`. Each Event `f` committed
+    /// goes to [`Store::bus`] before this returns, also when the caller hung up.
     ///
     /// At the `debug` log level, a call that waited for or held the connection over
     /// [`SLOW_CALL`] is logged with where it came from: the one connection makes a slow
@@ -258,7 +281,7 @@ impl Store {
                     || inner.connection.lock().map_err(|_| StoreError::Poisoned),
                     |connection| {
                         let result = f(connection);
-                        inner.changes.settle();
+                        inner.settle(connection);
                         result
                     },
                 )
@@ -274,7 +297,7 @@ impl Store {
     ) -> Result<T, StoreError> {
         let mut connection = (self.inner.connection.lock()).map_err(|_| StoreError::Poisoned)?;
         let result = f(&mut connection);
-        self.inner.changes.settle();
+        self.inner.settle(&connection);
         result
     }
 
@@ -657,6 +680,8 @@ fn differences(wanted: &Shapes, found: &Shapes) -> Vec<String> {
 mod tests {
     use tempfile::TempDir;
 
+    use crate::{Event, LoggedEvent};
+
     use super::*;
 
     const OLD: Tables = Tables {
@@ -670,6 +695,111 @@ mod tests {
 
     fn opened(dir: &TempDir, areas: &'static [Tables]) -> Result<Store, StoreError> {
         Store::open(dir.path().join("bowerbird.db"), areas)
+    }
+
+    fn skipped(by: &str) -> Event {
+        Event::OnboardingSkipped { by: by.into() }
+    }
+
+    /// The caller of each Event told of since the last look.
+    fn told(events: &mut tokio::sync::broadcast::Receiver<LoggedEvent>) -> Vec<String> {
+        std::iter::from_fn(|| events.try_recv().ok())
+            .map(|logged| match logged.event {
+                Event::OnboardingSkipped { by } => by,
+                event => panic!("{event:?}"),
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn every_event_committed_is_told_of_in_order_and_none_rolled_back() {
+        let dir = TempDir::new().unwrap();
+        let store = opened(&dir, &[]).unwrap();
+        let mut events = store.bus().subscribe();
+        store
+            .call(|connection| {
+                let dropped = connection.transaction()?;
+                event_log::append(&dropped, &skipped("rolled back"))?;
+                drop(dropped);
+                // Takes the `rowid` the one rolled back had.
+                event_log::append(connection, &skipped("a"))?;
+                let kept = connection.transaction()?;
+                event_log::append(&kept, &skipped("b"))?;
+                event_log::append(&kept, &skipped("c"))?;
+                kept.commit()?;
+                Ok(())
+            })
+            .await
+            .unwrap();
+        assert_eq!(told(&mut events), ["a", "b", "c"]);
+        let failed: Result<(), _> = store
+            .call(|connection| {
+                event_log::append(connection, &skipped("before the failure"))?;
+                let transaction = connection.transaction()?;
+                event_log::append(&transaction, &skipped("rolled back"))?;
+                Err(StoreError::Conflict("no".into()))
+            })
+            .await;
+        assert!(failed.is_err());
+        assert_eq!(told(&mut events), ["before the failure"]);
+    }
+
+    /// Nobody hears of an Event while its transaction can still roll back.
+    #[tokio::test]
+    async fn an_event_is_told_of_after_its_commit_though_the_caller_hung_up() {
+        let dir = TempDir::new().unwrap();
+        let store = opened(&dir, &[]).unwrap();
+        let mut listener = store.bus().listen(|_| true);
+        let mut events = store.bus().subscribe();
+        let (stored, seen) = tokio::sync::oneshot::channel();
+        let (go, gate) = std::sync::mpsc::channel::<()>();
+        let call = tokio::spawn(store.call(move |connection| {
+            let transaction = connection.transaction()?;
+            event_log::append(&transaction, &skipped("a"))?;
+            stored.send(()).unwrap();
+            gate.recv().unwrap();
+            transaction.commit()?;
+            Ok(())
+        }));
+        seen.await.unwrap();
+        assert!(events.try_recv().is_err(), "not committed yet");
+        call.abort();
+        assert!(call.await.unwrap_err().is_cancelled());
+        go.send(()).unwrap();
+        listener.heard().await.unwrap();
+        assert_eq!(told(&mut events), ["a"]);
+    }
+
+    #[tokio::test]
+    async fn a_listener_hears_once_of_all_it_acts_on_and_never_of_the_rest() {
+        let dir = TempDir::new().unwrap();
+        let store = opened(&dir, &[]).unwrap();
+        let mut listener =
+            (store.bus()).listen(|event| matches!(event, Event::OnboardingSkipped { .. }));
+        let pruned = || Event::HistoryPruned { events: 1, jobs: 0 };
+        let quiet = async |listener: &mut crate::Listener| {
+            let waited = Duration::from_millis(20);
+            tokio::time::timeout(waited, listener.heard())
+                .await
+                .is_err()
+        };
+        let log = async |events: Vec<Event>| {
+            let all = move |c: &mut Connection| {
+                events
+                    .iter()
+                    .try_for_each(|event| event_log::append(c, event))
+            };
+            store.call(all).await.unwrap();
+        };
+        log(vec![pruned()]).await;
+        assert!(quiet(&mut listener).await);
+        log(vec![pruned(), skipped("a"), pruned(), skipped("b")]).await;
+        listener.heard().await.unwrap();
+        assert!(quiet(&mut listener).await, "both were stored by then");
+        log((0..2000).map(|_| pruned()).collect()).await;
+        listener.heard().await.unwrap();
+        drop(store);
+        assert!(listener.heard().await.is_none());
     }
 
     #[test]

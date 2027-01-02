@@ -9,7 +9,7 @@ use bowerbird_config::Live;
 use bowerbird_core::id::{MediaFileId, PartId, ProfileId, TitleId};
 use bowerbird_core::plugin::{EpisodeOrderName, MetadataSource, MetadataSourceName, TitleQuery};
 use bowerbird_core::store::Store;
-use bowerbird_core::{EventBus, ExternalIds, Kind, Part, Scope, Selection, WarningKind};
+use bowerbird_core::{ExternalIds, Kind, Part, Scope, Selection, WarningKind};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_metadata::tvdb::testing::{self, KEY};
@@ -21,7 +21,6 @@ use bowerbird_titles::warning;
 struct World {
     tvdb: Tvdb,
     store: Store,
-    bus: EventBus,
     _dirs: (tempfile::TempDir, tempfile::TempDir, tempfile::TempDir),
 }
 
@@ -38,7 +37,6 @@ async fn world(key: &str) -> World {
     World {
         tvdb: Tvdb::new(live, &url, HttpClient::new().unwrap(), &caches, secrets).unwrap(),
         store: bowerbird_titles::testing::store(&dir),
-        bus: EventBus::default(),
         _dirs: (dir, secrets_dir, settings_dir),
     }
 }
@@ -83,13 +81,12 @@ async fn a_show_stored_without_episode_ids_gains_them_and_orders_and_keeps_its_f
     for part in &mut stored.parts {
         part.tvdb_id = None;
     }
-    let (bus, metadata) = (world.bus.clone(), stored);
+    let metadata = stored;
     let wanted = world
         .store
         .call(move |connection| {
             let want = want::add(
                 connection,
-                &bus,
                 NewWant {
                     kind: Kind::Show,
                     name: "Harbor Lights".into(),
@@ -106,7 +103,6 @@ async fn a_show_stored_without_episode_ids_gains_them_and_orders_and_keeps_its_f
             )?;
             want::match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -134,7 +130,7 @@ async fn a_show_stored_without_episode_ids_gains_them_and_orders_and_keeps_its_f
         .unwrap();
     hold(&world.store, &pilot.id).await;
 
-    bowerbird_metadata::refresh(&world.tvdb, &world.store, &world.bus, title_id.clone())
+    bowerbird_metadata::refresh(&world.tvdb, &world.store, title_id.clone())
         .await
         .unwrap();
 
@@ -192,7 +188,6 @@ async fn a_wrong_key_raises_a_warning_naming_thetvdb() {
         Arc::new(world.tvdb),
         routing,
         world.store.clone(),
-        world.bus.clone(),
     );
     let query = TitleQuery {
         kind: Kind::Show,

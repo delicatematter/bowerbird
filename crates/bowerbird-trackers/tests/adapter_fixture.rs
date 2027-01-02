@@ -11,7 +11,7 @@ use axum::extract::Query;
 use axum::routing::get;
 use bowerbird_core::id::{AdapterId, TrackerId, UserId};
 use bowerbird_core::store::Store;
-use bowerbird_core::{CallContext, Caller, ErrorKind, EventBus, OperationError, Registry};
+use bowerbird_core::{CallContext, Caller, ErrorKind, OperationError, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_trackers::script::{ScriptHost, ScriptLimits};
@@ -109,7 +109,6 @@ impl Run {
         bowerbird_trackers::register(
             &mut registry,
             &Arc::new(trackers),
-            &EventBus::default(),
             10,
             Arc::new(|_| Box::pin(async {})),
             bowerbird_config::config::no_source(),

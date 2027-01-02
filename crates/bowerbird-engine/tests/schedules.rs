@@ -15,7 +15,7 @@ use bowerbird_core::Span;
 use bowerbird_core::id::ScheduleId;
 use bowerbird_core::schedule::{RunCause, ScheduleName};
 use bowerbird_core::store::Store;
-use bowerbird_core::{ErrorKind, EventBus, date};
+use bowerbird_core::{ErrorKind, date};
 use bowerbird_engine::ScheduleSettings;
 use bowerbird_engine::schedules::{
     Outcome, Run, SCHEDULE_DEFAULTS, Schedule, ScheduleRef, ScheduleRun, Schedules, work,
@@ -90,7 +90,6 @@ fn harness_over(
     let feature_on = Arc::clone(&features);
     let schedules = Schedules::new(
         store.clone(),
-        EventBus::default(),
         settings.clone(),
         Arc::clone(&saved),
         works,
@@ -242,7 +241,6 @@ async fn a_run_that_waits_until_a_time_runs_then() {
         let over_the_store = || {
             Schedules::new(
                 store.clone(),
-                EventBus::default(),
                 settings.clone(),
                 Arc::clone(&saved),
                 move |_| {

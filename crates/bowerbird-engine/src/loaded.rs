@@ -170,20 +170,17 @@ impl Engine {
     ) -> Result<(), StoreError> {
         let reads = matches!(absent, Absent::NoneFound { .. });
         let (id, path) = (media_path.id.clone(), media_path.path.clone());
-        let logged = (self.inner.store)
+        let raised = (self.inner.store)
             .call(move |c| bowerbird_library::refuse_absent(c, &id, &path, &absent))
             .await?;
-        if logged.is_empty() {
+        if !raised {
             return Ok(());
-        }
-        for event in logged {
-            self.inner.bus.publish(event);
         }
         if reads {
             self.scan_one(&media_path.id).await;
         } else {
             // Its files read not found now.
-            self.inner.bus.nudge(Nudge::Scan {
+            self.inner.store.bus().nudge(Nudge::Scan {
                 media_path_id: media_path.id.clone(),
                 running: false,
             });

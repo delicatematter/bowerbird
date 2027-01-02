@@ -1,6 +1,6 @@
 //! Events leaving Bowerbird: the Jellyfin and Plex Sinks, the Live stream the UI reads, and
-//! `event_list`; and the players whose watch history `watch_sync` reads. The bus itself is
-//! [`bowerbird_core::EventBus`], so any crate can publish without depending on this one.
+//! `event_list`; and the players whose watch history `watch_sync` reads. The Sinks and
+//! the Live stream read the event log when the store's [`bowerbird_core::EventBus`] wakes them.
 
 pub mod gauges;
 mod jellyfin_sink;

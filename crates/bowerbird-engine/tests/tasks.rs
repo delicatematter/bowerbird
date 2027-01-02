@@ -53,7 +53,7 @@ fn lib(placer: Arc<dyn Placer>) -> Lib {
     });
     let profiles = json!({ "hd": levels(&["1080p"]), "uhd": levels(&["2160p"]) });
     let rig = Rig::with(world, profiles, |plugins| plugins.placer = placer);
-    let events = rig.bus.subscribe();
+    let events = rig.store.bus().subscribe();
     Lib { rig, events }
 }
 

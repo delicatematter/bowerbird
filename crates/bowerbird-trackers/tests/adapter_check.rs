@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use bowerbird_core::id::{AdapterId, TrackerId, UserId};
 use bowerbird_core::store::Store;
-use bowerbird_core::{CallContext, Caller, EventBus, Registry};
+use bowerbird_core::{CallContext, Caller, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_trackers::script::{ScriptHost, ScriptLimits};
 use bowerbird_trackers::{Adapter, Adapters, Tracker, Trackers, shipped};
@@ -67,7 +67,6 @@ fn registry() -> (Registry, TempDir) {
     bowerbird_trackers::register(
         &mut registry,
         &Arc::new(trackers),
-        &EventBus::default(),
         10,
         Arc::new(|_| Box::pin(async {})),
         bowerbird_config::config::no_source(),

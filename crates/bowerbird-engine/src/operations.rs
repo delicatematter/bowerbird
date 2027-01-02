@@ -319,31 +319,27 @@ impl Operation for TitleCancel {
         let by = context.caller.to_string();
         let unplaceable_of = self.engine.unplaceable_of();
         let hit_and_runs = self.engine.hit_and_runs();
-        let (want, hit_and_run, logged) = (self.engine.inner.store)
+        let (want, hit_and_run, canceled) = (self.engine.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let title_id = input.title_id;
                 let want = want::of_title(&transaction, &title_id)?
                     .ok_or_else(|| StoreError::NotFound(format!("a want of {title_id}")))?;
-                let (want, logged) =
+                let (want, canceled) =
                     want::cancel_unless_moving(&transaction, &unplaceable_of, &want.id, &by)?;
                 let hit_and_run = hit_and_runs.of_title(&transaction, &title_id, stops_now)?;
                 if input.plan {
                     // Dropping the transaction rolls it back.
-                    return Ok((want, hit_and_run, Vec::new()));
+                    return Ok((want, hit_and_run, false));
                 }
                 transaction.commit()?;
-                Ok((want, hit_and_run, logged))
+                Ok((want, hit_and_run, canceled))
             })
             .await?;
-        let change = (!logged.is_empty()).then(|| "canceled".to_owned());
-        for event in logged {
-            self.engine.inner.bus.publish(event);
-        }
         Ok(TitleCancelOutput {
             want,
             hit_and_run,
-            change,
+            change: canceled.then(|| "canceled".to_owned()),
         })
     }
 }
@@ -696,12 +692,9 @@ impl Operation for TitleClearRefusals {
     ) -> Result<TitleClearRefusalsOutput, OperationError> {
         let by = context.caller.to_string();
         let title_id = input.title_id.clone();
-        let (cleared, logged) = (self.engine.inner.store)
+        let cleared = (self.engine.inner.store)
             .call(move |c| refusal::clear(c, &input.title_id, &input.refusal_ids, &by))
             .await?;
-        for event in logged {
-            self.engine.inner.bus.publish(event);
-        }
         if cleared == 0 {
             return Ok(TitleClearRefusalsOutput {
                 cleared,
@@ -1160,7 +1153,6 @@ impl Operation for WarningAnswerOp {
             }
             _ => None,
         };
-        let bus = inner.bus.clone();
         let by = context.caller.to_string();
         let unplaceable_of = unplaceable_of(inner.live_library.clone(), inner.mode);
         let answer = input.answer;
@@ -1175,7 +1167,6 @@ impl Operation for WarningAnswerOp {
                 let fallback = want::new_want_profile(connection, &profiles, &caller)?;
                 let answered = warning::answer(
                     connection,
-                    &bus,
                     &input.warning_id,
                     input.answer,
                     input.profile_id,
@@ -2566,7 +2557,7 @@ mod tests {
     use bowerbird_core::LibraryPath;
     use bowerbird_core::id::MediaPathId;
     use bowerbird_core::plugin::{PartMetadata, ReleaseDates};
-    use bowerbird_core::{Caller, EventBus, FileNumbering, Kind, Part, PartState, Scope};
+    use bowerbird_core::{Caller, FileNumbering, Kind, Part, PartState, Scope};
     use bowerbird_library::media_file::NewMediaFile;
     use bowerbird_titles::want::NewWant;
 
@@ -2649,7 +2640,6 @@ mod tests {
                 for n in 0..TITLES {
                     let want = want::add(
                         connection,
-                        &EventBus::default(),
                         NewWant {
                             kind: Kind::Film,
                             name: format!("Film {n}"),
@@ -2688,7 +2678,7 @@ mod tests {
                             connection.execute("DELETE FROM want WHERE id = ?1", [&want.id])?;
                         }
                         1 | 6 => {
-                            want::cancel(connection, &EventBus::default(), &want.id, "local")?;
+                            want::cancel(connection, &want.id, "local")?;
                         }
                         2 => {
                             want::set_locked_in(connection, &want.title.id, true)?;
@@ -2808,7 +2798,6 @@ mod tests {
                     let kind = if n < FILMS { Kind::Film } else { Kind::Show };
                     let want = want::add(
                         connection,
-                        &EventBus::default(),
                         NewWant {
                             kind,
                             name: format!("Title {n}"),
@@ -2998,7 +2987,6 @@ mod tests {
                 for n in 0..TITLES {
                     let want = want::add(
                         connection,
-                        &EventBus::default(),
                         NewWant {
                             kind: Kind::Film,
                             name: format!("Film {n}"),
@@ -3158,7 +3146,6 @@ mod tests {
                 for n in 0..SHOWS {
                     let want = want::add(
                         connection,
-                        &EventBus::default(),
                         NewWant {
                             kind: Kind::Show,
                             name: format!("Show {n}"),
@@ -3367,7 +3354,6 @@ mod tests {
                     for n in 0..3 {
                         let want = want::add(
                             connection,
-                            &EventBus::default(),
                             NewWant {
                                 kind: Kind::Show,
                                 name: format!("Show {n}"),

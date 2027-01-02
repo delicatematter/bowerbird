@@ -6,8 +6,8 @@ use bowerbird_config::{Live, SettingsSection};
 use bowerbird_core::id::FeedbackId;
 use bowerbird_core::store::{Store, StoreError, Tables};
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Kind, Limit, Nudge, Offset, Operation, OperationError, Page,
-    Registry, RegistryError, ToolClass, date,
+    CallContext, ErrorKind, Kind, Limit, Nudge, Offset, Operation, OperationError, Page, Registry,
+    RegistryError, ToolClass, date,
 };
 use bowerbird_http::FeedbackError;
 use bowerbird_metadata::Relay;
@@ -46,13 +46,11 @@ impl SettingsSection for FeedbackSettings {
 pub fn register(
     registry: &mut Registry,
     store: &Store,
-    bus: &EventBus,
     settings: Live<FeedbackSettings>,
     relay: Arc<Relay>,
 ) -> Result<Feedback, RegistryError> {
     let feedback = Feedback {
         store: store.clone(),
-        bus: bus.clone(),
         settings,
         relay,
         sending: Arc::default(),
@@ -66,7 +64,6 @@ pub fn register(
 #[derive(Clone)]
 pub struct Feedback {
     store: Store,
-    bus: EventBus,
     settings: Live<FeedbackSettings>,
     relay: Arc<Relay>,
     /// One report at a time, so one sent twice at once is sent once.
@@ -134,7 +131,7 @@ impl Feedback {
             }
             Err(FeedbackError::NotSent(_) | FeedbackError::Unanswered(_)) => {}
         }
-        self.bus.nudge(Nudge::Feedback);
+        self.store.bus().nudge(Nudge::Feedback);
         match outcome {
             Ok(()) => Ok(Some(id)),
             Err(

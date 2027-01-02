@@ -7,7 +7,7 @@ use bowerbird_core::id::{AdapterId, TrackerId};
 use bowerbird_core::plugin::{Dropped, SearchQuery};
 use bowerbird_core::store::event_log;
 use bowerbird_core::{
-    CallContext, ErrorKind, EventBus, Kind, NoInput, Operation, OperationError, Percent, Registry,
+    CallContext, ErrorKind, Kind, NoInput, Operation, OperationError, Percent, Registry,
     RegistryError, Release, ToolClass, ValidationError, date,
 };
 use bowerbird_core::{ConfigKind, SeedingRule};
@@ -42,7 +42,6 @@ pub type TrackerWorkedOf = Arc<dyn Fn(TrackerId) -> BoxFuture<'static, ()> + Sen
 pub fn register(
     registry: &mut Registry,
     trackers: &Arc<Trackers>,
-    bus: &EventBus,
     feed_pages: u32,
     worked: TrackerWorkedOf,
     source: SecretSource,
@@ -79,7 +78,6 @@ pub fn register(
     })?;
     registry.register(SignInHoldClear {
         trackers: Arc::clone(trackers),
-        bus: bus.clone(),
     })?;
     Ok(())
 }
@@ -521,7 +519,6 @@ pub struct SignInHoldClearInput {
 
 pub struct SignInHoldClear {
     trackers: Arc<Trackers>,
-    bus: EventBus,
 }
 
 impl Operation for SignInHoldClear {
@@ -546,10 +543,9 @@ impl Operation for SignInHoldClear {
             )
             .with_hint("config_list with kind tracker shows them"));
         }
-        let (cleared, logged) = (self.trackers.sessions())
+        let cleared = (self.trackers.sessions())
             .clear(&tracker_id, &context.caller)
             .await?;
-        self.bus.publish(logged);
         Ok(cleared)
     }
 }

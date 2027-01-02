@@ -663,7 +663,8 @@ In shadow, Bowerbird's choices set against what Sonarr and Radarr grabbed. "Thei
 | Run cause | `RunCause`, `RUN_CAUSE_LABEL` | `cause`, `watch_sync_on`, `watch_sync_off`, `prowlarr_saved`, `list_saved` | What started a schedule run that neither its time nor a caller started. Pages say Sync on, Sync off, Prowlarr saved, List saved. |
 | Onboarding | `OnboardingState`, `Event::OnboardingSkipped`, `ONBOARDING_PATH`, `onboarding::unfinished`, `closedBySetup`, `stepMark`, `STEP_MARK_WORDS` | `onboarding_get`, `onboarding_skip`, `onboarding.skipped`, `unfinished`, `/start` | The steps after Setup, on `/start`. |
 | Logged event | `LoggedEvent` | | An event with its log `id` and `happened_at`. |
-| Event bus | `EventBus` | `event_bus` | The in-process broadcast of logged events, after commit. |
+| Event bus | `EventBus`, `Store::bus` | `event_bus` | Where the store tells of each event it committed, inside the process. |
+| Listener | `Listener`, `EventBus::listen` | | What waits on the bus for the events it acts on. |
 | Sink cursor | `SinkName` | `sink_cursor` | The last event a sink is done with. |
 | Sink failing | `Event::SinkFailed`, `SinkStatus` | `sink.failed`, `sink_list`, `failing`, `failed_at` | A sink that could not send. |
 | Nudge | `Nudge` | `nudge` | A hint on the bus that something changed without an event. Never logged. One a page may have missed becomes a `reload`. |

@@ -416,7 +416,6 @@ impl Harness {
         bowerbird_titles::register(
             &mut registry,
             &self.store,
-            &self.bus,
             &common::profiles(self.profiles.clone()),
             self.live_library.config(),
             &self.engine.served(),

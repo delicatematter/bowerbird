@@ -161,7 +161,7 @@ impl Harness {
 
     /// Asks with `search`, waits for the Tuner search it started, if any, then ranks again.
     async fn rank_searched(&self) -> Value {
-        let mut nudges = self.world.bus.subscribe_nudges();
+        let mut nudges = self.world.store.bus().subscribe_nudges();
         let ask = self.rank(json!({ "search": true })).await;
         if ask["searching"] == true {
             self.searched(&mut nudges).await;
@@ -448,7 +448,7 @@ async fn only_a_jobs_search_stands_when_a_tracker_failed() {
 #[tokio::test]
 async fn asks_answer_before_their_one_search_ends_and_it_outlives_them() {
     let h = Harness::new().await;
-    let mut nudges = h.world.bus.subscribe_nudges();
+    let mut nudges = h.world.store.bus().subscribe_nudges();
     h.gate.held.store(true, Ordering::SeqCst);
     let ask = json!({ "search": true });
 

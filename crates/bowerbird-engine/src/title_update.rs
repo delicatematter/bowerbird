@@ -10,7 +10,7 @@ use bowerbird_core::id::{JobId, MediaPathId, PartId, ProfileId, TitleId};
 use bowerbird_core::store::{StoreError, event_log};
 use bowerbird_core::want::Seeks;
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, Event, ExternalIds, LoggedEvent, NotSearched, Nudge, Operation,
+    CallContext, Caller, ErrorKind, Event, ExternalIds, NotSearched, Nudge, Operation,
     OperationError, Part, PartState, Scope, SeasonChange, Tag, TagOrigin, Title, TokenScope, date,
 };
 use bowerbird_library::media_file;
@@ -325,7 +325,6 @@ impl Operation for TitleUpdate {
 #[derive(Default)]
 struct Written {
     said: Vec<String>,
-    logged: Vec<LoggedEvent>,
     /// It took another match.
     matched: bool,
     /// Something it kept is wanted again.
@@ -441,7 +440,7 @@ impl Engine {
         let id = title_id.clone();
         let title = self.inner.store.call(move |c| want::title(c, &id)).await?;
         if planned.moves.is_some() || matched {
-            self.inner.bus.nudge(Nudge::Title { title_id });
+            self.inner.store.bus().nudge(Nudge::Title { title_id });
         }
         Ok(TitleUpdateOutput {
             title,
@@ -538,7 +537,7 @@ impl Engine {
     ) -> Result<(TitleId, Written), OperationError> {
         let (input, writing) = (input.clone(), writing.clone());
         let files = self.inner.files.clone();
-        let (title_id, mut written) = (self.inner.store)
+        let (title_id, written) = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
                 let (title_id, mut written) = write(&transaction, &input, &writing)?;
@@ -567,13 +566,10 @@ impl Engine {
                     files: went,
                     kept: written.kept.clone(),
                 };
-                written.logged.push(event_log::append(c, &event)?);
+                event_log::append(c, &event)?;
                 Ok((title_id, written))
             })
             .await?;
-        for event in std::mem::take(&mut written.logged) {
-            self.inner.bus.publish(event);
-        }
         Ok((title_id, written))
     }
 
@@ -921,9 +917,8 @@ fn write(
         let done = part(transaction, &mut written, SavePart::Match, |c| {
             change_match(c, &title_id, matched, library, today, by)
         })?;
-        if let Some(Some((id, logged))) = done {
+        if let Some(Some(id)) = done {
             title_id = id;
-            written.logged.extend(logged);
             written.matched = true;
             let title = want::title(transaction, &title_id)?;
             written.said.push(format!("matched to {}", title.name));
@@ -934,18 +929,16 @@ fn write(
         (&input.tags_added, TagOrigin::Added),
     ] {
         for one in tags {
-            if let Some((said, logged)) = tag::change(transaction, &title_id, one, origin, by)? {
+            if let Some(said) = tag::change(transaction, &title_id, one, origin, by)? {
                 written.said.push(said);
-                written.logged.push(logged);
             }
         }
     }
     let kept = part(transaction, &mut written, SavePart::Keep, |c| {
         keep(c, input, &title_id, by)
     })?;
-    if let Some((said, logged, anew)) = kept {
+    if let Some((said, anew)) = kept {
         written.said.extend(said);
-        written.logged.extend(logged);
         written.kept_anew = anew;
     }
     let profiled =
@@ -970,7 +963,7 @@ fn write(
             return Ok(asked);
         }
         let Some(change) = input.seasons() else {
-            return Ok((None, Vec::new()));
+            return Ok(None);
         };
         let asked = want::change_seasons(c, &title_id, &change, today, by.as_str())?;
         want::refuse_to_stop_moving(c, &engine.unplaceable_of(), &title_id)?;
@@ -979,9 +972,8 @@ fn write(
     part(transaction, &mut written, SavePart::Release, |c| {
         (input.release_names.iter()).try_for_each(|name| refuse_marked(c, &title_id, name))
     })?;
-    if let Some((said, logged)) = asked {
+    if let Some(said) = asked {
         written.said.extend(said);
-        written.logged.extend(logged);
     }
     if !input.seasons_deleted.is_empty() {
         delete_seasons(transaction, input, engine, &title_id, &mut written)?;
@@ -989,30 +981,29 @@ fn write(
     Ok((title_id, written))
 }
 
-/// Keeps what is named, in words and as its Events, and whether any of it is wanted anew.
+/// Keeps what is named, in words, and whether any of it is wanted anew.
 fn keep(
     transaction: &Connection,
     input: &TitleUpdateInput,
     title_id: &TitleId,
     by: &str,
-) -> Result<(Vec<String>, Vec<LoggedEvent>, bool), StoreError> {
+) -> Result<(Vec<String>, bool), StoreError> {
     let title = (input.keep == Some(true)).then_some(None);
-    let (mut said, mut logged, mut anew) = (Vec::new(), Vec::new(), false);
+    let (mut said, mut anew) = (Vec::new(), false);
     for season in title
         .into_iter()
         .chain(input.seasons_kept.iter().copied().map(Some))
     {
-        let (events, wanted) = cleanup::keep(transaction, title_id, season, by)?;
-        if !events.is_empty() {
-            said.push(season.map_or_else(
-                || "kept".to_owned(),
-                |season| format!("season {season} kept"),
-            ));
-        }
-        logged.extend(events);
+        let Some(wanted) = cleanup::keep(transaction, title_id, season, by)? else {
+            continue;
+        };
+        said.push(season.map_or_else(
+            || "kept".to_owned(),
+            |season| format!("season {season} kept"),
+        ));
         anew |= wanted;
     }
-    Ok((said, logged, anew))
+    Ok((said, anew))
 }
 
 /// The match step, by where the Title stands; none when it is that entry already, as when the
@@ -1024,7 +1015,7 @@ fn change_match(
     library: bowerbird_library::LiveLibrary,
     today: &str,
     by: &str,
-) -> Result<Option<(TitleId, Vec<LoggedEvent>)>, StoreError> {
+) -> Result<Option<TitleId>, StoreError> {
     let Matched {
         metadata,
         namesakes,
@@ -1032,7 +1023,7 @@ fn change_match(
     let by = Some(by);
     match want::of_title(transaction, title_id)? {
         Some(want) if !want.matched => {
-            let (want, logged) = want::match_title_in(
+            let want = want::match_title_in(
                 transaction,
                 &want.id,
                 metadata,
@@ -1042,20 +1033,20 @@ fn change_match(
                 &media_file::adopt_kept_of(library),
                 by,
             )?;
-            Ok(Some((want.title.id, logged)))
+            Ok(Some(want.title.id))
         }
         None if want::is_adopted_unmatched(transaction, title_id)? => {
-            let (joined, logged) =
+            let joined =
                 want::match_adopted_in(transaction, title_id, metadata, *namesakes, today, by)?;
-            Ok(Some((joined?.0.id, logged)))
+            Ok(Some(joined?.0.id))
         }
         _ => {
             let ids = want::title(transaction, title_id)?.ids;
             if metadata.ids.same_title(&ids) == Some(true) {
                 return Ok(None);
             }
-            let (_, logged) = want::rematch(transaction, title_id, metadata, today, by)?;
-            Ok(Some((title_id.clone(), logged)))
+            want::rematch(transaction, title_id, metadata, today, by)?;
+            Ok(Some(title_id.clone()))
         }
     }
 }

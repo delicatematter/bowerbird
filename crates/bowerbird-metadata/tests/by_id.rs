@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex};
 
 use bowerbird_core::plugin::{MetadataSource, TitleMetadata, TitleQuery};
 use bowerbird_core::{
-    CallContext, Caller, ErrorKind, EventBus, ExternalIds, Kind, Mode, OperationError, Registry,
+    CallContext, Caller, ErrorKind, ExternalIds, Kind, Mode, OperationError, Registry,
 };
 use bowerbird_http::cache::Caches;
 use futures::FutureExt as _;
@@ -66,7 +66,6 @@ async fn search(source: &Arc<OneShow>, input: Value) -> (Value, Vec<String>) {
         &mut registry,
         &source_dyn,
         &store,
-        &EventBus::default(),
         &bowerbird_library::LiveLibrary::new(libraries),
         &Caches::new(dir.path().join("cache")),
         &bowerbird_titles::testing::served(),

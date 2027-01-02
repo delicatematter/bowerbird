@@ -264,7 +264,7 @@ async fn a_moved_or_renamed_file_keeps_its_record() {
         before.iter().all(|k| k.running_seconds.is_some()),
         "{before:#?}"
     );
-    let mut events = lib.bus.subscribe();
+    let mut events = lib.store.bus().subscribe();
 
     let cases: [(&str, [(&'static str, String); 4]); 4] = [
         (
@@ -404,7 +404,6 @@ async fn a_file_moved_out_of_an_emptied_media_path_is_not_recorded_twice() {
 
     let scan = LibraryScan::new(
         lib.store.clone(),
-        lib.bus.clone(),
         lib.live_library.clone(),
         Arc::new(bowerbird_media_reader::HeaderReader),
     );

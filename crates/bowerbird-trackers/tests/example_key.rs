@@ -18,7 +18,7 @@ use axum::routing::{get, post};
 use bowerbird_core::id::TrackerId;
 use bowerbird_core::plugin::TrackerProtocol;
 use bowerbird_core::store::Store;
-use bowerbird_core::{CallContext, Caller, EventBus, Registry};
+use bowerbird_core::{CallContext, Caller, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_secrets::{Plaintext, SecretName};
 use bowerbird_trackers::script::{ScriptHost, ScriptLimits};
@@ -144,7 +144,6 @@ async fn the_api_key_reaches_the_site_and_nothing_else() {
     bowerbird_trackers::register(
         &mut registry,
         &trackers,
-        &EventBus::default(),
         10,
         Arc::new(|_| Box::pin(async {})),
         bowerbird_config::config::no_source(),

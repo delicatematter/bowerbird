@@ -132,7 +132,7 @@ async fn run(
 }
 
 async fn add_want(world: &World) -> WantId {
-    let (bus, store) = (world.bus.clone(), world.store.clone());
+    let store = world.store.clone();
     store
         .call(move |c| {
             let input = NewWant {
@@ -143,7 +143,7 @@ async fn add_want(world: &World) -> WantId {
                 scope: Scope::default(),
                 profile_id: ProfileId::new("hd"),
             };
-            Ok(want::add(c, &bus, input, "local")?.id)
+            Ok(want::add(c, input, "local")?.id)
         })
         .await
         .unwrap()

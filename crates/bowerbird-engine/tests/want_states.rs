@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{LibraryId, MediaPathId, TrackerId, WantId};
 use bowerbird_core::plugin::{StorageProbe, TrackerProtocol};
-use bowerbird_core::{EventBus, Library, PartState, Registry, WantState, WarningKind};
+use bowerbird_core::{Library, PartState, Registry, WantState, WarningKind};
 use bowerbird_engine::{Plugins, Trackers};
 use bowerbird_library::{LiveLibrary, media_path_storage};
 use bowerbird_profiles::Profiles;
@@ -114,7 +114,7 @@ async fn title_list_wanted_hides_done_and_canceled_unless_named() {
     set_state(&world, &ids[2], PartState::Available).await;
     let id = ids[3].clone();
     (world.store)
-        .call(move |c| want::cancel(c, &EventBus::default(), &id, "local"))
+        .call(move |c| want::cancel(c, &id, "local"))
         .await
         .unwrap();
     let show = world
@@ -281,7 +281,6 @@ fn every_registry(world: &World, trackers: Arc<Trackers>) -> Registry {
     bowerbird_titles::register(
         &mut registry,
         &world.store,
-        &world.bus,
         &profiles(),
         world.live_library.config(),
         &served,
@@ -302,7 +301,6 @@ fn every_registry(world: &World, trackers: Arc<Trackers>) -> Registry {
         &mut registry,
         &plugins.metadata_source,
         &world.store,
-        &world.bus,
         &world.live_library,
         &bowerbird_http::cache::Caches::new(world.path("cache")),
         &served,

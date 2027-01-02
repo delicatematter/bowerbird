@@ -392,10 +392,10 @@ async fn a_season_wanted_in_part_keeps_its_episodes_until_it_is_changed_itself()
     let mut joined = later.parts.last().unwrap().clone();
     joined.number = Some(3);
     later.parts.push(joined);
-    let (title, bus) = (page.title.clone(), page.bus.clone());
+    let title = page.title.clone();
     let today = bowerbird_core::date::today();
     (page.store)
-        .call(move |c| want::refresh_title(c, &bus, &title, &later, &today))
+        .call(move |c| want::refresh_title(c, &title, &later, &today))
         .await
         .unwrap();
     for (change, whole, wanted) in [

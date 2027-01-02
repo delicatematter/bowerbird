@@ -776,9 +776,8 @@ impl Script {
             },
             profile_id: ProfileId::new("hd"),
         };
-        let added_bus = world.bus.clone();
         let want = (world.store)
-            .call(move |c| want::add(c, &added_bus, input, "local"))
+            .call(move |c| want::add(c, input, "local"))
             .await
             .unwrap();
         if !self.wanted.is_empty() {

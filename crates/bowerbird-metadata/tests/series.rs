@@ -13,7 +13,7 @@ use bowerbird_config::Live;
 use bowerbird_core::id::TitleId;
 use bowerbird_core::plugin::MetadataSource;
 use bowerbird_core::store::Store;
-use bowerbird_core::{CallContext, Caller, EventBus, Registry};
+use bowerbird_core::{CallContext, Caller, Registry};
 use bowerbird_http::HttpClient;
 use bowerbird_http::cache::Caches;
 use bowerbird_metadata::tmdb::{Tmdb, TmdbSettings};
@@ -160,7 +160,7 @@ async fn a_show_becomes_a_part_per_episode_and_refresh_adds_new_ones() {
     // Wanted again after a cancel: the same Want, matched, its finale still in the Library.
     let id = serde_json::from_value(want["id"].clone()).unwrap();
     store
-        .call(move |c| want::cancel(c, &EventBus::default(), &id, "local"))
+        .call(move |c| want::cancel(c, &id, "local"))
         .await
         .unwrap();
     let again = json!({"kind": "show", "name": "tin compass", "scope": {"future": false},
@@ -180,12 +180,10 @@ fn registry(
     caches: &Caches,
     secrets: bowerbird_secrets::Secrets,
 ) -> Registry {
-    let bus = EventBus::default();
     let mut registry = Registry::default();
     bowerbird_titles::register(
         &mut registry,
         store,
-        &bus,
         &bowerbird_profiles::Profiles::shipped(),
         &tokio::sync::watch::channel(Arc::new(std::collections::BTreeMap::new())).1,
         &bowerbird_titles::want::Served {
@@ -220,7 +218,6 @@ fn registry(
         &mut registry,
         &source,
         store,
-        &bus,
         &no_library(),
         caches,
         &bowerbird_titles::testing::served(),

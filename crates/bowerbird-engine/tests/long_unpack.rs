@@ -146,9 +146,8 @@ impl Films {
     }
 
     async fn cancel(&self, want_id: WantId) {
-        let bus = self.bus.clone();
         self.store
-            .call(move |c| want::cancel(c, &bus, &want_id, "local"))
+            .call(move |c| want::cancel(c, &want_id, "local"))
             .await
             .unwrap();
     }

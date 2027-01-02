@@ -20,6 +20,7 @@ use bowerbird_core::plugin::{
     PlacedAs, PlacementMethod, Placer, Processed, Processor, SourcePath, StorageProbe,
     UnpackLimits,
 };
+use bowerbird_core::store::event_log;
 use bowerbird_core::{
     ErrorKind, Event, ExternalIds, FileFault, Kind, Mode, OperationError, PartState, Release, Want,
     WarningAnswer, WarningKind,
@@ -27,6 +28,7 @@ use bowerbird_core::{
 use bowerbird_library::media_file::{self, NewMediaFile};
 use bowerbird_library::media_path_storage;
 use bowerbird_library::placer::{FilePlacer, PlacementError};
+use bowerbird_titles::testing::logged_since;
 use bowerbird_titles::{want, warning};
 use common::{Rig, World, hd, levels, now, release_from};
 use futures::future::BoxFuture;
@@ -45,12 +47,15 @@ async fn probed(world: &World, media_path: &str, read_only: bool) -> Vec<Event> 
     let (id, path) = (MediaPathId::new(media_path), world.path(media_path));
     world
         .store
-        .call(move |c| media_path_storage::record(c, &id, &path, &Ok(probe(read_only))))
+        .call(move |c| {
+            let last = event_log::last_id(c)?;
+            let changed = media_path_storage::record(c, &id, &path, &Ok(probe(read_only)))?;
+            let logged = logged_since(c, last.as_ref())?;
+            assert_eq!(changed, !logged.is_empty(), "{logged:?}");
+            Ok(logged)
+        })
         .await
         .unwrap()
-        .into_iter()
-        .map(|logged| logged.event)
-        .collect()
 }
 
 /// Answers `media_path`'s open Warning with `keep`.
@@ -58,13 +63,12 @@ async fn keep(world: &World, media_path: &str) {
     let open = world.open_warnings(WarningKind::ReadOnly).await;
     let media_path = Some(MediaPathId::new(media_path));
     let asked = open.iter().find(|open| open.media_path_id == media_path);
-    let (bus, id) = (world.bus.clone(), asked.unwrap().id.clone());
+    let id = asked.unwrap().id.clone();
     world
         .store
         .call(move |c| {
             warning::answer(
                 c,
-                &bus,
                 &id,
                 WarningAnswer::Keep,
                 None,
@@ -302,7 +306,7 @@ async fn each_read_only_media_path_has_its_warning_from_the_probe_and_a_read_rai
     // Kept, so a read that raised Warnings would raise it again.
     keep(&rig, "films").await;
 
-    let mut events = rig.bus.subscribe();
+    let mut events = rig.store.bus().subscribe();
     let planned = rig
         .call(
             "title_search",
@@ -341,7 +345,7 @@ async fn a_kept_read_only_warning_stays_closed_until_the_media_path_turns_read_o
         .call(move |c| media_path_storage::record(c, &id, &path, &Err("not mounted".into())))
         .await
         .unwrap();
-    assert!(failed.is_empty(), "failed probe: {failed:?}");
+    assert!(!failed, "failed probe");
     let after = probed(&world, "films", true).await;
     assert!(after.is_empty(), "after a failed probe: {after:?}");
     assert!(open().await.is_empty(), "after a failed probe");
@@ -396,7 +400,8 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
             )?;
             media_file::mark_gone(c, &media_path, &[path])?;
             want::set_part_state(c, &part_id, PartState::Skipped)?;
-            let raised = warning::raise(
+            let last = event_log::last_id(c)?;
+            warning::raise(
                 c,
                 &warning::NewWarning {
                     part_ids: vec![part_id],
@@ -407,7 +412,8 @@ async fn gone_from(world: &World, name: &str, media_path: &str) -> (TitleId, War
                     )
                 },
             )?;
-            let Event::WarningRaised { warning } = raised.event else {
+            let Some(Event::WarningRaised { warning }) = logged_since(c, last.as_ref())?.pop()
+            else {
                 unreachable!("raise logs warning.raised")
             };
             Ok((title_id, warning.id))

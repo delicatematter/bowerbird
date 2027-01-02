@@ -1,7 +1,7 @@
 //! Want, Title and Part documents: `WantRecord`, `TitleRecord` and `PartRecord`.
 //!
-//! An `_in` function runs in the caller's transaction. `add_in` returns its Events to
-//! publish; `ask_in` and `set_title_in` log none, for a caller that logs one Event for many.
+//! An `_in` function runs in the caller's transaction. `ask_in` and
+//! `set_title_in` log nothing, for a caller that logs one Event for many.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
@@ -24,12 +24,11 @@ use bowerbird_core::title::{
 use bowerbird_core::want::whole_seasons;
 use bowerbird_core::{
     AbsoluteNumbers, Announced, Attempt, AttemptOutcome, BestSeen, Caller, Choosing,
-    CollectedRelease, Event, EventBus, ExternalIds, FileNumbering, JobOutcome, JobState, JobStep,
-    Judged, KeptApart, Kind, LanguagePoints, Languages, LoggedEvent, Missed, Namesakes,
-    NotSearched, Nudge, Part, PartActivity, PartChange, PartNumber, PartState, Rate, Resolution,
-    RunningJob, Scope, SeasonChange, Selection, Size, Stage, Tag, TagOrigin, Title, TitleFlag,
-    Want, WantDetail, WantFacts, WantProgress, WantState, Warning, WarningKind, counts_toward_done,
-    date,
+    CollectedRelease, Event, ExternalIds, FileNumbering, JobOutcome, JobState, JobStep, Judged,
+    KeptApart, Kind, LanguagePoints, Languages, Missed, Namesakes, NotSearched, Part, PartActivity,
+    PartChange, PartNumber, PartState, Rate, Resolution, RunningJob, Scope, SeasonChange,
+    Selection, Size, Stage, Tag, TagOrigin, Title, TitleFlag, Want, WantDetail, WantFacts,
+    WantProgress, WantState, Warning, WarningKind, counts_toward_done, date,
 };
 use bowerbird_profiles::{Fit, Profiles, Rank, TrackerOrder};
 use rusqlite::{Connection, OptionalExtension, Params, ToSql, params};
@@ -57,20 +56,14 @@ pub struct NewWant {
     pub profile_id: ProfileId,
 }
 
-/// Adds a Want, unmatched until a metadata source matches it, and publishes `title.requested`.
+/// Adds a Want, unmatched until a metadata source matches it, and logs `title.requested`.
 /// It reuses a Title that is the same as the one named, such as one `library_scan` adopted
 /// or a Want before it held, so files on disk are not fetched again; a removed Title comes
 /// back. When the Title already has a Want, that Want widens to this Scope and takes this
 /// Profile: one Want per Title.
-pub fn add(
-    connection: &mut Connection,
-    bus: &EventBus,
-    input: NewWant,
-    by: &str,
-) -> Result<Want, StoreError> {
+pub fn add(connection: &mut Connection, input: NewWant, by: &str) -> Result<Want, StoreError> {
     add_picked(
         connection,
-        bus,
         input,
         &Picked::default(),
         &all_placeable(),
@@ -99,14 +92,13 @@ pub fn all_placeable() -> UnplaceableOf {
 }
 
 /// Adopts, in the caller's transaction, the files a Title asked for has on disk already: those a
-/// removed one left, else those that wait to be imported. Answers the Events to publish after
-/// commit. The library area gives it: only it reads the disk and media files.
-pub type AdoptKeptOf =
-    Arc<dyn Fn(&Connection, &TitleId) -> Result<Vec<LoggedEvent>, StoreError> + Send + Sync>;
+/// removed one left, else those that wait to be imported. The library area gives it: only it reads
+/// the disk and media files.
+pub type AdoptKeptOf = Arc<dyn Fn(&Connection, &TitleId) -> Result<(), StoreError> + Send + Sync>;
 
 /// Adopts nothing: for a caller that does not place files.
 pub fn adopts_nothing() -> AdoptKeptOf {
-    Arc::new(|_, _| Ok(Vec::new()))
+    Arc::new(|_, _| Ok(()))
 }
 
 /// Why a Title's files have nowhere to go: nothing is added or started for it.
@@ -380,7 +372,6 @@ pub type UnplaceableOf = Arc<
 /// unplaceable.
 pub fn add_picked(
     connection: &mut Connection,
-    bus: &EventBus,
     input: NewWant,
     picked: &Picked,
     unplaceable_of: &UnplaceableOf,
@@ -399,7 +390,8 @@ pub fn add_picked(
         None => false,
     };
     let by_ids = !input.ids.is_empty();
-    let (id, mut logged) = add_in(&transaction, input, None, picked, adopt_kept_of, Some(by))?;
+    let asked = add_in(&transaction, input, None, picked, adopt_kept_of, Some(by))?;
+    let id = asked.want_id;
     if by_ids {
         note_picked(&transaction, &id, by)?;
     }
@@ -407,16 +399,13 @@ pub fn add_picked(
     if let Some(media_path_id) = &picked.media_path_id {
         pick_media_path(&transaction, &title_id, media_path_id)?;
     }
-    let new_want = (logged.iter()).any(|one| matches!(one.event, Event::TitleRequested { .. }));
-    if back || new_want {
-        let ran = automation::fire(&transaction, Trigger::TitleRequested, &title_id, None)?;
-        logged.extend(ran);
+    if back || asked.created {
+        automation::fire(&transaction, Trigger::TitleRequested, &title_id, None)?;
     }
     // With the Tags the Automations just gave.
     refuse_unplaceable_add(&transaction, unplaceable_of, &title_id, picked)?;
-    let want = snapshot(&transaction, &id, &logged)?;
+    let want = get(&transaction, &id)?;
     transaction.commit()?;
-    publish(bus, logged);
     Ok(want)
 }
 
@@ -521,7 +510,7 @@ fn in_force(stored: Option<ProfileId>, profiles: &Profiles) -> ProfileId {
 }
 
 /// [`add`] in the caller's transaction, for `title_id` when given rather than the Title
-/// `input` names, with the Tags of `picked`; publish the Events after commit.
+/// `input` names, with the Tags of `picked`.
 pub fn add_in(
     transaction: &Connection,
     input: NewWant,
@@ -529,7 +518,7 @@ pub fn add_in(
     picked: &Picked,
     adopt_kept_of: &AdoptKeptOf,
     by: Option<&str>,
-) -> Result<(WantId, Vec<LoggedEvent>), StoreError> {
+) -> Result<Asked, StoreError> {
     let asked = ask_in(transaction, input, title_id, adopt_kept_of)?;
     let title_id = read_want(transaction, &asked.want_id)?.title_id;
     for (tag, origin) in &picked.tags {
@@ -547,11 +536,11 @@ pub fn add_in(
             change: "asked again".into(),
         }
     };
-    let mut logged = vec![event_log::append(transaction, &event)?];
+    event_log::append(transaction, &event)?;
     if !asked.created || matched {
-        logged.extend(fulfill(transaction, &title_id)?);
+        fulfill(transaction, &title_id)?;
     }
-    Ok((asked.want_id, logged))
+    Ok(asked)
 }
 
 /// What [`ask_in`] did.
@@ -742,8 +731,7 @@ pub struct AskAgain {
 /// on disk adopted, and on the Profile named; ids it lacked (an unmatched Want then tries a match
 /// again), a Kind, a Media path, Tags added or removed. Answers the Want and the change, none when
 /// nothing differed: then nothing is written or logged. A new Media path is refused while
-/// it is read-only. One back in the Library fires `title.requested`. In the caller's transaction;
-/// publish the Events after commit.
+/// it is read-only. One back in the Library fires `title.requested`. In the caller's transaction.
 pub fn ask_again_in(
     transaction: &Connection,
     id: &WantId,
@@ -751,7 +739,7 @@ pub fn ask_again_in(
     unplaceable_of: &UnplaceableOf,
     adopt_kept_of: &AdoptKeptOf,
     by: &str,
-) -> Result<(Want, Option<String>, Vec<LoggedEvent>), StoreError> {
+) -> Result<(Want, Option<String>), StoreError> {
     let want = read_want(transaction, id)?;
     let mut title = read_title(transaction, &want.title_id)?;
     let back = bring_back(transaction, adopt_kept_of, &mut title)?;
@@ -806,7 +794,7 @@ pub fn ask_again_in(
     }
     if !back && rematched.is_empty() && moved.is_none() && tagged.is_empty() {
         let want = get(transaction, id)?;
-        return Ok((want, None, Vec::new()));
+        return Ok((want, None));
     }
     write_title(transaction, &title)?;
     let changed = get(transaction, id)?;
@@ -859,17 +847,16 @@ pub fn ask_again_in(
             change,
         });
     }
-    let mut logged = (events.iter())
-        .map(|event| event_log::append(transaction, event))
-        .collect::<Result<Vec<_>, _>>()?;
+    for event in &events {
+        event_log::append(transaction, event)?;
+    }
     let changed = if back {
-        let ran = automation::fire(transaction, Trigger::TitleRequested, &want.title_id, None)?;
-        logged.extend(ran);
+        automation::fire(transaction, Trigger::TitleRequested, &want.title_id, None)?;
         get(transaction, id)?
     } else {
         changed
     };
-    Ok((changed, Some(said.join(" · ")), logged))
+    Ok((changed, Some(said.join(" · "))))
 }
 
 /// What a repeated title_create does that only the engine can: with a Profile, gives the Want
@@ -943,42 +930,20 @@ pub struct PickCheck {
     pub by_person: bool,
 }
 
-/// The Want as it is, or as its `title.completed` left it when that is among `logged`.
-pub(crate) fn snapshot(
-    connection: &Connection,
-    id: &WantId,
-    logged: &[LoggedEvent],
-) -> Result<Want, StoreError> {
-    for logged in logged {
-        if let Event::TitleCompleted { want, .. } = &logged.event
-            && want.id == *id
-        {
-            return Ok(want.clone());
-        }
-    }
-    get(connection, id)
-}
-
-pub(crate) fn publish(bus: &EventBus, logged: Vec<LoggedEvent>) {
-    for event in logged {
-        bus.publish(event);
-    }
-}
-
 /// Fills an unmatched Want's Title from a metadata source and adds the Parts it lacks,
 /// each `missing` or `unreleased` by its release dates on `today`. When the metadata names
 /// another Title that is the same, the Want moves to that one and its own empty Title is
-/// dropped. Publishes `title.identified` where a Caller picked the entry, and
-/// `title.completed` when everything is already on disk; the Want returned is then the one
-/// that went. A removed Title it moves to is brought back with its kept files. `now` is its `matched_at`: a search in the same round,
-/// at the same `now`, is not from before the match. Take `now` no later than that search.
+/// dropped. Logs `title.identified` where a Caller picked the entry, and `title.completed` when
+/// everything is already on disk. A match nobody picked logs nothing of its own, so its caller
+/// nudges the open pages. A removed Title it moves to is brought back with its kept files. `now` is
+/// its `matched_at`: a search in the same round, at the same `now`, is not from before the match.
+/// Take `now` no later than that search.
 #[expect(
     clippy::too_many_arguments,
     reason = "adoption is the library area's, passed in as a handle"
 )]
 pub fn match_title(
     connection: &mut Connection,
-    bus: &EventBus,
     id: &WantId,
     metadata: &TitleMetadata,
     namesakes: Option<Namesakes>,
@@ -988,7 +953,7 @@ pub fn match_title(
     by: Option<&str>,
 ) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
-    let (want, logged) = match_title_in(
+    let want = match_title_in(
         &transaction,
         id,
         metadata,
@@ -999,17 +964,10 @@ pub fn match_title(
         by,
     )?;
     transaction.commit()?;
-    publish(bus, logged);
-    // A match nobody picked logs nothing, so open pages hear of it here.
-    if by.is_none() {
-        bus.nudge(Nudge::Title {
-            title_id: want.title.id.clone(),
-        });
-    }
     Ok(want)
 }
 
-/// [`match_title`] in the caller's transaction, with the Events to publish after commit.
+/// [`match_title`] in the caller's transaction.
 #[expect(
     clippy::too_many_arguments,
     reason = "adoption is the library area's, passed in as a handle"
@@ -1023,7 +981,7 @@ pub fn match_title_in(
     now: i64,
     adopt_kept_of: &AdoptKeptOf,
     by: Option<&str>,
-) -> Result<(Want, Vec<LoggedEvent>), StoreError> {
+) -> Result<Want, StoreError> {
     let mut want = get(transaction, id)?;
     if want.matched {
         return Err(StoreError::Conflict(format!(
@@ -1084,14 +1042,12 @@ pub fn match_title_in(
     let before = title.ids.clone();
     cleanup::unmark_all(transaction, &title.id)?;
     take_details(transaction, &mut title, metadata, by.is_some())?;
-    let (merged_titles, moved) = merge_holders(transaction, &mut title, &before)?;
+    let moved = merge_holders(transaction, &mut title, &before)?;
     // Before its Parts get their states: what it has on disk is not looked for. What an Import
     // leaves waiting, that Import asks for or ignores itself.
-    let waiting = if read_want(transaction, id)?.from_disk {
-        Vec::new()
-    } else {
-        adopt_kept_of(transaction, &want.title.id)?
-    };
+    if !read_want(transaction, id)?.from_disk {
+        adopt_kept_of(transaction, &want.title.id)?;
+    }
     // Read before the match gives their Parts a season.
     let loose = seasonless_files(transaction, &want.title.id)?;
     // A reused Title may hold Parts already: what a scan adopted, or an earlier Want's
@@ -1104,7 +1060,7 @@ pub fn match_title_in(
         Announced::Before,
         today,
     )?;
-    let unlisted = warn_unlisted(transaction, &want.title.id, Some(id), &merged)?;
+    warn_unlisted(transaction, &want.title.id, Some(id), &merged)?;
     let mut record = read_want(transaction, id)?;
     if record.imported
         && let Selection::Chosen {
@@ -1144,32 +1100,23 @@ pub fn match_title_in(
     let asker = record.picked_by.take();
     write_want(transaction, &record)?;
     let matched = get(transaction, id)?;
-    let mut logged = merged_titles;
-    logged.extend(waiting);
     let picked_by = by.map(str::to_owned).or(asker);
     let picked = picked_by.is_some();
     if let Some(by) = picked_by {
-        logged.push(event_log::append(
-            transaction,
-            &Event::TitleIdentified { by, want: matched },
-        )?);
+        event_log::append(transaction, &Event::TitleIdentified { by, want: matched })?;
     }
-    logged.extend(unlisted);
-    logged.extend(warning::close_no_match(transaction, id)?);
-    logged.extend(fulfill(transaction, &want.title.id)?);
+    warning::close_no_match(transaction, id)?;
+    fulfill(transaction, &want.title.id)?;
     if picked {
-        let ran = automation::fire(transaction, Trigger::TitleIdentified, &want.title.id, None)?;
-        logged.extend(ran);
+        automation::fire(transaction, Trigger::TitleIdentified, &want.title.id, None)?;
     }
-    let want = snapshot(transaction, id, &logged)?;
-    Ok((want, logged))
+    get(transaction, id)
 }
 
-/// Marks an unmatched Want as needing a match and publishes `title.match_updated`, unless it
+/// Marks an unmatched Want as needing a match and logs `title.match_updated`, unless it
 /// already was, or is gone or matched by now.
 pub fn mark_needs_pick(
     connection: &mut Connection,
-    bus: &EventBus,
     id: &WantId,
     by: Option<&str>,
 ) -> Result<(), StoreError> {
@@ -1184,7 +1131,7 @@ pub fn mark_needs_pick(
     title.needs_pick = true;
     write_title(&transaction, &title)?;
     let want = get(&transaction, id)?;
-    let logged = event_log::append(
+    event_log::append(
         &transaction,
         &Event::TitleMatchUpdated {
             by: by.map(str::to_owned),
@@ -1193,7 +1140,6 @@ pub fn mark_needs_pick(
         },
     )?;
     transaction.commit()?;
-    bus.publish(logged);
     Ok(())
 }
 
@@ -2162,7 +2108,7 @@ pub struct Refreshed {
 }
 
 /// Brings a matched Title's name and Parts up to date with its metadata. A renamed Title
-/// keeps its old name as an alias and publishes `title.metadata_refreshed`. A Part the metadata has
+/// keeps its old name as an alias and logs `title.metadata_refreshed`. A Part the metadata has
 /// and the Title lacks (by season and number) is added as [`Announced::Later`], or
 /// [`Announced::First`] while the Title lists none: its Want's
 /// Scope decides, and without a Want it is `skipped`. A Part merged in from another Title,
@@ -2175,7 +2121,6 @@ pub struct Refreshed {
 /// numbered Part `dropped`.
 pub fn refresh_title(
     connection: &mut Connection,
-    bus: &EventBus,
     title_id: &TitleId,
     metadata: &TitleMetadata,
     today: &str,
@@ -2198,7 +2143,7 @@ pub fn refresh_title(
             )));
         }
     }
-    let (refreshed, mut logged) = refresh_in(
+    let refreshed = refresh_in(
         &transaction,
         title_id,
         metadata,
@@ -2207,13 +2152,12 @@ pub fn refresh_title(
         today,
         false,
     )?;
-    logged.extend(fulfill(&transaction, title_id)?);
+    fulfill(&transaction, title_id)?;
     transaction.commit()?;
-    publish(bus, logged);
     Ok(refreshed)
 }
 
-/// [`refresh_title`] in the caller's transaction; publish the Events after commit.
+/// [`refresh_title`] in the caller's transaction.
 /// `announced` is when Parts the Title lacks became known: [`Announced::Before`] at a first
 /// match, so `future` never takes a show's back catalog. `picked` is whether a person or agent
 /// picked the match it is for.
@@ -2225,7 +2169,7 @@ fn refresh_in(
     says: Says,
     today: &str,
     picked: bool,
-) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
+) -> Result<Refreshed, StoreError> {
     let want = match held_by(transaction, title_id, None)? {
         Some(id) => Some(get(transaction, &id)?),
         None => None,
@@ -2268,22 +2212,22 @@ fn refresh_in(
     } else {
         tags_changed(&shown, &after, &too_long(&runs))
     };
-    let (mut logged, moved) = if removed {
+    let moved = if removed {
         record.ids = before;
         write_title(transaction, &record)?;
-        (Vec::new(), Vec::new())
+        Vec::new()
     } else {
         merge_holders(transaction, &mut record, &before)?
     };
     if let Some(change) = change {
-        logged.push(event_log::append(
+        event_log::append(
             transaction,
             &Event::TitleMetadataRefreshed {
                 by: None,
                 title: record.title(),
                 change,
             },
-        )?);
+        )?;
     }
     if !tagged.is_empty() {
         // Not the Tags a merge brought: no Automation gave those.
@@ -2292,7 +2236,7 @@ fn refresh_in(
             ..after
         };
         let event = automation::tags_updated(&runs, &shown, after, &tagged);
-        logged.push(event_log::append(transaction, &event)?);
+        event_log::append(transaction, &event)?;
     }
     // No Want: no Scope takes the new Parts.
     let unwanted = Scope::nothing();
@@ -2305,8 +2249,8 @@ fn refresh_in(
         settle_moved(transaction, &moved, &want.scope, metadata, today)?;
     }
     let want_id = want.as_ref().map(|want| &want.id);
-    logged.extend(warn_unlisted(transaction, title_id, want_id, &refreshed)?);
-    Ok((refreshed, logged))
+    warn_unlisted(transaction, title_id, want_id, &refreshed)?;
+    Ok(refreshed)
 }
 
 /// What a refresh logs.
@@ -2363,13 +2307,12 @@ pub(crate) fn tags_changed(before: &Title, after: &Title, too_long: &BTreeSet<Ta
 
 /// Fills a Title a scan adopted, which has no Want, from the metadata source: its name,
 /// year, ids, poster, aliases and Tags, and its Parts as a refresh adds them, so what is not
-/// on disk is `skipped`. Publishes `title.match_updated`. When the entry is another Title's, the
+/// on disk is `skipped`. Logs `title.match_updated`. When the entry is another Title's, the
 /// adopted one is merged into it, and that Title comes back with the Parts the refresh added;
 /// when merging could lose something, the match is refused and the adopted one gets a
 /// `not_merged` naming that Title.
 pub fn match_adopted(
     connection: &mut Connection,
-    bus: &EventBus,
     title_id: &TitleId,
     metadata: &TitleMetadata,
     namesakes: Option<Namesakes>,
@@ -2377,18 +2320,16 @@ pub fn match_adopted(
     by: Option<&str>,
 ) -> Result<MatchedAdopted, StoreError> {
     let transaction = connection.transaction()?;
-    let (matched, logged) =
-        match_adopted_in(&transaction, title_id, metadata, namesakes, today, by)?;
+    let matched = match_adopted_in(&transaction, title_id, metadata, namesakes, today, by)?;
     transaction.commit()?;
-    publish(bus, logged);
     matched
 }
 
 /// The Title an adopted one is now, and what the refresh of one it joined added.
 pub type MatchedAdopted = (Title, Option<Vec<PartId>>);
 
-/// [`match_adopted`] in the caller's transaction, with the Events to publish after commit. The
-/// inner refusal leaves a `not_merged` Warning to commit.
+/// [`match_adopted`] in the caller's transaction. The inner refusal leaves a
+/// `not_merged` Warning to commit.
 pub fn match_adopted_in(
     transaction: &Connection,
     title_id: &TitleId,
@@ -2396,7 +2337,7 @@ pub fn match_adopted_in(
     namesakes: Option<Namesakes>,
     today: &str,
     by: Option<&str>,
-) -> Result<(Result<MatchedAdopted, StoreError>, Vec<LoggedEvent>), StoreError> {
+) -> Result<Result<MatchedAdopted, StoreError>, StoreError> {
     if held_by(transaction, title_id, None)?.is_some() {
         return Err(StoreError::Conflict(format!(
             "title {title_id} has a want; title_update's match_ids matches it"
@@ -2406,19 +2347,17 @@ pub fn match_adopted_in(
     if let Some((held, matched)) = joins(transaction, &record, metadata, namesakes)? {
         let reason = match matched {
             Ok(adopted) => {
-                let (title, added, logged) =
-                    join(transaction, held, &adopted, metadata, today, by)?;
-                return Ok((Ok((title, Some(added))), logged));
+                let (title, added) = join(transaction, held, &adopted, metadata, today, by)?;
+                return Ok(Ok((title, Some(added))));
             }
             Err(reason) => reason,
         };
-        let logged = raise_not_merged(transaction, &record, &held, &reason)?;
-        let refusal = already_this(&held, metadata, Some(&reason.1));
-        return Ok((Err(refusal), logged.into_iter().collect()));
+        raise_not_merged(transaction, &record, &held, &reason)?;
+        return Ok(Err(already_this(&held, metadata, Some(&reason.1))));
     }
     refuse_match(transaction, &record, metadata, SameBy::placed(namesakes))?;
     record.year = metadata.year.or(record.year);
-    let (_, mut logged) = take_match(
+    take_match(
         transaction,
         record,
         metadata,
@@ -2426,9 +2365,8 @@ pub fn match_adopted_in(
         today,
         by.is_some(),
     )?;
-    let (title, changed) = log_matched(transaction, title_id, by, matched_change(namesakes))?;
-    logged.extend(changed);
-    Ok((Ok((title, None)), logged))
+    let title = log_matched(transaction, title_id, by, matched_change(namesakes))?;
+    Ok(Ok((title, None)))
 }
 
 /// Why two Titles stay two: its constant and its words.
@@ -2472,7 +2410,7 @@ fn joins(
 }
 
 /// Merges `adopted` into `held`, and refreshes `held` from the entry they share. Returns
-/// `held` as it now is, the Parts the refresh added, and the Events to publish after commit.
+/// `held` as it now is and the Parts the refresh added.
 fn join(
     transaction: &Connection,
     mut held: TitleRecord,
@@ -2480,11 +2418,11 @@ fn join(
     metadata: &TitleMetadata,
     today: &str,
     by: Option<&str>,
-) -> Result<(Title, Vec<PartId>, Vec<LoggedEvent>), StoreError> {
-    let mut logged = warning::close_not_merged_of(transaction, &adopted.id)?;
+) -> Result<(Title, Vec<PartId>), StoreError> {
+    warning::close_not_merged_of(transaction, &adopted.id)?;
     let moved = merge(transaction, &mut held, adopted)?;
     write_title(transaction, &held)?;
-    let (refreshed, refresh_logged) = refresh_in(
+    let refreshed = refresh_in(
         transaction,
         &held.id,
         metadata,
@@ -2493,18 +2431,16 @@ fn join(
         today,
         by.is_some(),
     )?;
-    logged.extend(refresh_logged);
     if let Some(want_id) = held_by(transaction, &held.id, None)? {
         let want = get(transaction, &want_id)?;
         if !want.scope.is_empty() {
             settle_moved(transaction, &moved, &want.scope, metadata, today)?;
         }
     }
-    logged.extend(fulfill(transaction, &held.id)?);
+    fulfill(transaction, &held.id)?;
     let change = format!("merged {}", name_and_year(&adopted.name, adopted.year));
-    let (title, changed) = log_matched(transaction, &held.id, by, change)?;
-    logged.extend(changed);
-    Ok((title, refreshed.added, logged))
+    let title = log_matched(transaction, &held.id, by, change)?;
+    Ok((title, refreshed.added))
 }
 
 /// Matches a matched Title to another entry of the source, as a person picked it: its
@@ -2514,14 +2450,14 @@ fn join(
 /// none is skipped. Its Want, Profile, Media path and folder stay; its Want's `matched_at`
 /// moves to now, and its Parts are searched again at once. Refused while a Part is
 /// searching, downloading or processing, since that Job was judged against the old entry.
-/// Runs in the caller's transaction; the Events are to publish after commit.
+/// Runs in the caller's transaction.
 pub fn rematch(
     transaction: &Connection,
     title_id: &TitleId,
     metadata: &TitleMetadata,
     today: &str,
     by: Option<&str>,
-) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
+) -> Result<Refreshed, StoreError> {
     let mut record = read_title(transaction, title_id)?;
     // An unmatched Want is refused by `refresh_in`, rolling this back.
     if record.ids.is_empty() {
@@ -2566,14 +2502,11 @@ pub fn rematch(
         }
     }
     let subject = warning::Subject::Title(title_id.clone());
-    let mut logged = warning::open_about(transaction, &subject, WarningKind::PartsUnlisted)?
-        .iter()
-        .map(|open| warning::close(transaction, &open.id))
-        .collect::<Result<Vec<_>, _>>()?;
+    for open in warning::open_about(transaction, &subject, WarningKind::PartsUnlisted)? {
+        warning::close(transaction, &open.id)?;
+    }
     // No namesakes: those placed the old entry; the folder keeps its name either way.
-    let (refreshed, refresh_logged) =
-        take_match(transaction, record, metadata, None, today, by.is_some())?;
-    logged.extend(refresh_logged);
+    let refreshed = take_match(transaction, record, metadata, None, today, by.is_some())?;
     for part in parts(transaction, title_id)? {
         let stale = part.season.is_some()
             && part.number.is_some()
@@ -2598,15 +2531,14 @@ pub fn rematch(
         want.matched_at = Some(date::timestamp(date::now_seconds()));
         write_want(transaction, &want)?;
     }
-    logged.extend(fulfill(transaction, title_id)?);
-    let (_, changed) = log_matched(
+    fulfill(transaction, title_id)?;
+    log_matched(
         transaction,
         title_id,
         by,
         format!("matched again, was {was}"),
     )?;
-    logged.extend(changed);
-    Ok((refreshed, logged))
+    Ok(refreshed)
 }
 
 /// What refuses a match in [`match_adopted`] and [`rematch`]: the other Kind, or an entry
@@ -2670,7 +2602,7 @@ fn take_match(
     namesakes: Option<Namesakes>,
     today: &str,
     picked: bool,
-) -> Result<(Refreshed, Vec<LoggedEvent>), StoreError> {
+) -> Result<Refreshed, StoreError> {
     let title_id = record.id.clone();
     record.name.clone_from(&metadata.name);
     record.kind = metadata.kind;
@@ -2692,27 +2624,26 @@ fn take_match(
     )
 }
 
-/// The Title as matched, and its `title.match_updated` to publish after commit. A match a person or
+/// The Title as matched, once its `title.match_updated` is logged. A match a person or
 /// agent picked fires `title.identified`.
 fn log_matched(
     transaction: &Connection,
     title_id: &TitleId,
     by: Option<&str>,
     change: String,
-) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
-    let mut logged = vec![event_log::append(
+) -> Result<Title, StoreError> {
+    event_log::append(
         transaction,
         &Event::TitleMatchUpdated {
             by: by.map(str::to_owned),
             title: title(transaction, title_id)?,
             change,
         },
-    )?];
+    )?;
     if by.is_some() {
-        let ran = automation::fire(transaction, Trigger::TitleIdentified, title_id, None)?;
-        logged.extend(ran);
+        automation::fire(transaction, Trigger::TitleIdentified, title_id, None)?;
     }
-    Ok((title(transaction, title_id)?, logged))
+    title(transaction, title_id)
 }
 
 fn matched_change(namesakes: Option<Namesakes>) -> String {
@@ -2725,30 +2656,29 @@ fn matched_change(namesakes: Option<Namesakes>) -> String {
 }
 
 /// Marks a Title a scan adopted as needing a match, in the caller's transaction, and logs
-/// `title.match_updated` to publish after commit; nothing when it already was or has a Want by
+/// `title.match_updated`; nothing when it already was or has a Want by
 /// now.
 pub fn mark_adopted_needs_pick_in(
     transaction: &Connection,
     title_id: &TitleId,
     by: Option<&str>,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let Some(mut record) = read_title_if_any(transaction, title_id)? else {
-        return Ok(None);
+        return Ok(());
     };
     if record.needs_pick || held_by(transaction, title_id, None)?.is_some() {
-        return Ok(None);
+        return Ok(());
     }
     record.needs_pick = true;
     write_title(transaction, &record)?;
-    let title = record.title();
-    Ok(Some(event_log::append(
+    event_log::append(
         transaction,
         &Event::TitleMatchUpdated {
             by: by.map(str::to_owned),
-            title,
+            title: record.title(),
             change: "needs a match".into(),
         },
-    )?))
+    )
 }
 
 /// In the Library with a file on disk. Macros, not consts, so `concat!` can build on them.
@@ -2854,7 +2784,7 @@ const ADOPTED_UNMATCHED: &str = concat!("NOT ", matched_title!(), " AND ", in_li
 
 /// Gives a Title with no Want, or a canceled one, its Want over what it holds whole, under
 /// `profile_id`; a show's `future` is `follow`. A canceled Want is asked again, not made anew:
-/// it is the Title's one for life (1.4). A new one's `title.requested` is to publish after commit.
+/// it is the Title's one for life (1.4). A new one logs `title.requested`.
 /// `None` when that is nothing, as when all of it is marked for cleanup: an empty Scope would read
 /// Canceled.
 pub fn ask_held_in(
@@ -2863,7 +2793,7 @@ pub fn ask_held_in(
     profile_id: &ProfileId,
     follow: bool,
     by: Option<String>,
-) -> Result<Option<(WantId, Vec<LoggedEvent>)>, StoreError> {
+) -> Result<Option<WantId>, StoreError> {
     let now = date::timestamp(date::now_seconds());
     let mut title = read_title(transaction, id)?;
     let listed = parts(transaction, id)?;
@@ -2912,11 +2842,10 @@ pub fn ask_held_in(
         write_want(transaction, &record)?;
         want = get(transaction, &record.id)?;
     }
-    if canceled.is_some() {
-        return Ok(Some((record.id, Vec::new())));
+    if canceled.is_none() {
+        event_log::append(transaction, &Event::TitleRequested { by, want })?;
     }
-    let logged = event_log::append(transaction, &Event::TitleRequested { by, want })?;
-    Ok(Some((record.id, vec![logged])))
+    Ok(Some(record.id))
 }
 
 /// A film, or the seasons of a show whose every listed Part is `held`, which its new episodes
@@ -3313,13 +3242,13 @@ fn warn_unlisted(
     title_id: &TitleId,
     want_id: Option<&WantId>,
     refreshed: &Refreshed,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let logged = warn_about(connection, title_id, want_id, &refreshed.unlisted)?;
+) -> Result<(), StoreError> {
+    warn_about(connection, title_id, want_id, &refreshed.unlisted)?;
     // Only now does no Warning name them.
     for id in &refreshed.emptied {
         delete_unnamed(connection, id)?;
     }
-    Ok(logged)
+    Ok(())
 }
 
 fn warn_about(
@@ -3327,7 +3256,7 @@ fn warn_about(
     title_id: &TitleId,
     want_id: Option<&WantId>,
     unlisted: &[PartId],
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let subject = warning::Subject::Title(title_id.clone());
     let open = warning::open_about(connection, &subject, WarningKind::PartsUnlisted)?;
     let covers = |warning: &&bowerbird_core::Warning| {
@@ -3340,15 +3269,15 @@ fn warn_about(
             let message = unlisted_message(connection, unlisted)?;
             warning::narrow(connection, &warning.id, unlisted.to_vec(), message)?;
         }
-        return Ok(Vec::new());
+        return Ok(());
     }
-    let mut logged = (open.iter())
-        .map(|warning| warning::close(connection, &warning.id))
-        .collect::<Result<Vec<_>, _>>()?;
+    for warning in &open {
+        warning::close(connection, &warning.id)?;
+    }
     if unlisted.is_empty() {
-        return Ok(logged);
+        return Ok(());
     }
-    logged.push(warning::raise(
+    warning::raise(
         connection,
         &warning::NewWarning {
             want_id: want_id.cloned(),
@@ -3361,8 +3290,8 @@ fn warn_about(
                 unlisted_message(connection, unlisted)?,
             )
         },
-    )?);
-    Ok(logged)
+    )?;
+    Ok(())
 }
 
 fn unlisted_message(connection: &Connection, unlisted: &[PartId]) -> Result<String, StoreError> {
@@ -3707,15 +3636,15 @@ pub(crate) enum Moves {
 
 /// Sets the Want's Scope to the union of what it has and `asked`, which reopens it when done or
 /// canceled. Parts only leave `skipped`, except on a canceled Want ([`set_scope`]). In the caller's
-/// transaction, asking for no look-up ([`ask_look_up`]). Answers what it did and the Events to
-/// publish after commit: none when the Want already had that Scope and no Part moved.
+/// transaction, asking for no look-up ([`ask_look_up`]). Answers what it did; nothing is
+/// logged when the Want already had that Scope and no Part moved.
 pub fn widen_in(
     transaction: &Connection,
     id: &WantId,
     asked: &Scope,
     today: &str,
     by: Option<&str>,
-) -> Result<(Rescoped, Vec<LoggedEvent>), StoreError> {
+) -> Result<Rescoped, StoreError> {
     let widened = |before: &Scope| before.widened(asked);
     change_scope_in(
         transaction,
@@ -3730,25 +3659,25 @@ pub fn widen_in(
 /// A pick is an ask: the Title's one Want widened to the seasons picked for, which reopens a
 /// done or canceled one, else a new matched Want of just those. The Title's
 /// Profile, or its Locked, stays. Answers the
-/// episodes it unskipped, in order, and the Events to publish after commit.
+/// episodes it unskipped, in order.
 pub fn ask_pick(
     transaction: &Connection,
     title_id: &TitleId,
     picked: &[Part],
     by: &str,
-) -> Result<(Vec<PartNumber>, Vec<LoggedEvent>), StoreError> {
+) -> Result<Vec<PartNumber>, StoreError> {
     let scope = asked_scope(title(transaction, title_id)?.kind, picked);
     let today = date::today();
     if let Some(id) = held_by(transaction, title_id, None)? {
-        let (rescoped, logged) = widen_in(transaction, &id, &scope, &today, Some(by))?;
+        let rescoped = widen_in(transaction, &id, &scope, &today, Some(by))?;
         let mut numbers: Vec<PartNumber> = (rescoped.unskipped.iter())
             .filter_map(|change| change.part.part_number())
             .collect();
         numbers.sort();
-        return Ok((numbers, logged));
+        return Ok(numbers);
     }
-    let logged = new_want_of(transaction, title_id, &scope, &today, by)?;
-    Ok((Vec::new(), vec![logged]))
+    new_want_of(transaction, title_id, &scope, &today, by)?;
+    Ok(Vec::new())
 }
 
 /// [`Scope::with_seasons`] for a show's Want, or a new one of those seasons. Refused for a
@@ -3759,7 +3688,7 @@ pub fn change_seasons<'a>(
     change: &SeasonChange,
     today: &str,
     by: impl Into<By<'a>>,
-) -> Result<(Option<String>, Vec<LoggedEvent>), StoreError> {
+) -> Result<Option<String>, StoreError> {
     let title = title(transaction, title_id)?;
     if !title.kind.is_show() {
         return Err(StoreError::Conflict(format!("{} is a film", title.name)));
@@ -3795,14 +3724,14 @@ pub fn change_seasons<'a>(
 }
 
 /// Sets the Scope of the Title's Want whole: an empty one cancels it, any other reopens it, or
-/// makes the Title one. Answers what changed in words, and the Events to publish after commit.
+/// makes the Title one. Answers what changed in words.
 pub fn ask_scope<'a>(
     transaction: &Connection,
     title_id: &TitleId,
     scope: &Scope,
     today: &str,
     by: impl Into<By<'a>>,
-) -> Result<(Option<String>, Vec<LoggedEvent>), StoreError> {
+) -> Result<Option<String>, StoreError> {
     ask_scope_but(transaction, title_id, scope, &[], today, by.into())
 }
 
@@ -3814,18 +3743,18 @@ fn ask_scope_but(
     kept: &[PartId],
     today: &str,
     by: By<'_>,
-) -> Result<(Option<String>, Vec<LoggedEvent>), StoreError> {
+) -> Result<Option<String>, StoreError> {
     let scope = &fitted(title(transaction, title_id)?.kind, scope)?;
     let id = held_by(transaction, title_id, None)?;
     if scope.is_empty() {
         let Some(id) = id else {
-            return Ok((None, Vec::new()));
+            return Ok(None);
         };
-        let (_, logged) = cancel_in(transaction, &id, by)?;
-        return Ok(((!logged.is_empty()).then(|| "canceled".into()), logged));
+        let (_, canceled) = cancel_in(transaction, &id, by)?;
+        return Ok(canceled.then(|| "canceled".into()));
     }
     if let Some(id) = id {
-        let (rescoped, logged) = change_scope_in(
+        let rescoped = change_scope_in(
             transaction,
             &id,
             |_| scope.clone(),
@@ -3834,15 +3763,15 @@ fn ask_scope_but(
             Some(by),
         )?;
         ask_look_up(transaction, &id)?;
-        return Ok((rescoped.change(), logged));
+        return Ok(rescoped.change());
     }
     if has_no_id(transaction, title_id)? {
         return Err(StoreError::Conflict(
             "not matched yet: change its match first".into(),
         ));
     }
-    let logged = new_want_of(transaction, title_id, scope, today, by.id())?;
-    Ok((Some("wanted".into()), vec![logged]))
+    new_want_of(transaction, title_id, scope, today, by.id())?;
+    Ok(Some("wanted".into()))
 }
 
 /// The first Want of a matched Title, over `scope` and no other held Part. Done at once
@@ -3853,7 +3782,7 @@ fn new_want_of(
     scope: &Scope,
     today: &str,
     by: &str,
-) -> Result<LoggedEvent, StoreError> {
+) -> Result<(), StoreError> {
     let now = date::timestamp(date::now_seconds());
     let mut record = WantRecord::new(title_id.clone(), scope, Some(now.clone()));
     write_want(transaction, &record)?;
@@ -3878,22 +3807,21 @@ fn change_scope_in(
     today: &str,
     moves: (Moves, &[PartId]),
     by: Option<By<'_>>,
-) -> Result<(Rescoped, Vec<LoggedEvent>), StoreError> {
+) -> Result<Rescoped, StoreError> {
     let before = get(transaction, id)?;
     let scope = fitted(before.title.kind, &scope_of(&before.scope))?;
     let (unskipped, skipped) = set_scope(transaction, id, &scope, today, moves)?;
     if before.scope == scope && unskipped.is_empty() && skipped.is_empty() {
-        let unchanged = Rescoped {
+        return Ok(Rescoped {
             want: before,
             unskipped,
             skipped,
             fulfilled: false,
             changed: false,
-        };
-        return Ok((unchanged, Vec::new()));
+        });
     }
     let want = get(transaction, id)?;
-    let mut logged = vec![event_log::append(
+    event_log::append(
         transaction,
         &Event::TitleScopeUpdated {
             by: by.map(|by| by.id().to_owned()),
@@ -3902,17 +3830,15 @@ fn change_scope_in(
             unskipped: unskipped.clone(),
             skipped: skipped.clone(),
         },
-    )?];
+    )?;
     let fulfilled = fulfill(transaction, &want_title(transaction, id)?)?;
-    let rescoped = Rescoped {
-        want: snapshot(transaction, id, &fulfilled)?,
+    Ok(Rescoped {
+        want: get(transaction, id)?,
         unskipped,
         skipped,
-        fulfilled: count_fulfilled(&fulfilled) > 0,
+        fulfilled,
         changed: true,
-    };
-    logged.extend(fulfilled);
-    Ok((rescoped, logged))
+    })
 }
 
 fn want_title(connection: &Connection, id: &WantId) -> Result<TitleId, StoreError> {
@@ -4075,7 +4001,7 @@ pub fn widen_imported(
     asked: &Scope,
     today: &str,
     by: Option<&str>,
-) -> Result<(Rescoped, Vec<LoggedEvent>), StoreError> {
+) -> Result<Rescoped, StoreError> {
     let imported = read_want(transaction, id)?.imported;
     let widened = widen_in(transaction, id, asked, today, by)?;
     if imported {
@@ -4095,15 +4021,15 @@ pub fn widen_from_disk(
     asked: &Scope,
     today: &str,
     by: &str,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let Some(id) = held_by(transaction, title_id, None)? else {
-        return Ok(Vec::new());
+        return Ok(());
     };
     let before = read_want(transaction, &id)?;
     if !before.from_disk || before.scope().is_empty() {
-        return Ok(Vec::new());
+        return Ok(());
     }
-    let (rescoped, logged) = widen_in(transaction, &id, asked, today, Some(by))?;
+    let rescoped = widen_in(transaction, &id, asked, today, Some(by))?;
     let missing = (rescoped.unskipped.iter())
         .filter(|change| change.to == PartState::Missing)
         .map(|change| &change.part.id);
@@ -4111,7 +4037,7 @@ pub fn widen_from_disk(
     let mut want = read_want(transaction, &id)?;
     (want.imported, want.from_disk) = (before.imported, true);
     write_want(transaction, &want)?;
-    Ok(logged)
+    Ok(())
 }
 
 /// A Part a person picked for: no better copy is looked for ([`PartRecord::picked`]).
@@ -4319,28 +4245,26 @@ fn give_way(
 /// it got, or open again when it no longer does, logging `title.reopened`. Either
 /// way a `still_wanted` Warning none of whose Parts is still waiting closes, and so does a
 /// `file_gone` whose Parts all have a file again. Every caller that can complete a Want,
-/// move a Part off waiting, or add a Part calls this in its own transaction.
-pub fn fulfill(
-    connection: &Connection,
-    title_id: &TitleId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let mut logged = warning::close_settled(connection, title_id)?;
-    logged.extend(warning::close_back(connection, Some(title_id))?);
+/// move a Part off waiting, or add a Part calls this in its own transaction. Answers whether it
+/// completed the Want.
+pub fn fulfill(connection: &Connection, title_id: &TitleId) -> Result<bool, StoreError> {
+    warning::close_settled(connection, title_id)?;
+    warning::close_back(connection, Some(title_id))?;
     let Some(id) = held_by(connection, title_id, None)? else {
-        return Ok(logged);
+        return Ok(false);
     };
     let want = get(connection, &id)?;
     let done = reads_done(connection, &want)?;
     let mut record = read_want(connection, &id)?;
     // As [`done_want`] reads it: an unmatched Want's stored `done_at` is no reason to reopen.
     if done == (record.done_at.is_some() && want.matched) {
-        return Ok(logged);
+        return Ok(false);
     }
     record.done_at = done.then(|| date::timestamp(date::now_seconds()));
     write_want(connection, &record)?;
     // A done Want narrowed to nothing is canceled, not reopened.
     if want.state == WantState::Canceled {
-        return Ok(logged);
+        return Ok(false);
     }
     let event = if done {
         let got: Vec<Part> = parts(connection, title_id)?
@@ -4355,20 +4279,13 @@ pub fn fulfill(
             change: "reopened".into(),
         }
     };
-    logged.push(event_log::append(connection, &event)?);
-    Ok(logged)
-}
-
-fn count_fulfilled(logged: &[LoggedEvent]) -> usize {
-    logged
-        .iter()
-        .filter(|logged| matches!(logged.event, Event::TitleCompleted { .. }))
-        .count()
+    event_log::append(connection, &event)?;
+    Ok(done)
 }
 
 /// [`fulfill`] for every matched Want: what the worker runs for Parts a Library scan filled
-/// or lost.
-pub fn fulfill_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, StoreError> {
+/// or lost. Answers how many it completed.
+pub fn fulfill_all(connection: &mut Connection) -> Result<u32, StoreError> {
     let transaction = connection.transaction()?;
     let titles: Vec<TitleId> = {
         let mut statement = transaction.prepare(concat!(
@@ -4378,13 +4295,11 @@ pub fn fulfill_all(connection: &mut Connection, bus: &EventBus) -> Result<u32, S
         let rows = statement.query_map([], |row| row.get(0))?;
         rows.collect::<Result<_, _>>()?
     };
-    let mut logged = Vec::new();
+    let mut count = 0;
     for title_id in titles {
-        logged.extend(fulfill(&transaction, &title_id)?);
+        count += u32::from(fulfill(&transaction, &title_id)?);
     }
     transaction.commit()?;
-    let count = u32::try_from(count_fulfilled(&logged)).unwrap_or(u32::MAX);
-    publish(bus, logged);
     Ok(count)
 }
 
@@ -4397,8 +4312,8 @@ pub(crate) fn let_go(
     connection: &Connection,
     id: &WantId,
     title_id: &TitleId,
-) -> Result<Vec<LoggedEvent>, StoreError> {
-    let logged = warning::close_of_want(connection, id)?;
+) -> Result<(), StoreError> {
+    warning::close_of_want(connection, id)?;
     let mut want = read_want(connection, id)?;
     let nothing = Scope::nothing();
     want.keep_canceled(&nothing);
@@ -4420,37 +4335,31 @@ pub(crate) fn let_go(
             set_part_state(connection, &part.id, to)?;
         }
     }
-    Ok(logged)
+    Ok(())
 }
 
-/// [`cancel`] in the caller's transaction, refused while its Download is [`moving`]. The caller
-/// publishes what it logged: nothing for one canceled already.
+/// [`cancel`] in the caller's transaction, refused while its Download is [`moving`]. Answers whether
+/// it was not canceled already: then it logs nothing.
 pub fn cancel_unless_moving(
     transaction: &Connection,
     unplaceable_of: &UnplaceableOf,
     id: &WantId,
     by: &str,
-) -> Result<(Want, Vec<LoggedEvent>), StoreError> {
-    let (want, logged) = cancel_in(transaction, id, By::Caller(by))?;
-    if !logged.is_empty() {
+) -> Result<(Want, bool), StoreError> {
+    let (want, canceled) = cancel_in(transaction, id, By::Caller(by))?;
+    if canceled {
         refuse_to_stop_moving(transaction, unplaceable_of, &want.title.id)?;
     }
-    Ok((want, logged))
+    Ok((want, canceled))
 }
 
 /// Withdraws a Want: it stays, reading Canceled, nothing more is searched or fetched for
 /// it, a running Job stops, and what is in the Library stays. Asking again widens it back.
 /// One canceled already logs nothing.
-pub fn cancel(
-    connection: &mut Connection,
-    bus: &EventBus,
-    id: &WantId,
-    by: &str,
-) -> Result<Want, StoreError> {
+pub fn cancel(connection: &mut Connection, id: &WantId, by: &str) -> Result<Want, StoreError> {
     let transaction = connection.transaction()?;
-    let (want, logged) = cancel_in(&transaction, id, By::Caller(by))?;
+    let (want, _) = cancel_in(&transaction, id, By::Caller(by))?;
     transaction.commit()?;
-    publish(bus, logged);
     Ok(want)
 }
 
@@ -4463,16 +4372,14 @@ fn has_running_job(connection: &Connection, title_id: &TitleId) -> Result<bool, 
     )?)
 }
 
-pub(crate) fn cancel_in(
-    connection: &Connection,
-    id: &WantId,
-    by: By<'_>,
-) -> Result<(Want, Vec<LoggedEvent>), StoreError> {
+/// The Want as [`cancel`] leaves it, and whether it was not canceled already. In the caller's
+/// transaction.
+fn cancel_in(connection: &Connection, id: &WantId, by: By<'_>) -> Result<(Want, bool), StoreError> {
     let before = get(connection, id)?;
     if before.scope.is_empty() {
-        return Ok((before, Vec::new()));
+        return Ok((before, false));
     }
-    let mut logged = let_go(connection, id, &before.title.id)?;
+    let_go(connection, id, &before.title.id)?;
     let want = get(connection, id)?;
     let automation = by.automation();
     // A mark's own Event says that nothing more is wanted.
@@ -4482,10 +4389,10 @@ pub(crate) fn cancel_in(
             automation,
             want: want.clone(),
         };
-        logged.push(event_log::append(connection, &event)?);
+        event_log::append(connection, &event)?;
     }
-    logged.extend(fulfill(connection, &want.title.id)?);
-    Ok((want, logged))
+    fulfill(connection, &want.title.id)?;
+    Ok((want, true))
 }
 
 /// Stops looking for those of `named` nothing was found for. The Want's Scope stays, so the
@@ -4496,7 +4403,7 @@ pub(crate) fn stop_looking(
     id: &WantId,
     named: &[Part],
     by: &str,
-) -> Result<Vec<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let title = get(connection, id)?.title;
     if title.kind.is_show() {
         for part in parts(connection, &title.id)? {
@@ -4507,10 +4414,10 @@ pub(crate) fn stop_looking(
         }
         let want = get(connection, id)?;
         if want.progress.parts > 0 || !reads_done(connection, &want)? {
-            return fulfill(connection, &title.id);
+            return fulfill(connection, &title.id).map(drop);
         }
     }
-    Ok(cancel_in(connection, id, By::Caller(by))?.1)
+    cancel_in(connection, id, By::Caller(by)).map(drop)
 }
 
 /// What [`set_title_in`] changes; `None` keeps it.
@@ -4594,14 +4501,8 @@ pub fn set_locked_in(
 /// leaves its files alone. Its Want is canceled and its `file_gone`, `file_incomplete` and
 /// `file_longer` Warnings close: a removed Title's files are not asked about. A `not_merged`
 /// about or naming it closes: removing one of the two settles it. Run in the caller's
-/// transaction, which deletes files when settings permit; the returned Events are logged,
-/// to publish after commit.
-pub fn remove_title(
-    connection: &Connection,
-    id: &TitleId,
-    by: &str,
-) -> Result<(Title, Vec<LoggedEvent>), StoreError> {
-    let mut logged = Vec::new();
+/// transaction, which deletes files when settings permit.
+pub fn remove_title(connection: &Connection, id: &TitleId, by: &str) -> Result<Title, StoreError> {
     let subject = warning::Subject::Title(id.clone());
     for kind in [
         WarningKind::FileGone,
@@ -4609,20 +4510,20 @@ pub fn remove_title(
         WarningKind::FileLonger,
     ] {
         for open in warning::open_about(connection, &subject, kind)? {
-            logged.push(warning::close(connection, &open.id)?);
+            warning::close(connection, &open.id)?;
         }
     }
-    logged.extend(warning::close_not_merged_of(connection, id)?);
+    warning::close_not_merged_of(connection, id)?;
     cleanup::forget(connection, id)?;
     if let Some(want_id) = held_by(connection, id, None)? {
-        logged.extend(cancel_in(connection, &want_id, By::Caller(by))?.1);
+        cancel_in(connection, &want_id, By::Caller(by))?;
     }
     let mut title = read_title(connection, id)?;
     title.removed_at = title
         .removed_at
         .or_else(|| Some(date::timestamp(date::now_seconds())));
     write_title(connection, &title)?;
-    Ok((title.title(), logged))
+    Ok(title.title())
 }
 
 /// Reads the library area's `media_file` table, which the binary always creates. Only
@@ -7059,14 +6960,14 @@ fn take_details(
 /// into it when nothing would be lost. Otherwise `record` goes back to `before` for each id
 /// they share, so the other keeps it alone, and `record` gets a `not_merged` Warning naming
 /// the other, unless that one was removed. Call after [`take_details`]; writes `record`, and logs
-/// one `title.match_updated` per Title merged, to publish after commit. Returns those Events and
+/// one `title.match_updated` per Title merged. Returns
 /// the Parts [`merge`] returned, for [`settle_moved`].
 fn merge_holders(
     transaction: &Connection,
     record: &mut TitleRecord,
     before: &ExternalIds,
-) -> Result<(Vec<LoggedEvent>, Vec<PartId>), StoreError> {
-    let (mut logged, mut moved) = (Vec::new(), Vec::new());
+) -> Result<Vec<PartId>, StoreError> {
+    let mut moved = Vec::new();
     let mut apart = Vec::new();
     for other in id_holders(transaction, record)? {
         if let Some(reason) = kept_apart_by(transaction, record, &other)? {
@@ -7085,28 +6986,24 @@ fn merge_holders(
             }
             continue;
         }
-        logged.extend(warning::close_not_merged_of(transaction, &other.id)?);
+        warning::close_not_merged_of(transaction, &other.id)?;
         moved.extend(merge(transaction, record, &other)?);
-        logged.push(event_log::append(
+        event_log::append(
             transaction,
             &Event::TitleMatchUpdated {
                 by: None,
                 title: record.title(),
                 change: format!("merged {}", name_and_year(&other.name, other.year)),
             },
-        )?);
+        )?;
     }
     write_title(transaction, record)?;
     let apart_ids: Vec<TitleId> = apart.iter().map(|(other, _)| other.id.clone()).collect();
-    logged.extend(warning::close_not_merged_apart(
-        transaction,
-        &record.id,
-        &apart_ids,
-    )?);
+    warning::close_not_merged_apart(transaction, &record.id, &apart_ids)?;
     for (other, reason) in apart {
-        logged.extend(raise_not_merged(transaction, record, &other, &reason)?);
+        raise_not_merged(transaction, record, &other, &reason)?;
     }
-    Ok((logged, moved))
+    Ok(moved)
 }
 
 /// The one `not_merged` about `record` naming `other`, kept apart by `reason`.
@@ -7115,7 +7012,7 @@ fn raise_not_merged(
     record: &TitleRecord,
     other: &TitleRecord,
     (why, reason): &Apart,
-) -> Result<Option<LoggedEvent>, StoreError> {
+) -> Result<(), StoreError> {
     let message = format!(
         "{}: not merged with {}: {reason}",
         name_and_year(&record.name, record.year),
@@ -8926,17 +8823,15 @@ mod tests {
             (Ask, Library),
         ];
         let seen = with_store(move |connection| {
-            let bus = EventBus::default();
             let mut want: Option<Want> = None;
             let mut seen = Vec::new();
             for (step, _) in &steps {
                 match step {
-                    Ask => want = Some(add(connection, &bus, input(), "local")?),
+                    Ask => want = Some(add(connection, input(), "local")?),
                     Match => {
                         let id = want.as_ref().unwrap().id.clone();
                         let matched = match_title(
                             connection,
-                            &bus,
                             &id,
                             &film_metadata("2021-11-23"),
                             None,
@@ -8953,7 +8848,7 @@ mod tests {
                         place(connection, &part)?;
                     }
                     Cancel => {
-                        cancel(connection, &bus, &want.as_ref().unwrap().id, "local")?;
+                        cancel(connection, &want.as_ref().unwrap().id, "local")?;
                     }
                     Remove => {
                         let title_id = want.as_ref().unwrap().title.id.clone();
@@ -8976,13 +8871,11 @@ mod tests {
     #[tokio::test]
     async fn a_show_reads_as_the_first_state_its_parts_are_in() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            let want = add(connection, show(Scope::default()), "local")?;
             assert_eq!(want.state, WantState::NotMatched);
             // S01E01, S01E02 and S02E01 out, S03E01 not.
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &show_metadata(),
                 None,
@@ -9055,11 +8948,8 @@ mod tests {
     #[tokio::test]
     async fn tags_in_use_skip_removed_ones() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            add(connection, &bus, input(), "local")?;
-            let title = add(connection, &bus, show(Scope::default()), "local")?
-                .title
-                .id;
+            add(connection, input(), "local")?;
+            let title = add(connection, show(Scope::default()), "local")?.title.id;
             let added = Tag::new("standup").unwrap();
             let removed = Tag::new("dystopia").unwrap();
             tag::set(connection, &title, &added, TagOrigin::Added)?;
@@ -9081,11 +8971,9 @@ mod tests {
     #[tokio::test]
     async fn parts_out_all_counts_every_part_out() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            let want = add(connection, show(Scope::default()), "local")?;
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &show_metadata(),
                 None,
@@ -9115,14 +9003,12 @@ mod tests {
     #[tokio::test]
     async fn parts_out_all_leaves_out_specials_not_held() {
         with_store(|connection| {
-            let bus = EventBus::default();
             let mut metadata = show_metadata();
             metadata.parts.push(episode(0, 1, "2021-12-01"));
             metadata.parts.push(episode(0, 2, "2021-12-02"));
-            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            let want = add(connection, show(Scope::default()), "local")?;
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -9158,12 +9044,10 @@ mod tests {
     #[tokio::test]
     async fn a_fulfilled_want_stays_done_and_is_logged_once() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
+            let want = add(connection, show(chosen(&[1], false)), "local")?;
             assert!(!want.matched);
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &show_metadata(),
                 None,
@@ -9184,7 +9068,7 @@ mod tests {
             place(connection, &s1[1].id)?;
             assert_eq!(get(connection, &want.id)?.state, WantState::Available);
             assert!(read_want(connection, &want.id)?.done_at.is_some());
-            assert!(fulfill(connection, &title_id)?.is_empty(), "logged once");
+            assert!(!fulfill(connection, &title_id)?, "completed once");
             let listed = listed(connection, WantSort::State, 0)?;
             assert!(
                 listed.is_empty(),
@@ -9240,12 +9124,11 @@ mod tests {
             let mut offered = Vec::new();
             let states = [(1, false, false), (2, true, false), (3, false, true)];
             for (tmdb_id, locked, picked) in states {
-                let bus = EventBus::default();
                 let ids = ExternalIds {
                     tmdb_id: Some(tmdb_id),
                     ..ExternalIds::default()
                 };
-                let want = add(connection, &bus, NewWant { ids, ..input() }, "local")?;
+                let want = add(connection, NewWant { ids, ..input() }, "local")?;
                 let part_id = film_part(connection, &want.title.id)?;
                 place(connection, &part_id)?;
                 set_picked(connection, std::slice::from_ref(&part_id), picked)?;
@@ -9269,11 +9152,9 @@ mod tests {
     #[tokio::test]
     async fn a_new_episode_joins_the_one_want_and_without_one_is_skipped() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], true)), "local")?;
+            let want = add(connection, show(chosen(&[1], true)), "local")?;
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &show_metadata(),
                 None,
@@ -9286,7 +9167,7 @@ mod tests {
 
             let mut metadata = show_metadata();
             metadata.parts.push(episode(3, 2, "2099-01-08"));
-            let refreshed = refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            let refreshed = refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert_eq!(refreshed.added.len(), 1);
             assert_eq!(
                 part(connection, &refreshed.added[0])?.state,
@@ -9300,9 +9181,9 @@ mod tests {
                 connection.query_row("SELECT COUNT(*) FROM want", [], |row| row.get(0))?;
             assert_eq!(wants, 1);
 
-            cancel(connection, &bus, &want.id, "local")?;
+            cancel(connection, &want.id, "local")?;
             metadata.parts.push(episode(3, 3, "2099-01-15"));
-            let refreshed = refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            let refreshed = refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert_eq!(
                 part(connection, &refreshed.added[0])?.state,
                 PartState::Skipped,
@@ -9319,9 +9200,8 @@ mod tests {
     #[tokio::test]
     async fn a_canceled_want_holding_nothing_lists_canceled() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(Scope::default()), "local")?;
-            cancel(connection, &bus, &want.id, "local")?;
+            let want = add(connection, show(Scope::default()), "local")?;
+            cancel(connection, &want.id, "local")?;
             let filter = TitleFilter {
                 limit: 10,
                 ..TitleFilter::default()
@@ -9336,13 +9216,11 @@ mod tests {
     #[tokio::test]
     async fn a_closed_want_waiting_on_an_unreleased_episode_is_still_refreshed() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[3], false)), "local")?;
+            let want = add(connection, show(chosen(&[3], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.status = Some(ShowStatus::Ended);
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -9367,13 +9245,11 @@ mod tests {
     #[tokio::test]
     async fn a_dropped_part_lets_its_want_be_done_and_a_relisted_one_reopens_it() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
+            let want = add(connection, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.status = Some(ShowStatus::Ended);
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -9388,7 +9264,7 @@ mod tests {
 
             let full = metadata.clone();
             metadata.parts.remove(1);
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert!(read_part(connection, &s1[1].id)?.dropped);
             assert!(missing(connection)?.is_empty(), "not searched");
             assert_eq!(get(connection, &want.id)?.state, WantState::Available);
@@ -9399,7 +9275,7 @@ mod tests {
             )?;
             assert_eq!(fulfilled, 1);
 
-            refresh_title(connection, &bus, &title_id, &full, TODAY)?;
+            refresh_title(connection, &title_id, &full, TODAY)?;
             assert!(!read_part(connection, &s1[1].id)?.dropped);
             let reopened = get(connection, &want.id)?;
             assert_eq!(reopened.state, WantState::Missing);
@@ -9421,8 +9297,7 @@ mod tests {
     #[tokio::test]
     async fn a_fill_with_no_orders_keeps_the_last_until_a_rematch() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
+            let want = add(connection, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.orders = vec![EpisodeOrder {
                 order: EpisodeOrderName::Dvd,
@@ -9434,7 +9309,6 @@ mod tests {
             }];
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -9446,7 +9320,7 @@ mod tests {
             let title_id = want.title.id.clone();
             let kept = metadata.orders.clone();
             metadata.orders = Vec::new();
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert_eq!(orders(connection, &title_id)?, kept);
 
             metadata.ids.tmdb_id = Some(95_397);
@@ -9460,14 +9334,12 @@ mod tests {
     #[tokio::test]
     async fn a_refresh_takes_the_new_name_and_keeps_the_old_as_an_alias() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
+            let want = add(connection, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.name = "Night Ferry".into();
             metadata.aliases = vec!["Nattfärjan".into()];
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -9480,7 +9352,7 @@ mod tests {
             assert_eq!(want.title.name, "Night Ferry");
 
             metadata.name = "The Night Ferry".into();
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             let renamed = title(connection, &title_id)?;
             assert_eq!(renamed.name, "The Night Ferry");
             assert_eq!(renamed.aliases, ["Nattfärjan", "Night Ferry"]);
@@ -9490,7 +9362,7 @@ mod tests {
             );
 
             metadata.aliases = Vec::new();
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             let again = title(connection, &title_id)?;
             assert_eq!(again.name, "The Night Ferry");
             assert_eq!(
@@ -9518,19 +9390,17 @@ mod tests {
     #[tokio::test]
     async fn a_refresh_logs_the_tags_and_poster_it_changed_but_keeps_a_persons_tags() {
         with_store(|connection| {
-            let bus = EventBus::default();
             let genres = serde_json::json!({
                 "name": "Genres", "triggers": ["title.metadata_refreshed"], "actions": {"tag_add_facts": ["genre"]}
             });
             let genres = serde_json::from_value(genres).unwrap();
             crate::testing::save_automation(connection, &AutomationId::new("genres"), &genres)?;
-            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
+            let want = add(connection, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.facts.genres = vec!["drama".into(), "mystery".into()];
             metadata.poster = Some("https://posters.example/a.jpg".into());
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -9547,7 +9417,7 @@ mod tests {
 
             metadata.facts.genres = vec!["comedy".into()];
             metadata.poster = Some("https://posters.example/b.jpg".into());
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert_eq!(
                 title_changes(connection)?[logged..],
                 ["Bowerbird: new poster", "Genres: tagged comedy"]
@@ -9555,10 +9425,10 @@ mod tests {
             let logged = title_changes(connection)?.len();
             let long = "a".repeat(Tag::MAX_CHARS + 1);
             metadata.facts.genres = vec!["comedy".into(), long.clone()];
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert!(title_changes(connection)?[logged..].is_empty(), "left out alone");
             metadata.facts.genres.push("noir".into());
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             let said = title_changes(connection)?[logged..].join("\n");
             assert!(said.starts_with("Genres: tagged noir · "), "{said}");
             assert!(said.contains(&long), "the event names what it left out: {said}");
@@ -9578,7 +9448,6 @@ mod tests {
     #[tokio::test]
     async fn a_persons_tags_outlast_a_match_a_refresh_and_a_new_file() {
         with_store(|connection| {
-            let bus = EventBus::default();
             let mine = |connection: &Connection, add: &str| {
                 let one = serde_json::from_value(serde_json::json!({
                     "name": "Mine", "triggers": ["title.metadata_refreshed", "title.placed"],
@@ -9596,13 +9465,12 @@ mod tests {
             };
 
             mine(connection, "anime")?;
-            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
+            let want = add(connection, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.facts.genres = vec!["Mystery".into()];
             let match_to = |connection: &mut Connection, metadata: &TitleMetadata| {
                 match_title(
                     connection,
-                    &bus,
                     &want.id,
                     metadata,
                     None,
@@ -9626,7 +9494,7 @@ mod tests {
             let [cozy, drama] = ["cozy", "drama"].map(|raw| Tag::new(raw).unwrap());
             tag::set(connection, &title_id, &cozy, TagOrigin::Removed)?;
             tag::set(connection, &title_id, &drama, TagOrigin::Added)?;
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             let by_hand = ["anime automation", "cozy removed", "drama added"];
             assert_eq!(read(connection, &title_id), by_hand, "a refresh");
 
@@ -9649,7 +9517,7 @@ mod tests {
                 "once"
             );
             crate::testing::delete_automation(connection, &AutomationId::new("mine"))?;
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert_eq!(read(connection, &title_id), changed, "deleted");
             metadata.ids = ExternalIds {
                 tvdb_id: Some(990_001),
@@ -9666,13 +9534,12 @@ mod tests {
     #[tokio::test]
     async fn a_test_and_a_real_run_read_the_same_tags() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
+            let want = add(connection, show(chosen(&[1], false)), "local")?;
             let metadata = show_metadata();
             let adopts = adopts_nothing();
             let now = date::now_seconds();
             let want = match_title(
-                connection, &bus, &want.id, &metadata, None, TODAY, now, &adopts, None,
+                connection, &want.id, &metadata, None, TODAY, now, &adopts, None,
             )?;
             let id = &want.title.id;
             for (tag, origin) in [("mine", TagOrigin::Added), ("not", TagOrigin::Removed)] {
@@ -9720,14 +9587,12 @@ mod tests {
     #[tokio::test]
     async fn a_refresh_that_changes_nothing_logs_nothing() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
+            let want = add(connection, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.facts.genres = vec!["drama".into()];
             metadata.poster = Some("https://posters.example/a.jpg".into());
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -9737,7 +9602,7 @@ mod tests {
                 None,
             )?;
             let logged = title_changes(connection)?;
-            refresh_title(connection, &bus, &want.title.id, &metadata, TODAY)?;
+            refresh_title(connection, &want.title.id, &metadata, TODAY)?;
             assert_eq!(title_changes(connection)?, logged);
             Ok(())
         })
@@ -9747,12 +9612,10 @@ mod tests {
     #[tokio::test]
     async fn an_answer_with_no_episodes_changes_nothing() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
+            let want = add(connection, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -9763,7 +9626,7 @@ mod tests {
             )?;
             let before = parts(connection, &want.title.id)?;
             metadata.parts.clear();
-            let refused = refresh_title(connection, &bus, &want.title.id, &metadata, TODAY);
+            let refused = refresh_title(connection, &want.title.id, &metadata, TODAY);
             assert!(
                 matches!(refused, Err(StoreError::Conflict(_))),
                 "{refused:?}"
@@ -9777,15 +9640,13 @@ mod tests {
     #[tokio::test]
     async fn a_source_without_absolute_numbers_clears_them_on_every_part() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1, 2], false)), "local")?;
+            let want = add(connection, show(chosen(&[1, 2], false)), "local")?;
             let mut metadata = show_metadata();
             for (absolute, part) in (1..).zip(&mut metadata.parts) {
                 part.absolute = Some(absolute * 10);
             }
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -9805,7 +9666,7 @@ mod tests {
             // The new source numbers no Part and no longer lists S02E01.
             let mut switched = show_metadata();
             switched.parts.retain(|part| part.season != Some(2));
-            refresh_title(connection, &bus, &title_id, &switched, TODAY)?;
+            refresh_title(connection, &title_id, &switched, TODAY)?;
             let parts = parts(connection, &title_id)?;
             assert!(
                 parts.iter().all(|part| part.absolute.is_none()),
@@ -9824,7 +9685,6 @@ mod tests {
     #[tokio::test]
     async fn unlisted_parts_say_whether_the_source_ever_listed_them() {
         with_store(|connection| {
-            let bus = EventBus::default();
             let title_id = format!("title_{:017}", 1);
             write_title(
                 connection,
@@ -9852,7 +9712,7 @@ mod tests {
             let mut metadata = show_metadata();
             metadata.name = "Lantern Hollow".into();
             metadata.parts = vec![episode(1, 1, "2024-03-01"), episode(1, 2, "2024-03-08")];
-            match_adopted(connection, &bus, &title_id, &metadata, None, TODAY, None)?;
+            match_adopted(connection, &title_id, &metadata, None, TODAY, None)?;
             let open = |connection: &Connection| {
                 warning::open_about(
                     connection,
@@ -9868,7 +9728,7 @@ mod tests {
             );
 
             metadata.parts.remove(0);
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             let later = open(connection)?;
             assert_eq!(later.len(), 1, "replaces the first");
             assert_eq!(
@@ -9887,21 +9747,21 @@ mod tests {
             );
 
             // Some listed since: they leave it, and a person's dismissal stands.
-            warning::dismiss(connection, &bus, Some(&later[0].id), false, "local")?;
+            warning::dismiss(connection, Some(&later[0].id), false, "local")?;
             let listed = [
                 episode(1, 1, "2024-03-01"),
                 episode(0, 300, "2024-04-01"),
                 episode(0, 301, "2024-04-02"),
             ];
             metadata.parts.extend(listed[..2].iter().cloned());
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             let left = open(connection)?;
             assert_eq!(left.len(), 1);
             assert_eq!(left[0].paths, ["Lantern Hollow/3.mkv"]);
             assert!(left[0].dismissed.is_some());
 
             metadata.parts.extend(listed[2..].iter().cloned());
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert!(open(connection)?.is_empty(), "all listed: nothing to ask");
             Ok(())
         })
@@ -9913,10 +9773,9 @@ mod tests {
     #[tokio::test]
     async fn a_special_under_tmdbs_number_joins_its_listed_episode_unless_that_holds_a_file() {
         with_store(|connection| {
-            let bus = EventBus::default();
             let mut specials = chosen(&[0, 1], false);
             specials.specials = true;
-            let want = add(connection, &bus, show(specials), "local")?;
+            let want = add(connection, show(specials), "local")?;
             let named = |number, name: &str, air: &str| {
                 let mut special = episode(0, number, air);
                 special.release_dates.air = Some(air.into());
@@ -9931,7 +9790,7 @@ mod tests {
             let match_it = |connection: &mut Connection, metadata: &TitleMetadata| {
                 let (now, none) = (date::now_seconds(), adopts_nothing());
                 match_title(
-                    connection, &bus, &want.id, metadata, None, TODAY, now, &none, None,
+                    connection, &want.id, metadata, None, TODAY, now, &none, None,
                 )
             };
             let title_id = match_it(connection, &metadata)?.title.id;
@@ -9961,7 +9820,7 @@ mod tests {
                 held.sort_by_key(|(season, number, _)| (*season, *number));
                 Ok(held)
             };
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert_eq!(open(connection)?[0].parts.len(), 2, "TMDB not asked");
             assert!(holds_unlisted_special(
                 connection,
@@ -9970,7 +9829,7 @@ mod tests {
             )?);
 
             metadata.tmdb_parts = vec![named(1, "Lexington Letter", "2022-03-05")];
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             let there = PartState::Available;
             assert_eq!(held(connection)?, [(0, 2, there), (0, 14, there)]);
             assert_eq!(open(connection)?[0].parts.len(), 1, "one still unlisted");
@@ -9983,12 +9842,12 @@ mod tests {
 
             // Another file of the episode just filled.
             metadata.tmdb_parts = vec![named(2, "Lexington Letter", "2022-03-05")];
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert_eq!(held(connection)?, [(0, 2, there), (0, 14, there)], "held");
             assert_eq!(open(connection)?.len(), 1, "held");
 
             metadata.tmdb_parts = vec![named(2, "Inside Lumon", "2022-04-01")];
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert_eq!(held(connection)?, [(0, 14, there), (0, 15, there)]);
             assert!(open(connection)?.is_empty(), "nothing to ask");
             assert!(!holds_unlisted_special(
@@ -10004,11 +9863,9 @@ mod tests {
     #[tokio::test]
     async fn asking_again_changes_the_open_want() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let first = add(connection, &bus, show(chosen(&[2], false)), "local")?;
+            let first = add(connection, show(chosen(&[2], false)), "local")?;
             let first = match_title(
                 connection,
-                &bus,
                 &first.id,
                 &show_metadata(),
                 None,
@@ -10019,7 +9876,6 @@ mod tests {
             )?;
             let again = add(
                 connection,
-                &bus,
                 NewWant {
                     profile_id: ProfileId::new("2160p-compressed"),
                     ..show(chosen(&[1, 2], false))
@@ -10038,7 +9894,6 @@ mod tests {
             // Same show, named so only the match can tell.
             let typo = add(
                 connection,
-                &bus,
                 NewWant {
                     name: "Severence".into(),
                     ..show(chosen(&[1], false))
@@ -10048,7 +9903,6 @@ mod tests {
             assert_ne!(typo.title.id, first.title.id);
             let refused = match_title(
                 connection,
-                &bus,
                 &typo.id,
                 &show_metadata(),
                 None,
@@ -10070,11 +9924,9 @@ mod tests {
     #[tokio::test]
     async fn canceling_leaves_the_library_alone() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            let want = add(connection, show(Scope::default()), "local")?;
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &show_metadata(),
                 None,
@@ -10089,7 +9941,7 @@ mod tests {
             let s1e2 = parts(connection, &title_id)?[1].id.clone();
             set_part_state(connection, &s1e2, PartState::Downloading)?;
 
-            let canceled = cancel(connection, &bus, &want.id, "local")?;
+            let canceled = cancel(connection, &want.id, "local")?;
             assert_eq!(canceled.id, want.id);
             assert_eq!(canceled.state, WantState::Canceled);
             assert_eq!(canceled.scope, Scope::nothing());
@@ -10104,10 +9956,10 @@ mod tests {
                 "the file stays; the rest is no longer wanted, so a running job stops"
             );
             let logged = event_names(connection).len();
-            assert_eq!(cancel(connection, &bus, &want.id, "local")?, canceled);
+            assert_eq!(cancel(connection, &want.id, "local")?, canceled);
             assert_eq!(event_names(connection).len(), logged, "canceled already");
 
-            let again = add(connection, &bus, show(chosen(&[2], false)), "local")?;
+            let again = add(connection, show(chosen(&[2], false)), "local")?;
             assert_eq!(again.id, want.id);
             assert_eq!(again.scope, chosen(&[2], false));
             assert_eq!(
@@ -10128,7 +9980,6 @@ mod tests {
     #[tokio::test]
     async fn a_removed_title_is_hidden_and_not_adopted() {
         with_store(|connection| {
-            let bus = EventBus::default();
             let (id, created) = title_for(
                 connection,
                 Kind::Film,
@@ -10138,10 +9989,12 @@ mod tests {
             )?
             .unwrap();
             assert!(created);
+            let logged = event_names(connection).len();
             let transaction = connection.transaction()?;
-            let (removed, logged) = remove_title(&transaction, &id, "local")?;
+            let removed = remove_title(&transaction, &id, "local")?;
             transaction.commit()?;
-            assert!(removed.removed && logged.is_empty());
+            assert!(removed.removed);
+            assert_eq!(event_names(connection).len(), logged);
             assert_eq!(
                 title_for(
                     connection,
@@ -10162,7 +10015,7 @@ mod tests {
                 0,
                 "hidden"
             );
-            let back = add(connection, &bus, input(), "local")?;
+            let back = add(connection, input(), "local")?;
             assert_eq!(back.title.id, id, "asking again brings it back");
             assert!(!back.title.removed);
             assert_eq!(titles(connection, &testing::served(), &filter)?.total, 1);
@@ -10175,7 +10028,6 @@ mod tests {
     #[tokio::test]
     async fn a_gone_file_is_asked_for_again_or_removed() {
         with_store(|connection| {
-            let bus = EventBus::default();
             let gone = |connection: &mut Connection, name: &str| {
                 let (title_id, _) = title_for(
                     connection,
@@ -10209,7 +10061,6 @@ mod tests {
             // No Profile given and none on the Title: the asker's.
             let answered = warning::answer(
                 connection,
-                &bus,
                 &asked,
                 WarningAnswer::Want,
                 None,
@@ -10235,7 +10086,6 @@ mod tests {
             let before = event_names(connection).len();
             let answered = warning::answer(
                 connection,
-                &bus,
                 &removed,
                 WarningAnswer::Remove,
                 None,
@@ -10273,13 +10123,11 @@ mod tests {
             let held = title_for(connection, Kind::Film, "Elsewhere", Some(1990), &ids)?;
             let (held, _) = held.unwrap();
             let kids = Tag::new("kids").unwrap();
-            let bus = EventBus::default();
-            let want = add(connection, &bus, input(), "local")?;
+            let want = add(connection, input(), "local")?;
             tag::set(connection, &want.title.id, &kids, TagOrigin::Added)?;
             assert_ne!(want.title.id, held);
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -10340,13 +10188,11 @@ mod tests {
             ),
         ] {
             with_store(move |connection| {
-                let bus = EventBus::default();
-                let want = add(connection, &bus, show(chosen(seasons, future)), "local")?;
+                let want = add(connection, show(chosen(seasons, future)), "local")?;
                 let mut metadata = show_metadata();
                 metadata.status = Some(ShowStatus::Continuing);
                 let want = match_title(
                     connection,
-                    &bus,
                     &want.id,
                     &metadata,
                     None,
@@ -10361,7 +10207,7 @@ mod tests {
                 })?;
                 let named = listed.iter().filter(|part| part.season == Some(1));
                 let part_ids: Vec<PartId> = named.map(|part| part.id.clone()).collect();
-                let raised = warning::raise(
+                warning::raise(
                     connection,
                     &warning::NewWarning {
                         want_id: Some(want.id.clone()),
@@ -10373,9 +10219,7 @@ mod tests {
                         )
                     },
                 )?;
-                let Event::WarningRaised { warning } = raised.event else {
-                    panic!("no warning");
-                };
+                let warning = warning::list(connection)?.remove(0);
                 for (id, state) in part_ids.iter().zip(before) {
                     if state == Available {
                         place(connection, id)?;
@@ -10384,7 +10228,6 @@ mod tests {
                 }
                 warning::answer(
                     connection,
-                    &bus,
                     &warning.id,
                     WarningAnswer::Cancel,
                     None,
@@ -10415,12 +10258,10 @@ mod tests {
     #[tokio::test]
     async fn a_want_long_out_with_nothing_found_asks_if_still_wanted() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, input(), "local")?;
+            let want = add(connection, input(), "local")?;
             // Out on 2026-06-01: 193 days before TODAY.
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &film_metadata("2026-06-01"),
                 None,
@@ -10430,7 +10271,7 @@ mod tests {
                 None,
             )?;
             assert_eq!(
-                warning::ask_still_wanted(connection, &bus, TODAY, 180)?,
+                warning::ask_still_wanted(connection, TODAY, 180)?,
                 0,
                 "just asked for"
             );
@@ -10438,7 +10279,7 @@ mod tests {
                 want.matched_at = Some("2026-06-01T00:00:00Z".into());
             })?;
             assert_eq!(
-                warning::ask_still_wanted(connection, &bus, TODAY, 200)?,
+                warning::ask_still_wanted(connection, TODAY, 200)?,
                 0,
                 "too soon"
             );
@@ -10446,13 +10287,13 @@ mod tests {
                 want.matched_at = Some("2025-01-01T00:00:00Z".into());
             })?;
             assert_eq!(
-                warning::ask_still_wanted(connection, &bus, TODAY, 200)?,
+                warning::ask_still_wanted(connection, TODAY, 200)?,
                 0,
                 "asked for long ago, but out only 193 days"
             );
-            assert_eq!(warning::ask_still_wanted(connection, &bus, TODAY, 180)?, 1);
+            assert_eq!(warning::ask_still_wanted(connection, TODAY, 180)?, 1);
             assert_eq!(
-                warning::ask_still_wanted(connection, &bus, TODAY, 180)?,
+                warning::ask_still_wanted(connection, TODAY, 180)?,
                 0,
                 "open"
             );
@@ -10467,7 +10308,6 @@ mod tests {
 
             warning::answer(
                 connection,
-                &bus,
                 &open[0].id,
                 WarningAnswer::Keep,
                 None,
@@ -10480,7 +10320,7 @@ mod tests {
             assert!(get(connection, &want.id).is_ok(), "kept, still searched");
             let soon = "2027-01-01";
             assert_eq!(
-                warning::ask_still_wanted(connection, &bus, soon, 180)?,
+                warning::ask_still_wanted(connection, soon, 180)?,
                 0,
                 "just kept"
             );
@@ -10488,7 +10328,7 @@ mod tests {
                 want.kept_at = Some("2026-01-01T00:00:00Z".into());
             })?;
             assert_eq!(
-                warning::ask_still_wanted(connection, &bus, TODAY, 180)?,
+                warning::ask_still_wanted(connection, TODAY, 180)?,
                 1,
                 "again"
             );
@@ -10496,7 +10336,6 @@ mod tests {
             let open = warning::list(connection)?;
             warning::answer(
                 connection,
-                &bus,
                 &open[0].id,
                 WarningAnswer::Cancel,
                 None,
@@ -10510,7 +10349,7 @@ mod tests {
                 want.kept_at = Some("2026-01-01T00:00:00Z".into());
             })?;
             assert_eq!(
-                warning::ask_still_wanted(connection, &bus, TODAY, 180)?,
+                warning::ask_still_wanted(connection, TODAY, 180)?,
                 0,
                 "a canceled want is not asked about"
             );
@@ -10532,13 +10371,11 @@ mod tests {
     #[tokio::test]
     async fn a_dropped_part_raises_no_still_wanted_and_settles_an_open_one() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[1], false)), "local")?;
+            let want = add(connection, show(chosen(&[1], false)), "local")?;
             let mut metadata = show_metadata();
             metadata.status = Some(ShowStatus::Ended);
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -10552,13 +10389,13 @@ mod tests {
                 want.matched_at = Some("2025-01-01T00:00:00Z".into());
             })?;
             place(connection, &parts(connection, &title_id)?[0].id)?;
-            assert_eq!(warning::ask_still_wanted(connection, &bus, TODAY, 180)?, 1);
+            assert_eq!(warning::ask_still_wanted(connection, TODAY, 180)?, 1);
 
             metadata.parts.remove(1);
-            refresh_title(connection, &bus, &title_id, &metadata, TODAY)?;
+            refresh_title(connection, &title_id, &metadata, TODAY)?;
             assert_eq!(get(connection, &want.id)?.state, WantState::Available);
             assert!(warning::list(connection)?.is_empty(), "settled");
-            assert_eq!(warning::ask_still_wanted(connection, &bus, TODAY, 180)?, 0);
+            assert_eq!(warning::ask_still_wanted(connection, TODAY, 180)?, 0);
             Ok(())
         })
         .await;
@@ -10575,11 +10412,9 @@ mod tests {
             ("removed", true),
         ] {
             with_store(move |connection| {
-                let bus = EventBus::default();
-                let want = add(connection, &bus, input(), "local")?;
+                let want = add(connection, input(), "local")?;
                 let want = match_title(
                     connection,
-                    &bus,
                     &want.id,
                     &film_metadata("2026-06-01"),
                     None,
@@ -10591,7 +10426,7 @@ mod tests {
                 edit_want(connection, &want.id, |want| {
                     want.matched_at = Some("2026-06-01T00:00:00Z".into());
                 })?;
-                assert_eq!(warning::ask_still_wanted(connection, &bus, TODAY, 180)?, 1);
+                assert_eq!(warning::ask_still_wanted(connection, TODAY, 180)?, 1);
                 let part_id = parts(connection, &want.title.id)?[0].id.clone();
                 match case {
                     "searching" => {
@@ -10604,7 +10439,7 @@ mod tests {
                     }
                     "placed" => place(connection, &part_id)?,
                     "canceled" => {
-                        cancel(connection, &bus, &want.id, "local")?;
+                        cancel(connection, &want.id, "local")?;
                     }
                     _ => {
                         remove_title(connection, &want.title.id, "local")?;
@@ -10629,12 +10464,11 @@ mod tests {
         digital: &str,
         added_at: &str,
     ) -> Result<Want, StoreError> {
-        let bus = EventBus::default();
         let input = NewWant {
             name: name.into(),
             ..input()
         };
-        let want = add(connection, &bus, input, "local")?;
+        let want = add(connection, input, "local")?;
         let metadata = TitleMetadata {
             name: name.into(),
             ids: ExternalIds {
@@ -10646,7 +10480,6 @@ mod tests {
         let adopts = adopts_nothing();
         match_title(
             connection,
-            &bus,
             &want.id,
             &metadata,
             None,
@@ -10959,10 +10792,8 @@ mod tests {
                 at("2026-12-12T10:00:00Z", AttemptOutcome::Failed)
             );
 
-            let bus = EventBus::default();
             let unmatched = add(
                 connection,
-                &bus,
                 NewWant {
                     name: "Nameless".into(),
                     ..input()
@@ -11082,10 +10913,8 @@ mod tests {
     #[tokio::test]
     async fn every_state_is_counted_whatever_the_filter_keeps() {
         with_store(|connection| {
-            let bus = EventBus::default();
             add(
                 connection,
-                &bus,
                 NewWant {
                     name: "Nameless".into(),
                     ..input()
@@ -11114,7 +10943,7 @@ mod tests {
                 "2024-02-01",
                 "2026-01-01T00:00:00Z",
             )?;
-            cancel(connection, &bus, &gone.id, "local")?;
+            cancel(connection, &gone.id, "local")?;
             let served = testing::served();
             let counted =
                 |states: Option<&[WantState]>| -> Result<Vec<(WantState, u32)>, StoreError> {
@@ -11263,7 +11092,7 @@ mod tests {
     async fn wants_and_events_survive_a_restart() {
         let dir = tempfile::tempdir().unwrap();
         let added = testing::store(&dir)
-            .call(|connection| add(connection, &EventBus::default(), input(), "local"))
+            .call(|connection| add(connection, input(), "local"))
             .await
             .unwrap();
         assert!(!added.matched);
@@ -11584,7 +11413,6 @@ mod tests {
     #[tokio::test]
     async fn a_want_reuses_the_title_a_scan_adopted() {
         with_store(|connection| {
-            let bus = EventBus::default();
             let (adopted, created) = title_for(
                 connection,
                 Kind::Film,
@@ -11600,11 +11428,10 @@ mod tests {
             // Without a year only the match can tell, and the Want moves then.
             let mut undated = input();
             undated.year = None;
-            let undated = add(connection, &bus, undated, "local")?;
+            let undated = add(connection, undated, "local")?;
             assert_ne!(undated.title.id, adopted);
             let matched = match_title(
                 connection,
-                &bus,
                 &undated.id,
                 &film_metadata("2021-11-23"),
                 None,
@@ -11635,7 +11462,6 @@ mod tests {
     #[tokio::test]
     async fn a_want_keeps_locked_on_the_title_it_moves_to() {
         with_store(|connection| {
-            let bus = EventBus::default();
             let (adopted, _) = title_for(
                 connection,
                 Kind::Film,
@@ -11647,10 +11473,9 @@ mod tests {
             edit_title(connection, &adopted, |title| title.locked = true)?;
             let mut undated = input();
             undated.year = None;
-            let undated = add(connection, &bus, undated, "local")?;
+            let undated = add(connection, undated, "local")?;
             let matched = match_title(
                 connection,
-                &bus,
                 &undated.id,
                 &film_metadata("2021-11-23"),
                 None,
@@ -11675,26 +11500,23 @@ mod tests {
         scope: Scope,
     ) -> Result<Rescoped, StoreError> {
         let both = (Moves::Both, &[][..]);
-        Ok(change_scope_in(
+        change_scope_in(
             connection,
             id,
             |_| scope,
             TODAY,
             both,
             Some(By::Caller("local")),
-        )?
-        .0)
+        )
     }
 
     #[tokio::test]
     async fn a_scope_narrows_and_widens_without_losing_files() {
         use PartState::{Available, Missing, Skipped, Unreleased};
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(chosen(&[2], false)), "local")?;
+            let want = add(connection, show(chosen(&[2], false)), "local")?;
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &show_metadata(),
                 None,
@@ -11766,11 +11588,9 @@ mod tests {
     #[tokio::test]
     async fn a_scope_of_only_seasonless_parts_stays_open() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            let want = add(connection, show(Scope::default()), "local")?;
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &show_metadata(),
                 None,
@@ -11806,13 +11626,12 @@ mod tests {
     /// state then, and after `mark_out` on `later`.
     async fn undated_film(year: Option<u16>, later: &'static str) -> (WantState, WantState) {
         with_store(move |connection| {
-            let bus = EventBus::default();
             let asked = NewWant {
                 name: "Saltmere".into(),
                 year,
                 ..input()
             };
-            let want = add(connection, &bus, asked, "local")?;
+            let want = add(connection, asked, "local")?;
             let metadata = TitleMetadata {
                 name: "Saltmere".into(),
                 year,
@@ -11821,7 +11640,6 @@ mod tests {
             };
             let want = match_title(
                 connection,
-                &bus,
                 &want.id,
                 &metadata,
                 None,
@@ -11862,7 +11680,7 @@ mod tests {
     #[tokio::test]
     async fn unreleased_parts_go_missing_once_out() {
         let (out, states) = with_store(|connection| {
-            let want = add(connection, &EventBus::default(), input(), "local")?;
+            let want = add(connection, input(), "local")?;
             for (n, state, digital) in [
                 (1, PartState::Unreleased, "2021-11-23"),
                 (2, PartState::Unreleased, "2099-01-01"),
@@ -11900,12 +11718,7 @@ mod tests {
     #[tokio::test]
     async fn an_undated_episode_goes_missing_once_a_later_one_is_out() {
         let states = with_store(|connection| {
-            let want = add(
-                connection,
-                &EventBus::default(),
-                show(Scope::default()),
-                "local",
-            )?;
+            let want = add(connection, show(Scope::default()), "local")?;
             for (number, state, air) in [
                 (1, PartState::Available, Some("2026-12-01")),
                 (2, PartState::Unreleased, None),
@@ -11956,7 +11769,7 @@ mod tests {
     #[tokio::test]
     async fn an_undated_episode_before_an_aired_one_is_added_missing() {
         let states = with_store(|connection| {
-            let want = add(connection, &EventBus::default(), input(), "local")?;
+            let want = add(connection, input(), "local")?;
             let listed: Vec<PartMetadata> = [Some("2026-12-01"), None, Some("2026-12-08")]
                 .into_iter()
                 .zip(1..)
@@ -11994,11 +11807,9 @@ mod tests {
     #[tokio::test]
     async fn a_titles_downloads_come_in_episode_order_not_the_clients() {
         let order = with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            let want = add(connection, show(Scope::default()), "local")?;
             match_title(
                 connection,
-                &bus,
                 &want.id,
                 &show_metadata(),
                 None,
@@ -12050,11 +11861,9 @@ mod tests {
     #[tokio::test]
     async fn a_canceled_wants_upgrade_reads_stopping_until_asked_again() {
         with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            let want = add(connection, show(Scope::default()), "local")?;
             match_title(
                 connection,
-                &bus,
                 &want.id,
                 &show_metadata(),
                 None,
@@ -12091,7 +11900,7 @@ mod tests {
             set_download(connection, &progress(0.25)?)?;
             assert_eq!(stopping(connection)?, Some(false), "upgrading");
 
-            cancel(connection, &bus, &want.id, "local")?;
+            cancel(connection, &want.id, "local")?;
             assert_eq!(stopping(connection)?, Some(true), "canceled");
             set_download(connection, &progress(0.5)?)?;
             assert_eq!(
@@ -12100,7 +11909,7 @@ mod tests {
                 "the client's next figures"
             );
 
-            add(connection, &bus, show(chosen(&[1], false)), "local")?;
+            add(connection, show(chosen(&[1], false)), "local")?;
             assert_eq!(stopping(connection)?, Some(false), "asked again");
             Ok(())
         })
@@ -12112,11 +11921,9 @@ mod tests {
     #[tokio::test]
     async fn a_cancel_drops_progress_no_running_job_holds() {
         let served = with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            let want = add(connection, show(Scope::default()), "local")?;
             match_title(
                 connection,
-                &bus,
                 &want.id,
                 &show_metadata(),
                 None,
@@ -12150,7 +11957,7 @@ mod tests {
             let ids = std::slice::from_ref(&fetching);
             assert!(download_of(connection, ids)?.is_some(), "kept");
 
-            cancel(connection, &bus, &want.id, "local")?;
+            cancel(connection, &want.id, "local")?;
             let mut by_title = downloads(connection, std::slice::from_ref(&title_id))?;
             Ok(by_title.remove(&title_id).unwrap_or_default())
         })
@@ -12161,11 +11968,9 @@ mod tests {
     #[tokio::test]
     async fn a_pack_with_its_first_episode_skipped_serves_the_held_ones_figures() {
         let served = with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, show(Scope::default()), "local")?;
+            let want = add(connection, show(Scope::default()), "local")?;
             match_title(
                 connection,
-                &bus,
                 &want.id,
                 &show_metadata(),
                 None,
@@ -12243,11 +12048,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let written = testing::store(&dir)
             .call(move |connection| {
-                let bus = EventBus::default();
-                let want = add(connection, &bus, show(Scope::default()), "local")?;
+                let want = add(connection, show(Scope::default()), "local")?;
                 match_title(
                     connection,
-                    &bus,
                     &want.id,
                     &show_metadata(),
                     None,
@@ -12322,8 +12125,7 @@ mod tests {
     #[tokio::test]
     async fn the_store_refuses_what_it_refused_before() {
         let refusals = with_store(|connection| {
-            let bus = EventBus::default();
-            let want = add(connection, &bus, input(), "local")?;
+            let want = add(connection, input(), "local")?;
             let title_id = want.title.id.clone();
             let part_id = film_part(connection, &title_id)?;
             let other_title = bare_title(TitleId::generate().to_string(), Kind::Film, "Heat");

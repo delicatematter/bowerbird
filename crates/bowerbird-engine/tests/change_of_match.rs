@@ -87,7 +87,6 @@ impl Harness {
             &mut registry,
             &rig.plugins.metadata_source,
             &rig.store,
-            &rig.bus,
             &rig.live_library,
             &bowerbird_http::cache::Caches::new(rig.path("cache")),
             &bowerbird_titles::testing::served(),
