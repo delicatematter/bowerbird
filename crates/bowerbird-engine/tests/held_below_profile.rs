@@ -83,7 +83,7 @@ async fn a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at
 
     // The reviewer's case: the kept file is the Want's at once, and what the Profile wants
     // better is searched at once.
-    let input = json!({ "title_id": title_id });
+    let input = json!({ "title_id": title_id, "deletes_files": false });
     rig.call("title_delete", input).await;
     let ask = json!({ "kind": "film", "name": "Mirror Hall Live", "year": 2007,
                       "profile_id": "wide" });

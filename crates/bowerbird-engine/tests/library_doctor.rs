@@ -441,11 +441,12 @@ async fn tide_and_timber(library: &Library) -> TitleId {
     title_id
 }
 
-fn keep(kept: &str, dropped: &str) -> Value {
+fn keep(kept: &str, dropped: &str, deletes_files: bool) -> Value {
     json!([{
         "kind": "file.keep",
         "keep": { "media_path_id": "films", "path": kept },
         "drop": [{ "media_path_id": "films", "path": dropped }],
+        "deletes_files": deletes_files,
     }])
 }
 
@@ -459,7 +460,7 @@ async fn keeping_one_of_two_videos_makes_it_the_films_file_and_drops_the_other()
             let why = format!("{kept}, deleting: {deleting}");
             let library = Library::deleting(Vec::new(), deleting);
             let title_id = tide_and_timber(&library).await;
-            library.apply(keep(kept, dropped)).await;
+            library.apply(keep(kept, dropped, deleting)).await;
             let got = library
                 .call("title_read", json!({ "title_id": title_id }))
                 .await;
@@ -529,7 +530,7 @@ async fn a_not_merged_pair_reads_duplicate_until_one_side_is_kept() {
             "both files, deleting: {deleting}"
         );
 
-        library.apply(keep(ONE, OTHER)).await;
+        library.apply(keep(ONE, OTHER, deleting)).await;
         library.scan().await;
         let why = format!("kept one, deleting: {deleting}");
         assert_eq!(library.findings(&one).await, Vec::<Value>::new(), "{why}");
@@ -618,7 +619,7 @@ async fn a_keep_that_could_lose_the_film_is_refused_and_changes_nothing() {
             let title_id = tide_and_timber(&library).await;
             library.write(NOTES, b"mine".to_vec());
             change(&library.path("films").join(TIDE_DVD));
-            let added = library.apply(keep(kept, dropped)).await;
+            let added = library.apply(keep(kept, dropped, deleting)).await;
             let refused = added["items"][0]["refused"].to_string();
             assert!(refused.contains(&why), "{why}: {added:#}");
             assert_eq!(library.held(&title_id).await, [json!(TIDE)], "{why}");
@@ -635,7 +636,7 @@ async fn a_keep_that_could_lose_the_film_is_refused_and_changes_nothing() {
 async fn a_keep_checks_the_file_again_when_its_task_runs() {
     let library = Library::deleting(Vec::new(), true);
     let title_id = tide_and_timber(&library).await;
-    let changes = json!({ "changes": keep(TIDE_DVD, TIDE) });
+    let changes = json!({ "changes": keep(TIDE_DVD, TIDE, true) });
     let added = library.call("task_add", changes).await;
     assert_eq!(added["items"][0]["refused"], Value::Null, "{added:#}");
     std::fs::remove_file(library.path("films").join(TIDE_DVD)).unwrap();
@@ -651,7 +652,7 @@ async fn a_keep_fails_when_deleting_changed_since_its_plan() {
     for planned in [false, true] {
         let mut library = Library::deleting(Vec::new(), planned);
         let title_id = tide_and_timber(&library).await;
-        let changes = json!({ "changes": keep(TIDE_DVD, TIDE) });
+        let changes = json!({ "changes": keep(TIDE_DVD, TIDE, planned) });
         let added = library.call("task_add", changes).await;
         assert_eq!(added["items"][0]["deletes_files"], planned, "{added:#}");
 
@@ -671,13 +672,54 @@ async fn a_keep_fails_when_deleting_changed_since_its_plan() {
     }
 }
 
+/// A removal and a keep planned while their files would stay, then sent without that plan's
+/// `deletes_files`, or with it once deleting is on: refused, queued never, both files stay. Sent
+/// with what a new plan says they are queued, and the stored change is the one before.
+#[tokio::test(start_paused = true)]
+async fn a_task_that_deletes_is_queued_only_with_what_its_plan_said() {
+    let mut library = Library::deleting(Vec::new(), false);
+    let title_id = tide_and_timber(&library).await;
+    let removal = json!([{ "kind": "title.remove", "title_id": title_id }]);
+    let keeping = keep(TIDE, TIDE_DVD, false);
+    let mut plans = Vec::new();
+    for changes in [&removal, &keeping] {
+        let planned = library
+            .call("task_add", json!({ "changes": changes, "plan": true }))
+            .await;
+        assert_eq!(planned["items"][0]["deletes_files"], false, "{planned:#}");
+        plans.push(planned["items"][0]["deletes_files"].clone());
+    }
+
+    library.0.world.storage.delete_files_of_removed_titles = true;
+    library.0.restart();
+    for (changes, planned) in [removal, keeping].into_iter().zip(plans) {
+        for shown in [Value::Null, planned] {
+            let mut change = changes.clone();
+            change[0]["deletes_files"] = shown.clone();
+            let added = library.apply(change).await;
+            let item = &added["items"][0];
+            assert!(item["refused"].is_string(), "{shown}: {added:#}");
+            assert_eq!(item["task_ids"], json!([]), "{shown}: {added:#}");
+            assert!(library.on_disk(TIDE) && library.on_disk(TIDE_DVD));
+        }
+    }
+    assert_eq!(library.held(&title_id).await, [json!(TIDE)]);
+
+    library.apply(keep(TIDE, TIDE_DVD, true)).await;
+    assert!(library.on_disk(TIDE) && !library.on_disk(TIDE_DVD));
+    let tasks = library.call("task_list", json!({})).await;
+    let change = &tasks["items"][0]["change"];
+    assert_eq!(change["kind"], "file.keep", "{tasks:#}");
+    assert_eq!(change.get("deletes_files"), None, "{tasks:#}");
+}
+
 /// Invariant 7: with deleting on, Shadow refuses a keep, and one queued while Active fails when
 /// it runs after a restart in Shadow. Both files stay.
 #[tokio::test(start_paused = true)]
 async fn in_shadow_a_keep_that_deletes_files_is_refused() {
     let mut library = Library::deleting(Vec::new(), true);
     let title_id = tide_and_timber(&library).await;
-    let changes = json!({ "changes": keep(TIDE, TIDE_DVD) });
+    let changes = json!({ "changes": keep(TIDE, TIDE_DVD, true) });
     let queued = library.call("task_add", changes).await;
     assert_eq!(queued["items"][0]["refused"], Value::Null, "{queued:#}");
 
@@ -688,7 +730,7 @@ async fn in_shadow_a_keep_that_deletes_files_is_refused() {
         tasks.to_string().contains("Shadow deletes no files"),
         "the queued keep ran and failed: {tasks:#}"
     );
-    let added = library.apply(keep(TIDE, TIDE_DVD)).await;
+    let added = library.apply(keep(TIDE, TIDE_DVD, true)).await;
     let refused = added["items"][0]["refused"].to_string();
     assert!(refused.contains("Shadow deletes no files"), "{added:#}");
 
@@ -706,7 +748,7 @@ async fn keeping_one_piece_of_a_film_never_drops_another() {
     library.write(TWO, mkv(48 * MINUTE));
     library.scan().await;
     assert_eq!(library.held(&title_id).await.len(), 2, "both pieces held");
-    let added = library.apply(keep(ONE, TWO)).await;
+    let added = library.apply(keep(ONE, TWO, true)).await;
     let refused = added["items"][0]["refused"].to_string();
     assert!(refused.contains("is a piece of the same film"), "{added:#}");
     assert!(library.on_disk(ONE) && library.on_disk(TWO));

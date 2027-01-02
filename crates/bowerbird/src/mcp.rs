@@ -100,7 +100,8 @@ const INSTRUCTIONS: &str = "Every tool answers JSON text. GET /api/v1/operations
      1. Call system_info first: in `active` a change can start a download at once; in `shadow` \
      Bowerbird only records its choice.\n\
      2. Where a tool takes `plan: true`, send that first, read it, then send the same call \
-     without it.\n\
+     without it. Send back the plan's `files` to title_move, and its `deletes_files` to \
+     title_delete and to a title.remove or file.keep task.\n\
      3. Whatever is wanted is downloaded, now or later. A better file replaces the held one.\n\
      4. Deleted and replaced files cannot be brought back. Ask the person before you delete \
      files, remove a title, answer a warning or switch to `active`.\n\

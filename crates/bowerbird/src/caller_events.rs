@@ -49,7 +49,8 @@ async fn writes(app: &crate::App, caller: &Caller, show: &str) -> (Vec<(String, 
         json!({"title_id": title_id, "profile_id": "1080p-compressed"}),
     )
     .await;
-    call(app, caller, "title_delete", json!({"title_id": title_id})).await;
+    let removal = json!({"title_id": title_id, "deletes_files": true});
+    call(app, caller, "title_delete", removal).await;
     let secret = format!("spare.{}", show.to_lowercase());
     call(
         app,

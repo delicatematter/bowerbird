@@ -535,7 +535,7 @@ async fn a_title_removed_from_the_library_gets_no_new_cross_seed() {
         seeds.rig.engine.follow(seeds.start + HOUR).await;
         let titles = seeds.rig.call("title_list", json!({})).await;
         let title_id = titles["items"][0]["title"]["id"].clone();
-        let input = json!({ "title_id": title_id });
+        let input = json!({ "title_id": title_id, "deletes_files": true });
         seeds.rig.call("title_delete", input).await;
         *seeds.away.link_error.lock().unwrap() = None;
         if !waits {

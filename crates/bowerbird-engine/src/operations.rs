@@ -2303,7 +2303,7 @@ pub struct TitleDeleteInput {
     /// Say what removing would do, change nothing.
     #[serde(default)]
     pub plan: bool,
-    /// The plan's: refused when deleting changed since.
+    /// The plan's, required to apply: refused when deleting changed since.
     pub deletes_files: Option<bool>,
 }
 

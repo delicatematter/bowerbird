@@ -175,7 +175,7 @@ async fn in_shadow_only_a_removal_that_deletes_files_is_refused() {
         .await;
     let kept = |h: &Rig| common::read(&h.path("films").join(HELD));
 
-    let remove = json!({"title_id": held.title.id});
+    let mut remove = json!({"title_id": held.title.id, "deletes_files": true});
     let refused = h.try_call("title_delete", remove.clone()).await;
     let refused = refused.expect_err("deleting: not refused");
     assert_eq!(
@@ -187,7 +187,10 @@ async fn in_shadow_only_a_removal_that_deletes_files_is_refused() {
     assert_eq!(kept(&h), b"video", "deleting");
 
     let removed = h
-        .call("title_delete", json!({"title_id": empty.title.id}))
+        .call(
+            "title_delete",
+            json!({"title_id": empty.title.id, "deletes_files": true}),
+        )
         .await;
     assert_eq!(
         (&removed["applied"], &removed["files"]),
@@ -197,6 +200,7 @@ async fn in_shadow_only_a_removal_that_deletes_files_is_refused() {
 
     h.world.storage.delete_files_of_removed_titles = false;
     h.restart();
+    remove["deletes_files"] = json!(false);
     let removed = h.call("title_delete", remove).await;
     assert_eq!(
         (&removed["applied"], &removed["deletes_files"]),

@@ -2038,7 +2038,8 @@ async fn a_removed_title_asked_for_again_is_on_a_profile_that_exists() {
     let mut first = film.clone();
     first["profile_id"] = json!("gone");
     let title = call(&app, "title_create", first).await["title"].take();
-    call(&app, "title_delete", json!({"title_id": title["id"]})).await;
+    let removal = json!({"title_id": title["id"], "deletes_files": true});
+    call(&app, "title_delete", removal).await;
     save(Value::Null).await;
 
     let read = json!({"title_id": title["id"]});

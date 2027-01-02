@@ -329,7 +329,11 @@ async fn a_refused_ask_again_changes_nothing() {
     asked["profile_id"] = json!("uhd");
     asked["tags"] = json!(["kids"]);
     for (case, stop) in [("canceled", "title_cancel"), ("removed", "title_delete")] {
-        rig.call(stop, title.clone()).await;
+        let mut ends = title.clone();
+        if stop == "title_delete" {
+            ends["deletes_files"] = json!(true);
+        }
+        rig.call(stop, ends).await;
         let before = rig.call("title_read", title.clone()).await;
         let logged = events(&rig).await;
         let refused = rig.try_call("title_create", asked.clone()).await;
@@ -346,8 +350,8 @@ async fn a_refused_ask_again_changes_nothing() {
 async fn a_removed_show_back_on_another_profile_is_searched_whole() {
     let rig = idle();
     let done = done_season_1(&rig).await;
-    let title = json!({"title_id": done["title"]["id"]});
-    rig.call("title_delete", title).await;
+    let removal = json!({"title_id": done["title"]["id"], "deletes_files": true});
+    rig.call("title_delete", removal).await;
 
     let asked = harbour_lights(seasons(&[1, 2]), "uhd");
     let back = rig.call("title_create", asked).await;
@@ -374,7 +378,8 @@ async fn a_canceled_or_removed_film_asked_again_comes_back_on_its_want() {
     assert_eq!(again["state"], "not_matched", "after a cancel");
 
     let title = json!({"title_id": added["title"]["id"]});
-    rig.call("title_delete", title.clone()).await;
+    let removal = json!({"title_id": added["title"]["id"], "deletes_files": true});
+    rig.call("title_delete", removal).await;
     let removed = rig.call("title_read", title.clone()).await;
     assert_eq!(removed["title"]["removed"], true, "{removed}");
     let again = rig.call("title_create", dune).await;
@@ -503,8 +508,11 @@ async fn a_season_asked_for_is_searched_at_once_and_the_rest_waits() {
     s.run(start + 3 * HOUR).await;
     assert_eq!(s.indexer.searches(), 3, "asked after a cancel: once");
 
-    s.call("title_delete", json!({"title_id": s.title_id}))
-        .await;
+    s.call(
+        "title_delete",
+        json!({"title_id": s.title_id, "deletes_files": true}),
+    )
+    .await;
     s.call("title_create", harbour_lights(seasons(&[1, 2]), "hd"))
         .await;
     s.run(start + 4 * HOUR).await;

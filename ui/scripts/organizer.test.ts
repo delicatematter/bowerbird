@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  asPlanned,
   changesOf,
   dragFrom,
   draggedTo,
@@ -134,6 +135,18 @@ test("a removal is the only change its row makes, and every other mark is one ch
     { kind: "file.keep", keep: other, drop: [mine] },
   ]);
   assert.deepEqual(titlesOf(plan), ["a", "a", "a", "gone", "a", "a", "a"], "each change's title");
+});
+
+test("a removal and a keep send back what their plan said of the files, and nothing else does", () => {
+  const rows = [row("a", { findings: [duplicate] }), row("gone"), row("refused")];
+  const changes = changesOf(planOf({ a: { locked: true, keeps: { copy: other } }, gone: { remove: true }, refused: { remove: true } }, rows));
+  const said = [null, true, null, false].map((deletes_files) => ({ deletes_files }));
+  assert.deepEqual(asPlanned(changes, said), [
+    { kind: "title.set_locked", title_id: "a", locked: true },
+    { kind: "title.remove", title_id: "gone", deletes_files: true },
+    { kind: "title.remove", title_id: "refused", deletes_files: null },
+    { kind: "file.keep", keep: other, drop: [mine], deletes_files: false },
+  ]);
 });
 
 test("a refused change keeps its mark and a queued one loses it", () => {

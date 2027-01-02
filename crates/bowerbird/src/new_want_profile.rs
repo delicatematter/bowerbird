@@ -220,7 +220,8 @@ async fn profile_list_counts_each_profiles_titles() {
     )
     .await;
     let title_id = brazil["title"]["id"].clone();
-    call(&app, &ada, "title_delete", json!({"title_id": title_id})).await;
+    let removal = json!({"title_id": title_id, "deletes_files": true});
+    call(&app, &ada, "title_delete", removal).await;
     assert_eq!(
         titles().await,
         json!({"1080p-compressed": 1, "2160p-compressed": 1})

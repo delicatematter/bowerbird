@@ -24,7 +24,7 @@ use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
-use crate::engine::Engine;
+use crate::engine::{Engine, deletes_as_planned};
 use crate::feed;
 use crate::job;
 use crate::last_search;
@@ -398,7 +398,7 @@ pub struct TaskAdded {
     pub refused: Option<String>,
     /// A profile change's searches, as its plan counts them now.
     pub searches: Option<u32>,
-    /// A removal's: whether it deletes the title's files, as its plan decided.
+    /// A removal's or a keep's: whether it deletes files. Queuing it takes this back.
     pub deletes_files: Option<bool>,
     /// To tell the person first: a tracker likely counts a download this stops a hit and run.
     #[serde(skip_serializing_if = "Vec::is_empty")]
@@ -419,6 +419,23 @@ pub struct TitleTasks {
     /// The change of its running task, else of the first queued one, those put off last, so a
     /// row names what waits: `Unlock`.
     pub next: Option<TaskChange>,
+}
+
+/// `tasks` as they are queued. Refused when one may delete and `change` carries no plan's
+/// `deletes_files`, or another than now. The Task holds the value, so its change drops it.
+fn deleting_as_planned(
+    change: &TaskChange,
+    mut tasks: Vec<TaskRecord>,
+) -> Result<Vec<TaskRecord>, OperationError> {
+    const SHOWN: &str = "deletes_files";
+    let shown = change.fields.get(SHOWN).and_then(Value::as_bool);
+    for task in &mut tasks {
+        if let Some(deletes) = task.deletes_files {
+            deletes_as_planned(shown, deletes, "plan again")?;
+            task.change.fields.remove(SHOWN);
+        }
+    }
+    Ok(tasks)
 }
 
 /// What a Task of a Title works on: a later one on the same is the first one queued again.
@@ -1967,8 +1984,9 @@ impl Engine {
     }
 
     /// Queues each change its kind's handler plans, or with `plan` only plans it; a refused
-    /// one says why. Each Task keeps what its plan read, so it refuses at its run when that
-    /// changed. Without `search` none starts a search; a plan counts them all the same.
+    /// one says why, as one that may delete without its plan's `deletes_files` is. Each Task
+    /// keeps what its plan read, so it refuses at its run when that changed. Without `search`
+    /// none starts a search; a plan counts them all the same.
     pub async fn add_tasks(
         &self,
         changes: Vec<TaskChange>,
@@ -1996,7 +2014,12 @@ impl Engine {
         let _queuing = (self.queuing(changes.iter().filter_map(|c| c.title_id.clone()))).await;
         let mut planned = Vec::new();
         for (change, handler) in changes.iter().zip(handlers) {
-            planned.push(handler.plan(self, change, &by).await);
+            let tasks = handler.plan(self, change, &by).await;
+            planned.push(if plan {
+                tasks
+            } else {
+                tasks.and_then(|tasks| deleting_as_planned(change, tasks))
+            });
         }
         self.refuse_moves_without_room(&mut planned).await?;
         if !search && !plan {

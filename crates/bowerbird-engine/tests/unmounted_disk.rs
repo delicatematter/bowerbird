@@ -179,7 +179,7 @@ async fn a_finished_download_waits_for_the_disk_and_is_placed_once_it_is_back() 
         assert_eq!(now_is.state, JobState::Running, "{left:?}: {steps:#?}");
         assert_eq!(files(&disk.path("films")), before, "{left:?}: written");
         assert_eq!(disk.not_loaded().await, 1, "{left:?}");
-        let input = json!({ "title_id": disk.title_id });
+        let input = json!({ "title_id": disk.title_id, "deletes_files": true });
         let refused = disk.try_call("title_delete", input).await.unwrap_err();
         assert_eq!(refused.kind, ErrorKind::Conflict, "{left:?}: {refused:?}");
         disk.scanned().await;

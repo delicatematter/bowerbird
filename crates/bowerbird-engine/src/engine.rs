@@ -9705,8 +9705,8 @@ impl Engine {
     /// may not be mounted.
     /// A plan changes nothing and says what removing would do. In Shadow, a removal that would
     /// delete files is refused, plan too.
-    /// An apply given its plan's `deletes_files` refuses when deleting has changed since. Refused,
-    /// plan too, while a Download of it is moving into the Library.
+    /// An apply refuses without its plan's `deletes_files`, and when deleting has changed since.
+    /// Refused, plan too, while a Download of it is moving into the Library.
     pub async fn remove_title(
         &self,
         title_id: TitleId,
@@ -9842,8 +9842,8 @@ impl Engine {
 
     /// `file.keep`, with [`bowerbird_library::doctor::keep`]'s rules. Dropped files are
     /// deleted while `storage.delete_files_of_removed_titles` is on, so it is refused in Shadow then, as
-    /// a removal is. A plan checks and changes nothing. An apply given its plan's `deletes_files`
-    /// refuses when deleting has changed since. Returns the kept file's Title.
+    /// a removal is. A plan checks and changes nothing. An apply refuses without its plan's
+    /// `deletes_files`, and when deleting has changed since. Returns the kept file's Title.
     pub async fn keep_file(
         &self,
         kept: bowerbird_library::doctor::FileAt,
@@ -12897,9 +12897,20 @@ fn short_of(release: &Release, files: &[DownloadFile]) -> Option<String> {
         .then(|| format!("{} of {}", Size::measured(got), Size::measured(said)))
 }
 
-/// Refuses an apply whose plan `shown` deleting otherwise than `delete`, the setting now.
-fn deletes_as_planned(shown: Option<bool>, delete: bool, hint: &str) -> Result<(), OperationError> {
-    if shown.is_none_or(|shown| shown == delete) {
+/// Refuses an apply that carries no plan's `deletes_files`, or one other than `delete`, the
+/// setting now.
+pub(crate) fn deletes_as_planned(
+    shown: Option<bool>,
+    delete: bool,
+    hint: &str,
+) -> Result<(), OperationError> {
+    let Some(shown) = shown else {
+        return Err(OperationError::new(
+            ErrorKind::InvalidInput,
+            "to apply, carry the plan's deletes_files",
+        ));
+    };
+    if shown == delete {
         return Ok(());
     }
     let now = if delete {

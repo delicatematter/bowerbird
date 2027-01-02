@@ -55,7 +55,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
   - refused in shadow, its plan too;
   - a media path of its files that is not loaded refuses the whole removal, its plan too;
   - then the guard: a refused file stays on disk and is named in `kept`, in the plan too, and the title is removed all the same;
-  - an apply carrying its plan's `deletes_files` refuses, removing nothing, when deleting changed since.
+  - an apply without its plan's `deletes_files` is refused, and so is one when deleting changed since. Nothing is removed. A removal task is queued by the same rule.
 
 **Delete a season not wanted:** `Engine::save_title` → `clear_files` → `guard::clear`, `guard::delete`
 - **Starts from:** `title_update` naming the season.
@@ -77,7 +77,7 @@ Each entry says what starts it, the most it can touch, and what holds it to that
 - **Can touch:** the dropped files, which are the other files of the same film or episode.
 - **Held by:**
   - refused in shadow while deleting;
-  - the task carries its plan's `deletes_files` and fails, changing nothing, when deleting changed since;
+  - the task is queued only with its plan's `deletes_files`, and fails, changing nothing, when deleting changed since;
   - the kept file must be on disk, not empty, and not one of the dropped files by device and inode;
   - every dropped held file must be at the kept file's film or episode, of its title or a known duplicate title;
   - a second video must be listed beside it, and is deleted only while no live row holds that file;
@@ -282,8 +282,8 @@ An upgrade does the same with each file it placed, or found placed before a rest
 ## Removing a title
 
 ### The apply of a removal or a Keep this carries what its plan showed
-**Chose:** the apply passes back the plan's `deletes_files` and refuses, removing nothing, when deleting changed since.
-**Over:** reading the setting again at apply and trusting it.
+**Chose:** the apply passes back the plan's `deletes_files`. Without it, or when deleting changed since, it refuses and removes nothing. `title_delete` and `task_add` both hold to this.
+**Over:** reading the setting again at apply and trusting it; taking an apply that leaves the value out.
 **Because:** a setting saved between the two would delete what the person was told stays.
 **Revisit if:** a file recorded between plan and apply gets deleted unseen.
 
