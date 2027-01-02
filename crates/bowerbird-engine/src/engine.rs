@@ -13,12 +13,11 @@ use bowerbird_core::id::{
     WantId,
 };
 use bowerbird_core::plugin::{
-    Blame, CHECKING, Candidate, ClientDownload, ClientDownloadId, ClientState, Container,
-    DownloadClient, DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles,
-    DownloadProgress, DownloadState, EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink,
-    IndexerProtocol, NameChecks, Picture, Placed, PlacedAs, Processed, SearchQuery, SourcePath,
-    StorageProbe, Stuck, StuckKind, Tracks, Unchecked, Unread, cannot_read, is_trial_name,
-    past_the_cache, unchecked,
+    CHECKING, Candidate, ClientDownload, ClientDownloadId, ClientState, Container, DownloadClient,
+    DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress,
+    DownloadState, EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol,
+    NameChecks, Picture, Placed, PlacedAs, Processed, SearchQuery, SourcePath, StorageProbe, Stuck,
+    StuckKind, Unread, is_trial_name, past_the_cache,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -35,7 +34,7 @@ use bowerbird_core::{
 };
 use bowerbird_library::copy_checks::CopyCheck;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles, Overwrite};
-use bowerbird_library::media_file::{Header, PartOnDisk};
+use bowerbird_library::media_file::PartOnDisk;
 use bowerbird_library::{
     Confirmed, FileAt, FileMatch, Files, LibraryConfig, LibraryScan, LibraryScanInput, MediaFile,
     MediaPathChoice, NewMediaFile, Overruled, STANDS, Source, To, Why, gauges, in_flight,
@@ -91,6 +90,10 @@ use crate::task::{self, OWN, Owed, OwedSearch, TaskRecord};
 use crate::task_handlers::{TITLE_LOOKUP, TITLE_REFRESH};
 use crate::transfer::{self, Transfer};
 use crate::verify;
+
+mod verifying;
+
+use verifying::{Verified, VerifiedVideo, Verifying, videos_of};
 
 /// The reason of a `client_unavailable` raised at start, and of a step that needed a client.
 const NO_CLIENT: &str = "no download client configured";
@@ -795,6 +798,15 @@ impl From<NewStepResult> for Unplaced {
     fn from(step: NewStepResult) -> Self {
         Self::Failed(Box::new(step))
     }
+}
+
+/// A Download's files as Place takes them.
+struct Unpacked {
+    /// The loose ones, then those made of the archives.
+    files: Vec<DownloadFile>,
+    unread: Vec<Unread>,
+    /// The folder those were made in.
+    into: Option<PathBuf>,
 }
 
 /// How Place ended.
@@ -8775,6 +8787,113 @@ impl Engine {
         }
     }
 
+    /// What the Processor makes of the archives among `files`, in a folder in the Media path, so that
+    /// moving it into place is a rename. The caller removes the folder that `unpacks` then names.
+    async fn unpack(
+        &self,
+        (job_id, media_path, held): (&JobId, &MediaPath, &[Part]),
+        files: Vec<DownloadFile>,
+        unpacks: &mut Option<(PathBuf, PathBuf)>,
+        steps: &mut Vec<NewStepResult>,
+    ) -> Result<Unpacked, Box<Placing>> {
+        let processor = (self.inner.plugins.processor.as_ref())
+            .filter(|processor| files.iter().any(|file| processor.takes(file)));
+        let Some(processor) = processor else {
+            return Ok(Unpacked {
+                files,
+                unread: Vec::new(),
+                into: None,
+            });
+        };
+        let dir = media_path.path.join(unpack_folder_name(job_id));
+        *unpacks = Some((media_path.path.clone(), dir.clone()));
+        // A run a restart cut short left files there, and placing never replaces one.
+        remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
+        let (taken, loose): (Vec<DownloadFile>, Vec<DownloadFile>) =
+            files.into_iter().partition(|file| processor.takes(file));
+        let step = JobStep::Processor;
+        let limits = (self.inner.security.get()).unpack(self.allow_unchecked_files());
+        match processor.process(&taken, &dir, limits).await {
+            Ok(Processed::Done { made, unread: left }) => {
+                if let Some(empty) = unpacked_empty(&made).await {
+                    let name = empty.path.file_name().unwrap_or_default().to_string_lossy();
+                    let why = Incomplete::UnpackFailed;
+                    let reason = format!("{name}: {}", why.words());
+                    steps.push(NewStepResult::new(
+                        Stage::Process,
+                        step,
+                        StepOutcome::Rejected,
+                        reason.clone(),
+                    ));
+                    let mut refusing = refused(
+                        Stage::Process,
+                        held,
+                        (RefusalCause::Processor, reason),
+                        std::mem::take(steps),
+                    );
+                    if let Placing::Refuse(refusing) = &mut refusing {
+                        refusing.incomplete = Some((name.into_owned(), why));
+                    }
+                    return Err(Box::new(refusing));
+                }
+                if left.is_empty() {
+                    steps.push(NewStepResult::new(
+                        Stage::Process,
+                        step,
+                        StepOutcome::Ok,
+                        match made.len() {
+                            1 => "1 file".to_owned(),
+                            n => format!("{n} files"),
+                        },
+                    ));
+                }
+                Ok(Unpacked {
+                    files: loose.into_iter().chain(made).collect(),
+                    unread: left,
+                    into: Some(dir),
+                })
+            }
+            Ok(Processed::NoRoom { needs }) => {
+                // What it wrote is no longer counted as taken.
+                remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
+                steps.push(self.not_unpacked(&media_path.id, needs).await);
+                Err(Box::new(Placing::Failed(std::mem::take(steps))))
+            }
+            Ok(Processed::HoldsProgram { archive, program }) => {
+                // Only its list was read, so it is a check and no unpacking.
+                let reason = security_settings::program_reason(&program);
+                steps.push(NewStepResult::new(
+                    Stage::Process,
+                    JobStep::Verify,
+                    StepOutcome::Rejected,
+                    format!("{archive}, not unpacked: {reason}"),
+                ));
+                let refusing =
+                    refusing_program(Stage::Process, held, &program, std::mem::take(steps));
+                Err(Box::new(Placing::Refuse(refusing)))
+            }
+            Ok(Processed::Refused { reason }) => {
+                steps.push(NewStepResult::new(
+                    Stage::Process,
+                    step,
+                    StepOutcome::Rejected,
+                    reason.clone(),
+                ));
+                Err(Box::new(refused(
+                    Stage::Process,
+                    held,
+                    (RefusalCause::Processor, reason),
+                    std::mem::take(steps),
+                )))
+            }
+            Err(error) => {
+                let line = self.fault_line(&media_path.id, &dir, &error).await;
+                steps.push(refused_by_disk(Stage::Process, step, error, line));
+                Err(Box::new(Placing::Failed(std::mem::take(steps))))
+            }
+        }
+    }
+
     /// Places each matched video once and records it for every Part it holds. Ends well
     /// only when every held Part still wanted has a file. Parts the Matcher found no video
     /// for refuse the Release, as do bytes the Processor or Verify read and found wrong;
@@ -8797,7 +8916,6 @@ impl Engine {
         // The Media path and the folder in it that the caller removes.
         unpacks: &mut Option<(PathBuf, PathBuf)>,
     ) -> Placing {
-        let plugins = &self.inner.plugins;
         let mut steps = Vec::new();
         let (library, choice) = match self.choose_media_path(title).await {
             Ok(chosen) => chosen,
@@ -8864,98 +8982,14 @@ impl Engine {
                 return Placing::Failed(steps);
             }
         };
-        // In the Media path, so moving what it made into place is a rename.
-        let unpacked = plugins
-            .processor
-            .as_ref()
-            .filter(|processor| files.iter().any(|file| processor.takes(file)))
-            .map(|processor| (processor, media_path.path.join(unpack_folder_name(job_id))));
-        let mut unread = Vec::new();
-        let files = if let Some((processor, dir)) = &unpacked {
-            *unpacks = Some((media_path.path.clone(), dir.clone()));
-            // A run a restart cut short left files there, and placing never replaces one.
-            remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
-            let (taken, loose): (Vec<DownloadFile>, Vec<DownloadFile>) =
-                files.into_iter().partition(|file| processor.takes(file));
-            let step = JobStep::Processor;
-            let limits = (self.inner.security.get()).unpack(self.allow_unchecked_files());
-            match processor.process(&taken, dir, limits).await {
-                Ok(Processed::Done { made, unread: left }) => {
-                    if let Some(empty) = unpacked_empty(&made).await {
-                        let name = empty.path.file_name().unwrap_or_default().to_string_lossy();
-                        let why = Incomplete::UnpackFailed;
-                        let reason = format!("{name}: {}", why.words());
-                        steps.push(NewStepResult::new(
-                            Stage::Process,
-                            step,
-                            StepOutcome::Rejected,
-                            reason.clone(),
-                        ));
-                        let mut refusing = refused(
-                            Stage::Process,
-                            &held,
-                            (RefusalCause::Processor, reason),
-                            steps,
-                        );
-                        if let Placing::Refuse(refusing) = &mut refusing {
-                            refusing.incomplete = Some((name.into_owned(), why));
-                        }
-                        return refusing;
-                    }
-                    if left.is_empty() {
-                        steps.push(NewStepResult::new(
-                            Stage::Process,
-                            step,
-                            StepOutcome::Ok,
-                            match made.len() {
-                                1 => "1 file".to_owned(),
-                                n => format!("{n} files"),
-                            },
-                        ));
-                    }
-                    unread = left;
-                    loose.into_iter().chain(made).collect()
-                }
-                Ok(Processed::NoRoom { needs }) => {
-                    // What it wrote is no longer counted as taken.
-                    remove_unpack_folder(media_path.path.clone(), dir.clone()).await;
-                    steps.push(self.not_unpacked(&media_path_id, needs).await);
-                    return Placing::Failed(steps);
-                }
-                Ok(Processed::HoldsProgram { archive, program }) => {
-                    // Only its list was read, so it is a check and no unpacking.
-                    let reason = security_settings::program_reason(&program);
-                    steps.push(NewStepResult::new(
-                        Stage::Process,
-                        JobStep::Verify,
-                        StepOutcome::Rejected,
-                        format!("{archive}, not unpacked: {reason}"),
-                    ));
-                    let refusing = refusing_program(Stage::Process, &held, &program, steps);
-                    return Placing::Refuse(refusing);
-                }
-                Ok(Processed::Refused { reason }) => {
-                    steps.push(NewStepResult::new(
-                        Stage::Process,
-                        step,
-                        StepOutcome::Rejected,
-                        reason.clone(),
-                    ));
-                    return refused(
-                        Stage::Process,
-                        &held,
-                        (RefusalCause::Processor, reason),
-                        steps,
-                    );
-                }
-                Err(error) => {
-                    let line = self.fault_line(&media_path_id, dir, &error).await;
-                    steps.push(refused_by_disk(Stage::Process, step, error, line));
-                    return Placing::Failed(steps);
-                }
-            }
-        } else {
-            files
+        let unpacking = (job_id, &media_path, &held[..]);
+        let Unpacked {
+            files,
+            unread,
+            into,
+        } = match self.unpack(unpacking, files, unpacks, &mut steps).await {
+            Ok(unpacked) => unpacked,
+            Err(ended) => return *ended,
         };
         if stop.load(Ordering::Relaxed) {
             return Placing::Canceled;
@@ -9017,29 +9051,6 @@ impl Engine {
                 format!("done; unread, not needed: {}", reasons.join("; ")),
             ));
         }
-        // One video per path, with every Part it holds, in the Parts' order. A film in
-        // numbered pieces is one video of every piece.
-        type Pieces = Vec<(PathBuf, Option<(bowerbird_library::Joined, u32)>)>;
-        let mut videos: Vec<(Pieces, Vec<&Part>)> = Vec::new();
-        for part in &wanted {
-            let found: Pieces = matches
-                .iter()
-                .filter(|m| m.part_id == part.id)
-                .map(|m| (m.path.clone(), m.piece))
-                .collect();
-            let Some((path, piece)) = found.first() else {
-                continue;
-            };
-            if piece.is_some() {
-                videos.push((found, vec![part]));
-                continue;
-            }
-            let path = path.clone();
-            match videos.iter_mut().find(|(pieces, _)| pieces[0].0 == path) {
-                Some((_, parts)) => parts.push(part),
-                None => videos.push((vec![(path, None)], vec![part])),
-            }
-        }
         // The Release names quality and edition better than a file inside it; Verify
         // corrects the resolution from the container. Every video is verified before any
         // is placed, so a refused Release leaves nothing in the Library.
@@ -9070,9 +9081,7 @@ impl Engine {
                 return Placing::Failed(steps);
             }
         };
-        let matching = self.inner.matching.get();
         let languages = self.languages(title);
-        let allow_unchecked_files = self.allow_unchecked_files();
         let parsed = parser.parse_release(release);
         let release_in = languages.spoken_of(&parsed.languages, parsed.several_tracks);
         let order = decide::tracker_order(self.inner.plugins.indexers.as_ref(), title);
@@ -9085,307 +9094,33 @@ impl Engine {
             let over = decide::measured_over(&named, &held_ids, &inputs.uncounted);
             decide::running_of(title.kind, running, &over)
         };
-        let mut verified = Vec::with_capacity(videos.len());
-        // Each video measured no better than a held file: its Parts, and why.
-        let mut no_better_parts: Vec<(Vec<PartId>, String)> = Vec::new();
-        let by_folder = match title.kind {
-            Kind::Film => Vec::new(),
-            Kind::Show => bowerbird_library::named_by_folder(&files),
+        let verifying = Verifying {
+            job_id,
+            reader: self.inner.plugins.container_reader.as_ref(),
+            title,
+            release,
+            profile,
+            overruled,
+            files: &files,
+            wanted: &wanted,
+            read_as: &read_as,
+            inputs: &inputs,
+            lengths: &lengths,
+            matching: &self.inner.matching,
+            languages: &languages,
+            release_in,
+            release_running,
+            order: &order,
+            allow_unchecked_files: self.allow_unchecked_files(),
         };
-        for (pieces, parts) in videos {
-            let labels: Vec<String> = parts.iter().map(|part| decide::label(part)).collect();
-            let names: Vec<String> = pieces
-                .iter()
-                .map(|(path, _)| {
-                    path.file_name()
-                        .unwrap_or_default()
-                        .to_string_lossy()
-                        .into()
-                })
-                .collect();
-            // Pieces numbered only by their folders share a file name.
-            let alike = names.iter().skip(1).any(|name| *name == names[0]);
-            let shown_names: Vec<String> = if alike {
-                pieces
-                    .iter()
-                    .zip(&names)
-                    .map(|((path, _), name)| {
-                        let folder = path.parent().and_then(Path::file_name);
-                        let folder = folder.unwrap_or_default().to_string_lossy();
-                        format!("{folder}/{name}")
-                    })
-                    .collect()
-            } else {
-                names.clone()
-            };
-            let file_name = shown_names.join(" + ");
-            let joined = pieces[0].1.map(|(joined, _)| joined);
-            let part_ids: Vec<PartId> = parts.iter().map(|part| part.id.clone()).collect();
-            let file_running = decide::running_of(title.kind, running, &part_ids);
-            // The Library never joins an episode's pieces, and one piece is not the episode
-            // or the film.
-            let in_pieces = match (joined, title.kind) {
-                (Some(_), Kind::Show) => Some("an episode in numbered pieces"),
-                (Some(_), Kind::Film) => None,
-                (None, _) if !matching.refuse_one_disc_of_a_set => None,
-                (None, kind) => match bowerbird_library::lone_piece(kind, &pieces[0].0) {
-                    // A disc-marked video that runs the whole listed length is no disc of it.
-                    // An assumed length or an unread one cannot show that.
-                    Some(why) if !file_running.assumed => {
-                        let read = plugins.container_reader.read(&pieces[0].0).await;
-                        let runs = read.ok().flatten().and_then(|container| container.duration);
-                        let listed = Duration::from_secs(file_running.length.seconds());
-                        let whole =
-                            runs.is_some_and(|runs| bowerbird_library::runs_whole(runs, listed));
-                        (!whole).then_some(why)
-                    }
-                    why => why,
-                },
-            }
-            .map(|why| (RefusalCause::NoVideo, why.to_owned()));
-            let named = in_pieces.or_else(|| {
-                let judged = (pieces.iter().zip(&names))
-                    .filter(|((path, _), _)| !by_folder.contains(&path.as_path()));
-                judged.map(|(_, name)| name).find_map(|name| {
-                    let release = &release.name;
-                    bowerbird_library::names_another(
-                        title, &parts, release, name, &read_as, overruled,
-                    )
-                    .map(|another| (RefusalCause::WrongVideo, another))
-                })
-            });
-            let shown: Vec<String> = pieces
-                .iter()
-                .map(|(path, _)| path.display().to_string())
-                .collect();
-            let mut matched = NewStepResult::new(
-                Stage::Place,
-                JobStep::Matcher,
-                StepOutcome::Ok,
-                shown.join(" + "),
-            );
-            if wanted.len() > 1 {
-                matched.reason = format!("{}: {}", labels.join(", "), matched.reason);
-            }
-            if let Some((cause, why)) = named {
-                matched.outcome = StepOutcome::Rejected;
-                matched.reason = format!("{}: {why}", matched.reason);
-                steps.push(matched);
-                let refusal = (cause, format!("{file_name}: {why}"));
-                return refused(Stage::Place, &wanted, refusal, steps);
-            }
-            steps.push(matched);
-            let mut parsed = parser.parse_release(release);
-            let judged_bytes = decide::share(release.bytes, release_running, file_running);
-            let own_bytes = pieces
-                .iter()
-                .map(|(path, _)| files.iter().find(|file| file.path == *path))
-                .map(|file| file.map(|file| file.bytes))
-                .sum::<Option<u64>>();
-            // Per Part, as Decide judged it.
-            let parts_in_file = parts.len().max(1) as u64;
-            let sized = |bytes: Option<u64>| {
-                let claimed = parsed
-                    .quality
-                    .with_size(bytes.map(|bytes| bytes / parts_in_file));
-                let measured = Measured {
-                    bytes,
-                    running: file_running,
-                    hdr_unread: false,
-                };
-                (claimed, measured)
-            };
-            // Decide's share, not the file's own bytes: a sample left out of a narrow size range
-            // would drop the file below the Level that took it. Verify measures it
-            // over the container's running time.
-            let (claimed, measured) = sized(judged_bytes.or(own_bytes));
-            let mut claim = (claimed, measured);
-            let mut unchecked_why = None;
-            // The first piece that cannot be read is the one a refusal names.
-            let mut read = Vec::with_capacity(pieces.len());
-            let mut unread = None;
-            for (index, (path, _)) in pieces.iter().enumerate() {
-                match plugins.container_reader.read(path).await {
-                    Ok(Some(container)) => read.push(container),
-                    Ok(None) => unread = Some((index, None)),
-                    Err(error) => unread = Some((index, Some(error))),
-                }
-                if unread.is_some() {
-                    break;
-                }
-            }
-            let headers: Vec<(Header, Option<Tracks>)> = (read.iter())
-                .map(|container| (Header::from(container), Some(container.tracks.clone())))
-                .collect();
-            let mut shown_name = file_name.clone();
-            // A video placed on its size alone has no tracks or length to judge.
-            let all_read = unread.is_none();
-            let checked = match unread {
-                None => {
-                    let piece_lengths: Vec<Option<Duration>> =
-                        read.iter().map(|c| c.duration).collect();
-                    let whole = Container {
-                        duration: piece_lengths
-                            .iter()
-                            .try_fold(Duration::ZERO, |sum, length| Some(sum + (*length)?)),
-                        ..read[0].clone()
-                    };
-                    if joined
-                        .is_some_and(|joined| !bowerbird_library::certain(joined, &piece_lengths))
-                    {
-                        let reason = "numbered pieces, not certainly one film".to_owned();
-                        Err((RefusalCause::Verify, reason, None))
-                    } else {
-                        let short = matching.refuse_film_under_half_length;
-                        verify::verify(title.kind, &whole, claimed, measured, profile, short)
-                            .map(|v| {
-                                parsed.quality = v.quality;
-                                (v.reason, v.quality, v.measured)
-                            })
-                            .map_err(|refused| (refused.cause, refused.reason, refused.incomplete))
-                    }
-                }
-                Some((index, None)) => {
-                    let path = &pieces[index].0;
-                    shown_name.clone_from(&shown_names[index]);
-                    let why = unchecked(path).unwrap_or(Unchecked::Container);
-                    unchecked_why = Some(why);
-                    // A piece unread cannot show its set is one film.
-                    if allow_unchecked_files && joined.is_none() {
-                        // The file's own size: the Release's share would re-pass Decide's check.
-                        let (claimed, measured) = sized(own_bytes);
-                        // Sized alike, so a left-out sample is never "below the claim".
-                        claim = (claimed, measured);
-                        verify::size_only(why, claimed, measured, profile)
-                            .map(|reason| (reason, claimed, measured))
-                            .map_err(|reason| (RefusalCause::BelowClaim, reason, None))
-                    } else {
-                        let reason = verify::unchecked_reason(why).to_owned();
-                        Err((RefusalCause::Unchecked, reason, None))
-                    }
-                }
-                Some((_, Some(error))) if Blame::of_unchecked(error.why) == Blame::Person => {
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Verify,
-                        StepOutcome::Failed,
-                        cannot_read(&error),
-                    ));
-                    return Placing::Failed(steps);
-                }
-                Some((index, Some(error))) => {
-                    let path = &pieces[index].0;
-                    shown_name.clone_from(&shown_names[index]);
-                    // On disk: the client lists the size the file should have.
-                    let size = tokio::fs::metadata(path)
-                        .await
-                        .map_or(0, |metadata| metadata.len());
-                    Err((
-                        RefusalCause::Verify,
-                        format!("{}: {error}", verify::unchecked_reason(error.why)),
-                        Incomplete::of_unchecked(error.why, size, error.declared_bytes),
-                    ))
-                }
-            };
-            let mut no_better = false;
-            let checked = checked.and_then(|(reason, quality, measured)| {
-                // A pick comes with no Profile: it is taken in any language (4.8).
-                if let Some(why) = profile.and_then(|_| wrong_language(&languages, &read)) {
-                    return Err((RefusalCause::WrongLanguage, why, None));
-                }
-                let short = profile.and_then(|profile| {
-                    falls_short(
-                        profile,
-                        &inputs,
-                        &part_ids,
-                        claim,
-                        (&languages, release_in, &release.indexer_id, &order),
-                        (&quality, measured),
-                        title.kind,
-                    )
-                });
-                match short {
-                    Some(Short::BelowClaim(why)) => Err((RefusalCause::BelowClaim, why, None)),
-                    Some(Short::NoBetter(why)) => {
-                        no_better = true;
-                        Err((RefusalCause::NotBetter, why, None))
-                    }
-                    None => {
-                        let (held, listed) = lengths.of(&part_ids);
-                        // As the language, a pick is placed anyway (4.8).
-                        let judged = profile.filter(|_| all_read);
-                        match judged.and_then(|_| matching_refusal(&matching, &read, held, listed))
-                        {
-                            Some((cause, why)) => Err((cause, why, None)),
-                            None => Ok(reason),
-                        }
-                    }
-                }
-            });
-            tracing::debug!(
-                %job_id,
-                file = %file_name,
-                judged_bytes,
-                own_bytes,
-                running = ?file_running,
-                unchecked = ?unchecked_why,
-                refused = checked.as_ref().err().map(|(cause, ..)| cause.as_str()),
-                "verified a video"
-            );
-            match checked {
-                Ok(reason) => {
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Verify,
-                        StepOutcome::Ok,
-                        format!("{file_name}: {reason}"),
-                    ));
-                }
-                // A pack's other videos still place: only this one's Parts keep their files.
-                Err((_, reason, _)) if no_better => {
-                    let mut reason = format!("{shown_name}: {reason}");
-                    if wanted.len() > 1 {
-                        reason = format!("{}: {reason}", labels.join(", "));
-                    }
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Verify,
-                        StepOutcome::Rejected,
-                        reason.clone(),
-                    ));
-                    no_better_parts.push((part_ids, reason));
-                    continue;
-                }
-                Err((cause, reason, incomplete)) => {
-                    let reason = format!("{shown_name}: {reason}");
-                    steps.push(NewStepResult::new(
-                        Stage::Place,
-                        JobStep::Verify,
-                        StepOutcome::Rejected,
-                        reason.clone(),
-                    ));
-                    let compared =
-                        file_compared(cause, &read, own_bytes, || lengths.facts(&part_ids));
-                    let mut refusing = refused(Stage::Place, &wanted, (cause, reason), steps);
-                    if let Placing::Refuse(refusing) = &mut refusing {
-                        refusing.incomplete = incomplete.map(|why| (shown_name, why));
-                        refusing.compared = compared.map(Box::new);
-                    }
-                    return refusing;
-                }
-            }
-            for (index, (path, piece)) in pieces.into_iter().enumerate() {
-                verified.push((
-                    path,
-                    parts.clone(),
-                    parsed.clone(),
-                    unchecked_why,
-                    headers.get(index).cloned().unwrap_or_default(),
-                    judged_bytes,
-                    piece,
-                ));
-            }
-        }
+        let videos = videos_of(&wanted, &matches);
+        let Verified {
+            videos: verified,
+            no_better: no_better_parts,
+        } = match verifying.videos(videos, &mut steps).await {
+            Ok(verified) => verified,
+            Err(ended) => return *ended,
+        };
         if verified.is_empty()
             && let Some((_, reason)) = no_better_parts.first()
         {
@@ -9394,7 +9129,7 @@ impl Engine {
         }
         let existing = {
             let parts: Vec<Part> = (verified.iter())
-                .map(|(_, parts, ..)| parts[0].clone())
+                .map(|video| video.parts[0].clone())
                 .collect();
             let (id, guard) = (media_path_id.clone(), guard.clone());
             (self.inner.store)
@@ -9424,11 +9159,17 @@ impl Engine {
         let mut media_files: Vec<NewMediaFile> = Vec::new();
         let mut not_loaded = false;
         let naming = self.inner.library_config.naming();
-        for (
-            (path, parts, parsed, unchecked_why, (header, tracks), judged_bytes, piece),
-            existing,
-        ) in verified.into_iter().zip(existing)
-        {
+        for (video, existing) in verified.into_iter().zip(existing) {
+            let VerifiedVideo {
+                path,
+                parts,
+                parsed,
+                unchecked: unchecked_why,
+                header,
+                tracks,
+                judged_bytes,
+                piece,
+            } = video;
             // Moved away and not found again, the scan refused: placed as for a Part
             // with no file, rather than in a folder made again.
             let existing = match existing {
@@ -9477,9 +9218,7 @@ impl Engine {
                     continue;
                 }
             };
-            let made = (unpacked.as_ref())
-                .map(|(_, dir)| dir)
-                .filter(|dir| path.starts_with(dir));
+            let made = into.as_ref().filter(|dir| path.starts_with(dir));
             let source = match made {
                 Some(dir) => Source::Made(SourcePath::in_folder(dir, &path)),
                 None => Source::Download(SourcePath::in_download(save_path, &path)),
@@ -9522,35 +9261,7 @@ impl Engine {
             // What this run placed is placed again by the next one.
             return self.not_placed_yet(&library, &media_path).await;
         }
-        // Recorded, half a film would retire the whole one it replaces. Its placed pieces stay on
-        // disk, named in a step.
-        let halved: Vec<PartId> = wanted
-            .iter()
-            .map(|part| part.id.clone())
-            .filter(|id| {
-                let placed = media_files.iter().filter(|f| f.part_id == *id).count();
-                placed > 0 && placed < matches.iter().filter(|m| m.part_id == *id).count()
-            })
-            .collect();
-        let left: Vec<String> = media_files
-            .iter()
-            .filter(|file| halved.contains(&file.part_id))
-            .map(|file| file.path.to_string())
-            .collect();
-        if !left.is_empty() {
-            steps.push(NewStepResult::new(
-                Stage::Place,
-                JobStep::Placer,
-                StepOutcome::Failed,
-                format!(
-                    "{}: placed without its other pieces, not recorded",
-                    left.join(", ")
-                ),
-            ));
-        }
-        if !halved.is_empty() {
-            media_files.retain(|file| !halved.contains(&file.part_id));
-        }
+        steps.extend(leave_out_halves(&wanted, &matches, &mut media_files));
         let confirmed = self.confirm_placed(&media_files, &judged).await;
         let no_better_ids: Vec<PartId> = (no_better_parts.iter())
             .flat_map(|(ids, _)| ids.iter().cloned())
@@ -12461,6 +12172,36 @@ fn file_compared(
     })
 }
 
+/// Takes the files of a film placed without all its pieces out of `placed`: recorded, half a film
+/// would retire the whole one it replaces. They stay on disk, named in the step.
+fn leave_out_halves(
+    wanted: &[Part],
+    matches: &[FileMatch],
+    placed: &mut Vec<NewMediaFile>,
+) -> Option<NewStepResult> {
+    let halved: Vec<&PartId> = (wanted.iter().map(|part| &part.id))
+        .filter(|id| {
+            let pieces = placed.iter().filter(|file| file.part_id == **id).count();
+            pieces > 0 && pieces < matches.iter().filter(|m| m.part_id == **id).count()
+        })
+        .collect();
+    let (left, whole): (Vec<_>, Vec<_>) =
+        (placed.drain(..)).partition(|file| halved.contains(&&file.part_id));
+    *placed = whole;
+    let left: Vec<String> = left.iter().map(|file| file.path.to_string()).collect();
+    (!left.is_empty()).then(|| {
+        NewStepResult::new(
+            Stage::Place,
+            JobStep::Placer,
+            StepOutcome::Failed,
+            format!(
+                "{}: placed without its other pieces, not recorded",
+                left.join(", ")
+            ),
+        )
+    })
+}
+
 /// The Release cannot give its Parts what it claimed: refused for every Part still wanted.
 fn refused(
     stage: Stage,
@@ -12951,6 +12692,54 @@ mod tests {
             "Dune (2021)",
         ] {
             assert!(!is_unpack_folder_name(other.as_ref()), "{other}");
+        }
+    }
+
+    /// 5.17: recorded, half a film would retire the whole one.
+    #[test]
+    fn what_is_placed_without_all_its_pieces_is_not_recorded() {
+        let title = title(Kind::Show, &[]);
+        let wanted = season(&title);
+        let paths = ["a1.mkv", "a2.mkv", "b1.mkv", "b2.mkv"];
+        let file = |index: usize| (paths[index], wanted[index / 2].id.clone());
+        let matches = [0, 1, 2, 3].map(|index| FileMatch {
+            path: paths[index].into(),
+            part_id: file(index).1,
+            piece: None,
+        });
+        for (placed, kept, left) in [
+            (&[0, 1, 2, 3][..], &[0, 1, 2, 3][..], None),
+            (&[0, 1, 3], &[0, 1], Some("b2.mkv")),
+            (&[], &[], None),
+        ] {
+            let named = |indexes: &[usize]| -> Vec<(&str, PartId)> {
+                indexes.iter().map(|index| file(*index)).collect()
+            };
+            let mut files: Vec<NewMediaFile> = (named(placed).into_iter())
+                .map(|(path, part_id)| NewMediaFile {
+                    part_id,
+                    media_path_id: MediaPathId::new("films"),
+                    path: LibraryPath::new(path),
+                    bytes: 1,
+                    quality: Quality::default(),
+                    resolution: Err(bowerbird_core::plugin::Unchecked::Container),
+                    revision: bowerbird_core::Revision::default(),
+                    unchecked: None,
+                    judged_bytes: None,
+                    header: media_file::Header::default(),
+                    tracks: None,
+                    piece: None,
+                })
+                .collect();
+            let step = leave_out_halves(&wanted, &matches, &mut files);
+            let files: Vec<(&str, PartId)> = (files.iter())
+                .map(|file| (file.path.as_str(), file.part_id.clone()))
+                .collect();
+            assert_eq!(files, named(kept), "{placed:?}");
+            let reason = step.map(|step| step.reason);
+            let left =
+                left.map(|left| format!("{left}: placed without its other pieces, not recorded"));
+            assert_eq!(reason, left, "{placed:?}");
         }
     }
 
