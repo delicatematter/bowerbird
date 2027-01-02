@@ -46,7 +46,7 @@ fn owned() -> Owned {
     world.storage.allow_unchecked_files = false;
     let feed = FakeFeed::finding(vec![release(HERON), release(DUNE)]);
     let mut rig = Rig::with(world, hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("fake", feed.clone())]);
+        plugins.trackers = common::trackers(vec![("fake", feed.clone())]);
         plugins.processor = Some(Arc::new(bowerbird_library::Unpack));
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         plugins.placer = Arc::new(FilePlacer);

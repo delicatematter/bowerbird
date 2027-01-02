@@ -86,7 +86,7 @@ async fn a_pending_want_becomes_a_title_with_one_part() {
         &bowerbird_titles::want::Served {
             // These tests place nothing, and title_create needs a Media path.
             unplaceable_of: bowerbird_titles::want::all_placeable(),
-            has_indexer: Arc::new(|_| true),
+            has_tracker: Arc::new(|_| true),
             is_searched: Arc::new(|_| true),
             judged_of: bowerbird_titles::testing::nothing_judged(),
         },

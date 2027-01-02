@@ -1012,7 +1012,7 @@ function describe(event: LoggedEvent, caller: Who) {
         <>
           {who(event.by)} cleared the sign-in hold on{" "}
           <b>
-            <TrackerName id={event.indexer_id} />
+            <TrackerName id={event.tracker_id} />
           </b>
         </>
       );
@@ -1300,7 +1300,7 @@ function Feeds() {
   if (trackers.status === "failed") return <ErrorBox error={trackers.error} />;
   const feeds = loaded.value.feeds.filter((feed) => feed.has_feed);
   if (feeds.length === 0) return <Empty title="No feeds" />;
-  const troubleOf = (feed: Feed) => (feed.error ? feedTroubleWord(trackers.value.trackers.find((one) => one.id === feed.indexer_id), feed) : undefined);
+  const troubleOf = (feed: Feed) => (feed.error ? feedTroubleWord(trackers.value.trackers.find((one) => one.id === feed.tracker_id), feed) : undefined);
   return (
     <ColumnTable columns={FEED_COLUMNS} className="stack">
       <thead>
@@ -1311,10 +1311,10 @@ function Feeds() {
       </thead>
       <tbody>
         {feeds.map((feed) => (
-          <TableRow rowStyle="plain" key={feed.indexer_id}>
+          <TableRow rowStyle="plain" key={feed.tracker_id}>
             <td>
               <b>
-                <TrackerName id={feed.indexer_id} />
+                <TrackerName id={feed.tracker_id} />
               </b>
             </td>
             <td className="muted" data-label="Last read">

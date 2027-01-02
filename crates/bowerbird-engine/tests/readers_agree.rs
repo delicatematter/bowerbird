@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::{JobId, TitleId};
-use bowerbird_core::plugin::{IndexerProtocol, MetadataSource};
+use bowerbird_core::plugin::{MetadataSource, TrackerProtocol};
 use bowerbird_core::{ExternalIds, Language, PartState, Release, RuledOut, Tag, TagOrigin, Want};
 use bowerbird_profiles::{LANGUAGES, NAME_RULES};
 use bowerbird_titles::{tag, want};
@@ -152,7 +152,7 @@ async fn every_reader_gives_one_verdict_and_reason() {
     // A disc image is ruled out only while this is off.
     world.storage.allow_unchecked_files = false;
     let rig = Rig::with(world, hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         plugins.metadata_source = metadata.clone();
     });
     let title_id = glass_orchard(&rig).await;
@@ -245,7 +245,7 @@ async fn every_reader_gives_one_verdict_and_reason() {
 }
 
 /// A stand-in Tracker listing `names`, or answering with an error when `down`.
-fn tracker(names: &[&str], down: bool) -> Arc<dyn IndexerProtocol> {
+fn tracker(names: &[&str], down: bool) -> Arc<dyn TrackerProtocol> {
     let feed = FakeFeed::finding(names.iter().map(|name| sized(name)).collect());
     *feed.down.lock().unwrap() = down;
     feed
@@ -271,12 +271,12 @@ async fn job_outcomes(rig: &Rig, want: &Want, job_id: &JobId) -> (Value, [Value;
 
 /// Lantern Field (2019) wanted under `profile` and searched once on `trackers`.
 async fn lantern_field(
-    trackers: Vec<(&str, Arc<dyn IndexerProtocol>)>,
+    trackers: Vec<(&str, Arc<dyn TrackerProtocol>)>,
     profile: &str,
 ) -> (Rig, Want, JobId) {
     let profiles = json!({ "uhd": levels(&["2160p"]), "hd": levels(&["1080p"]) });
     let rig = Rig::with(World::new(), profiles, |plugins| {
-        plugins.indexers = common::indexers(trackers);
+        plugins.trackers = common::trackers(trackers);
     });
     let (want, _) = rig
         .matched_film(

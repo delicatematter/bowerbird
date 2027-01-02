@@ -7,7 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use bowerbird_core::FileNumbering;
-use bowerbird_core::id::{IndexerId, MediaFileId, MediaPathId, PartId, TitleId};
+use bowerbird_core::id::{MediaFileId, MediaPathId, PartId, TitleId, TrackerId};
 use bowerbird_core::plugin::{
     ClientDownloadId, Container, Parser as _, Picture, ReadFailure, Tracks, Unchecked, unchecked,
 };
@@ -900,7 +900,7 @@ pub fn replace_in_place(
             // Another file: a person's word was about the one before.
             by_hand: false,
             release_name: None,
-            indexer_id: None,
+            tracker_id: None,
             info_hash: None,
             info_url: None,
             site_id: None,
@@ -1534,7 +1534,7 @@ pub fn fill_grabbed(
     media_path_id: &MediaPathId,
     path: &LibraryPath,
     release_name: &str,
-    indexer_id: Option<&IndexerId>,
+    tracker_id: Option<&TrackerId>,
     at: i64,
 ) -> Result<(), StoreError> {
     for mut file in live_rows_at(connection, media_path_id, path)? {
@@ -1544,16 +1544,16 @@ pub fn fill_grabbed(
         match &mut file.recognized {
             Some(known) => {
                 let same = known.release_name.eq_ignore_ascii_case(release_name);
-                if !same || known.indexer_id.is_some() || indexer_id.is_none() {
+                if !same || known.tracker_id.is_some() || tracker_id.is_none() {
                     continue;
                 }
-                known.indexer_id = indexer_id.cloned();
+                known.tracker_id = tracker_id.cloned();
             }
             None => {
                 file.recognized = Some(Recognized {
                     by: None,
                     release_name: release_name.to_owned(),
-                    indexer_id: indexer_id.cloned(),
+                    tracker_id: tracker_id.cloned(),
                     site_id: None,
                     info_hash: None,
                     info_url: None,
@@ -2037,7 +2037,7 @@ pub struct MediaFile {
     pub release_name: Option<String>,
     /// The tracker of that release: an upgrade ranks it as a release is ranked.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     /// That release's info hash; none when neither the tracker nor the client stated it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub info_hash: Option<InfoHash>,
@@ -2090,7 +2090,7 @@ text_enum! {
 pub struct PlacedBefore {
     pub release_name: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2107,7 +2107,7 @@ impl PlacedBefore {
         };
         Some(Self {
             release_name,
-            indexer_id: file.indexer_id.clone(),
+            tracker_id: file.tracker_id.clone(),
             site_id: file.site_id.clone(),
             info_hash: file.info_hash.clone(),
             release_bytes: file.release_bytes,
@@ -2125,7 +2125,7 @@ pub struct Recognized {
     pub release_name: String,
     /// None when Radarr or Sonarr grabbed it from a tracker that is not here.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub site_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2159,7 +2159,7 @@ pub fn recognize(
             file.recognized = Some(Recognized {
                 by: Some(by),
                 release_name: release.name.clone(),
-                indexer_id: Some(release.indexer_id.clone()),
+                tracker_id: Some(release.tracker_id.clone()),
                 site_id: release.site_id.clone(),
                 info_hash: release.info_hash.clone(),
                 info_url: release.info_url.clone(),
@@ -2205,8 +2205,8 @@ impl MediaFile {
     }
 
     /// The Tracker of [`MediaFile::from_release`].
-    pub fn from_tracker(&self) -> Option<&IndexerId> {
-        (self.indexer_id.as_ref()).or_else(|| self.recognized.as_ref()?.indexer_id.as_ref())
+    pub fn from_tracker(&self) -> Option<&TrackerId> {
+        (self.tracker_id.as_ref()).or_else(|| self.recognized.as_ref()?.tracker_id.as_ref())
     }
 
     /// No HDR recorded, and no read of its headers that worked stated a color fact: that it
@@ -2338,7 +2338,7 @@ fn record_with(
         not_found: false,
         by_hand,
         release_name: placed_from.map(|release| release.name.clone()),
-        indexer_id: placed_from.map(|release| release.indexer_id.clone()),
+        tracker_id: placed_from.map(|release| release.tracker_id.clone()),
         info_hash: origin.and_then(|origin| {
             (origin.release.info_hash.clone()).or_else(|| {
                 origin
@@ -2408,7 +2408,7 @@ pub fn unrecorded(file: &NewMediaFile, read: &Result<Option<Container>, ReadFail
         not_found: false,
         by_hand: false,
         release_name: None,
-        indexer_id: None,
+        tracker_id: None,
         info_hash: None,
         info_url: None,
         site_id: None,

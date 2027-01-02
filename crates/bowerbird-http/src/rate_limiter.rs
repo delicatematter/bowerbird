@@ -4,7 +4,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Duration;
 
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::TrackerId;
 use bowerbird_core::plugin::{FeedPace, FeedPaces, MetadataSourceName};
 use bowerbird_core::want::NotSearched;
 use bowerbird_core::{Frequency, Span, ValidationError, date, duration_words};
@@ -39,7 +39,7 @@ const SERVICE_PAUSE: PauseBounds = PauseBounds {
 
 const DAY: i64 = 24 * 60 * 60;
 
-/// Calls an Indexer's stored state is written ahead of, at most its burst: what a crash
+/// Calls a Tracker's stored state is written ahead of, at most its burst: what a crash
 /// may cost, never grant.
 const WRITE_AHEAD: u32 = 5;
 
@@ -79,8 +79,8 @@ fn per_day<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<Frequenc
 }
 
 impl RateLimit {
-    /// What an Indexer gets when neither it nor its Adapter sets a `rate_limit`.
-    pub const INDEXER: Self = Self::per_minute(10, 5);
+    /// What a Tracker gets when neither it nor its Adapter sets a `rate_limit`.
+    pub const TRACKER: Self = Self::per_minute(10, 5);
 
     pub const fn per_minute(calls: u32, at_once: u32) -> Self {
         Self {
@@ -126,7 +126,7 @@ impl RateLimit {
 /// Which service a rate limit counts calls to.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum RateLimitKey {
-    Indexer(IndexerId),
+    Tracker(TrackerId),
     Metadata(MetadataSourceName),
     /// A Radarr or Sonarr an Import reads, or the Prowlarr Trackers come from, by its display name.
     Import(&'static str),
@@ -138,8 +138,8 @@ impl RateLimitKey {
     /// A call that could not go at once: it queued, or was refused while paused.
     fn count_wait(&self) {
         match self {
-            Self::Indexer(id) => {
-                metrics::counter!("bowerbird_indexer_rate_limit_waits_total", "indexer" => id.to_string())
+            Self::Tracker(id) => {
+                metrics::counter!("bowerbird_tracker_rate_limit_waits_total", "tracker" => id.to_string())
                     .increment(1);
             }
             Self::Metadata(source) => {
@@ -155,22 +155,22 @@ impl RateLimitKey {
         }
     }
 
-    /// Its `service` label: the Indexer's id, the Metadata source's name, the Import
+    /// Its `service` label: the Tracker's id, the Metadata source's name, the Import
     /// source's in lowercase, or the relay's address.
     pub fn service(&self) -> String {
         match self {
-            Self::Indexer(id) => id.to_string(),
+            Self::Tracker(id) => id.to_string(),
             Self::Metadata(source) => source.as_str().to_owned(),
             Self::Import(source) => source.to_ascii_lowercase(),
             Self::Relay(address) => address.clone(),
         }
     }
 
-    /// One Indexer request that went: `outcome` is `ok`, `client_error`, `rate_limited`,
+    /// One Tracker request that went: `outcome` is `ok`, `client_error`, `rate_limited`,
     /// `server_error` or `failed` (no answer).
     pub(crate) fn count_sent(&self, purpose: CallPurpose, outcome: &'static str) {
-        if let Self::Indexer(id) = self {
-            metrics::counter!("bowerbird_indexer_requests_total", "indexer" => id.to_string(), "purpose" => purpose.as_str(), "outcome" => outcome)
+        if let Self::Tracker(id) = self {
+            metrics::counter!("bowerbird_tracker_requests_total", "tracker" => id.to_string(), "purpose" => purpose.as_str(), "outcome" => outcome)
                 .increment(1);
         }
     }
@@ -186,7 +186,7 @@ impl fmt::Display for RateLimitKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             // Its messages stand under its Tracker's name.
-            Self::Indexer(_) => f.write_str("The site"),
+            Self::Tracker(_) => f.write_str("The site"),
             Self::Metadata(source) => f.write_str(source.label()),
             Self::Import(source) => f.write_str(source),
             Self::Relay(address) => write!(f, "The relay at {address}"),
@@ -256,7 +256,7 @@ fn kept_words(kept_for_feed: u32) -> String {
     }
 }
 
-/// An Indexer's Rate limit as stored, so a restart never grants a fresh burst or quota.
+/// A Tracker's Rate limit as stored, so a restart never grants a fresh burst or quota.
 /// Times are Unix seconds on Bowerbird's clock; `quota_day` counts days since 1970.
 ///
 /// Stored inside a record. A body missing a field is refused, so a missing `paused_until` never
@@ -296,28 +296,28 @@ impl RateLimitState {
     }
 }
 
-/// Where Indexers' [`RateLimitState`] outlives the process. A save keeps
+/// Where Trackers' [`RateLimitState`] outlives the process. A save keeps
 /// [`RateLimitState::later`] of what is stored and what it is given: saves can land out of
 /// order.
 pub trait RateLimitStore: Send + Sync {
     fn load<'a>(
         &'a self,
-        indexer: &'a IndexerId,
+        tracker: &'a TrackerId,
     ) -> BoxFuture<'a, Result<Option<RateLimitState>, String>>;
     fn save<'a>(
         &'a self,
-        indexer: &'a IndexerId,
+        tracker: &'a TrackerId,
         state: RateLimitState,
     ) -> BoxFuture<'a, Result<(), String>>;
     /// Stores `state` as it is, over a later one: the exact state at a clean stop.
     fn replace<'a>(
         &'a self,
-        indexer: &'a IndexerId,
+        tracker: &'a TrackerId,
         state: RateLimitState,
     ) -> BoxFuture<'a, Result<(), String>>;
 }
 
-/// An Indexer's daily quota today.
+/// A Tracker's daily quota today.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Quota {
     pub per_day: u32,
@@ -354,7 +354,7 @@ fn feed_share(pace: FeedPace, per_day: u32, now_seconds: i64) -> u32 {
 pub type Clock = Arc<dyn Fn() -> i64 + Send + Sync>;
 
 /// Per service: a token bucket kept as the time the next call is due (GCRA), and the
-/// calls counted today. Callers take turns in arrival order. An Indexer's state is
+/// calls counted today. Callers take turns in arrival order. A Tracker's state is
 /// written ahead to the [`RateLimitStore`] once one is set.
 pub(crate) struct RateLimiter {
     default: RateLimit,
@@ -429,7 +429,7 @@ impl RateLimiter {
 
     async fn feed_pace(&self, key: &RateLimitKey) -> Option<FeedPace> {
         match key {
-            RateLimitKey::Indexer(id) => self.feed_paces.get()?.of(id).await,
+            RateLimitKey::Tracker(id) => self.feed_paces.get()?.of(id).await,
             _ => None,
         }
     }
@@ -659,11 +659,11 @@ impl RateLimiter {
     }
 
     /// Leaves `key` alone for `wait`, within its [`PauseBounds`]; `None` is the least pause.
-    /// An Indexer that refuses again once its pause ended is left alone twice as long each
+    /// A Tracker that refuses again once its pause ended is left alone twice as long each
     /// time, whatever shorter wait it names. Refusals of calls sent together count once.
     pub(crate) async fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
         let bounds = match key {
-            RateLimitKey::Indexer(_) => TRACKER_PAUSE,
+            RateLimitKey::Tracker(_) => TRACKER_PAUSE,
             _ => SERVICE_PAUSE,
         };
         let mut wait = wait.unwrap_or(bounds.least).min(bounds.most);
@@ -681,7 +681,7 @@ impl RateLimiter {
                 service.refusals = service.refusals.saturating_add(1);
             }
             let wait = match key {
-                RateLimitKey::Indexer(_) if service.refusals > 1 => {
+                RateLimitKey::Tracker(_) if service.refusals > 1 => {
                     let doubled = 2_u32.saturating_pow(service.refusals - 1);
                     wait.max(bounds.least.saturating_mul(doubled).min(bounds.most))
                 }
@@ -701,19 +701,19 @@ impl RateLimiter {
         }
     }
 
-    /// The store and Indexer id when `key` is an Indexer's and a store is set.
+    /// The store and Tracker id when `key` is a Tracker's and a store is set.
     fn store_for<'a>(
         &'a self,
         key: &'a RateLimitKey,
-    ) -> Option<(&'a Arc<dyn RateLimitStore>, &'a IndexerId)> {
+    ) -> Option<(&'a Arc<dyn RateLimitStore>, &'a TrackerId)> {
         match key {
-            RateLimitKey::Indexer(id) => Some((self.store.get()?, id)),
+            RateLimitKey::Tracker(id) => Some((self.store.get()?, id)),
             _ => None,
         }
     }
 
     /// Reads `key`'s stored state once; a failed read is tried again next call, and until
-    /// one works the Indexer is refused: going on would grant a fresh burst and quota.
+    /// one works the Tracker is refused: going on would grant a fresh burst and quota.
     async fn restore(&self, key: &RateLimitKey) -> Result<(), RateLimitError> {
         let Some((store, id)) = self.store_for(key) else {
             return Ok(());
@@ -756,11 +756,11 @@ impl RateLimiter {
         }
         // The limit in memory still holds; only a restart would forget this turn.
         if let Err(error) = store.save(id, state).await {
-            tracing::warn!(indexer_id = %id, %error, "storing the rate limit");
+            tracing::warn!(tracker_id = %id, %error, "storing the rate limit");
         }
     }
 
-    /// Stores every Indexer's state as it is, no calls ahead, and gives no turn after: the
+    /// Stores every Tracker's state as it is, no calls ahead, and gives no turn after: the
     /// last thing before the process ends.
     pub(crate) async fn settle(&self) {
         let states: Vec<(RateLimitKey, RateLimitState)> = {
@@ -777,7 +777,7 @@ impl RateLimiter {
             if let Some((store, id)) = self.store_for(&key)
                 && let Err(error) = store.replace(id, state).await
             {
-                tracing::warn!(indexer_id = %id, %error, "storing the exact rate limit");
+                tracing::warn!(tracker_id = %id, %error, "storing the exact rate limit");
             }
         }
     }
@@ -952,7 +952,7 @@ mod tests {
     }
 
     fn key(name: &str) -> RateLimitKey {
-        RateLimitKey::Indexer(IndexerId::new(name))
+        RateLimitKey::Tracker(TrackerId::new(name))
     }
 
     fn per_minute_and_day(calls: u32, burst: u32, per_day: u32) -> RateLimit {
@@ -1020,7 +1020,7 @@ mod tests {
     }
 
     #[tokio::test(start_paused = true)]
-    async fn two_indexers_do_not_slow_each_other() {
+    async fn two_trackers_do_not_slow_each_other() {
         let limiter = limiter(RateLimit::per_minute(1, 1));
         let (a, b) = (key("a"), key("b"));
         let (a, b) = tokio::join!(starts(&limiter, &a, 3), starts(&limiter, &b, 3));
@@ -1030,7 +1030,7 @@ mod tests {
 
     #[tokio::test(start_paused = true)]
     async fn a_pause_is_honored_until_it_ends_and_spares_other_services() {
-        let limiter = limiter(RateLimit::INDEXER);
+        let limiter = limiter(RateLimit::TRACKER);
         let busy = key("busy");
         limiter.pause(&busy, Some(Duration::from_secs(1200))).await;
         let refused = limiter.wait_turn(&busy).await.unwrap_err();
@@ -1051,7 +1051,7 @@ mod tests {
     /// again. A search is held until then, and by a turn too far away.
     #[tokio::test(start_paused = true)]
     async fn a_refusal_after_a_pause_waits_longer_and_a_good_answer_resets_it() {
-        let limiter = limiter(RateLimit::INDEXER);
+        let limiter = limiter(RateLimit::TRACKER);
         let busy = key("busy");
         let left = async || {
             let (why, until) = limiter.search_held(&busy, false).await.unwrap();
@@ -1164,37 +1164,37 @@ mod tests {
     /// Saves keep the later of each field, as the trait asks; counts the saves.
     #[derive(Default)]
     struct MemoryStore {
-        states: Mutex<HashMap<IndexerId, RateLimitState>>,
+        states: Mutex<HashMap<TrackerId, RateLimitState>>,
         saves: Mutex<u32>,
     }
 
     impl RateLimitStore for MemoryStore {
         fn load<'a>(
             &'a self,
-            indexer: &'a IndexerId,
+            tracker: &'a TrackerId,
         ) -> BoxFuture<'a, Result<Option<RateLimitState>, String>> {
-            let state = self.states.lock().unwrap().get(indexer).copied();
+            let state = self.states.lock().unwrap().get(tracker).copied();
             Box::pin(async move { Ok(state) })
         }
 
         fn save<'a>(
             &'a self,
-            indexer: &'a IndexerId,
+            tracker: &'a TrackerId,
             state: RateLimitState,
         ) -> BoxFuture<'a, Result<(), String>> {
             *self.saves.lock().unwrap() += 1;
             let mut states = self.states.lock().unwrap();
-            let kept = states.entry(indexer.clone()).or_insert(state);
+            let kept = states.entry(tracker.clone()).or_insert(state);
             *kept = kept.later(state);
             Box::pin(async { Ok(()) })
         }
 
         fn replace<'a>(
             &'a self,
-            indexer: &'a IndexerId,
+            tracker: &'a TrackerId,
             state: RateLimitState,
         ) -> BoxFuture<'a, Result<(), String>> {
-            self.states.lock().unwrap().insert(indexer.clone(), state);
+            self.states.lock().unwrap().insert(tracker.clone(), state);
             Box::pin(async { Ok(()) })
         }
     }
@@ -1219,28 +1219,28 @@ mod tests {
     impl RateLimitStore for SlowLoad {
         fn load<'a>(
             &'a self,
-            indexer: &'a IndexerId,
+            tracker: &'a TrackerId,
         ) -> BoxFuture<'a, Result<Option<RateLimitState>, String>> {
             Box::pin(async move {
                 tokio::task::yield_now().await;
-                self.0.load(indexer).await
+                self.0.load(tracker).await
             })
         }
 
         fn save<'a>(
             &'a self,
-            indexer: &'a IndexerId,
+            tracker: &'a TrackerId,
             state: RateLimitState,
         ) -> BoxFuture<'a, Result<(), String>> {
-            self.0.save(indexer, state)
+            self.0.save(tracker, state)
         }
 
         fn replace<'a>(
             &'a self,
-            indexer: &'a IndexerId,
+            tracker: &'a TrackerId,
             state: RateLimitState,
         ) -> BoxFuture<'a, Result<(), String>> {
-            self.0.replace(indexer, state)
+            self.0.replace(tracker, state)
         }
     }
 

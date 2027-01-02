@@ -105,7 +105,7 @@ A `found` variable is what the site can say of itself, such as which ids it sear
 What is easy to miss:
 
 - Every function gets the tracker's values in `variables`. A secret one there, or `access("api_key")`, is a marker. Bowerbird puts the key in as the request leaves, and the marker back before `parse` sees the answer.
-- The variable `username` is the one secret whose value `parse` and `login` read in an answer as it is: a short user name is often part of release names. `indexer_response` and a kept fixture hold its marker.
+- The variable `username` is the one secret whose value `parse` and `login` read in an answer as it is: a short user name is often part of release names. `tracker_response` and a kept fixture hold its marker.
 - The script's own functions see only what they are passed: hand `variables` on.
 - A feed page lists the newest first, and each listing has a `published_at`. A poll stops at the newest release it saw last time.
 - A link's query values are markers, or are named in `plain_params`. Any other value drops the listing, so a key can never be stored.
@@ -180,14 +180,14 @@ A tracker names its secrets under `tracker.<its id>.`. Any other name is refused
 
 ## 5. Test live, one page
 
-`indexer_test` with `indexer_id`, `adapter` and `tracker` calls the site for a tracker that is not saved yet. It reads one page: the feed's first with `feed: true`, or a search's with `query`. With `look` it [gets any page](#look-at-a-page-before-there-is-an-adapter). `indexer_id` is the tracker's id. The call waits for that id's rate limit and counts against its daily quota, as a saved tracker's would.
+`tracker_test` with `tracker_id`, `adapter` and `tracker` calls the site for a tracker that is not saved yet. It reads one page: the feed's first with `feed: true`, or a search's with `query`. With `look` it [gets any page](#look-at-a-page-before-there-is-an-adapter). `tracker_id` is the tracker's id. The call waits for that id's rate limit and counts against its daily quota, as a saved tracker's would.
 
-A saved secret goes only where its saved tracker does. For a tracker not saved yet, or an adapter with a new host, give the values in `secrets`: they serve this call alone. Or save first (step 6), and test with `indexer_id` alone.
+A saved secret goes only where its saved tracker does. For a tracker not saved yet, or an adapter with a new host, give the values in `secrets`: they serve this call alone. Or save first (step 6), and test with `tracker_id` alone.
 
-<!-- example: indexer_test live -->
+<!-- example: tracker_test live -->
 ```json
 {
-  "indexer_id": "example",
+  "tracker_id": "example",
   "adapter": ADAPTER,
   "tracker": {
     "adapter": "example",
@@ -200,38 +200,38 @@ A saved secret goes only where its saved tracker does. For a tracker not saved y
 }
 ```
 
-A `query` for a kind the header's `search` does not list is refused. The answer lists the releases found, and each listing with the fields it gave or why it was dropped. Then `indexer_response` shows what was sent and what came back, keys as markers:
+A `query` for a kind the header's `search` does not list is refused. The answer lists the releases found, and each listing with the fields it gave or why it was dropped. Then `tracker_response` shows what was sent and what came back, keys as markers:
 
-<!-- example: indexer_response -->
+<!-- example: tracker_response -->
 ```json
-{"indexer_id": "example"}
+{"tracker_id": "example"}
 ```
 
 ### Look at a page before there is an adapter
 
 An agent without a browser sees the site's pages this way, before it writes `parse`:
 
-<!-- example: indexer_test look -->
+<!-- example: tracker_test look -->
 ```json
 {
-  "indexer_id": "example",
+  "tracker_id": "example",
   "look": "",
   "tracker": {"adapter": "example", "url": "https://tracker.example/"}
 }
 ```
 
-`look` gets one page of the site: its path after the tracker's `url`, or `""` for the front page. The tracker needs no adapter yet. When its `adapter` names one that does not exist, the site answers as it does to a stranger. With an adapter that signs in, the look is signed in too. A look reads nothing from the page, so `indexer_test` answers no releases. It waits for the rate limit and counts against the daily quota, reaches only the site itself, and follows no redirect.
+`look` gets one page of the site: its path after the tracker's `url`, or `""` for the front page. The tracker needs no adapter yet. When its `adapter` names one that does not exist, the site answers as it does to a stranger. With an adapter that signs in, the look is signed in too. A look reads nothing from the page, so `tracker_test` answers no releases. It waits for the rate limit and counts against the daily quota, reaches only the site itself, and follows no redirect.
 
-`indexer_response` shows the page: status, headers and body. It holds the last 4 answers, `responses[0]` the newest, and all of them together can be very long. `index` gives one alone, 0 the newest. `offset` and `length` give a part of each body, counted in characters. `"length": 0` gives the status and headers without a body.
+`tracker_response` shows the page: status, headers and body. It holds the last 4 answers, `responses[0]` the newest, and all of them together can be very long. `index` gives one alone, 0 the newest. `offset` and `length` give a part of each body, counted in characters. `"length": 0` gives the status and headers without a body.
 
-<!-- example: indexer_response part -->
+<!-- example: tracker_response part -->
 ```json
-{"indexer_id": "example", "index": 0, "length": 20000}
+{"tracker_id": "example", "index": 0, "length": 20000}
 ```
 
 ### Keep what came back
 
-Each entry of `indexer_response` can go into `responses` in step 3. Keep a few that matter as fixtures once the adapter is saved (step 6): a full page, an empty search, a refused key. The next fix is then tested on what the site really says.
+Each entry of `tracker_response` can go into `responses` in step 3. Keep a few that matter as fixtures once the adapter is saved (step 6): a full page, an empty search, a refused key. The next fix is then tested on what the site really says.
 
 ## 6. Save
 
@@ -262,7 +262,7 @@ An adapter states no seeding rule. The tracker's `remove_seeded` says when Bower
 
 ### Keep fixtures
 
-`adapter_fixture_keep` keeps a site response with a saved adapter: an entry of `indexer_response`, one written by hand, or another adapter's fixture. `expect` says what it should yield: a `failure`, or `at_least` so many listings. Without it, no error and no failure; from a listing page, at most half its listings dropped.
+`adapter_fixture_keep` keeps a site response with a saved adapter: an entry of `tracker_response`, one written by hand, or another adapter's fixture. `expect` says what it should yield: a `failure`, or `at_least` so many listings. Without it, no error and no failure; from a listing page, at most half its listings dropped.
 
 <!-- example: adapter_fixture_keep -->
 ```json
@@ -270,7 +270,7 @@ An adapter states no seeding rule. The tracker's `remove_seeded` says when Bower
   "adapter": "example",
   "name": "feed",
   "expect": {"at_least": 2},
-  "from": {"recent": {"indexer_id": "example", "index": 0}}
+  "from": {"recent": {"tracker_id": "example", "index": 0}}
 }
 ```
 
@@ -310,10 +310,10 @@ It answers as the poll starts. Once `schedule_list` shows the run ended, `feed_l
 
 <!-- example: feed_list answer -->
 ```json
-{"feeds": [{"indexer_id": "example", "error": null, "failing": null, "seen": 2, "dropped": {}}]}
+{"feeds": [{"tracker_id": "example", "error": null, "failing": null, "seen": 2, "dropped": {}}]}
 ```
 
-If `failing` is set, `warning_list` has an `indexer_failing` warning that says why. Read the answer with `indexer_response`, fix the adapter, check it as in step 3, and save it again. A good poll or search clears it.
+If `failing` is set, `warning_list` has a `tracker_failing` warning that says why. Read the answer with `tracker_response`, fix the adapter, check it as in step 3, and save it again. A good poll or search clears it.
 
 ## What Bowerbird holds every adapter to
 
@@ -327,7 +327,7 @@ These hold for every adapter. The numbers are in the contract's `limits`.
 | Headers | A request sets no `host`, `content-length`, `transfer-encoding` or `connection`: Bowerbird does. A link fetch carries the sign-in's cookie, or else the `Cookie` header of `feed_request`. If the link has no marker, it also carries the headers of `feed_request` that have one. A redirect to another host gets none of them. |
 | Rate limit | Every request, sign-in step and link fetch waits its turn. The tracker's `rate_limit` wins, else the adapter's, else `limits.rate_limit`. It is written `{calls: 10/m, at_once: 5, daily: 1000/d}`; the `daily` count resets at 00:00 UTC. |
 | Proxy | A tracker's `proxy`, `http://host:port`, carries every request, sign-in step and link fetch. The adapter never sees it. A proxy that is down, or refuses an https host, reads as the site not answering, and costs no sign-in. |
-| Pages | A feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the tracker's `pages_per_search`. A live `indexer_test` of an unsaved tracker reads one. |
+| Pages | A feed poll reads at most `limits.feed_pages`, a first poll one. A search reads the tracker's `pages_per_search`. A live `tracker_test` of an unsaved tracker reads one. |
 | Sign-ins | At most `limits.sign_ins`, like `3/d`, counted by UTC day, besides the first after each start. A refused one is not tried again until a person acts (below). |
 | Each call | Operations, time, string and response sizes are capped, and a returned value nests at most 128 levels. Past one, the call fails. `html` refuses a page of more than `limits.html_elements` elements, and ignores the attributes of an element past the first 64. A page keeps 500,000 of them. Also, a regex is at most `limits.regex_text` long. There is no `sleep` and no clock. |
 | Cookies | A sign-in keeps at most 50, 8,000 bytes together. The `session_cookie` always has room. |
@@ -368,7 +368,7 @@ Bowerbird never answers one.
 
 1. `login` throws `challenge`. The sign-in stops there.
 2. Bowerbird holds the sign-in. The hold is stored, so a restart keeps it. It sends no more sign-ins for this tracker.
-3. Its feed polls and searches fail: `signed out: the site asks for a CAPTCHA`. The tracker is failing, with an `indexer_failing` warning. `tracker_list` shows the hold.
+3. Its feed polls and searches fail: `signed out: the site asks for a CAPTCHA`. The tracker is failing, with a `tracker_failing` warning. `tracker_list` shows the hold.
 4. A person signs in to the site in a browser and, if the site allows it, turns off the CAPTCHA or second factor for the account.
 5. They clear the hold: Retry sign-in on the tracker's page in Settings > Trackers, or `sign_in_hold_clear`. Changing the tracker's password clears it too.
 6. The next poll or search signs in once.

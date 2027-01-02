@@ -104,7 +104,7 @@ fn allow_unknown_keys(schema: &mut Map<String, Value>) {
     }
 }
 
-/// A Config item an input embeds (`indexer_test`'s `tracker`, `profile_check`'s `draft`)
+/// A Config item an input embeds (`tracker_test`'s `tracker`, `profile_check`'s `draft`)
 /// is described by `config_schema`, as `settings_save`'s `item` already is.
 fn point_to_config_schema(schema: &mut Map<String, Value>, pointers: &ConfigPointers) {
     let Some(Value::Object(defs)) = schema.get_mut(DEFS) else {

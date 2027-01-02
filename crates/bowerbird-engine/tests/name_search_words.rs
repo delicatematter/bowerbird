@@ -44,7 +44,7 @@ async fn a_film_with_punctuation_is_found_by_its_release_spelling() {
         future::ready(Ok(found.into_iter().collect())).boxed()
     });
     let rig = Rig::with(World::new(), hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
     });
     let missing = PartState::Missing;
     let (want, _) = rig.matched_film(FILM, 2021, "hd", missing, None).await;
@@ -65,8 +65,8 @@ async fn a_film_with_punctuation_is_found_by_its_release_spelling() {
     assert_eq!(
         listed["terms"],
         json!([
-            {"indexer_id": "tracker", "terms": IMDB, "releases": 0},
-            {"indexer_id": "tracker", "terms": format!("{WORDS} 2021"), "releases": 1},
+            {"tracker_id": "tracker", "terms": IMDB, "releases": 0},
+            {"tracker_id": "tracker", "terms": format!("{WORDS} 2021"), "releases": 1},
         ]),
         "listed"
     );

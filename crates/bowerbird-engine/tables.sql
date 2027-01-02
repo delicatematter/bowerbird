@@ -57,9 +57,9 @@ CREATE TABLE IF NOT EXISTS refusal (
 CREATE INDEX IF NOT EXISTS refusal_part_id ON refusal (part_id);
 CREATE INDEX IF NOT EXISTS refusal_job_id ON refusal (job_id);
 
--- Where each Indexer's Feed was left off; `body` is its `FeedRecord`.
+-- Where each Tracker's Feed was left off; `body` is its `FeedRecord`.
 CREATE TABLE IF NOT EXISTS feed (
-    indexer_id TEXT PRIMARY KEY,
+    tracker_id TEXT PRIMARY KEY,
     body TEXT NOT NULL CHECK (json_valid(body))
 ) STRICT;
 

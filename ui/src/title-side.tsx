@@ -179,7 +179,7 @@ export function originWords(file: TitleFile, tracker: (id: string) => string): s
   if (!from) return "";
   return [
     from.by && RECOGNIZED_BY[from.by],
-    from.indexer_id && [tracker(from.indexer_id), from.site_id].filter(Boolean).join(" "),
+    from.tracker_id && [tracker(from.tracker_id), from.site_id].filter(Boolean).join(" "),
     file.grabbed_at && `Grabbed ${momentLabel(file.grabbed_at, Date.now())}`,
     from.info_hash && `Info hash ${from.info_hash}`,
     file.torrent_name && `Torrent ${file.torrent_name}`,

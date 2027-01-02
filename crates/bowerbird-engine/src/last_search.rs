@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 
-use bowerbird_core::id::{IndexerId, PartId, ReleaseId, TitleId};
+use bowerbird_core::id::{PartId, ReleaseId, TitleId, TrackerId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{Access, DownloadLink, ExternalIds, Part, Release, Title};
 use bowerbird_titles::want;
@@ -21,7 +21,7 @@ struct Answer {
     /// The Title's when asked: a change of match makes the row another Title's.
     ids: ExternalIds,
     /// The Trackers that answered.
-    answered: BTreeSet<IndexerId>,
+    answered: BTreeSet<TrackerId>,
     /// Without their links.
     releases: Vec<Release>,
 }
@@ -33,7 +33,7 @@ pub(crate) struct LastSearch {
     /// Unix seconds.
     pub at: i64,
     pub part_ids: Vec<PartId>,
-    pub answered: BTreeSet<IndexerId>,
+    pub answered: BTreeSet<TrackerId>,
     /// With their links only when [`LastSearch::fresh`].
     pub releases: Vec<Release>,
     linked: bool,
@@ -50,7 +50,7 @@ impl LastSearch {
 pub(crate) struct Search<'a> {
     pub title: &'a Title,
     pub parts: &'a [Part],
-    pub answered: BTreeSet<IndexerId>,
+    pub answered: BTreeSet<TrackerId>,
     pub releases: Vec<Release>,
     /// Unix seconds.
     pub at: i64,
@@ -92,7 +92,7 @@ pub(crate) fn keep(connection: &mut Connection, search: Search<'_>) -> Result<()
     if let Some(known) = known.filter(|known| !known.answered.is_subset(&answered)) {
         let found: HashSet<ReleaseId> = releases.iter().map(|release| release.id.clone()).collect();
         let kept = (known.releases.into_iter()).filter(|release| {
-            !answered.contains(&release.indexer_id) && !found.contains(&release.id)
+            !answered.contains(&release.tracker_id) && !found.contains(&release.id)
         });
         releases.extend(kept);
         answered.extend(known.answered);
@@ -221,7 +221,7 @@ pub(crate) fn of_title(
 pub(crate) fn fresh_for<'a>(
     rows: &'a [LastSearch],
     group: &[Part],
-    used: &BTreeSet<IndexerId>,
+    used: &BTreeSet<TrackerId>,
     now: i64,
 ) -> Option<&'a LastSearch> {
     let find = |key: &str| (rows.iter()).find(|row| row.asked_for == key && row.fresh(now));

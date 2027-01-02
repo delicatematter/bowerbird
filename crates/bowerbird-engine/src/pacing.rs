@@ -184,7 +184,7 @@ pub(crate) fn search_groups(
 }
 
 /// Spreads starts out: never more than `per_tick` at once, and then nothing until
-/// `spacing` has passed for each, so hundreds of due Parts never burst at an Indexer.
+/// `spacing` has passed for each, so hundreds of due Parts never burst at a Tracker.
 #[derive(Debug)]
 pub(crate) struct Pacer {
     spacing: i64,

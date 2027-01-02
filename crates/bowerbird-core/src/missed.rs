@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{IndexerId, JobId, PartId, ProfileId};
+use crate::id::{JobId, PartId, ProfileId, TrackerId};
 use crate::parsed_release::Quality;
 use crate::text_enum;
 
@@ -54,18 +54,18 @@ pub struct Missed {
     /// The parts the job looked for.
     pub part_ids: Vec<PartId>,
     pub profile_id: ProfileId,
-    /// Distinct releases judged: one two indexers offered counts once.
+    /// Distinct releases judged: one two trackers offered counts once.
     pub releases: usize,
-    /// Indexers that answered this search, or whose releases were judged (by feed or
-    /// collected earlier). 0 with none unsearched is no indexer asked; `releases` 0 with
+    /// Trackers that answered this search, or whose releases were judged (by feed or
+    /// collected earlier). 0 with none unsearched is no tracker asked; `releases` 0 with
     /// some answering is Nothing found.
     pub asked: usize,
     /// Why none was taken, the cause of most releases first.
     pub causes: Vec<MissCause>,
     /// The best release that missed, absent when none held the parts.
     pub best: Option<BestMissed>,
-    /// Indexers that could not be searched, so `releases` may be short.
-    pub unsearched: Vec<IndexerId>,
+    /// Trackers that could not be searched, so `releases` may be short.
+    pub unsearched: Vec<TrackerId>,
     /// The parts every release that held them held only as unsure: their page says Unsure.
     pub unsure: Vec<PartId>,
     /// Why none was taken, in a few words: `3 found, outside the profile, 1 with no seeders`.
@@ -100,7 +100,7 @@ text_enum! {
 /// One search of one tracker. A tracker failed when each of its searches did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct SearchTerms {
-    pub indexer_id: IndexerId,
+    pub tracker_id: TrackerId,
     /// The words or filter the search sent: `Made Up Show S01E07`. Null when its adapter names
     /// none.
     pub terms: Option<String>,
@@ -131,7 +131,7 @@ impl Missed {
         let holding: Vec<&MissCause> = (self.causes.iter())
             .filter(|cause| !matches!(cause.ruled_out, RuledOut::Parts | RuledOut::LeftOut))
             .collect();
-        let unsearched: Vec<&str> = self.unsearched.iter().map(IndexerId::as_str).collect();
+        let unsearched: Vec<&str> = self.unsearched.iter().map(TrackerId::as_str).collect();
         let unsearched = unsearched.join(", ");
         let none_answered = self.releases == 0 && self.asked == 0 && !self.unsearched.is_empty();
         self.lead = match self.causes.as_slice() {

@@ -74,7 +74,7 @@ impl Library {
         // A held 1080p file has something to upgrade to.
         let profile = json!({ "hd": levels(&["2160p", "1080p"]) });
         let rig = Rig::with(world, profile, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
+            plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(releases))]);
             plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
             plugins.placer = Arc::new(FilePlacer);
         });

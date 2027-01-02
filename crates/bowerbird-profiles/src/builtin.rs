@@ -15,11 +15,11 @@ pub const NAME_NOT_THE_TITLES: &str = "id agrees, name is none of the title's";
 /// (`matching.refuse_names_in_other_languages`).
 pub const ALIAS_WITHOUT_YEAR: &str = "alternative title, no year in name";
 
-/// Ids the Indexer attaches decide when they contradict the Title's; one agreement outweighs
+/// Ids the Tracker attaches decide when they contradict the Title's; one agreement outweighs
 /// any contradiction. An agreeing id is refused still when the name is none of the Title's
 /// (`names_the_title`): Trackers have tagged one film with another's id.
 /// Otherwise the name must be one of the Title's counted names and the year one the Title
-/// has. A name without a year passes: some Indexers strip it.
+/// has. A name without a year passes: some Trackers strip it.
 pub(crate) fn title_match(candidate: &Candidate<'_>) -> Decision {
     let checks = candidate.names;
     match compare_ids(&candidate.release.ids, &candidate.title.ids) {
@@ -291,7 +291,7 @@ pub(crate) fn reject_extras(candidate: &Candidate<'_>) -> Decision {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
+    use bowerbird_core::id::{ReleaseId, TitleId, TrackerId};
     use bowerbird_core::plugin::Verdict;
     use bowerbird_core::{DownloadLink, Kind, Language, Languages, Release};
 
@@ -304,8 +304,8 @@ mod tests {
 
     fn release(name: &str, bytes: u64, ids: ExternalIds) -> Release {
         Release {
-            id: ReleaseId::of(&IndexerId::new("test"), name),
-            indexer_id: IndexerId::new("test"),
+            id: ReleaseId::of(&TrackerId::new("test"), name),
+            tracker_id: TrackerId::new("test"),
             name: name.to_owned(),
             link: DownloadLink::marked("", &bowerbird_core::Access::default()),
             bytes: Some(bytes),

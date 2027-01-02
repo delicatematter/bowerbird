@@ -86,7 +86,7 @@ async fn run(
         plugins.metadata_source = Arc::new(FakeMetadataSource {
             titles: vec![metadata],
         });
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(releases))]);
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     });
     let want_id = add_want(&rig).await;

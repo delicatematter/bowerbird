@@ -7,7 +7,7 @@ What Bowerbird's `/metrics` serves, how to scrape it, and alerts to start from. 
   <img src="diagrams/metrics-light.svg" alt="A scrape without a valid sign-in gets 401, one whose token lacks the scope metrics 403, and with server.metrics.enabled off 404. Otherwise the gauges are read from the store when the last read is over ten seconds old, and the answer joins them with the counters kept in memory.">
 </picture>
 
-`/metrics` serves Prometheus text while `server.metrics.enabled` is on (the default). Gauges read from the store are at most ten seconds old. No label names a title, release or torrent. The `indexer` label holds a tracker's id. Why it works this way is in [observability.md](architecture/observability.md#metrics).
+`/metrics` serves Prometheus text while `server.metrics.enabled` is on (the default). Gauges read from the store are at most ten seconds old. No label names a title, release or torrent. The `tracker` label holds a tracker's id. Why it works this way is in [observability.md](architecture/observability.md#metrics).
 
 ## Set up a scraper
 
@@ -58,31 +58,31 @@ A session works too, and so does any other token with `metrics`, until it ends. 
 | `bowerbird_downloads_remaining_bytes` | | How much is left to download? |
 | `bowerbird_download_client_failing` | | Did the download client fail to answer the worker's last round (1), or answer (0)? No series without a client or before the first round. |
 | `bowerbird_downloads_speed_bytes` | `direction`: `down`, `up` | How fast do Bowerbird's downloads (its category in the client, downloading and seeding) move, in bytes a second, as of the worker's last round? |
-| `bowerbird_transferred_bytes_total` | `direction`, `indexer` | How many bytes did Bowerbird's downloads download and upload, by the tracker of the release a job holds them for (`none` when no job does)? The growth in each download's all-time totals between rounds; a download's first sighting only notes them. |
-| `bowerbird_downloads_complete` | `indexer` | How many of Bowerbird's downloads are complete in the client (uploading or stopped there, held by a job or not), by tracker as above? |
+| `bowerbird_transferred_bytes_total` | `direction`, `tracker` | How many bytes did Bowerbird's downloads download and upload, by the tracker of the release a job holds them for (`none` when no job does)? The growth in each download's all-time totals between rounds; a download's first sighting only notes them. |
+| `bowerbird_downloads_complete` | `tracker` | How many of Bowerbird's downloads are complete in the client (uploading or stopped there, held by a job or not), by tracker as above? |
 | `bowerbird_refusals_total` | `cause` | Why are releases refused? |
 
 ### Trackers and metadata
 
 | Metric | Labels | Answers |
 |---|---|---|
-| `bowerbird_indexer_last_read_age_seconds` | `indexer` | When did each feed last read? |
-| `bowerbird_new_releases_failing` | `indexer` | Is its last feed poll failing? |
-| `bowerbird_indexer_failing` | `indexer` | Is it failing (signed out, turning down links, or its adapter out of step)? |
-| `bowerbird_indexer_gap_open` | `indexer` | May the last good poll of the feed have missed releases? |
-| `bowerbird_indexer_requests_total` | `indexer`; `purpose`: `search`, `feed`, `sign_in`, `torrent_file`; `outcome`: `ok`, `client_error`, `rate_limited`, `server_error`, `failed` | What is each tracker called for, and how does it answer the requests that went? One search can take several requests. `failed`: no answer at all. |
-| `bowerbird_indexer_quota_remaining` | `indexer` | How many calls are left today, for a tracker with a daily quota? |
-| `bowerbird_indexer_quota_limit` | `indexer` | How many calls a day does its daily quota allow? No series without one. |
-| `bowerbird_indexer_sign_in_held` | `indexer` | Does a sign-in hold stop it signing in? |
+| `bowerbird_tracker_last_read_age_seconds` | `tracker` | When did each feed last read? |
+| `bowerbird_new_releases_failing` | `tracker` | Is its last feed poll failing? |
+| `bowerbird_tracker_failing` | `tracker` | Is it failing (signed out, turning down links, or its adapter out of step)? |
+| `bowerbird_tracker_gap_open` | `tracker` | May the last good poll of the feed have missed releases? |
+| `bowerbird_tracker_requests_total` | `tracker`; `purpose`: `search`, `feed`, `sign_in`, `torrent_file`; `outcome`: `ok`, `client_error`, `rate_limited`, `server_error`, `failed` | What is each tracker called for, and how does it answer the requests that went? One search can take several requests. `failed`: no answer at all. |
+| `bowerbird_tracker_quota_remaining` | `tracker` | How many calls are left today, for a tracker with a daily quota? |
+| `bowerbird_tracker_quota_limit` | `tracker` | How many calls a day does its daily quota allow? No series without one. |
+| `bowerbird_tracker_sign_in_held` | `tracker` | Does a sign-in hold stop it signing in? |
 | `bowerbird_rate_limit_paused` | `service`: a tracker, a metadata source, an import's source, or a relay address | Is the service paused (a 429, a 503 with Retry-After, or any 5xx from a metadata source or relay)? |
 | `bowerbird_rate_limit_resumes_timestamp_seconds` | `service`, as above | When does the pause end, in Unix seconds? No series while the service is not paused. |
-| `bowerbird_feed_releases_seen_total` | `indexer` | Is the feed bringing anything? New releases each feed poll read; a release a search found is not counted. |
-| `bowerbird_feed_releases_matched_total` | `indexer` | Is the feed bringing anything we want? Of the releases seen, the ones that started a job. |
-| `bowerbird_new_releases_failures_total` | `indexer` | How often does a feed poll fail? |
-| `bowerbird_indexer_searches_total` | `indexer` | How many job searches did each tracker answer or fail? A search its limits held back is not counted. |
-| `bowerbird_indexer_search_failures_total` | `indexer` | Which tracker fails its searches? Each job search that failed; an empty answer is no failure. |
-| `bowerbird_indexer_listings_dropped_total` | `indexer`, `reason` | Is an adapter out of step with its site? Listings the contract check dropped. |
-| `bowerbird_indexer_rate_limit_waits_total` | `indexer` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
+| `bowerbird_feed_releases_seen_total` | `tracker` | Is the feed bringing anything? New releases each feed poll read; a release a search found is not counted. |
+| `bowerbird_feed_releases_matched_total` | `tracker` | Is the feed bringing anything we want? Of the releases seen, the ones that started a job. |
+| `bowerbird_new_releases_failures_total` | `tracker` | How often does a feed poll fail? |
+| `bowerbird_tracker_searches_total` | `tracker` | How many job searches did each tracker answer or fail? A search its limits held back is not counted. |
+| `bowerbird_tracker_search_failures_total` | `tracker` | Which tracker fails its searches? Each job search that failed; an empty answer is no failure. |
+| `bowerbird_tracker_listings_dropped_total` | `tracker`, `reason` | Is an adapter out of step with its site? Listings the contract check dropped. |
+| `bowerbird_tracker_rate_limit_waits_total` | `tracker` | Are we queuing on, paused by, or out of daily quota on a rate limit? |
 | `bowerbird_metadata_requests_total` | `source`, `answer`: `network`, `cache`, `refused` | How often does each metadata source get asked, how often does the file cache answer instead, and how often does its rate limit refuse without asking? |
 | `bowerbird_metadata_rate_limit_waits_total` | `source`: `tmdb`, `tvdb`, `relay` | Are we queuing on, or paused by, a metadata source? |
 
@@ -117,8 +117,8 @@ The buckets for operation and HTTP durations: 5 ms, 10 ms, 25 ms, 50 ms, 100 ms,
 - alert: JobOld
   expr: max(bowerbird_jobs_oldest_age_seconds{stage!="search"}) > 7 * 86400
   for: 30m
-- alert: IndexerHeldOrNearDailyLimit
-  expr: bowerbird_indexer_sign_in_held == 1 or bowerbird_indexer_quota_remaining < 10
+- alert: TrackerHeldOrNearDailyLimit
+  expr: bowerbird_tracker_sign_in_held == 1 or bowerbird_tracker_quota_remaining < 10
   for: 5m
 - alert: MediaPathFilling
   expr: bowerbird_media_path_free_bytes < 50e9
@@ -137,12 +137,12 @@ The buckets for operation and HTTP durations: 5 ms, 10 ms, 25 ms, 50 ms, 100 ms,
 Uploaded against downloaded, per tracker, over a week:
 
 ```promql
-sum by (indexer) (increase(bowerbird_transferred_bytes_total{direction="up"}[7d]))
-  / sum by (indexer) (increase(bowerbird_transferred_bytes_total{direction="down"}[7d]))
+sum by (tracker) (increase(bowerbird_transferred_bytes_total{direction="up"}[7d]))
+  / sum by (tracker) (increase(bowerbird_transferred_bytes_total{direction="down"}[7d]))
 ```
 
 How much of each tracker's daily quota is used, in percent:
 
 ```promql
-100 * (1 - bowerbird_indexer_quota_remaining / bowerbird_indexer_quota_limit)
+100 * (1 - bowerbird_tracker_quota_remaining / bowerbird_tracker_quota_limit)
 ```

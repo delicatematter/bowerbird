@@ -46,7 +46,7 @@ text_enum! {
         /// Its video's container is not read (a disc image, WMV, …) and
         /// `storage.allow_unchecked_files` is off.
         Unchecked = "unchecked",
-        /// The fetched torrent file's info hash is not the one its Indexer listed.
+        /// The fetched torrent file's info hash is not the one its Tracker listed.
         WrongTorrent = "wrong_torrent",
         /// No byte in `downloads.stuck_after`. A pick may still take it.
         NotStarted = "not_started",

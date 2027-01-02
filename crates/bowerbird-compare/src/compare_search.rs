@@ -5,7 +5,7 @@ use std::collections::hash_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
 use crate::import::ImportSource;
-use bowerbird_core::id::{IndexerId, PartId, TitleId};
+use bowerbird_core::id::{PartId, TitleId, TrackerId};
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::title::comparable;
 use bowerbird_core::{
@@ -52,7 +52,7 @@ pub struct CompareSearch {
 /// The Release a search would have taken, as Best judged it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Taken {
-    pub indexer_id: IndexerId,
+    pub tracker_id: TrackerId,
     /// Rounded as the list serves it.
     pub bytes: Option<u64>,
     pub level_name: Option<String>,
@@ -96,7 +96,7 @@ impl CompareSearch {
             at,
             took: best.map(|release| release.name.clone()),
             taken: best.map(|release| Taken {
-                indexer_id: release.indexer_id.clone(),
+                tracker_id: release.tracker_id.clone(),
                 bytes: release.size.map(Size::bytes),
                 level_name: release.level_name.clone(),
                 facts: release.facts.clone(),

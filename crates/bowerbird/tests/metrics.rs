@@ -103,13 +103,13 @@ async fn small_run() -> Run {
         session: session["session"].as_str().unwrap().to_owned(),
     };
 
-    // An Indexer on a port nothing listens on: its one request fails without leaving the
+    // A Tracker on a port nothing listens on: its one request fails without leaving the
     // machine. No Feed: its first poll runs beside the scrape and holds a call of the quota
     // until it fails.
     let library = json!({"kind": "library", "id": "library", "item": {
         "media_paths": [{"id": "films", "path": media, "download_folder": "/dev", "films": true}],
     }});
-    let indexer = json!({"kind": "tracker", "id": "alpha", "item": {
+    let tracker = json!({"kind": "tracker", "id": "alpha", "item": {
         "name": "Alpha", "adapter": "example-key", "variables": {"key_header": "X-Api-Key"},
         "url": "http://127.0.0.1:1/", "api_key": "tracker.alpha.api_key",
         "rate_limit": {"calls": "60/m", "at_once": 5, "daily": "100/d"},
@@ -119,7 +119,7 @@ async fn small_run() -> Run {
     let (status, answer) = client
         .call(
             "settings_save",
-            json!({"config": [library, indexer], "secrets": secrets}),
+            json!({"config": [library, tracker], "secrets": secrets}),
         )
         .await;
     assert_eq!(status, StatusCode::OK, "{answer}");
@@ -127,8 +127,8 @@ async fn small_run() -> Run {
     let query = json!({"kind": "show", "name": "Severance", "season": 2, "number": 5, "ids": {"tvdb_id": 371_980}});
     let (status, answer) = client
         .call(
-            "indexer_test",
-            json!({"indexer_id": "alpha", "query": query}),
+            "tracker_test",
+            json!({"tracker_id": "alpha", "query": query}),
         )
         .await;
     assert_ne!(status, StatusCode::OK, "nothing answers there: {answer}");
@@ -213,19 +213,19 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
 
     let failed = value(
         &scrape,
-        r#"bowerbird_indexer_requests_total{indexer="alpha",purpose="search",outcome="failed"}"#,
+        r#"bowerbird_tracker_requests_total{tracker="alpha",purpose="search",outcome="failed"}"#,
     );
     assert!(failed >= 1.0, "{scrape}");
     assert_eq!(
         value(
             &scrape,
-            r#"bowerbird_indexer_quota_remaining{indexer="alpha"}"#
+            r#"bowerbird_tracker_quota_remaining{tracker="alpha"}"#
         ),
         100.0,
         "a call that never connects spends no quota"
     );
     assert_eq!(
-        value(&scrape, r#"bowerbird_indexer_quota_limit{indexer="alpha"}"#),
+        value(&scrape, r#"bowerbird_tracker_quota_limit{tracker="alpha"}"#),
         100.0
     );
     assert_eq!(
@@ -242,7 +242,7 @@ async fn a_small_run_scrapes_every_new_name_with_a_true_value() {
     assert_eq!(
         value(
             &scrape,
-            r#"bowerbird_indexer_sign_in_held{indexer="alpha"}"#
+            r#"bowerbird_tracker_sign_in_held{tracker="alpha"}"#
         ),
         0.0
     );
@@ -367,7 +367,7 @@ async fn every_label_is_a_fixed_word_or_a_config_name() {
         for (name, value) in labels(line) {
             seen += 1;
             let fits = match name.as_str() {
-                "indexer" | "media_path" | "sink" => config_names.contains(&&*value),
+                "tracker" | "media_path" | "sink" => config_names.contains(&&*value),
                 // A Tracker's name or the relay's address, or a Metadata source's fixed name.
                 "service" => config_names.contains(&&*value) || word(&value),
                 "event" => value.split('.').all(word),

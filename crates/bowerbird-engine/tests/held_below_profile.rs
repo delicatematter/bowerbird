@@ -33,7 +33,7 @@ async fn a_done_film_below_its_profile_wants_better_and_each_new_ask_searches_at
     let tracker = FakeFeed::new(true);
     let profiles = json!({ "wide": levels(&["2160p", "1080p"]), "full": levels(&["1080p"]) });
     let rig = Rig::with(world, profiles, |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
     });
     let (want, part_id) = rig
         .matched_film(

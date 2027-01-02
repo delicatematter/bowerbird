@@ -9,7 +9,7 @@ use std::time::Duration;
 use bowerbird_automations::{ReleaseValues, Trigger};
 use bowerbird_config::Live;
 use bowerbird_core::condition::Known;
-use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId, WantId};
+use bowerbird_core::id::{PartId, ProfileId, TitleId, TrackerId, WantId};
 use bowerbird_core::missed::{SAME_FILE, SAME_FILE_ASKED};
 use bowerbird_core::part;
 use bowerbird_core::plugin::{EpisodeOrder, NameChecks, PartMetadata, ReleaseDates};
@@ -68,7 +68,7 @@ struct Answers {
     at: Instant,
     releases: Vec<Release>,
     /// Trackers whose search failed.
-    unsearched: Vec<IndexerId>,
+    unsearched: Vec<TrackerId>,
     terms: Vec<SearchTerms>,
 }
 
@@ -85,8 +85,8 @@ impl Answers {
     /// Those of the Trackers that answered.
     fn of_answered(mut self) -> Self {
         let failed = std::mem::take(&mut self.unsearched);
-        (self.releases).retain(|release| !failed.contains(&release.indexer_id));
-        (self.terms).retain(|one| !failed.contains(&one.indexer_id));
+        (self.releases).retain(|release| !failed.contains(&release.tracker_id));
+        (self.terms).retain(|one| !failed.contains(&one.tracker_id));
         self
     }
 }
@@ -134,7 +134,7 @@ struct Open {
 #[derive(Clone)]
 struct SoFar {
     /// Never empty: the last one stands until the list is ready.
-    asking: BTreeSet<IndexerId>,
+    asking: BTreeSet<TrackerId>,
     /// Those of the Trackers that answered: a pick may take one while the rest are asked.
     answers: Answers,
 }
@@ -181,7 +181,7 @@ impl PickLists {
     fn answered(
         &mut self,
         list: u64,
-        id: &IndexerId,
+        id: &TrackerId,
         terms: Vec<SearchTerms>,
         releases: Option<Vec<Release>>,
     ) {
@@ -298,12 +298,12 @@ pub struct TitleListReleasesInput {
 #[derive(Debug, Serialize, JsonSchema)]
 pub struct TitleListReleasesOutput {
     /// With `progress`, the trackers still asked: `releases` holds what the others brought.
-    pub asking: Vec<IndexerId>,
+    pub asking: Vec<TrackerId>,
     /// One row per release name, best first: the one Best would take, the rest it
     /// accepts, then those ruled out.
     pub releases: Vec<ListedRelease>,
     /// Trackers whose search failed: what they have is not listed.
-    pub unsearched: Vec<IndexerId>,
+    pub unsearched: Vec<TrackerId>,
     /// What each search asked, and how many releases it brought or why it failed.
     pub terms: Vec<SearchTerms>,
     /// False when nothing asked for is out yet: no tracker was asked, and there is nothing
@@ -328,7 +328,7 @@ pub struct ListedRelease {
     pub pack: bool,
     /// The tracker of the copy a pick fetches; another tracker's copy of the same name is
     /// the same release.
-    pub indexer_id: IndexerId,
+    pub tracker_id: TrackerId,
     pub quality: Quality,
     /// Its whole size.
     pub size: Option<Size>,
@@ -789,7 +789,7 @@ pub(crate) struct DecideSettings {
 pub(crate) struct RankedBy {
     pub(crate) order: TrackerOrder,
     pub(crate) read: DecideSettings,
-    pub(crate) used: HashSet<IndexerId>,
+    pub(crate) used: HashSet<TrackerId>,
 }
 
 /// Every Release judged as Decide would for `job_parts`, a season pack read for `asked`
@@ -1149,7 +1149,7 @@ impl Engine {
                 allow_unchecked_files: self.allow_unchecked_files(),
                 names: self.name_checks(),
             },
-            used: decide::used(plugins.indexers.as_ref(), title),
+            used: decide::used(plugins.trackers.as_ref(), title),
         }
     }
 
@@ -1293,7 +1293,7 @@ impl Engine {
             lists.answers(&of, at_part)
         };
         // A failed search is no answer: a person who asks anew has that Tracker asked anew.
-        let again: BTreeSet<IndexerId> = match &kept {
+        let again: BTreeSet<TrackerId> = match &kept {
             Some(kept) if !input.follow => {
                 let trackers = self.searched_trackers(&subject.title);
                 (kept.unsearched.iter())
@@ -1386,7 +1386,7 @@ impl Engine {
                 let verdict = (whole.iter().flatten())
                     .find(|other| {
                         other.release.name == one.release.name
-                            && other.release.indexer_id == one.release.indexer_id
+                            && other.release.tracker_id == one.release.tracker_id
                     })
                     .unwrap_or(one);
                 let parts = pick_parts(&subject, verdict, &asked, &job_parts);
@@ -1430,7 +1430,7 @@ impl Engine {
                 rows.push(ListedRelease {
                     name: one.release.name.clone(),
                     pack: is_pack(&subject, &one.release),
-                    indexer_id: one.release.indexer_id.clone(),
+                    tracker_id: one.release.tracker_id.clone(),
                     quality: one.quality,
                     size: one.release.bytes.map(Size::measured),
                     per_hour: (verdict.measured.bytes_per_hour())
@@ -2006,7 +2006,7 @@ impl Engine {
     pub(crate) async fn tuner_answers(
         &self,
         title_id: TitleId,
-    ) -> Result<(Vec<IndexerId>, Vec<SearchTerms>), OperationError> {
+    ) -> Result<(Vec<TrackerId>, Vec<SearchTerms>), OperationError> {
         let mut subject = self.stored(title_id).await?;
         let asked = tuner_parts(&subject)?;
         if !any_out(&subject, &asked) {
@@ -2023,7 +2023,7 @@ impl Engine {
         list: u64,
         subject: Subject,
         asked: Vec<PartId>,
-        again: Option<(Answers, BTreeSet<IndexerId>)>,
+        again: Option<(Answers, BTreeSet<TrackerId>)>,
     ) {
         let engine = self.clone();
         tokio::spawn(async move {
@@ -2048,7 +2048,7 @@ impl Engine {
     pub(crate) async fn tracker_answered(
         &self,
         list: u64,
-        id: &IndexerId,
+        id: &TrackerId,
         (steps, releases): (&[NewStepResult], Option<Vec<Release>>),
     ) {
         (self.inner.pick_lists.lock().await).answered(list, id, asked_terms(steps), releases);
@@ -2057,14 +2057,14 @@ impl Engine {
 
     /// Refuses a Title no Tracker is searched for.
     fn check_searchable(&self, title: &Title) -> Result<(), OperationError> {
-        let indexers = (self.inner.plugins.indexers)();
-        if indexers.is_empty() {
+        let trackers = (self.inner.plugins.trackers)();
+        if trackers.is_empty() {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
                 "no tracker to search: add one in Settings",
             ));
         }
-        if !indexers.values().any(|indexer| indexer.searched_for(title)) {
+        if !trackers.values().any(|tracker| tracker.searched_for(title)) {
             return Err(OperationError::new(
                 ErrorKind::Conflict,
                 "no tracker is searched for this title: widen a tracker's Used for in Settings, or add one whose site has a search",
@@ -2081,7 +2081,7 @@ impl Engine {
         subject: &Subject,
         asked: &[PartId],
         list: Option<u64>,
-        again: Option<(Answers, BTreeSet<IndexerId>)>,
+        again: Option<(Answers, BTreeSet<TrackerId>)>,
     ) -> Result<Answers, OperationError> {
         self.check_searchable(&subject.title)?;
         let held = subject.of(asked);
@@ -2105,7 +2105,7 @@ impl Engine {
         for one in found {
             match one {
                 Ok(release) => answers.releases.push(release),
-                Err(indexer_id) => answers.unsearched.push(indexer_id),
+                Err(tracker_id) => answers.unsearched.push(tracker_id),
             }
         }
         answers.terms.extend(asked_terms(&steps));

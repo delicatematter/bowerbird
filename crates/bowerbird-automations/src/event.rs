@@ -63,7 +63,7 @@ impl ReleaseValues {
         Self {
             name: release.name.clone(),
             size_gb: gigabytes(release.bytes.unwrap_or(0)),
-            tracker: release.indexer_id.as_str().to_owned(),
+            tracker: release.tracker_id.as_str().to_owned(),
             episodes,
         }
     }

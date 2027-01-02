@@ -30,7 +30,7 @@ use serde_json::{Value, json};
 fn rig(found: Vec<Release>) -> Rig {
     let profile = json!({ "uhd": levels(&["2160p"]) });
     Rig::with(World::new(), profile, |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(found))]);
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     })
 }

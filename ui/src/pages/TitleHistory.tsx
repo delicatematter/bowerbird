@@ -109,7 +109,7 @@ function Row({ job }: { job: JobSummary }) {
         {sizeTextLabel(job.release_size)}
         {closest?.quality.size != null && <span className="muted">{sizeLabel(closest.quality.size * parts)}</span>}
       </td>
-      <td data-label="Tracker">{job.indexer_id && <TrackerName id={job.indexer_id} />}</td>
+      <td data-label="Tracker">{job.tracker_id && <TrackerName id={job.tracker_id} />}</td>
       <td data-label="Replaced file">
         <Replaced files={job.replaced} />
       </td>

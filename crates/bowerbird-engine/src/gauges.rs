@@ -1,9 +1,9 @@
-//! Jobs, Downloads and Indexers, as `/metrics` shows them. Read on a scrape.
+//! Jobs, Downloads and Trackers, as `/metrics` shows them. Read on a scrape.
 
 use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 
-use bowerbird_core::id::IndexerId;
+use bowerbird_core::id::TrackerId;
 use bowerbird_core::plugin::DownloadState;
 use bowerbird_core::store::StoreError;
 use rusqlite::Connection;
@@ -21,14 +21,14 @@ const RUNNING: [DownloadState; 4] = [
 ];
 
 impl Engine {
-    /// Sets these and the Library's gauges into `recorder`: only Indexers and Media paths in
+    /// Sets these and the Library's gauges into `recorder`: only Trackers and Media paths in
     /// Config get a series.
     pub async fn set_gauges(
         &self,
         recorder: Arc<dyn metrics::Recorder + Send + Sync>,
     ) -> Result<(), StoreError> {
         let library = self.inner.live_library.library();
-        let indexers = (self.inner.plugins.indexers)();
+        let trackers = (self.inner.plugins.trackers)();
         let now = bowerbird_core::date::now_seconds();
         let into = Arc::clone(&recorder);
         let free = match &library {
@@ -50,7 +50,7 @@ impl Engine {
         metrics::with_local_recorder(&*recorder, || {
             transfer.set_gauges();
             bowerbird_library::gauges::set_free_bytes(&free);
-            self.set(&stages, &downloads, &feeds, indexers.into_keys(), now);
+            self.set(&stages, &downloads, &feeds, trackers.into_keys(), now);
         });
         Ok(())
     }
@@ -60,7 +60,7 @@ impl Engine {
         stages: &HashMap<String, StageRunning>,
         downloads: &[Download],
         feeds: &[feed::FeedRecord],
-        indexers: impl Iterator<Item = IndexerId>,
+        trackers: impl Iterator<Item = TrackerId>,
         now: i64,
     ) {
         for stage in Stage::ALL {
@@ -83,21 +83,21 @@ impl Engine {
         let remaining: i64 = downloads.iter().filter_map(|d| d.remaining).sum();
         metrics::gauge!("bowerbird_downloads_remaining_bytes").set(remaining as f64);
 
-        for id in indexers {
-            let stored = feeds.iter().find(|stored| stored.indexer_id == id);
-            let indexer = id.to_string();
+        for id in trackers {
+            let stored = feeds.iter().find(|stored| stored.tracker_id == id);
+            let tracker = id.to_string();
             let poll_failing = stored.is_some_and(|s| s.row.error.is_some());
-            metrics::gauge!("bowerbird_new_releases_failing", "indexer" => indexer.clone())
+            metrics::gauge!("bowerbird_new_releases_failing", "tracker" => tracker.clone())
                 .set(f64::from(u8::from(poll_failing)));
             let failing = stored.is_some_and(|s| s.failing.is_some());
-            metrics::gauge!("bowerbird_indexer_failing", "indexer" => indexer.clone())
+            metrics::gauge!("bowerbird_tracker_failing", "tracker" => tracker.clone())
                 .set(f64::from(u8::from(failing)));
             let gap_open = stored.is_some_and(|s| s.row.gap_opened_at.is_some());
-            metrics::gauge!("bowerbird_indexer_gap_open", "indexer" => indexer.clone())
+            metrics::gauge!("bowerbird_tracker_gap_open", "tracker" => tracker.clone())
                 .set(f64::from(u8::from(gap_open)));
             if let Some(read) = stored.and_then(|s| s.row.succeeded_at) {
                 let age = now.saturating_sub(read).max(0);
-                metrics::gauge!("bowerbird_indexer_last_read_age_seconds", "indexer" => indexer)
+                metrics::gauge!("bowerbird_tracker_last_read_age_seconds", "tracker" => tracker)
                     .set(age as f64);
             }
         }

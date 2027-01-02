@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use bowerbird_config::config::{Config, Item, KindItems};
-use bowerbird_core::id::{IndexerId, MediaPathId, WarningId};
+use bowerbird_core::id::{MediaPathId, TrackerId, WarningId};
 use bowerbird_core::plugin::ClientState;
 use bowerbird_core::plugin::MetadataSourceName;
 use bowerbird_core::store::Store;
@@ -12,7 +12,7 @@ use bowerbird_core::{
     CallContext, ConfigKind, ErrorKind, Kind, Library, Mode, NoInput, Operation, OperationError,
     Registry, RegistryError, TokenScope, ToolClass, Warning, WarningKind, build,
 };
-use bowerbird_engine::Indexers;
+use bowerbird_engine::Trackers;
 use bowerbird_library::{LiveLibrary, onboarding};
 use schemars::JsonSchema;
 use serde::Serialize;
@@ -24,7 +24,7 @@ pub fn register(
     started_at: i64,
     store: &Store,
     library: &LiveLibrary,
-    indexers: &Arc<Indexers>,
+    trackers: &Arc<Trackers>,
     config: &Config,
     routing: bowerbird_metadata::Routing,
     install: bowerbird_http::InstallId,
@@ -41,7 +41,7 @@ pub fn register(
         install,
         store: store.clone(),
         library: library.clone(),
-        indexers: Arc::clone(indexers),
+        trackers: Arc::clone(trackers),
         config: config.clone(),
         routing,
         custom_certificate,
@@ -86,7 +86,7 @@ bowerbird_core::text_enum! {
         DownloadClient = "download_client",
         /// No Media path is set, or every one is not mounted or read-only.
         MediaPaths = "media_paths",
-        /// No Tracker is on, or every one on is Invalid or has an open `indexer_failing` or
+        /// No Tracker is on, or every one on is Invalid or has an open `tracker_failing` or
         /// `tracker_unavailable` Warning: `trackers` says which.
         Trackers = "trackers",
         /// There are Media paths, and none takes films, or none takes shows: `missing` names which.
@@ -165,7 +165,7 @@ pub struct SystemInfo {
     install: bowerbird_http::InstallId,
     store: Store,
     library: LiveLibrary,
-    indexers: Arc<Indexers>,
+    trackers: Arc<Trackers>,
     config: Config,
     routing: bowerbird_metadata::Routing,
     custom_certificate: crate::custom_certificate::CustomCertificate,
@@ -190,7 +190,7 @@ impl Operation for SystemInfo {
         _: NoInput,
     ) -> Result<SystemInfoOutput, OperationError> {
         let live_library = self.library.clone();
-        let trackers: Vec<IndexerId> = (self.indexers)().into_keys().collect();
+        let trackers: Vec<TrackerId> = (self.trackers)().into_keys().collect();
         let files = self.config_files().await?;
         // Files that cannot be read do not say that every Tracker is off.
         let switched_on = !trackers.is_empty() || files.as_deref().is_none_or(any_switched_on);
@@ -253,7 +253,7 @@ impl SystemInfo {
 fn any_switched_on(files: &[KindItems]) -> bool {
     files
         .iter()
-        .filter(|kind| kind.kind == <bowerbird_indexers::Tracker as ConfigKind>::KEY)
+        .filter(|kind| kind.kind == <bowerbird_trackers::Tracker as ConfigKind>::KEY)
         .flat_map(|kind| &kind.items)
         .any(switched_on)
 }
@@ -284,7 +284,7 @@ const HARD_ERROR_KINDS: [WarningKind; 5] = [
     WarningKind::ClientUnavailable,
     WarningKind::ReadOnly,
     WarningKind::ScanRefused,
-    WarningKind::IndexerFailing,
+    WarningKind::TrackerFailing,
     WarningKind::TrackerUnavailable,
 ];
 
@@ -294,7 +294,7 @@ fn hard_errors(
     open: &[Warning],
     media_paths: &[MediaPathId],
     absent: &BTreeSet<MediaPathId>,
-    trackers: &[IndexerId],
+    trackers: &[TrackerId],
     switched_on: bool,
 ) -> Vec<HardError> {
     let ids = |keep: &dyn Fn(&Warning) -> bool| -> Vec<WarningId> {
@@ -341,18 +341,18 @@ fn hard_errors(
     let failing = |w: &Warning| {
         matches!(
             w.kind,
-            WarningKind::IndexerFailing | WarningKind::TrackerUnavailable
+            WarningKind::TrackerFailing | WarningKind::TrackerUnavailable
         )
     };
     if trackers.iter().all(|id| {
         open.iter()
-            .any(|w| failing(w) && w.indexer_id.as_ref() == Some(id))
+            .any(|w| failing(w) && w.tracker_id.as_ref() == Some(id))
     }) {
         errors.push(HardError {
             kind: HardErrorKind::Trackers,
             warning_ids: ids(&|w| {
                 failing(w)
-                    && w.indexer_id
+                    && w.tracker_id
                         .as_ref()
                         .is_some_and(|id| trackers.contains(id))
             }),
@@ -389,7 +389,7 @@ mod tests {
             title: None,
             media_path_id: None,
             metadata_source: None,
-            indexer_id: None,
+            tracker_id: None,
             client: None,
             want_id: None,
             parts: Vec::new(),
@@ -418,7 +418,7 @@ mod tests {
 
     fn about_tracker(id: &str, kind: WarningKind, tracker: &str) -> Warning {
         Warning {
-            indexer_id: Some(IndexerId::new(tracker)),
+            tracker_id: Some(TrackerId::new(tracker)),
             ..warning(id, kind)
         }
     }
@@ -431,8 +431,8 @@ mod tests {
         ids.iter().map(|id| MediaPathId::new(*id)).collect()
     }
 
-    fn trackers(ids: &[&str]) -> Vec<IndexerId> {
-        ids.iter().map(|id| IndexerId::new(*id)).collect()
+    fn trackers(ids: &[&str]) -> Vec<TrackerId> {
+        ids.iter().map(|id| TrackerId::new(*id)).collect()
     }
 
     #[test]
@@ -441,7 +441,7 @@ mod tests {
             warning("a", WarningKind::FileGone),
             warning("b", WarningKind::MetadataUnavailable),
             about_media_path("c", WarningKind::ScanRefused, "films"),
-            about_tracker("d", WarningKind::IndexerFailing, "harbor"),
+            about_tracker("d", WarningKind::TrackerFailing, "harbor"),
         ];
         let absent = BTreeSet::from([MediaPathId::new("films")]);
         let errors = hard_errors(
@@ -584,9 +584,9 @@ mod tests {
     #[test]
     fn every_tracker_on_failing_is_a_hard_error() {
         let open = [
-            about_tracker("a", WarningKind::IndexerFailing, "harbor"),
+            about_tracker("a", WarningKind::TrackerFailing, "harbor"),
             about_tracker("b", WarningKind::TrackerUnavailable, "lantern"),
-            about_tracker("c", WarningKind::IndexerFailing, "switched-off"),
+            about_tracker("c", WarningKind::TrackerFailing, "switched-off"),
         ];
         let errors = hard_errors(
             &open,

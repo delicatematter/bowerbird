@@ -20,12 +20,12 @@ fn start(dir: &Path) -> crate::App {
     crate::app_in(dir)
 }
 
-/// An Indexer on the shipped `example-form` Adapter, and the Secrets it names, to save with it.
+/// A Tracker on the shipped `example-form` Adapter, and the Secrets it names, to save with it.
 fn form_tracker() -> (Value, Value) {
     let access = json!({"username": "tracker.ok.username", "password": "tracker.ok.password"});
-    let indexer = json!({"kind": "tracker", "id": "ok", "item": {"name": "Site", "adapter": "example-form", "url": "http://127.0.0.1:1/", "username": access["username"], "password": access["password"]}});
+    let tracker = json!({"kind": "tracker", "id": "ok", "item": {"name": "Site", "adapter": "example-form", "url": "http://127.0.0.1:1/", "username": access["username"], "password": access["password"]}});
     let secrets = json!({"tracker.ok.username": "x", "tracker.ok.password": "x"});
-    (indexer, secrets)
+    (tracker, secrets)
 }
 
 #[tokio::test]
@@ -58,11 +58,11 @@ async fn a_name_by_a_number_a_scan_misreads_is_refused_by_a_plan_and_a_save() {
 async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let bad_indexer = json!({"kind": "tracker", "id": "broken", "item": {"pages_per_search": 2}});
+    let bad_tracker = json!({"kind": "tracker", "id": "broken", "item": {"pages_per_search": 2}});
     let answer = call(
         &app,
         "settings_save",
-        json!({"values": {"pruning.keep_jobs": "5d", "schedules.ask_if_still_wanted_after": "soon"}, "config": [bad_indexer]}),
+        json!({"values": {"pruning.keep_jobs": "5d", "schedules.ask_if_still_wanted_after": "soon"}, "config": [bad_tracker]}),
     )
     .await;
     let refused: Vec<(&str, &str)> = answer["errors"]
@@ -90,8 +90,8 @@ async fn one_refused_value_saves_nothing_and_a_good_save_outlasts_a_restart() {
         "nothing saved"
     );
 
-    let (good_indexer, secrets) = form_tracker();
-    let mut save = json!({"values": {"pruning.keep_jobs": "5d"}, "config": [good_indexer], "secrets": secrets});
+    let (good_tracker, secrets) = form_tracker();
+    let mut save = json!({"values": {"pruning.keep_jobs": "5d"}, "config": [good_tracker], "secrets": secrets});
     save["plan"] = json!(true);
     let planned = call(&app, "settings_save", save.clone()).await;
     assert_eq!(planned["plan"], true, "{planned}");
@@ -526,11 +526,11 @@ async fn a_saved_setting_restarts_serve_and_is_in_force_after() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let serve = app.saved.restart();
-    let (indexer, secrets) = form_tracker();
+    let (tracker, secrets) = form_tracker();
     let answer = call(
         &app,
         "settings_save",
-        json!({"config": [indexer], "secrets": secrets}),
+        json!({"config": [tracker], "secrets": secrets}),
     )
     .await;
     assert_eq!(answer["restarting"], false, "Config applies without one");
@@ -735,11 +735,11 @@ async fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
     const VALUE: &str = "0123456789abcdef0123456789abcdef";
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let indexer = json!({"kind": "tracker", "id": "alpha", "item": {
+    let tracker = json!({"kind": "tracker", "id": "alpha", "item": {
         "name": "Site", "adapter": "example-key", "variables": {"key_header": "X-Api-Key"},
         "url": "http://127.0.0.1:1/", "api_key": VALUE,
     }});
-    let typed = json!({"config": [indexer], "values": {"tmdb.api_key": VALUE}});
+    let typed = json!({"config": [tracker], "values": {"tmdb.api_key": VALUE}});
     let answer = call(&app, "settings_save", typed).await;
     let fields: Vec<&str> = (answer["errors"].as_array().expect("errors").iter())
         .filter_map(|error| error["field"].as_str())
@@ -750,7 +750,7 @@ async fn a_secret_value_typed_as_its_name_is_refused_unechoed() {
     assert_eq!(listed["kinds"][0]["items"], json!([]), "{listed}");
 }
 
-/// An Indexer naming a Secret not yet set is ignored; the Secret set in a later save is in
+/// A Tracker naming a Secret not yet set is ignored; the Secret set in a later save is in
 /// force at once, and no answer carries its value.
 #[tokio::test]
 async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
@@ -784,10 +784,10 @@ async fn a_secret_saved_later_is_in_force_at_once_and_never_echoed() {
     assert_eq!(used_by["id"], "alpha", "{secrets}");
 }
 
-/// An Indexer without its Secret is not in `tracker_list` (Settings reads it off);
+/// A Tracker without its Secret is not in `tracker_list` (Settings reads it off);
 /// once the Secret is saved it is, with no session, refusal or pause (ready).
 #[tokio::test]
-async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
+async fn a_tracker_without_its_secret_is_off_and_with_it_ready() {
     let dir = tempfile::tempdir().expect("temp dir");
     hand_written(
         dir.path(),
@@ -818,8 +818,8 @@ async fn an_indexer_without_its_secret_is_off_and_with_it_ready() {
 async fn secret_list_shows_a_last_use_and_a_listing_keeps_none() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let (indexer, secrets) = form_tracker();
-    let input = json!({"config": [indexer], "secrets": secrets});
+    let (tracker, secrets) = form_tracker();
+    let input = json!({"config": [tracker], "secrets": secrets});
     let answer = call(&app, "settings_save", input).await;
     assert_eq!(answer["errors"], json!([]), "{answer}");
     call(&app, "tracker_list", json!({})).await;
@@ -853,10 +853,10 @@ async fn secret_list_shows_a_last_use_and_a_listing_keeps_none() {
 async fn a_secret_in_use_is_refused_and_an_unused_one_removed() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
-    let (indexer, secrets) = form_tracker();
+    let (tracker, secrets) = form_tracker();
     let spare = json!({"spare": "x"});
     for input in [
-        json!({"config": [indexer], "secrets": secrets}),
+        json!({"config": [tracker], "secrets": secrets}),
         json!({"secrets": spare}),
     ] {
         let answer = call(&app, "settings_save", input).await;
@@ -1175,7 +1175,7 @@ fn adapter(name: &str) -> Value {
     json!({"name": name, "url": "https://tracker.example/", "search": ["film"], "source": source})
 }
 
-/// An Adapter and the Indexer using it save in one call, in either order, and the Indexer
+/// An Adapter and the Tracker using it save in one call, in either order, and the Tracker
 /// is checked against that Adapter. A refused Adapter refuses both, naming only its own fault.
 #[tokio::test]
 async fn an_adapter_and_its_tracker_save_in_one_call() {
@@ -1183,7 +1183,7 @@ async fn an_adapter_and_its_tracker_save_in_one_call() {
     let mut needs_key = plain.clone();
     needs_key["variables"] = json!([{"name": "api_key", "label": "API Key", "secret": true}]);
     let adapter = |item: &Value| json!({"kind": "adapter", "id": "example", "item": item});
-    let indexer = json!({"kind": "tracker", "id": "example", "item": {
+    let tracker = json!({"kind": "tracker", "id": "example", "item": {
         "name": "Site", "adapter": "example", "url": "http://127.0.0.1:1/",
     }});
     // No Secrets: setting one reloads every kind, which would hide the order they load in.
@@ -1196,30 +1196,30 @@ async fn an_adapter_and_its_tracker_save_in_one_call() {
     };
 
     for changes in [
-        json!([adapter(&plain), indexer]),
-        json!([indexer, adapter(&plain)]),
+        json!([adapter(&plain), tracker]),
+        json!([tracker, adapter(&plain)]),
     ] {
-        let (answer, indexers) = saved(changes).await;
+        let (answer, trackers) = saved(changes).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");
-        assert_eq!(indexers[0]["id"], "example", "{indexers}");
+        assert_eq!(trackers[0]["id"], "example", "{trackers}");
     }
 
-    let (answer, _) = saved(json!([indexer, adapter(&needs_key)])).await;
+    let (answer, _) = saved(json!([tracker, adapter(&needs_key)])).await;
     assert_eq!(answer["errors"][0]["field"], "api_key", "{answer}");
 
     let mut broken = plain.clone();
     broken["source"] = json!("");
     for changes in [
-        json!([adapter(&broken), indexer]),
-        json!([indexer, adapter(&broken)]),
+        json!([adapter(&broken), tracker]),
+        json!([tracker, adapter(&broken)]),
     ] {
-        let (answer, indexers) = saved(changes).await;
+        let (answer, trackers) = saved(changes).await;
         let errors = answer["errors"].as_array().expect("errors");
         assert!(
             !errors.is_empty() && errors.iter().all(|e| e["kind"] == "adapter"),
             "{answer}"
         );
-        assert_eq!(indexers, json!([]), "{indexers}");
+        assert_eq!(trackers, json!([]), "{trackers}");
     }
 }
 
@@ -1266,22 +1266,22 @@ async fn two_trackers_share_an_adapter_each_with_its_own_name_and_values() {
     );
 }
 
-/// A save that deletes or changes an Adapter is refused while a saved Indexer no longer
-/// fits it, naming that Indexer, unless the save changes the Indexer too.
+/// A save that deletes or changes an Adapter is refused while a saved Tracker no longer
+/// fits it, naming that Tracker, unless the save changes the Tracker too.
 #[tokio::test]
 async fn an_adapter_change_is_checked_against_its_saved_trackers() {
     let plain = adapter("Example");
     let mut needs_key = plain.clone();
     needs_key["variables"] = json!([{"name": "api_key", "label": "API Key", "secret": true}]);
     let adapter = |id: &str, item: &Value| json!({"kind": "adapter", "id": id, "item": item});
-    let indexer = |item: Value| json!({"kind": "tracker", "id": "mine", "item": item});
+    let tracker = |item: Value| json!({"kind": "tracker", "id": "mine", "item": item});
     let using = |id: &str| json!({"name": "Site", "adapter": id, "url": "http://127.0.0.1:1/"});
-    // Saves the Adapter `id` and the Indexer `mine` using it, then sends `save`; answers each
+    // Saves the Adapter `id` and the Tracker `mine` using it, then sends `save`; answers each
     // refusal as "kind id field".
     let errors_after = async |id: &str, save: Value| {
         let dir = tempfile::tempdir().expect("temp dir");
         let app = start(dir.path());
-        let first = json!([adapter(id, &plain), indexer(using(id))]);
+        let first = json!([adapter(id, &plain), tracker(using(id))]);
         let answer = call(&app, "settings_save", json!({"config": first})).await;
         assert_eq!(answer["errors"], json!([]), "{answer}");
         let answer = call(&app, "settings_save", save).await;
@@ -1306,9 +1306,9 @@ async fn an_adapter_change_is_checked_against_its_saved_trackers() {
     );
 
     for config in [
-        json!([deleted, indexer(Value::Null)]),
-        json!([indexer(Value::Null), deleted]),
-        json!([changed, indexer(Value::Null)]),
+        json!([deleted, tracker(Value::Null)]),
+        json!([tracker(Value::Null), deleted]),
+        json!([changed, tracker(Value::Null)]),
     ] {
         assert_eq!(
             errors_after("example", json!({"config": config})).await,
@@ -1318,7 +1318,7 @@ async fn an_adapter_change_is_checked_against_its_saved_trackers() {
     let mut keyed = using("example");
     keyed["api_key"] = json!("tracker.mine.api_key");
     let save = json!({
-        "config": [changed, indexer(keyed)],
+        "config": [changed, tracker(keyed)],
         "secrets": {"tracker.mine.api_key": "x"},
     });
     assert_eq!(errors_after("example", save).await, none);
@@ -1741,7 +1741,7 @@ async fn a_shipped_adapter_is_placed_once_then_edited_removed_and_put_back() {
     let dir = tempfile::tempdir().expect("temp dir");
     let app = start(dir.path());
     let placed = adapters_by_id(&app).await;
-    assert_eq!(placed.len(), bowerbird_indexers::SHIPPED.len());
+    assert_eq!(placed.len(), bowerbird_trackers::SHIPPED.len());
     assert_eq!(placed["example-form"]["differs_from_shipped"], false);
     let fixtures = async |app: &crate::App, id: &str| {
         let listed = call(app, "adapter_fixture_list", json!({"adapter": id})).await;

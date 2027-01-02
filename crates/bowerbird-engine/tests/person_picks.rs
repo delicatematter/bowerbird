@@ -68,7 +68,7 @@ impl Harness {
                 titles: vec![title],
             });
             let found = FakeFeed::finding(vec![release(listed)]);
-            plugins.indexers = common::indexers(vec![("tracker", found)]);
+            plugins.trackers = common::trackers(vec![("tracker", found)]);
         });
         let added = rig.call("title_create", input).await;
         for minute in 0..3 {

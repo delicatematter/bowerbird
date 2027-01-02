@@ -412,7 +412,7 @@ mod tests {
             title: Some(title.clone()),
             media_path_id: None,
             metadata_source: None,
-            indexer_id: None,
+            tracker_id: None,
             client: None,
             want_id: None,
             parts: Vec::new(),

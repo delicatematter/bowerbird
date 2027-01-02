@@ -97,7 +97,7 @@ pub struct TitleCreateInput {
     /// Tells remakes apart.
     #[serde(default)]
     pub year: Option<u16>,
-    /// When known: indexers search by them. A film already stored with the same id is reused
+    /// When known: trackers search by them. A film already stored with the same id is reused
     /// whatever its name.
     #[serde(default, deserialize_with = "ExternalIds::asked")]
     pub ids: ExternalIds,

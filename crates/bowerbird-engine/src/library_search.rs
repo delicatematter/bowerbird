@@ -6,7 +6,7 @@
 use std::collections::{BTreeSet, HashSet};
 
 use bowerbird_core::comparison::episode_runs;
-use bowerbird_core::id::{IndexerId, PartId, ProfileId, TaskId, TitleId};
+use bowerbird_core::id::{PartId, ProfileId, TaskId, TitleId, TrackerId};
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::title::name_and_year;
 use bowerbird_core::want::SearchWait;
@@ -95,7 +95,7 @@ pub struct LibrarySearchOutput {
     /// What Apply downloads.
     pub bytes: u64,
     /// The trackers its queued searches wait for.
-    pub waits_for: Vec<IndexerId>,
+    pub waits_for: Vec<TrackerId>,
     /// When the first of them takes a search again; null while it searches.
     pub waits: Option<TaskWait>,
     pub found: Vec<FoundRelease>,
@@ -447,7 +447,7 @@ impl Engine {
     async fn apply_library_search(&self) -> Result<Vec<Job>, OperationError> {
         let profiles = self.inner.plugins.profiles.clone();
         let (now, kinds) = (self.now(), self.kinds());
-        let indexers = self.inner.plugins.indexers.clone();
+        let trackers = self.inner.plugins.trackers.clone();
         let started = (self.inner.store)
             .call(move |c| {
                 let transaction = c.transaction()?;
@@ -468,7 +468,7 @@ impl Engine {
                         .into_iter())
                     .flatten()
                     .collect();
-                    let used = crate::plugins::searched_trackers(indexers.as_ref(), &title);
+                    let used = crate::plugins::searched_trackers(trackers.as_ref(), &title);
                     let subject = stored(&transaction, &title.id, None)?;
                     let searches = last_search::of_title(&transaction, &title.id)?;
                     for mut group in groups {
@@ -615,7 +615,7 @@ impl Engine {
         for group in &groups {
             let parts = subject.of(group);
             let answer = last_search::fresh_for(&searches, &parts, &used, self.now());
-            let ask: Vec<IndexerId> = (used.iter())
+            let ask: Vec<TrackerId> = (used.iter())
                 .filter(|id| !answer.is_some_and(|answer| answer.answered.contains(*id)))
                 .cloned()
                 .collect();
@@ -674,13 +674,13 @@ impl Engine {
         }
         let (mut searched, unanswered) = self.found_better(title_id, used).await?;
         searched.not_searched = unanswered.then(|| {
-            let names: Vec<&str> = failed.iter().map(IndexerId::as_str).collect();
+            let names: Vec<&str> = failed.iter().map(TrackerId::as_str).collect();
             format!("{} did not answer", names.join(", "))
         });
         if unanswered {
             searched.failed = asked_terms(&steps);
             (searched.failed)
-                .retain(|one| one.failed.is_some() && failed.contains(&one.indexer_id));
+                .retain(|one| one.failed.is_some() && failed.contains(&one.tracker_id));
         }
         self.previewed(title_id, searched).await
     }
@@ -705,7 +705,7 @@ impl Engine {
     async fn found_better(
         &self,
         title_id: &TitleId,
-        used: BTreeSet<IndexerId>,
+        used: BTreeSet<TrackerId>,
     ) -> Result<(TitleSearched, bool), OperationError> {
         let reading = self.read_for_preview(title_id).await?;
         let title = &reading.subject.title;

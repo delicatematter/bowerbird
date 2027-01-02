@@ -19,7 +19,7 @@ const WRITES: &[&str] = &[
     "title_clear_refusals",
     "title_cancel_download",
     "sign_in_hold_clear",
-    "indexer_test",
+    "tracker_test",
     "warning_answer",
     "warning_dismiss",
     "library_scan",

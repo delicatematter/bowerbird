@@ -14,10 +14,10 @@ use std::time::Duration;
 
 use bowerbird_core::date;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, TitleId};
-use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::id::{TitleId, TrackerId};
+use bowerbird_core::plugin::TrackerProtocol;
 use bowerbird_core::{PartState, Release};
-use bowerbird_engine::{EngineSettings, Indexers, SearchedFor};
+use bowerbird_engine::{EngineSettings, SearchedFor, Trackers};
 use bowerbird_titles::want;
 use common::{DAY, GB, Rig, World, hd, now};
 use serde_json::{Value, json};
@@ -68,15 +68,15 @@ impl Harness {
         };
         let trackers = Arc::new(Mutex::new(BTreeMap::<&str, Arc<FakeFeed>>::new()));
         let added = Arc::clone(&trackers);
-        let indexers: Arc<Indexers> = Arc::new(move || {
+        let asked: Arc<Trackers> = Arc::new(move || {
             (added.lock().unwrap().iter())
                 .map(|(id, tracker)| {
-                    let tracker: Arc<dyn IndexerProtocol> = tracker.clone();
-                    (IndexerId::new(*id), tracker)
+                    let tracker: Arc<dyn TrackerProtocol> = tracker.clone();
+                    (TrackerId::new(*id), tracker)
                 })
                 .collect()
         });
-        let rig = Rig::with_settings(world, settings, hd(), |plugins| plugins.indexers = indexers);
+        let rig = Rig::with_settings(world, settings, hd(), |plugins| plugins.trackers = asked);
         Self {
             rig,
             trackers,
@@ -105,7 +105,7 @@ impl Harness {
     /// What a save of these Trackers says it starts.
     async fn first_read_searches(&self, trackers: &[&str]) -> usize {
         let every =
-            |id: &&str| -> (IndexerId, SearchedFor) { (IndexerId::new(*id), Box::new(|_| true)) };
+            |id: &&str| -> (TrackerId, SearchedFor) { (TrackerId::new(*id), Box::new(|_| true)) };
         let trackers = trackers.iter().map(every).collect();
         self.engine.first_read_searches(trackers).await.unwrap()
     }

@@ -41,7 +41,7 @@ impl Links {
         let (a, b) = (listing("a", on_a), listing("b", on_b));
         let profile = json!({ "p": levels(&["2160p", "1080p"]) });
         let rig = Rig::with(World::new(), profile, |plugins| {
-            plugins.indexers = common::indexers(vec![("a", a.clone()), ("b", b.clone())]);
+            plugins.trackers = common::trackers(vec![("a", a.clone()), ("b", b.clone())]);
         });
         let missing = PartState::Missing;
         let (want, _) = rig
@@ -141,7 +141,7 @@ async fn a_link_that_keeps_failing_refuses_its_release_at_the_fifth_try() {
 async fn a_link_tried_while_its_tracker_fails_refuses_nothing() {
     let mut paused = silent();
     paused.retry_after = Some(Duration::from_secs(600));
-    let out_of_step = silent().indexer_failing(FailingCause::Changed);
+    let out_of_step = silent().tracker_failing(FailingCause::Changed);
     for (case, link, down) in [
         ("the Tracker does not answer", silent(), true),
         ("it asked for a pause", paused, false),

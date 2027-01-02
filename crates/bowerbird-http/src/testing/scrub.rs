@@ -473,11 +473,11 @@ mod tests {
             "torznab",
             "unit3d",
         ];
-        let adapters = std::fs::read_dir(root.join("crates/bowerbird-indexers/adapters")).unwrap();
+        let adapters = std::fs::read_dir(root.join("crates/bowerbird-trackers/adapters")).unwrap();
         for adapter in adapters {
             let name = adapter.unwrap().file_name();
             let folder = format!(
-                "crates/bowerbird-indexers/adapters/{}/fixtures",
+                "crates/bowerbird-trackers/adapters/{}/fixtures",
                 name.to_string_lossy()
             );
             let name = name.to_string_lossy();

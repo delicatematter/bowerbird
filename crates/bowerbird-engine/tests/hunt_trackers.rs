@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadState, IndexerProtocol};
+use bowerbird_core::id::{TitleId, TrackerId};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFigures, DownloadState, TrackerProtocol};
 use bowerbird_core::{ErrorKind, Kind, OperationError, PartState, Release, Span, UsedForRule};
 use common::{GB, Rig, World, levels, now};
 use serde_json::json;
@@ -20,12 +20,12 @@ const HOUR: i64 = 3_600;
 const BEST: &str = "Glass.Orchard.2019.2160p.WEB-DL.x265-A";
 const NEXT: &str = "Glass.Orchard.2019.1080p.WEB-DL.x265-B";
 
-fn offer(indexer: &str, name: &str, gb: u64) -> Release {
+fn offer(tracker: &str, name: &str, gb: u64) -> Release {
     Release {
         bytes: Some(gb * GB),
         seeders: Some(50),
         published_at: Some(bowerbird_core::date::timestamp(now())),
-        ..common::release_from(indexer, name)
+        ..common::release_from(tracker, name)
     }
 }
 
@@ -46,7 +46,7 @@ impl Deref for Switched {
 
 impl Switched {
     /// A missing film, two hours long. `tracker` is in Config as `id` only while on, as
-    /// `Indexers::build` leaves one switched off out; `rest` always, but under `tracker` when
+    /// `Trackers::build` leaves one switched off out; `rest` always, but under `tracker` when
     /// they share an id.
     async fn new(
         id: &'static str,
@@ -61,11 +61,11 @@ impl Switched {
             "also-hd": levels(&["1080p"]),
         });
         let rig = Rig::with(World::new(), profiles, |plugins| {
-            plugins.indexers = Arc::new(move || {
+            plugins.trackers = Arc::new(move || {
                 let on = is_on.load(Ordering::SeqCst);
                 (rest.clone().into_iter())
                     .chain(on.then(|| (id, Arc::clone(&tracker))))
-                    .map(|(id, tracker)| (IndexerId::new(id), tracker as Arc<dyn IndexerProtocol>))
+                    .map(|(id, tracker)| (TrackerId::new(id), tracker as Arc<dyn TrackerProtocol>))
                     .collect::<BTreeMap<_, _>>()
             });
         });

@@ -84,7 +84,7 @@ fn films() -> Films {
         world,
         json!({ "hd": levels(&["any"]) }),
         |plugins| {
-            plugins.indexers = common::indexers(vec![("fake", FakeFeed::finding(found.to_vec()))]);
+            plugins.trackers = common::trackers(vec![("fake", FakeFeed::finding(found.to_vec()))]);
             plugins.processor = Some(Arc::new(SlowUnpack));
             plugins.container_reader = Arc::new(HeaderReader);
             plugins.placer = Arc::new(FilePlacer);

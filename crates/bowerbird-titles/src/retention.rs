@@ -62,7 +62,7 @@ const UNNEEDED_JOB: &str = concat!(
     AND job.id NOT IN (SELECT job_id FROM refusal)"
 );
 
-/// A step judging one Release from one Indexer: most of a Job's rows. The engine's
+/// A step judging one Release from one Tracker: most of a Job's rows. The engine's
 /// `judged_step` writes it.
 fn judged_step() -> String {
     format!(
@@ -731,11 +731,11 @@ mod tests {
         let now = date::now_seconds();
         let title = bowerbird_core::id::TitleId::generate();
         let seen = |name: &str, at: i64| {
-            let indexer_id = bowerbird_core::id::IndexerId::new("tracker");
+            let tracker_id = bowerbird_core::id::TrackerId::new("tracker");
             feed_reject::FeedReject {
                 title_id: title.clone(),
-                release_id: bowerbird_core::id::ReleaseId::of(&indexer_id, name),
-                indexer_id,
+                release_id: bowerbird_core::id::ReleaseId::of(&tracker_id, name),
+                tracker_id,
                 name: name.into(),
                 bytes: None,
                 seeders: None,

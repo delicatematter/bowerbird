@@ -103,7 +103,7 @@ function FoundTable({ found }: { found: FoundRelease[] }) {
   const names = useNames();
   const side = (release: RankedRelease, held: boolean): ReleaseRowView => ({
     name: release.name,
-    tracker: release.indexer_id == null ? "" : names.tracker(release.indexer_id),
+    tracker: release.tracker_id == null ? "" : names.tracker(release.tracker_id),
     sizeText: release.bytes != null && sizeLabel(release.bytes),
     seeders: held ? null : release.seeders,
     score: release.score.total,

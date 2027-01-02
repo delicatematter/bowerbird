@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
 use bowerbird_core::id::{TokenId, UserId};
-use bowerbird_core::plugin::{FeedPage, FetchedLink, IndexerProtocol, PageToken, SearchQuery};
+use bowerbird_core::plugin::{FeedPage, FetchedLink, PageToken, SearchQuery, TrackerProtocol};
 use bowerbird_core::{CallContext, Caller, OperationError, Registry, Release, Title};
 use bowerbird_engine::{Engine, EngineSettings, Plugins};
 use bowerbird_profiles::Profiles;
@@ -35,7 +35,7 @@ impl Rig {
     /// One Tracker, `tracker`, under `profiles`.
     pub fn new(profiles: Value, tracker: &Arc<FakeFeed>) -> Self {
         Self::with(World::new(), profiles, |plugins| {
-            plugins.indexers = super::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = super::trackers(vec![("tracker", tracker.clone())]);
         })
     }
 
@@ -271,7 +271,7 @@ impl Answering {
     }
 }
 
-impl IndexerProtocol for Answering {
+impl TrackerProtocol for Answering {
     fn search<'a>(
         &'a self,
         query: &'a SearchQuery,

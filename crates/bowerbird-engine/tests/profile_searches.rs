@@ -16,7 +16,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, TitleId};
+use bowerbird_core::id::{TitleId, TrackerId};
 use bowerbird_core::{
     ErrorKind, ExternalIds, Frequency, Kind, Nudge, OperationError, PartState, Registry, Span,
 };
@@ -32,7 +32,7 @@ use tokio::task::JoinHandle;
 use tokio::time::Instant;
 
 fn tracker_key() -> RateLimitKey {
-    RateLimitKey::Indexer(IndexerId::new("tracker"))
+    RateLimitKey::Tracker(TrackerId::new("tracker"))
 }
 
 /// When each call went, and for which Title.
@@ -41,7 +41,7 @@ type Calls = Arc<Mutex<Vec<(Instant, String)>>>;
 /// A Tracker that asks by IMDb id, then by name, and finds nothing: two calls a Title. Each
 /// call first takes its turn at the real limiter, at the default 10 a minute, burst 5.
 struct Limited {
-    indexer: Arc<Answering>,
+    tracker: Arc<Answering>,
     http: HttpClient,
     calls: Calls,
     refused: Arc<Mutex<Vec<String>>>,
@@ -60,7 +60,7 @@ impl Limited {
         let (calls, refused) = (Calls::default(), Arc::<Mutex<Vec<String>>>::default());
         let (limiter, opens) = (http.clone(), gate.clone());
         let (called, turned_away) = (Arc::clone(&calls), Arc::clone(&refused));
-        let indexer = Answering::over(feed, move |query| {
+        let tracker = Answering::over(feed, move |query| {
             let (http, mut open, name) = (limiter.clone(), opens.subscribe(), query.name.clone());
             let (called, turned_away) = (Arc::clone(&called), Arc::clone(&turned_away));
             async move {
@@ -76,7 +76,7 @@ impl Limited {
             .boxed()
         });
         Self {
-            indexer,
+            tracker,
             http,
             calls,
             refused,
@@ -129,7 +129,7 @@ impl Lib {
         let profiles = json!({ "hd": levels(&["1080p"]), "uhd": levels(&["2160p"]) });
         let rig = Rig::with(world, profiles, |plugins| {
             plugins.placer = Arc::new(FilePlacer);
-            plugins.indexers = common::indexers(vec![("tracker", tracker.indexer.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.tracker.clone())]);
         });
         let registry = rig.registry();
         Self {

@@ -15,7 +15,7 @@ A run lists each source's films and shows, then takes them one at a time through
 **Chose:** an import (setup, or `import_check` and `import_run` whenever you ask) reads them once. Address and API key come in the call's input and live in memory for that call or run. No table, event or answer holds them, and the keys are secret inputs (`writeOnly`). Setup's Import step stores the connection, so it shows after a reload what was connected: settings `compare`, the key a secret (`bowerbird-compare`). In shadow the Compare poller runs the import again over the stored connections: once each first answers, then every hour, and over what was added at each poll between.
 **Over:** Takeover's `takeover.radarr`/`takeover.sonarr` settings with a key secret, run any number of times as a plan and an apply; storing the import's own key for every setup.
 **Because:** Bowerbird replaces them, so the link matters only while an import runs, and setup can skip the step. An import outside setup stores no key: it would be a secret kept for nothing. Shadow runs beside them for a while and reads them every few minutes, so there the key is needed.
-**Exception:** a site that comes through a connected Prowlarr can be moved to one of Bowerbird's own adapters after setup too, so a person can leave Prowlarr one site at a time ([indexers.md](indexers.md#a-site-moves-off-prowlarr-by-an-edit-of-its-tracker)).
+**Exception:** a site that comes through a connected Prowlarr can be moved to one of Bowerbird's own adapters after setup too, so a person can leave Prowlarr one site at a time ([adapters.md](adapters.md#a-site-moves-off-prowlarr-by-an-edit-of-its-tracker)).
 **Revisit if:** people keep Radarr or Sonarr running beside Bowerbird for long outside shadow.
 
 ### Each shadow poll imports what was added since
@@ -68,7 +68,7 @@ What was read is counted per source in `import_found`, which stays after the run
 ### Calls are paced as to a service on your own network
 **Chose:** 30 calls a second after a burst of 30, four shows read at once. A show costs two calls (episodes, episode files). One not monitored and holding nothing costs none.
 **Over:** the 10 or 120 a minute trackers and TMDB get.
-**Because:** Sonarr answers per show, so at those rates a library of 150 shows would take minutes, longer than a setup page or an agent waits for. Invariant 4 is about indexers; each call here is a local database read.
+**Because:** Sonarr answers per show, so at those rates a library of 150 shows would take minutes, longer than a setup page or an agent waits for. Invariant 4 is about trackers; each call here is a local database read.
 **Revisit if:** a Sonarr on a small machine slows down or answers 429, or `import_check` on a large Sonarr (two calls per show, no progress shown) takes too long to wait for.
 
 ## Files

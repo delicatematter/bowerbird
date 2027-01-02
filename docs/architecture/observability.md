@@ -40,7 +40,7 @@ Logs answer "what happened, and why". Metrics answer "how much, how often, how o
 - a pacer or schedule that decides when
 - a place where two things can cross
 
-It is one line per decision, round or call, with counts. It is never one per release or per idle tick. Two tests hold the number: an idle hour (`debug_budget.rs`) and one want from ask to placed (`debug_lines.rs`). Ids keep the names that INFO lines use: `want_id`, `job_id`, `title_id`, `indexer_id`.
+It is one line per decision, round or call, with counts. It is never one per release or per idle tick. Two tests hold the number: an idle hour (`debug_budget.rs`) and one want from ask to placed (`debug_lines.rs`). Ids keep the names that INFO lines use: `want_id`, `job_id`, `title_id`, `tracker_id`.
 **Over:** a line per step inside a loop; new field names such as `want` and `job`.
 **Because:** the reader is an agent looking for a fault in a long log. A line per release turns one search into a hundred lines. With the same names, one filter finds a want's lines at every level.
 **Revisit if:** a fault needs one line per item to explain.
@@ -58,7 +58,7 @@ It is one line per decision, round or call, with counts. It is never one per rel
 **Because:** both call operations through the registry, so one place covers them and they cannot drift apart.
 
 ### Labels are fixed sets or config names
-**Chose:** a label's value comes from a fixed set of words (states, kinds, `RefusalCause`, event names, schedule names, outcomes, registered operation names), or is a config item's name (`indexer`, `media_path`, `sink`, `service`), the build's `version`, or an HTTP status. An unknown HTTP method counts as `other`. The test `every_label_is_a_fixed_word_or_a_config_name` checks a served scrape.
+**Chose:** a label's value comes from a fixed set of words (states, kinds, `RefusalCause`, event names, schedule names, outcomes, registered operation names), or is a config item's name (`tracker`, `media_path`, `sink`, `service`), the build's `version`, or an HTTP status. An unknown HTTP method counts as `other`. The test `every_label_is_a_fixed_word_or_a_config_name` checks a served scrape.
 **Over:** a title, a path, a refusal's reason, a request's path, or an operation name that is not registered.
 **Because:** each value is a series kept for good, and text that callers choose grows without end.
 **Revisit if:** someone needs numbers per title. Those belong in an operation.

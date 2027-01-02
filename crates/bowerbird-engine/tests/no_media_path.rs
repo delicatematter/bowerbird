@@ -54,7 +54,7 @@ fn rig_taking(kinds: &[Kind]) -> (Rig, Arc<FakeFeed>, LibrarySender) {
     let (world, config) = world_taking(kinds);
     let tracker = FakeFeed::new(false);
     let rig = Rig::with(world, hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
     });
     (rig, tracker, config)
 }

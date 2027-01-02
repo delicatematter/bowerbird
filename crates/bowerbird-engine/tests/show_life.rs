@@ -168,7 +168,7 @@ fn episode(season: u32, code: &str, quality: &str) -> String {
 
 struct Show {
     rig: Rig,
-    indexer: Arc<FakeFeed>,
+    tracker: Arc<FakeFeed>,
     placer: Arc<Watching>,
     title_id: TitleId,
     /// Downloads completed so far, `fake-1` first.
@@ -193,7 +193,7 @@ impl Show {
         let own_folders = OwnFolders::config(world.dir.path())
             .with("engine.workspace_dir", world.path("workspaces"));
         world.live_library = world.live_library.clone().with_own_folders(own_folders);
-        let indexer = FakeFeed::new(true);
+        let tracker = FakeFeed::new(true);
         let placer = Arc::new(Watching {
             shows: world.path("shows"),
             ..Watching::default()
@@ -205,7 +205,7 @@ impl Show {
             plugins.metadata_source = Arc::new(FakeMetadataSource {
                 titles: vec![metadata(episodes, specials)],
             });
-            plugins.indexers = common::indexers(vec![("tracker", indexer.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
             plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
             plugins.placer = placer.clone();
         });
@@ -228,7 +228,7 @@ impl Show {
             .unwrap();
         let show = Self {
             rig,
-            indexer,
+            tracker,
             placer,
             title_id: want.title.id,
             completed: 0,
@@ -242,7 +242,7 @@ impl Show {
     /// Searches the Title, which finds `shorts`: the names of what it added.
     async fn search(&self, shorts: &[&str]) -> Vec<String> {
         let before = self.client.added().len();
-        self.indexer
+        self.tracker
             .find(shorts.iter().map(|short| release(short)).collect());
         self.engine
             .search_title(self.title_id.clone())
@@ -256,7 +256,7 @@ impl Show {
     /// added.
     async fn feed(&mut self, shorts: &[&str]) -> Vec<String> {
         let before = self.client.added().len();
-        self.indexer
+        self.tracker
             .publish(shorts.iter().map(|short| release(short)));
         self.now += 16 * 60; // past the default 15-minute Feed interval
         self.engine.follow(self.now).await;
@@ -431,7 +431,7 @@ async fn a_pack_missing_an_episode_places_the_rest_and_a_later_search_finds_it()
     assert!(show.wanted().await);
 
     let before = show.states().await;
-    show.indexer.find(vec![release("S01.720p")]);
+    show.tracker.find(vec![release("S01.720p")]);
     let pick = json!({"title_id": show.title_id, "release_name": release("S01.720p").name});
     show.call("title_set_pick", pick).await;
     show.tick().await;

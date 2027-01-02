@@ -438,9 +438,9 @@ export function Components() {
         <Part name="TrackerAnswers" from="tracker-answers-table.tsx">
           <TrackerAnswers
             terms={[
-              { indexer_id: "juniperbay", terms: "imdbid=tt0000042", releases: 0 },
-              { indexer_id: "juniperbay", terms: "Glass Harbour 2021", releases: 2 },
-              { indexer_id: "fernlight", terms: "imdbid=tt0000042", releases: 0, failed: "unanswered" },
+              { tracker_id: "juniperbay", terms: "imdbid=tt0000042", releases: 0 },
+              { tracker_id: "juniperbay", terms: "Glass Harbour 2021", releases: 2 },
+              { tracker_id: "fernlight", terms: "imdbid=tt0000042", releases: 0, failed: "unanswered" },
             ]}
           />
         </Part>
@@ -449,8 +449,8 @@ export function Components() {
             list={{
               asking: ["ashgrove"],
               terms: [
-                { indexer_id: "fernlight", terms: "Glass Harbour 2021", releases: 0, failed: "unanswered" },
-                { indexer_id: "juniperbay", terms: "Glass Harbour 2021", releases: 2 },
+                { tracker_id: "fernlight", terms: "Glass Harbour 2021", releases: 0, failed: "unanswered" },
+                { tracker_id: "juniperbay", terms: "Glass Harbour 2021", releases: 2 },
               ],
               unsearched: [],
             }}

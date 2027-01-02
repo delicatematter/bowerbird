@@ -4,7 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use bowerbird_core::id::{IndexerId, JobId, PartId, TitleId};
+use bowerbird_core::id::{JobId, PartId, TitleId, TrackerId};
 use bowerbird_core::plugin::{Candidate, EpisodeOrder, NameChecks, Parser, Verdict};
 use bowerbird_core::reading::{Evidence, Named, Orders, PackReading, Reading};
 use bowerbird_core::store::StoreError;
@@ -22,7 +22,7 @@ use bowerbird_titles::want;
 use rusqlite::Connection;
 
 use crate::job::{Collect, Collected, Ranking, RuledOut, StepOutcome};
-use crate::plugins::Indexers;
+use crate::plugins::Trackers;
 use crate::refusal::Refused;
 use crate::same_file::{self, FileLists, HeldAs, PlacedFrom, SameParts};
 
@@ -128,7 +128,7 @@ impl Judged {
         let fit = self.fit.as_ref()?;
         Some(profile.offered_facts(
             (&self.quality, fit, self.spoken),
-            Some(self.release.indexer_id.clone()),
+            Some(self.release.tracker_id.clone()),
             self.score.clone(),
         ))
     }
@@ -160,7 +160,7 @@ pub(crate) struct Held {
     /// Its name says `MULTi` or the like.
     pub several_tracks: bool,
     /// The Tracker its Release came from; `None` for an adopted file not recognized as one.
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     /// `None` for an adopted file.
     pub placed_from: Option<PlacedFrom>,
     /// The Release an adopted file was recognized as, or that Radarr or Sonarr grabbed it as.
@@ -195,7 +195,7 @@ pub(crate) struct Offered<'a> {
     pub fit: &'a Fit,
     pub spoken: Spoken,
     /// `None` for `release_explain`'s, which no Tracker listed.
-    pub tracker: Option<&'a IndexerId>,
+    pub tracker: Option<&'a TrackerId>,
     /// Whose order reads each side's Tracker number.
     pub order: &'a TrackerOrder,
     /// The Title's, whose upgrade threshold applies.
@@ -207,10 +207,10 @@ impl Offered<'_> {
     /// sides: a preference alone never replaces a file nothing is known about.
     fn provenance(&self, held: &Held) -> Provenance {
         Provenance {
-            held: held.indexer_id.clone(),
-            held_tracker: self.order.points(held.indexer_id.as_ref()),
+            held: held.tracker_id.clone(),
+            held_tracker: self.order.points(held.tracker_id.as_ref()),
             offered: self.tracker.cloned(),
-            offered_tracker: match held.indexer_id {
+            offered_tracker: match held.tracker_id {
                 Some(_) => self.order.points(self.tracker),
                 None => 0,
             },
@@ -325,9 +325,9 @@ fn own_measure(parsed: &ParsedRelease, wanted: &Wanted<'_>, bytes: Option<u64>) 
 
 /// The Trackers a Release may be chosen from for the Title: in Config and used for it.
 /// Read at each choice: a Tracker may be switched off or narrowed after it listed a Release.
-pub(crate) fn used(indexers: &Indexers, title: &Title) -> HashSet<IndexerId> {
-    (indexers().into_iter())
-        .filter(|(_, indexer)| indexer.used_for(title))
+pub(crate) fn used(trackers: &Trackers, title: &Title) -> HashSet<TrackerId> {
+    (trackers().into_iter())
+        .filter(|(_, tracker)| tracker.used_for(title))
         .map(|(id, _)| id)
         .collect()
 }
@@ -340,12 +340,12 @@ pub(crate) fn decide(
     profile: &CompiledProfile,
     wanted: &Wanted<'_>,
     order: &TrackerOrder,
-    used: &HashSet<IndexerId>,
+    used: &HashSet<TrackerId>,
     releases: Vec<Release>,
 ) -> (Vec<Judged>, Option<(usize, Fit)>) {
     let mut judged = Vec::with_capacity(releases.len());
     for release in releases {
-        if !used.contains(&release.indexer_id) {
+        if !used.contains(&release.tracker_id) {
             continue;
         }
         judged.push(judge(parser, profile, wanted, order, release));
@@ -525,7 +525,7 @@ pub(crate) fn collect<'a>(
 }
 
 /// The first rung on which `judged[best]` beat the next best accepted Release, and how
-/// many distinct Releases were accepted. The same name from another Indexer is the same
+/// many distinct Releases were accepted. The same name from another Tracker is the same
 /// Release, not a rival.
 #[cfg(test)]
 pub(crate) fn decided_by(judged: &[Judged], best: usize) -> (DecidedBy, usize) {
@@ -553,7 +553,7 @@ pub(crate) fn decided(judged: &[Judged], best: usize) -> (DecidedBy, usize, Opti
     (by, rivals.len() + 1, Some(next.score))
 }
 
-/// Releases by name: the same name from another Indexer is the same Release.
+/// Releases by name: the same name from another Tracker is the same Release.
 pub(crate) fn distinct(judged: &[Judged]) -> usize {
     let mut names: Vec<String> = judged
         .iter()
@@ -583,7 +583,7 @@ pub(crate) fn missed(
     job_parts: &[PartId],
     profile: &CompiledProfile,
     asked: usize,
-    unsearched: Vec<IndexerId>,
+    unsearched: Vec<TrackerId>,
     terms: Vec<SearchTerms>,
 ) -> Missed {
     let mut distinct: Vec<&Judged> = Vec::new();
@@ -724,7 +724,7 @@ pub(crate) fn judge_offered(
         .spoken_of(&parsed.languages, parsed.several_tracks);
     let audio = wanted.languages.audio(&parsed.languages);
     let tracker = match listed {
-        ListedBy::Tracker => Some(&release.indexer_id),
+        ListedBy::Tracker => Some(&release.tracker_id),
         ListedBy::Nobody => None,
     }
     .cloned();
@@ -1623,7 +1623,7 @@ mod choice;
 #[cfg(test)]
 mod tests {
 
-    use bowerbird_core::id::{IndexerId, ProfileId, ReleaseId, TitleId};
+    use bowerbird_core::id::{ProfileId, ReleaseId, TitleId, TrackerId};
     use bowerbird_core::plugin::ReleaseDates;
     use bowerbird_core::{DownloadLink, ExternalIds, Kind, Profile};
     use bowerbird_profiles::parser::{FilmParser, ShowParser};
@@ -1667,8 +1667,8 @@ mod tests {
 
     fn release(name: &str) -> Release {
         Release {
-            id: ReleaseId::of(&IndexerId::new("fake"), name),
-            indexer_id: IndexerId::new("fake"),
+            id: ReleaseId::of(&TrackerId::new("fake"), name),
+            tracker_id: TrackerId::new("fake"),
             name: name.into(),
             link: DownloadLink::marked("magnet:?", &bowerbird_core::Access::default()),
             bytes: None,
@@ -1746,7 +1746,7 @@ mod tests {
                 picked: false,
                 stated: Vec::new(),
                 several_tracks: false,
-                indexer_id: None,
+                tracker_id: None,
                 placed_from: None,
                 recognized_as: None,
                 bytes: gb * GB,
@@ -1828,9 +1828,9 @@ mod tests {
     }
 
     /// Every Tracker that lists one of `releases`, each used.
-    fn trackers_of(releases: &[Release]) -> HashSet<IndexerId> {
+    fn trackers_of(releases: &[Release]) -> HashSet<TrackerId> {
         (releases.iter())
-            .map(|release| release.indexer_id.clone())
+            .map(|release| release.tracker_id.clone())
             .collect()
     }
 
@@ -2154,7 +2154,7 @@ mod tests {
             picked: false,
             stated: Vec::new(),
             several_tracks: false,
-            indexer_id: None,
+            tracker_id: None,
             placed_from: None,
             recognized_as: None,
             bytes: 0,
@@ -2359,7 +2359,7 @@ mod tests {
             picked: false,
             stated: Vec::new(),
             several_tracks: false,
-            indexer_id: None,
+            tracker_id: None,
             placed_from: None,
             recognized_as: None,
             bytes: 0,
@@ -2420,7 +2420,7 @@ mod tests {
     fn placed_from(release: Release) -> PlacedFrom {
         PlacedFrom {
             name: release.name,
-            indexer_id: Some(release.indexer_id),
+            tracker_id: Some(release.tracker_id),
             site_id: release.site_id,
             info_hash: release.info_hash,
             bytes: release.bytes,
@@ -2456,7 +2456,7 @@ mod tests {
             picked: false,
             stated: Vec::new(),
             several_tracks: false,
-            indexer_id: None,
+            tracker_id: None,
             placed_from: None,
             recognized_as: None,
             bytes: 0,
@@ -2567,7 +2567,7 @@ mod tests {
             picked: false,
             stated: Vec::new(),
             several_tracks: false,
-            indexer_id: None,
+            tracker_id: None,
             placed_from: None,
             recognized_as: None,
             bytes: 0,
@@ -2724,7 +2724,7 @@ mod tests {
             picked: false,
             stated: Vec::new(),
             several_tracks: false,
-            indexer_id: None,
+            tracker_id: None,
             placed_from: None,
             recognized_as: None,
             bytes: 0,
@@ -2897,7 +2897,7 @@ mod tests {
             picked: false,
             stated: Vec::new(),
             several_tracks: false,
-            indexer_id: None,
+            tracker_id: None,
             placed_from: None,
             recognized_as: None,
             bytes: 0,
@@ -3264,11 +3264,11 @@ mod tests {
         }
     }
 
-    /// When every Indexer asked failed, the miss names them, not "Nothing found".
+    /// When every Tracker asked failed, the miss names them, not "Nothing found".
     #[test]
-    fn a_miss_with_no_indexer_answering_names_them() {
+    fn a_miss_with_no_tracker_answering_names_them() {
         let profile = older("uhd-bluray");
-        let unsearched = vec![IndexerId::new("x")];
+        let unsearched = vec![TrackerId::new("x")];
         let miss = missed(
             &[],
             &job_id(1),
@@ -3285,8 +3285,8 @@ mod tests {
     #[test]
     fn nothing_on_offer_says_what_each_tracker_was_asked() {
         let profile = older("uhd-bluray");
-        let terms = |indexer: &str| SearchTerms {
-            indexer_id: IndexerId::new(indexer),
+        let terms = |tracker: &str| SearchTerms {
+            tracker_id: TrackerId::new(tracker),
             terms: Some("Made Up Show S01E07".to_owned()),
             releases: 0,
             failed: None,
@@ -3371,13 +3371,13 @@ mod tests {
     #[test]
     fn among_equals_a_trackers_points_a_proper_then_seeders_decide() {
         let order = TrackerOrder {
-            points: HashMap::from([(IndexerId::new("liked"), 100)]),
+            points: HashMap::from([(TrackerId::new("liked"), 100)]),
         };
-        let offered = |indexer: &str, name: &str, seeders| {
-            let indexer_id = IndexerId::new(indexer);
+        let offered = |tracker: &str, name: &str, seeders| {
+            let tracker_id = TrackerId::new(tracker);
             Release {
-                id: ReleaseId::of(&indexer_id, name),
-                indexer_id,
+                id: ReleaseId::of(&tracker_id, name),
+                tracker_id,
                 seeders,
                 bytes: Some(40 * GB),
                 ..release(name)
@@ -3429,7 +3429,7 @@ mod tests {
     /// Any size at 1080p, and `liked` 200 points above another Tracker.
     fn liking() -> (CompiledProfile, TrackerOrder) {
         let order = TrackerOrder {
-            points: HashMap::from([(IndexerId::new("liked"), 200)]),
+            points: HashMap::from([(TrackerId::new("liked"), 200)]),
         };
         (by_resolution(), order)
     }
@@ -3447,10 +3447,10 @@ mod tests {
     fn placed_file(tracker: &str, name: &str, bytes: u64) -> HashMap<PartId, Held> {
         let mut held = held_file(name, bytes);
         let file = held.get_mut(&part_id(1)).unwrap();
-        file.indexer_id = Some(IndexerId::new(tracker));
+        file.tracker_id = Some(TrackerId::new(tracker));
         file.placed_from = Some(PlacedFrom {
             name: name.into(),
-            indexer_id: Some(IndexerId::new(tracker)),
+            tracker_id: Some(TrackerId::new(tracker)),
             site_id: None,
             info_hash: None,
             bytes: Some(bytes),
@@ -3459,10 +3459,10 @@ mod tests {
     }
 
     fn listed(tracker: &str, name: &str, bytes: u64) -> Release {
-        let indexer_id = IndexerId::new(tracker);
+        let tracker_id = TrackerId::new(tracker);
         Release {
-            id: ReleaseId::of(&indexer_id, name),
-            indexer_id,
+            id: ReleaseId::of(&tracker_id, name),
+            tracker_id,
             bytes: Some(bytes),
             ..release(name)
         }
@@ -3593,10 +3593,10 @@ mod tests {
         let grabbed_from = |tracker: Option<&str>| {
             let mut held = held_file("Dune 1080p", bytes);
             let file = held.get_mut(&part_id(1)).unwrap();
-            file.indexer_id = Some(IndexerId::new("other"));
+            file.tracker_id = Some(TrackerId::new("other"));
             file.recognized_as = Some(PlacedFrom {
                 name: NAME.into(),
-                indexer_id: tracker.map(IndexerId::new),
+                tracker_id: tracker.map(TrackerId::new),
                 site_id: None,
                 info_hash: None,
                 bytes: None,
@@ -3771,11 +3771,11 @@ mod tests {
 
     #[test]
     fn the_same_releases_in_any_order_give_the_same_pick() {
-        let offered = |indexer: &str, name: &str, seeders: Option<u32>, gb: u64| {
-            let indexer_id = IndexerId::new(indexer);
+        let offered = |tracker: &str, name: &str, seeders: Option<u32>, gb: u64| {
+            let tracker_id = TrackerId::new(tracker);
             Release {
-                id: ReleaseId::of(&indexer_id, name),
-                indexer_id,
+                id: ReleaseId::of(&tracker_id, name),
+                tracker_id,
                 seeders,
                 bytes: Some(gb * GB),
                 ..release(name)

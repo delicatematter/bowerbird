@@ -11,11 +11,11 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, ReleaseId, TitleId};
-use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::id::{ReleaseId, TitleId, TrackerId};
+use bowerbird_core::plugin::TrackerProtocol;
 use bowerbird_core::store::feed_reject;
 use bowerbird_core::{Kind, PartState, Release, Tag, UsedForRule};
-use bowerbird_engine::{EngineSettings, Indexers, Plugins};
+use bowerbird_engine::{EngineSettings, Plugins, Trackers};
 use bowerbird_titles::want;
 use common::{GB, Rig, World, now};
 use serde_json::json;
@@ -36,16 +36,16 @@ fn tracker(used_for: Vec<UsedForRule>) -> Arc<FakeFeed> {
     })
 }
 
-/// `name` from the Tracker `indexer`: `gb` GB with `seeders` seeders.
-fn offer(indexer: &str, name: &str, gb: u64, seeders: u32) -> Release {
-    let indexer_id = IndexerId::new(indexer);
+/// `name` from the Tracker `tracker`: `gb` GB with `seeders` seeders.
+fn offer(tracker: &str, name: &str, gb: u64, seeders: u32) -> Release {
+    let tracker_id = TrackerId::new(tracker);
     Release {
-        id: ReleaseId::of(&indexer_id, name),
-        indexer_id,
+        id: ReleaseId::of(&tracker_id, name),
+        tracker_id,
         bytes: Some(gb * GB),
         seeders: Some(seeders),
         published_at: Some(bowerbird_core::date::timestamp(now())),
-        ..common::release_from(indexer, name)
+        ..common::release_from(tracker, name)
     }
 }
 
@@ -55,11 +55,11 @@ fn profiles() -> serde_json::Value {
 }
 
 fn rig(trackers: &[(&str, &Arc<FakeFeed>)]) -> Rig {
-    let indexers = (trackers.iter())
+    let trackers = (trackers.iter())
         .map(|(id, tracker)| (*id, Arc::clone(tracker) as _))
         .collect();
     Rig::with(World::new(), profiles(), |plugins| {
-        plugins.indexers = common::indexers(indexers);
+        plugins.trackers = common::trackers(trackers);
     })
 }
 
@@ -94,7 +94,7 @@ async fn a_tracker_used_for_shows_only_is_never_searched_for_a_film() {
     assert_eq!(general.searches(), 1);
     let taken = rig.client.added();
     assert_eq!(taken.len(), 1);
-    assert_eq!(taken[0].indexer_id, IndexerId::new("general"));
+    assert_eq!(taken[0].tracker_id, TrackerId::new("general"));
 }
 
 /// With no Tracker to search for the Title, a person's search lists nothing and says why.
@@ -162,15 +162,15 @@ fn widening(
     shows: &Arc<FakeFeed>,
     both: &Arc<FakeFeed>,
     widened: &Arc<AtomicBool>,
-) -> Arc<Indexers> {
+) -> Arc<Trackers> {
     let (shows, both, widened) = (Arc::clone(shows), Arc::clone(both), Arc::clone(widened));
     Arc::new(move || {
-        let tracker: Arc<dyn IndexerProtocol> = if widened.load(Ordering::SeqCst) {
+        let tracker: Arc<dyn TrackerProtocol> = if widened.load(Ordering::SeqCst) {
             both.clone()
         } else {
             shows.clone()
         };
-        BTreeMap::from([(IndexerId::new("tracker"), tracker)])
+        BTreeMap::from([(TrackerId::new("tracker"), tracker)])
     })
 }
 
@@ -207,7 +207,7 @@ async fn a_title_no_tracker_is_used_for_reads_no_tracker_and_starts_no_search() 
     let both = tracker(vec![rule(Kind::Show, &[]), rule(Kind::Film, &[])]);
     let widened = Arc::new(AtomicBool::new(false));
     let plugins = Plugins {
-        indexers: widening(&shows, &both, &widened),
+        trackers: widening(&shows, &both, &widened),
         profiles: common::profiles(profiles()),
         ..world.plugins()
     };
@@ -316,7 +316,7 @@ async fn replacing(
     let world = World::new();
     let liked = tracker(Vec::new());
     let general = tracker(Vec::new());
-    let indexers = vec![
+    let trackers = vec![
         ("liked", Arc::clone(&liked) as _),
         ("general", Arc::clone(&general) as _),
     ];
@@ -324,7 +324,7 @@ async fn replacing(
         "levels": [{ "resolution": "1080p", "target": "4GB/h" }],
     }}));
     let plugins = Plugins {
-        indexers: common::indexers(indexers),
+        trackers: common::trackers(trackers),
         tracker_order: common::points(&[("liked", 500)]),
         profiles: profiles.clone(),
         ..world.plugins()
@@ -354,11 +354,11 @@ async fn replacing(
             want::set_part_state(c, &part, PartState::Available)?;
             let quality = r#"{"source":"web_dl","resolution":"1080p","modifier":null,"three_d":false,"interlaced":false}"#;
             let id = common::hold(c, &part, "films", path, 6 * GB, quality)?;
-            if let Some(indexer) = held_from {
+            if let Some(tracker) = held_from {
                 c.execute(
                     "UPDATE media_file SET body = json_set(body, '$.release_name', ?2,
-                         '$.indexer_id', ?3) WHERE id = ?1",
-                    (&id, held_name, indexer),
+                         '$.tracker_id', ?3) WHERE id = ?1",
+                    (&id, held_name, tracker),
                 )?;
             }
             let title_id = want::part(c, &part)?.title_id;

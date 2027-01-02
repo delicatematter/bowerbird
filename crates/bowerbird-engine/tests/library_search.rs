@@ -48,7 +48,7 @@ impl Harness {
             World::new(),
             json!({ "hd": levels(&["2160p", "1080p"]) }),
             |plugins| {
-                plugins.indexers = common::indexers(
+                plugins.trackers = common::trackers(
                     (named.iter().map(String::as_str))
                         .zip(trackers.iter().map(|tracker| tracker.clone() as _))
                         .collect(),
@@ -354,7 +354,7 @@ async fn a_title_no_tracker_answers_reads_not_searched() {
         "{search:#}"
     );
     let terms = &search["not_searched"][0]["terms"];
-    assert_eq!(terms[0]["indexer_id"], "tracker-0");
+    assert_eq!(terms[0]["tracker_id"], "tracker-0");
     assert_eq!(terms[0]["failed"], "unanswered");
     assert_eq!(h.act("apply").await, 0);
 }

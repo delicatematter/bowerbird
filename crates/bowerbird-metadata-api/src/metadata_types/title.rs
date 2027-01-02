@@ -22,7 +22,7 @@ impl Kind {
     }
 }
 
-/// Indexers search by these.
+/// Trackers search by these.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Hash, Serialize)]
 #[cfg_attr(feature = "schemars", derive(schemars::JsonSchema))]
 pub struct ExternalIds {
@@ -144,7 +144,7 @@ pub fn number_id(id: u64) -> Option<u64> {
 }
 
 /// `tt` and seven or more digits. Read from the forms people and sites write: `tt1160419`,
-/// `1160419`, `imdb:tt1160419` and an IMDb link, in any case. Indexers drop the prefix or the
+/// `1160419`, `imdb:tt1160419` and an IMDb link, in any case. Trackers drop the prefix or the
 /// zero padding; `0` means unknown.
 pub fn imdb_id(raw: &str) -> Option<String> {
     let lower = raw.trim().to_ascii_lowercase();

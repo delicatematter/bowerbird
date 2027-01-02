@@ -67,7 +67,7 @@ async fn one_want_from_ask_to_placed_writes_tens_of_debug_lines() {
     found.push(common::release_from("fake", "Dune.2021.1080p.WEB-DL-GROUP"));
     let plugins = Plugins {
         metadata_source: dune(),
-        indexers: common::indexers(vec![("fake", FakeFeed::finding(found))]),
+        trackers: common::trackers(vec![("fake", FakeFeed::finding(found))]),
         profiles: common::profiles(serde_json::json!({
             "hd": {"levels": [{"resolution": "any"}]},
         })),

@@ -167,11 +167,11 @@ To change a field of a shipped item:
    | Item | Its file | Its patches |
    |---|---|---|
    | a profile | in `bowerbird-profiles/profiles/` | `profile_config_patches.rs` |
-   | an adapter | in `bowerbird-indexers/adapters/` | `adapter_config_patches.rs` |
+   | an adapter | in `bowerbird-trackers/adapters/` | `adapter_config_patches.rs` |
    | an automation | in `bowerbird-automations/shipped/` | `automation_config_patches.rs` |
 
 2. Add a `ConfigPatch` at the end of `PATCHES` in its patches file. `from` is the value before your edit, and `to` the value after it.
-3. Add or renew the folder `new-install` under the version of the release that comes ([Samples](#patches-are-tested-on-whole-config-folders)): start this Bowerbird, built with `--features bowerbird-indexers/testing`, on an empty config folder and copy the nine YAML files it writes there. The tests have the made-up adapters of that feature.
+3. Add or renew the folder `new-install` under the version of the release that comes ([Samples](#patches-are-tested-on-whole-config-folders)): start this Bowerbird, built with `--features bowerbird-trackers/testing`, on an empty config folder and copy the nine YAML files it writes there. The tests have the made-up adapters of that feature.
 
 To add an item, add its file, its line in the crate's `SHIPPED` and a patch with `Changed::NewItem`. To stop shipping one, delete its file and its line, with no patch.
 
@@ -299,8 +299,8 @@ A file that cannot be written ends the start too, with the system's error.
 | `settings.yaml` | `settings` | `bowerbird/src/` |
 | `library.yaml` | `library` | `bowerbird-core/src/` |
 | `profiles.yaml` | `profile` | `bowerbird-core/src/` |
-| `adapters.yaml` | `adapter` | `bowerbird-indexers/src/` |
-| `trackers.yaml` | `tracker` | `bowerbird-indexers/src/` |
+| `adapters.yaml` | `adapter` | `bowerbird-trackers/src/` |
+| `trackers.yaml` | `tracker` | `bowerbird-trackers/src/` |
 | `lists.yaml` | `list` | `bowerbird-lists/src/` |
 | `automations.yaml` | `automation` | `bowerbird-automations/src/` |
 | `plex_servers.yaml` | `plex_server` | `bowerbird/src/events/` |

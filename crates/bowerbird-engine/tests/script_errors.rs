@@ -1,5 +1,5 @@
-//! An Adapter's own error marks its Indexer failing; a site down does not. A real
-//! Adapter Indexer polled by the Engine against a stand-in site.
+//! An Adapter's own error marks its Tracker failing; a site down does not. A real
+//! Adapter Tracker polled by the Engine against a stand-in site.
 #![allow(clippy::unwrap_used, reason = "test helpers; a failure should be loud")]
 
 use crate::common;
@@ -12,14 +12,14 @@ use axum::Router;
 use axum::http::StatusCode;
 use axum::routing::get;
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{AdapterId, IndexerId};
-use bowerbird_core::plugin::IndexerProtocol;
+use bowerbird_core::id::{AdapterId, TrackerId};
+use bowerbird_core::plugin::TrackerProtocol;
 use bowerbird_core::store::Store;
 use bowerbird_core::{Event, PartState, WarningKind};
 use bowerbird_engine::Feed;
 use bowerbird_http::HttpClient;
-use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
-use bowerbird_indexers::{Adapter, Adapters, TABLES, Tracker};
+use bowerbird_trackers::script::{ScriptHost, ScriptLimits};
+use bowerbird_trackers::{Adapter, Adapters, TABLES, Tracker};
 use common::{Rig, World, levels};
 use serde_json::json;
 use tempfile::TempDir;
@@ -86,35 +86,35 @@ impl Site {
         Self::beside(Vec::new()).await
     }
 
-    /// The Adapter Indexer `tracker` beside `others`.
-    async fn beside(others: Vec<(&str, Arc<dyn IndexerProtocol>)>) -> Self {
+    /// The Adapter Tracker `tracker` beside `others`.
+    async fn beside(others: Vec<(&str, Arc<dyn TrackerProtocol>)>) -> Self {
         let url = site().await;
         let (dir, secrets) = bowerbird_secrets::testing::secrets();
-        let indexer: Tracker = serde_json::from_value(json!({
+        let tracker: Tracker = serde_json::from_value(json!({
             "adapter": "tracker", "url": url, "pages_per_search": 1,
             "rate_limit": {"calls": "6000/m", "at_once": 100},
         }))
         .unwrap();
-        let id = IndexerId::new("tracker");
-        let config = watch::channel(Arc::new(BTreeMap::from([(id.clone(), indexer)]))).1;
+        let id = TrackerId::new("tracker");
+        let config = watch::channel(Arc::new(BTreeMap::from([(id.clone(), tracker)]))).1;
         let (adapters, adapters_rx) = watch::channel(Arc::new(BTreeMap::new()));
         let mut host = ScriptHost::new(ScriptLimits::default());
-        bowerbird_indexers::register_host_functions(host.engine_mut());
-        let indexers = Arc::new(bowerbird_indexers::Indexers::new(
+        bowerbird_trackers::register_host_functions(host.engine_mut());
+        let trackers = Arc::new(bowerbird_trackers::Trackers::new(
             config,
             Adapters::new(adapters_rx),
             Arc::new(host),
             HttpClient::new().unwrap(),
             secrets,
-            Store::open(dir.path().join("indexers.db"), &[TABLES]).unwrap(),
+            Store::open(dir.path().join("trackers.db"), &[TABLES]).unwrap(),
             Arc::new(|| None),
         ));
-        let others = common::indexers(others);
+        let others = common::trackers(others);
         let rig = Rig::with(World::new(), json!({ "hd": levels(&["any"]) }), |plugins| {
-            plugins.indexers = Arc::new(move || {
-                let indexer = indexers.get(&id).unwrap();
-                let built: Arc<dyn IndexerProtocol> =
-                    Arc::new(indexers.adapter_indexer(&id, &indexer).unwrap());
+            plugins.trackers = Arc::new(move || {
+                let tracker = trackers.get(&id).unwrap();
+                let built: Arc<dyn TrackerProtocol> =
+                    Arc::new(trackers.adapter_tracker(&id, &tracker).unwrap());
                 let mut all = others();
                 all.insert(id.clone(), built);
                 all
@@ -129,7 +129,7 @@ impl Site {
         }
     }
 
-    /// Saves `adapter` as the Indexer's and polls its Feed.
+    /// Saves `adapter` as the Tracker's and polls its Feed.
     async fn poll(&mut self, adapter: &Adapter, now: i64) -> Feed {
         let saved = BTreeMap::from([(AdapterId::new("tracker"), adapter.clone())]);
         self.adapters.send_replace(Arc::new(saved));
@@ -137,29 +137,29 @@ impl Site {
         self.feed("tracker").await
     }
 
-    async fn feed(&self, indexer: &str) -> Feed {
+    async fn feed(&self, tracker: &str) -> Feed {
         let feeds = self.engine.feeds().await.unwrap();
         feeds
             .into_iter()
-            .find(|feed| feed.indexer_id == IndexerId::new(indexer))
+            .find(|feed| feed.tracker_id == TrackerId::new(tracker))
             .unwrap()
     }
 
-    /// Each `indexer_failing` Warning open now, unlike [`Site::warnings`]' changes since
-    /// last asked: its Indexer, reason and message.
-    async fn open(&self) -> Vec<(Option<IndexerId>, Option<String>, String)> {
-        let open = self.open_warnings(WarningKind::IndexerFailing).await;
+    /// Each `tracker_failing` Warning open now, unlike [`Site::warnings`]' changes since
+    /// last asked: its Tracker, reason and message.
+    async fn open(&self) -> Vec<(Option<TrackerId>, Option<String>, String)> {
+        let open = self.open_warnings(WarningKind::TrackerFailing).await;
         open.into_iter()
-            .map(|open| (open.indexer_id, open.reason, open.message))
+            .map(|open| (open.tracker_id, open.reason, open.message))
             .collect()
     }
 
-    /// The `indexer_failing` Warnings raised and closed since last asked.
+    /// The `tracker_failing` Warnings raised and closed since last asked.
     fn warnings(&mut self) -> (Vec<String>, usize) {
         let (mut raised, mut closed) = (Vec::new(), 0);
         while let Ok(logged) = self.events.try_recv() {
             match logged.event {
-                Event::WarningRaised { warning } if warning.kind == WarningKind::IndexerFailing => {
+                Event::WarningRaised { warning } if warning.kind == WarningKind::TrackerFailing => {
                     assert_eq!(
                         warning.reason.as_deref(),
                         Some("site changed"),
@@ -168,7 +168,7 @@ impl Site {
                     raised.push(warning.message);
                 }
                 Event::WarningClosed { warning, .. }
-                    if warning.kind == WarningKind::IndexerFailing =>
+                    if warning.kind == WarningKind::TrackerFailing =>
                 {
                     closed += 1;
                 }
@@ -256,7 +256,7 @@ async fn an_open_failing_warning_follows_the_latest_failure() {
     let mut said = Vec::new();
     for (minutes, what) in [(0, "a browser check"), (15, "a CAPTCHA"), (30, "a CAPTCHA")] {
         site.poll(&asks(what), start + minutes * MINUTE).await;
-        let open = site.open_warnings(WarningKind::IndexerFailing).await;
+        let open = site.open_warnings(WarningKind::TrackerFailing).await;
         let [open] = open.as_slice() else {
             panic!("{what}: {open:?}")
         };
@@ -276,7 +276,7 @@ async fn an_open_failing_warning_follows_the_latest_failure() {
     let mut raised = 0;
     while let Ok(logged) = site.events.try_recv() {
         if let Event::WarningRaised { warning } = logged.event
-            && warning.kind == WarningKind::IndexerFailing
+            && warning.kind == WarningKind::TrackerFailing
         {
             raised += 1;
         }
@@ -307,10 +307,10 @@ async fn a_site_down_is_not_failing() {
     }
 }
 
-/// BEHAVIORS.md 7.4: an Indexer whose Adapter no longer reads its site is shown failing with its
-/// cause, and the other Indexers keep reading their Feeds and taking Releases.
+/// BEHAVIORS.md 7.4: a Tracker whose Adapter no longer reads its site is shown failing with its
+/// cause, and the other Trackers keep reading their Feeds and taking Releases.
 #[tokio::test]
-async fn a_failing_indexer_leaves_the_others_working() {
+async fn a_failing_tracker_leaves_the_others_working() {
     let other = FakeFeed::new(true);
     let mut site = Site::beside(vec![("fake", other.clone())]).await;
     let broken = latest(
@@ -331,8 +331,8 @@ async fn a_failing_indexer_leaves_the_others_working() {
     );
     let open = site.open().await;
     assert_eq!(open.len(), 1, "{open:?}");
-    let (indexer, reason, message) = &open[0];
-    assert_eq!(indexer.as_ref(), Some(&IndexerId::new("tracker")));
+    let (tracker, reason, message) = &open[0];
+    assert_eq!(tracker.as_ref(), Some(&TrackerId::new("tracker")));
     assert_eq!(reason.as_deref(), Some("site changed"));
     assert!(message.contains(cause), "{message}");
     let working = site.feed("fake").await;

@@ -65,8 +65,8 @@ async fn a_film_not_found_by_id_is_found_by_name() {
     assert_eq!(
         listed["terms"],
         json!([
-            {"indexer_id": "tracker", "terms": IMDB, "releases": 0},
-            {"indexer_id": "tracker", "terms": "Hollow Lantern 2022", "releases": 1},
+            {"tracker_id": "tracker", "terms": IMDB, "releases": 0},
+            {"tracker_id": "tracker", "terms": "Hollow Lantern 2022", "releases": 1},
         ]),
         "listed"
     );

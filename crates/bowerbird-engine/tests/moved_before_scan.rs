@@ -87,7 +87,7 @@ impl Lib {
         let tracker = FakeFeed::new(false);
         let up = json!({ "up": levels(&["1080p", "720p"]) });
         let rig = Rig::with(world, up, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
             plugins.placer = Arc::new(FilePlacer);
         });
         let missing = PartState::Missing;

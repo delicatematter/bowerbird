@@ -143,7 +143,7 @@ async fn a_pack_of_two_seasons_is_taken_once_for_each_season_that_has_not_chosen
             plugins.metadata_source = Arc::new(FakeMetadataSource {
                 titles: vec![metadata()],
             });
-            plugins.indexers = common::indexers(vec![("tracker", season_search(&out))]);
+            plugins.trackers = common::trackers(vec![("tracker", season_search(&out))]);
         });
         let input = json!({
             "kind": "show", "name": "Quay Street", "year": 2021, "ids": {"tmdb_id": SHOW},

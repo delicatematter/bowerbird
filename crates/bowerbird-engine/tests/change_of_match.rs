@@ -14,8 +14,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
-use bowerbird_core::id::IndexerId;
-use bowerbird_core::plugin::{IndexerProtocol, PartMetadata, ReleaseDates, TitleMetadata};
+use bowerbird_core::id::TrackerId;
+use bowerbird_core::plugin::{PartMetadata, ReleaseDates, TitleMetadata, TrackerProtocol};
 use bowerbird_core::{ExternalIds, Kind, Mode, Registry};
 use bowerbird_engine::EngineSettings;
 use common::{Rig, World, hd, now, unsized_release};
@@ -74,10 +74,10 @@ impl Harness {
             plugins.metadata_source = Arc::new(FakeMetadataSource {
                 titles: vec![larkspur(1987, WRONG), larkspur(2020, RIGHT)],
             });
-            plugins.indexers = Arc::new(move || {
-                let mut all: BTreeMap<IndexerId, Arc<dyn IndexerProtocol>> = BTreeMap::new();
+            plugins.trackers = Arc::new(move || {
+                let mut all: BTreeMap<TrackerId, Arc<dyn TrackerProtocol>> = BTreeMap::new();
                 if on.load(Ordering::Relaxed) {
-                    all.insert(IndexerId::new("tracker"), found.clone());
+                    all.insert(TrackerId::new("tracker"), found.clone());
                 }
                 all
             });

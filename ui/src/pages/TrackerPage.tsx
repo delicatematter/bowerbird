@@ -25,7 +25,7 @@ import { isPersons, PICKED_PROWLARR, PROWLARR, PROWLARR_KEYS, prowlarrTyped, pro
 import { askRow } from "../reach";
 import SECTIONS from "../tracker-sections.json";
 import { at, withAt } from "../tree";
-import type { ConfigSchemaOutput, Field, GivenSecret, IndexerTestOutput, ListedAdapter, UsedForRule, ProwlarrTestInput, ProwlarrTestOutput, SettingsSaveInput, SignInHold } from "../types";
+import type { ConfigSchemaOutput, Field, GivenSecret, TrackerTestOutput, ListedAdapter, UsedForRule, ProwlarrTestInput, ProwlarrTestOutput, SettingsSaveInput, SignInHold } from "../types";
 import {
   holdWords,
   capitalized,
@@ -151,7 +151,7 @@ function TrackerForm({ id: address, picked, setPicked }: { id: string; picked?: 
   const crossSeeding = fields.find((field) => field.key === "cross_seeding");
   const limitField = fields.find((field) => field.key === "rate_limit");
   const tags = mediaPaths.status === "ready" ? mediaPaths.value.tags : [];
-  const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.indexer_id === id) : undefined;
+  const feed = feeds.status === "ready" ? feeds.value.feeds.find((f) => f.tracker_id === id) : undefined;
   const extra: Partial<Record<Section, ReactNode>> = {
     site: tracker?.sign_in_hold && <Held id={id} name={tracker.name} hold={tracker.sign_in_hold} />,
     rate_limit: tracker?.quota && (
@@ -661,7 +661,7 @@ function AdapterSaved({ adapter }: { adapter: ListedAdapter }) {
  * `unsaved`: asked with these values, and nothing is saved.
  */
 export const trackerAsked = (id: string, unsaved?: { tracker: unknown; secrets: Record<string, GivenSecret> }): Promise<Asked> =>
-  call<IndexerTestOutput>("indexer_test", { indexer_id: id, feed: true, ...unsaved })
+  call<TrackerTestOutput>("tracker_test", { tracker_id: id, feed: true, ...unsaved })
     .then(
       ({ errors }): Asked => (errors?.length ? { ok: false, reason: errors[0].cause?.code === "secret_not_sent" ? KEY_AGAIN : errors[0].message } : { ok: true }),
       (error: unknown): Asked => ({ ok: false, reason: toOperationError(error).message }),

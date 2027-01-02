@@ -5,7 +5,7 @@ use std::sync::Arc;
 use tokio::sync::{broadcast, watch};
 
 use crate::event::Event;
-use crate::id::{ConfigItemId, EventId, IndexerId, JobId, MediaPathId, ScheduleId, TitleId};
+use crate::id::{ConfigItemId, EventId, JobId, MediaPathId, ScheduleId, TitleId, TrackerId};
 use crate::plugin::DownloadProgress;
 use crate::refusal_cause::RefusalCause;
 
@@ -32,8 +32,8 @@ pub enum Nudge {
     Downloads { downloads: Vec<DownloadProgress> },
     /// A job started or moved; only some moves write an event.
     Job { job_id: JobId },
-    /// An indexer's feed was read, or its link failure cleared.
-    Feed { indexer_id: IndexerId },
+    /// A tracker's feed was read, or its link failure cleared.
+    Feed { tracker_id: TrackerId },
     /// A title's metadata was read again: its parts, dates, tags or poster may differ.
     Title { title_id: TitleId },
     /// A library scan of the media path started, or ended (`media_path.scanned` follows unless it

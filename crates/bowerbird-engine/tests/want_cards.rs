@@ -20,7 +20,7 @@ fn finding(trackers: &[(&'static str, &[&str])]) -> Rig {
             let found = names.iter().map(|name| release_from(id, name));
             (id, FakeFeed::finding(found.collect()) as _)
         });
-        plugins.indexers = common::indexers(trackers.collect());
+        plugins.trackers = common::trackers(trackers.collect());
     })
 }
 
@@ -59,7 +59,7 @@ async fn a_missing_film_serves_its_next_search_and_the_best_release_the_last_one
     assert_eq!(seen[0]["season"], Value::Null);
     assert_eq!(seen[0]["release_name"], names[1], "the higher resolution");
     assert_eq!(seen[0]["quality"]["resolution"], "1080p");
-    assert_eq!(seen[0]["indexers"], json!(["north", "south"]));
+    assert_eq!(seen[0]["trackers"], json!(["north", "south"]));
     assert_eq!(seen[0]["ruled_out"], "no_level");
     assert_eq!(seen[0]["why"], "Outside the profile");
     assert_eq!(got["last_attempt"]["outcome"], "none_fit", "{got}");

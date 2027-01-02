@@ -1,5 +1,5 @@
 //! Searches leave a Tracker's Feed the calls the day's polls still need, and a clean restart
-//! keeps the day's count. Real Adapter Indexers and the real Rate limit against a
+//! keeps the day's count. Real Adapter Trackers and the real Rate limit against a
 //! stand-in site, its clock an hour before the quota's reset.
 #![allow(
     clippy::unwrap_used,
@@ -17,13 +17,13 @@ use axum::extract::State;
 use axum::routing::get;
 use bowerbird_config::Live;
 use bowerbird_core::id::WantId;
-use bowerbird_core::id::{AdapterId, IndexerId};
+use bowerbird_core::id::{AdapterId, TrackerId};
 use bowerbird_core::store::Store;
 use bowerbird_core::{PartState, Registry, date};
 use bowerbird_engine::{Engine, Plugins, ScheduleSettings, StoredFeedPaces};
 use bowerbird_http::{HttpClient, RateLimitKey, RateLimitState, RateLimitStore};
-use bowerbird_indexers::script::{ScriptHost, ScriptLimits};
-use bowerbird_indexers::{Adapters, Indexers, StoredRateLimits, Tracker};
+use bowerbird_trackers::script::{ScriptHost, ScriptLimits};
+use bowerbird_trackers::{Adapters, StoredRateLimits, Tracker, Trackers};
 use common::{DAY, World, levels, now};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -96,11 +96,11 @@ fn start(world: &World, url: &str, check_new_releases: bool) -> Started {
         Live::fixed(ScheduleSettings::default()),
     )));
     let mut host = ScriptHost::new(ScriptLimits::default());
-    bowerbird_indexers::register_host_functions(host.engine_mut());
+    bowerbird_trackers::register_host_functions(host.engine_mut());
     let (dir, secrets) = bowerbird_secrets::testing::secrets();
-    let trackers = BTreeMap::from([(IndexerId::new("tracker"), tracker)]);
+    let trackers = BTreeMap::from([(TrackerId::new("tracker"), tracker)]);
     let adapters = BTreeMap::from([(AdapterId::new("tracker"), adapter)]);
-    let indexers = Arc::new(Indexers::new(
+    let trackers = Arc::new(Trackers::new(
         watch::channel(Arc::new(trackers)).1,
         Adapters::new(watch::channel(Arc::new(adapters)).1),
         Arc::new(host),
@@ -110,8 +110,8 @@ fn start(world: &World, url: &str, check_new_releases: bool) -> Started {
         Arc::new(|| None),
     ));
     let plugins = Plugins {
-        indexers: Arc::new(move || {
-            (indexers.indexers().into_iter())
+        trackers: Arc::new(move || {
+            (trackers.trackers().into_iter())
                 .map(|(id, built)| (id, built as _))
                 .collect()
         }),
@@ -131,7 +131,7 @@ fn start(world: &World, url: &str, check_new_releases: bool) -> Started {
 impl Started {
     /// Calls made today, lost to a crash, and left.
     async fn quota(&self) -> (u32, u32, u32) {
-        let key = RateLimitKey::Indexer(IndexerId::new("tracker"));
+        let key = RateLimitKey::Tracker(TrackerId::new("tracker"));
         let quota = self.http.quota(&key).await.unwrap();
         (quota.used, quota.reserved, quota.left())
     }
@@ -166,7 +166,7 @@ async fn eight_calls_left(world: &World) -> Vec<WantId> {
         quota_made: used,
     };
     let stored = StoredRateLimits::new(world.store.clone());
-    let tracker = IndexerId::new("tracker");
+    let tracker = TrackerId::new("tracker");
     stored.save(&tracker, state).await.unwrap();
     wants
 }

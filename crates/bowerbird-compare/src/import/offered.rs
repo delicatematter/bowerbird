@@ -10,7 +10,7 @@ use bowerbird_core::id::AdapterId;
 use bowerbird_core::plugin::DownloadClientKind;
 use bowerbird_core::store::{StoreError, record};
 use bowerbird_core::{known_site, text_enum, url_field};
-use bowerbird_indexers::{Site, read_by};
+use bowerbird_trackers::{Site, read_by};
 use reqwest::Url;
 use rusqlite::Connection;
 use schemars::JsonSchema;

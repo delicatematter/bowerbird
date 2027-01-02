@@ -63,12 +63,12 @@ impl Harness {
         });
         let rig = Rig::with(World::new(), hd(), |plugins| {
             plugins.metadata_source = metadata_source.clone();
-            plugins.indexers = common::indexers(vec![("tracker", FakeFeed::new(true))]);
+            plugins.trackers = common::trackers(vec![("tracker", FakeFeed::new(true))]);
         });
         let mut registry = rig.registry();
         let served = want::Served {
             unplaceable_of: media_path_storage::unplaceable_of(rig.live_library.clone(), rig.mode),
-            has_indexer: Arc::new(|_| true),
+            has_tracker: Arc::new(|_| true),
             is_searched: Arc::new(|_| true),
             judged_of: bowerbird_engine::judged_of(rig.profiles.clone()),
         };

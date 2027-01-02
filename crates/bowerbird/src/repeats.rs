@@ -26,7 +26,7 @@ const EXEMPT: &[(&str, &[&str])] = &[
             "cache_clear",
             "import_rescan",
             "import_run",
-            "indexer_test",
+            "tracker_test",
             "install_rotate",
             "library_scan",
             "library_search",

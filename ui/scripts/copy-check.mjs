@@ -55,7 +55,7 @@ const SWAP = new RegExp(
   "giu",
 );
 
-// Not a writing.md swap: that table also governs docs, which still name the Indexer service.
+// Not a writing.md swap: that table also governs docs, which name the indexers of Prowlarr, Radarr and Sonarr.
 const INDEXER = /(?<![\p{L}\p{N}_])indexers?(?![\p{L}\p{N}_])/iu;
 
 // Bowerbird's own nouns are plain words on a page (docs/design-language.md, rule 78).
@@ -90,7 +90,7 @@ function unplain(text, tooltip) {
   const problems = [...new Set([...words.matchAll(SWAP)].map(([, word]) => squash(word).toLowerCase()))].map(
     (word) => `"${word}", say "${SWAPS.get(word)}"`,
   );
-  // Indexer is the service inside Bowerbird; what a person sets up is a tracker.
+  // An indexer is another program's word; here it is a tracker.
   if (INDEXER.test(words)) problems.push(`"indexer", say "tracker"`);
   problems.push(...new Set(capitalNouns(words)));
   const shown = text.replace(/`/g, "").length;

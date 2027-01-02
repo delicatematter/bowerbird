@@ -10,15 +10,15 @@ use bowerbird_automations::Trigger;
 use bowerbird_config::Live;
 use bowerbird_core::confined;
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TaskId, TitleId,
+    JobId, MediaFileId, MediaPathId, PartId, ProfileId, ReleaseId, TaskId, TitleId, TrackerId,
     WantId,
 };
 use bowerbird_core::plugin::{
     CHECKING, Candidate, ClientDownload, ClientDownloadId, ClientState, Container, DownloadClient,
     DownloadClientKind, DownloadFigures, DownloadFile, DownloadFiles, DownloadProgress,
-    DownloadState, EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink, IndexerProtocol,
-    NameChecks, Picture, Placed, PlacedAs, Processed, SearchQuery, SourcePath, StorageProbe, Stuck,
-    StuckKind, Unread, is_trial_name, past_the_cache,
+    DownloadState, EpisodeOrder, EpisodeOrderName, FailingCause, FetchedLink, NameChecks, Picture,
+    Placed, PlacedAs, Processed, SearchQuery, SourcePath, StorageProbe, Stuck, StuckKind,
+    TrackerProtocol, Unread, is_trial_name, past_the_cache,
 };
 use bowerbird_core::reading::{Evidence, Orders, PackRead, Read};
 use bowerbird_core::start::{self, START_WAITS};
@@ -27,11 +27,11 @@ use bowerbird_core::title::clean_name;
 use bowerbird_core::want::{SearchWait, Seeks};
 use bowerbird_core::{
     ChosenWhy, ErrorKind, Event, EventBus, ExternalIds, FileComparison, FileFact, FileFacts,
-    FileFault, INDEXER_STEP, Incomplete, JobStep, Kind, LanguagePoints, Languages, Library,
-    LibraryPath, LoggedEvent, MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part,
-    PartNumber, PartState, Percent, Profile, Quality, RefusalCause, Release, SearchFailure,
-    SearchTerms, SeedingRule, Size, Spoken, StepName, Title, TitleFlag, Want, Warning, WarningKind,
-    date,
+    FileFault, Incomplete, JobStep, Kind, LanguagePoints, Languages, Library, LibraryPath,
+    LoggedEvent, MediaPath, Mode, NotSearched, Nudge, Numbering, OperationError, Part, PartNumber,
+    PartState, Percent, Profile, Quality, RefusalCause, Release, SearchFailure, SearchTerms,
+    SeedingRule, Size, Spoken, StepName, TRACKER_STEP, Title, TitleFlag, Want, Warning,
+    WarningKind, date,
 };
 use bowerbird_library::copy_checks::CopyCheck;
 use bowerbird_library::guard::{self, Clearance, Cleared, Guard, JudgedFiles};
@@ -101,7 +101,7 @@ const NO_CLIENT: &str = "no download client configured";
 /// Begins why a Download is ruled out.
 const PROFILE_CHANGED: &str = "profile changed";
 
-/// How long Jobs wait after a refusal before asking again: an Indexer turning down links,
+/// How long Jobs wait after a refusal before asking again: a Tracker turning down links,
 /// the client turning down adds.
 pub(crate) const RETRY_SECONDS: i64 = 600;
 
@@ -763,7 +763,7 @@ enum LeftShadow {
 /// What [`Engine::search_and_decide`] judges and whether it may go on choosing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Judging {
-    /// The Indexers' Releases, or those `offered`, with what was collected. Only a Feed's
+    /// The Trackers' Releases, or those `offered`, with what was collected. Only a Feed's
     /// collects when something better appeared; any other chooses at once.
     Search,
     /// A Feed's `choose_at` has come: chooses from what was collected.
@@ -1712,20 +1712,20 @@ impl Engine {
 
     /// Whether any Tracker is on and built: with none, nothing searches.
     pub fn any_tracker(&self) -> bool {
-        !(self.inner.plugins.indexers)().is_empty()
+        !(self.inner.plugins.trackers)().is_empty()
     }
 
-    /// The staggered search's list for `tracker`: a season's missing Parts, or one film or
+    /// The staggered search's list for `tracker_id`: a season's missing Parts, or one film or
     /// episode, each. Not those the worker is about to search anyway, nor what the Tracker is not
     /// used for or no Media path takes.
     pub(crate) async fn missing_searches(
         &self,
-        tracker: &IndexerId,
+        tracker_id: &TrackerId,
     ) -> Result<Vec<(TitleId, Vec<PartId>)>, StoreError> {
-        let Some(indexer) = (self.inner.plugins.indexers)().remove(tracker) else {
+        let Some(tracker) = (self.inner.plugins.trackers)().remove(tracker_id) else {
             return Ok(Vec::new());
         };
-        self.missing_where(|title| indexer.searched_for(title))
+        self.missing_where(|title| tracker.searched_for(title))
             .await
     }
 
@@ -1734,7 +1734,7 @@ impl Engine {
     /// asked together share each search.
     pub async fn first_read_searches(
         &self,
-        trackers: Vec<(IndexerId, SearchedFor)>,
+        trackers: Vec<(TrackerId, SearchedFor)>,
     ) -> Result<usize, StoreError> {
         let unread = (self.inner.store)
             .read(move |c| {
@@ -2018,7 +2018,7 @@ impl Engine {
             }
         }
         self.settle_wants().await;
-        self.forget_removed_indexers().await;
+        self.forget_removed_trackers().await;
         // Before the list, which then holds what this added.
         self.cross_seed(now, in_line).await;
         let listed = self.read_category().await;
@@ -2171,14 +2171,14 @@ impl Engine {
                 match self
                     .inner
                     .store
-                    .call(|c| job::held_download_indexers(c))
+                    .call(|c| job::held_download_trackers(c))
                     .await
                 {
-                    Ok(indexers) => {
-                        let moved = self.inner.transfer.lock().await.read(&listed, &indexers);
+                    Ok(trackers) => {
+                        let moved = self.inner.transfer.lock().await.read(&listed, &trackers);
                         transfer::count(moved);
                     }
-                    Err(error) => tracing::error!(%error, "reading held downloads' indexers"),
+                    Err(error) => tracing::error!(%error, "reading held downloads' trackers"),
                 }
                 Some(listed)
             }
@@ -2222,7 +2222,7 @@ impl Engine {
                 stage,
                 client_download_id: id,
                 seeded,
-                indexer_id,
+                tracker_id,
                 hold,
                 placeable,
                 removal_unanswered,
@@ -2249,7 +2249,7 @@ impl Engine {
             if placeable && !removal_unanswered {
                 continue;
             }
-            let rule = indexer_id
+            let rule = tracker_id
                 .as_ref()
                 .map_or(SeedingRule::UNMANAGED, |id| rules(id));
             let removal = if removal_unanswered {
@@ -2262,7 +2262,7 @@ impl Engine {
             };
             tracing::debug!(
                 %job_id,
-                indexer_id = indexer_id.as_ref().map(tracing::field::display),
+                tracker_id = tracker_id.as_ref().map(tracing::field::display),
                 ratio,
                 seeded = ?seeded,
                 ?hold,
@@ -2331,7 +2331,7 @@ impl Engine {
         // Trackers count a snatch at completion: removing a complete one early is a
         // hit-and-run, and an incomplete one cannot seed what it lacks.
         let kept = release.filter(|_| complete).and_then(|release| {
-            let rule = (self.inner.plugins.seeding_rules)(&release.indexer_id);
+            let rule = (self.inner.plugins.seeding_rules)(&release.tracker_id);
             seeding::removal(&rule, None, Duration::ZERO)
                 .is_none()
                 .then_some((rule.enabled, release))
@@ -2348,7 +2348,7 @@ impl Engine {
                 step: Some(Self::kept_step(stage, managed)),
                 seed_out: Some(NewSeedingOut {
                     client_download_id: id.clone(),
-                    indexer_id: release.indexer_id.clone(),
+                    tracker_id: release.tracker_id.clone(),
                     release_name: release.name.clone(),
                     removal_unanswered: false,
                     unplaced: false,
@@ -2380,7 +2380,7 @@ impl Engine {
         let Some(id) = &job.client_download_id else {
             return ended;
         };
-        let rule = (self.inner.plugins.seeding_rules)(&release.indexer_id);
+        let rule = (self.inner.plugins.seeding_rules)(&release.tracker_id);
         let mut steps = ended.steps;
         let no_room = steps.iter().filter_map(|step| step.no_room).max();
         // The last step says why the Job ended.
@@ -2390,7 +2390,7 @@ impl Engine {
             steps,
             seed_out: Some(NewSeedingOut {
                 client_download_id: id.clone(),
-                indexer_id: release.indexer_id.clone(),
+                tracker_id: release.tracker_id.clone(),
                 release_name: release.name.clone(),
                 removal_unanswered: false,
                 unplaced,
@@ -2455,7 +2455,7 @@ impl Engine {
         if let Err(error) = self.warn_no_media_path().await {
             tracing::error!(%error, "warning of titles no media path takes");
         }
-        // With no Indexer a search fails at once, and pacing reads that failed Job as a
+        // With no Tracker a search fails at once, and pacing reads that failed Job as a
         // search: no Part would get its real first search.
         if self.any_tracker()
             && let Err(error) = self.search_due(now).await
@@ -2538,8 +2538,8 @@ impl Engine {
         let plugins = &self.inner.plugins;
         want::Served {
             unplaceable_of: self.unplaceable_of(),
-            has_indexer: crate::plugins::has_indexer(Arc::clone(&plugins.indexers)),
-            is_searched: crate::plugins::is_searched(Arc::clone(&plugins.indexers)),
+            has_tracker: crate::plugins::has_tracker(Arc::clone(&plugins.trackers)),
+            is_searched: crate::plugins::is_searched(Arc::clone(&plugins.trackers)),
             judged_of: judged_of(plugins.profiles.clone()),
         }
     }
@@ -2943,9 +2943,9 @@ impl Engine {
     }
 
     /// The Trackers whose Feed is on.
-    fn followed(&self) -> BTreeSet<IndexerId> {
-        ((self.inner.plugins.indexers)().into_iter())
-            .filter(|(_, indexer)| indexer.has_feed())
+    fn followed(&self) -> BTreeSet<TrackerId> {
+        ((self.inner.plugins.trackers)().into_iter())
+            .filter(|(_, tracker)| tracker.has_feed())
             .map(|(id, _)| id)
             .collect()
     }
@@ -2975,10 +2975,10 @@ impl Engine {
     }
 
     /// The Trackers that take no search now, by their limits.
-    async fn tracker_waits(&self) -> BTreeMap<IndexerId, SearchWait> {
+    async fn tracker_waits(&self) -> BTreeMap<TrackerId, SearchWait> {
         let mut waits = BTreeMap::new();
-        for (id, indexer) in (self.inner.plugins.indexers)() {
-            if let Some(wait) = indexer.search_wait().await {
+        for (id, tracker) in (self.inner.plugins.trackers)() {
+            if let Some(wait) = tracker.search_wait().await {
                 waits.insert(id, wait);
             }
         }
@@ -3011,13 +3011,13 @@ impl Engine {
         titles: impl Iterator<Item = &Title>,
         asks: Asks,
     ) -> BTreeMap<TitleId, Untracked> {
-        let indexers = (self.inner.plugins.indexers)();
+        let trackers = (self.inner.plugins.trackers)();
         let waits = self.tracker_waits().await;
         titles
             .filter_map(|title| {
-                let used: Vec<&IndexerId> = (indexers.iter())
-                    .filter(|(_, indexer)| reached(indexer.as_ref(), asks))
-                    .filter(|(_, indexer)| indexer.searched_for(title))
+                let used: Vec<&TrackerId> = (trackers.iter())
+                    .filter(|(_, tracker)| reached(tracker.as_ref(), asks))
+                    .filter(|(_, tracker)| tracker.searched_for(title))
                     .map(|(id, _)| id)
                     .collect();
                 if used.is_empty() {
@@ -3030,11 +3030,11 @@ impl Engine {
     }
 
     /// The Trackers whose last call, under [`RETRY_SECONDS`] ago, got no answer.
-    async fn silent_trackers(&self) -> Result<BTreeMap<IndexerId, SearchWait>, StoreError> {
+    async fn silent_trackers(&self) -> Result<BTreeMap<TrackerId, SearchWait>, StoreError> {
         let now = self.now();
         let feeds = self.inner.store.read(|c| feed::all(c)).await?;
         Ok((feeds.into_iter())
-            .filter_map(|feed| Some((feed.indexer_id, asked_again(feed.unanswered_at?))))
+            .filter_map(|feed| Some((feed.tracker_id, asked_again(feed.unanswered_at?))))
             .filter(|(_, wait)| wait.until > now)
             .collect())
     }
@@ -3241,7 +3241,7 @@ impl Engine {
     ) -> Result<Vec<Job>, OperationError> {
         self.check_placeable(&title_id).await?;
         let profiles = self.inner.plugins.profiles.clone();
-        let (indexers, kinds) = ((self.inner.plugins.indexers)(), self.kinds());
+        let (trackers, kinds) = ((self.inner.plugins.trackers)(), self.kinds());
         let (mut jobs, started, choices, logged) = self
             .inner
             .store
@@ -3274,7 +3274,7 @@ impl Engine {
                         asked.push(job::get(&transaction, &id)?.job);
                     }
                 }
-                let owed = owed_choices(choices, &indexers, &title);
+                let owed = owed_choices(choices, &trackers, &title);
                 task::ask(&transaction, &kinds, &title_id, &owed, None)?;
                 let started = start_search_now(&transaction, &profiles, &title, only.as_ref())?;
                 transaction.commit()?;
@@ -3304,7 +3304,7 @@ impl Engine {
             return Ok(Vec::new());
         }
         let profiles = self.inner.plugins.profiles.clone();
-        let indexers = (self.inner.plugins.indexers)();
+        let trackers = (self.inner.plugins.trackers)();
         let task_id = task_id.clone();
         let (started, owed) = self
             .inner
@@ -3313,7 +3313,7 @@ impl Engine {
                 let transaction = c.transaction()?;
                 let title = want::title(&transaction, &title_id)?;
                 let choices = search_choices(&transaction, &profiles, &title)?;
-                let owed = owed_choices(choices, &indexers, &title);
+                let owed = owed_choices(choices, &trackers, &title);
                 if !owed.is_empty() {
                     task::set_owed(&transaction, &task_id, owed.clone(), None)?;
                 }
@@ -3367,7 +3367,7 @@ impl Engine {
             },
         };
         let profiles = self.inner.plugins.profiles.clone();
-        let (indexers, kinds) = ((self.inner.plugins.indexers)(), self.kinds());
+        let (trackers, kinds) = ((self.inner.plugins.trackers)(), self.kinds());
         let id = title_id.clone();
         let logged = (self.inner.store)
             .call(move |c| {
@@ -3383,7 +3383,7 @@ impl Engine {
                         let title = want::title(&transaction, &id)?;
                         job::forget_picks(&transaction, &id, only.as_ref())?;
                         let choices = search_choices(&transaction, &profiles, &title)?;
-                        let owed = owed_choices(within(choices, only.as_ref()), &indexers, &title);
+                        let owed = owed_choices(within(choices, only.as_ref()), &trackers, &title);
                         task::ask(&transaction, &kinds, &id, &owed, Some(wait))?;
                         let groups = search_now(&transaction, &profiles, &title)?;
                         (within(groups, only.as_ref()), logged)
@@ -3757,7 +3757,7 @@ impl Engine {
     /// What `title_update` runs. A new Profile is in effect at
     /// once (BEHAVIORS.md 2.8): a Job choosing for the Title, or a Feed's Job not yet judged, is
     /// judged again under it and chooses at once, and what [`search_now`] gives is searched like
-    /// any search, through the Indexers' rate limits, not left to the Feeds.
+    /// any search, through the Trackers' rate limits, not left to the Feeds.
     /// Turning locked off searches the same way for what [`search_held`] gives.
     /// `title.profile_updated`, `title.locked` and `title.unlocked` say what it did; a call that
     /// changes nothing logs nothing. A Title given its first Want logs `title.requested` before. A running Download the new Profile rules out is
@@ -4624,7 +4624,7 @@ impl Engine {
         let fed = running.fed();
         let plugins = &self.inner.plugins;
         let order = (plugins.tracker_order)(title);
-        let used = decide::used(plugins.indexers.as_ref(), title);
+        let used = decide::used(plugins.trackers.as_ref(), title);
         let languages = self.languages(title);
         let allow_unchecked_files = self.allow_unchecked_files();
         let names = self.name_checks();
@@ -4766,7 +4766,7 @@ impl Engine {
             held_back = gathered.held;
             gathered.found.into_iter().for_each(|found| match found {
                 Ok(release) => releases.push(release),
-                Err(indexer_id) => unsearched.push(indexer_id),
+                Err(tracker_id) => unsearched.push(tracker_id),
             });
             if !running.from_feed.is_empty() {
                 steps.push(offered_step(&running.from_feed, None));
@@ -4782,7 +4782,7 @@ impl Engine {
                 }
             }
         }
-        asked.extend(releases.iter().map(|release| release.indexer_id.clone()));
+        asked.extend(releases.iter().map(|release| release.tracker_id.clone()));
         let asked = asked.len();
         if asked == 0
             && unsearched.iter().all(|id| held_back.contains_key(id))
@@ -5105,7 +5105,7 @@ impl Engine {
             return None;
         }
         let releases: Vec<Release> = kept.into_iter().map(|(_, release)| release).collect();
-        let trackers = releases.iter().map(|one| one.indexer_id.clone()).collect();
+        let trackers = releases.iter().map(|one| one.tracker_id.clone()).collect();
         let under = (profile.clone(), trackers);
         let judged = match (self.judge_under(under, title, parts, &missing, None, releases)).await {
             Ok((judged, ..)) => judged,
@@ -5179,9 +5179,9 @@ impl Engine {
         (finished && ours).then_some(id)
     }
 
-    /// The Releases a Feed or the Job `found_by` offered, or each Indexer's search: `Err`
-    /// names an Indexer that could not be searched. Records a Search step for each; answers
-    /// also the Indexers that answered and those whose limits held a search back. With no
+    /// The Releases a Feed or the Job `found_by` offered, or each Tracker's search: `Err`
+    /// names a Tracker that could not be searched. Records a Search step for each; answers
+    /// also the Trackers that answered and those whose limits held a search back. With no
     /// `orders` given, the Title's are read from the store. A Job's search asks no season a
     /// Tracker answered lately; Choose asks it, to list what that season holds.
     #[allow(
@@ -5209,18 +5209,18 @@ impl Engine {
         let queries = queries_after(&query, held, title, &orders);
         let season = season_after(&query, title.numbering());
         let mut found = Vec::new();
-        let configured = offered.is_empty().then(|| (plugins.indexers)());
+        let configured = offered.is_empty().then(|| (plugins.trackers)());
         let any_configured = configured.as_ref().is_some_and(|all| !all.is_empty());
-        let indexers = if let Some(configured) = configured {
+        let trackers = if let Some(configured) = configured {
             (configured.into_iter())
-                .filter(|(id, indexer)| {
+                .filter(|(id, tracker)| {
                     let asked = match asker {
                         Asker::Owed(trackers) | Asker::Preview(trackers) => trackers.contains(id),
-                        Asker::FollowedJob => reached(indexer.as_ref(), Asks::Followed),
+                        Asker::FollowedJob => reached(tracker.as_ref(), Asks::Followed),
                         Asker::PickRelease(_, only) => only.is_none_or(|only| only.contains(id)),
                         Asker::Job => true,
                     };
-                    asked && indexer.searched_for(title)
+                    asked && tracker.searched_for(title)
                 })
                 .collect()
         } else {
@@ -5251,8 +5251,8 @@ impl Engine {
             line: (!matches!(asker, Asker::PickRelease(..))).then_some(&title.id),
         };
         // Every Tracker at once: a search waits only for the Trackers it asks.
-        let asked = (indexers.iter()).map(|(id, indexer)| {
-            let asked = asking.ask(self, id, indexer.as_ref(), season_asked.contains(id));
+        let asked = (trackers.iter()).map(|(id, tracker)| {
+            let asked = asking.ask(self, id, tracker.as_ref(), season_asked.contains(id));
             async move {
                 let answer = asked.await;
                 if let Asker::PickRelease(Some(list), _) = asker {
@@ -5263,7 +5263,7 @@ impl Engine {
             }
         });
         let asked = futures::future::join_all(asked).await;
-        for (id, (tracker_steps, releases, wait)) in indexers.keys().zip(asked) {
+        for (id, (tracker_steps, releases, wait)) in trackers.keys().zip(asked) {
             steps.extend(tracker_steps);
             if let Some(wait) = wait {
                 if wait.why == NotSearched::Unanswered {
@@ -5279,10 +5279,10 @@ impl Engine {
             answered.insert(id.clone());
             found.extend(releases.into_iter().map(Ok));
         }
-        if indexers.is_empty() && offered.is_empty() {
+        if trackers.is_empty() && offered.is_empty() {
             steps.push(NewStepResult::new(
                 Stage::Search,
-                JobStep::Indexers,
+                JobStep::Tracker,
                 StepOutcome::Failed,
                 // Should only happen when a Used for changed after the Job started.
                 if any_configured {
@@ -5295,14 +5295,14 @@ impl Engine {
         tracing::debug!(
             title_id = %title.id,
             ?query,
-            trackers = indexers.len(),
+            trackers = trackers.len(),
             offered = offered.len(),
             found = found.iter().filter(|found| found.is_ok()).count(),
             unsearched = found.iter().filter(|found| found.is_err()).count(),
             "gathered releases"
         );
         // One whose later query was held back has not answered in full.
-        let in_full: BTreeSet<IndexerId> = (answered.iter())
+        let in_full: BTreeSet<TrackerId> = (answered.iter())
             .filter(|id| !held_back.contains_key(*id))
             .cloned()
             .collect();
@@ -5340,7 +5340,7 @@ impl Engine {
     }
 
     /// The Trackers that answered a search for the Title's `season` within [`pacing::SEARCH_REST`]. A failed read asks again.
-    async fn season_asked(&self, title: &Title, season: u32, now: i64) -> HashSet<IndexerId> {
+    async fn season_asked(&self, title: &Title, season: u32, now: i64) -> HashSet<TrackerId> {
         let since = now.saturating_sub(pacing::SEARCH_REST);
         let id = title.id.clone();
         let asked = (self.inner.store)
@@ -5364,14 +5364,14 @@ impl Engine {
         }
     }
 
-    /// One search of `indexer` for `query` with its Search `terms`, recorded as a Search
+    /// One search of `tracker` for `query` with its Search `terms`, recorded as a Search
     /// step. `Err` when it failed, with the wait when the Tracker's limits, or its own ask to
     /// slow down, held it back: no failure of the Tracker's; or when the Tracker gave no answer.
     /// With a `line`, it waits its turn there first.
     async fn search_on(
         &self,
-        id: &IndexerId,
-        indexer: &dyn IndexerProtocol,
+        id: &TrackerId,
+        tracker: &dyn TrackerProtocol,
         query: &SearchQuery,
         (step, line): (StepName, Option<&TitleId>),
         steps: &mut Vec<NewStepResult>,
@@ -5381,36 +5381,36 @@ impl Engine {
             Some(title_id) => Some(self.inner.tracker_lines.turn(id, title_id).await),
             None => None,
         };
-        let searched = indexer.search(query).await;
+        let searched = tracker.search(query).await;
         drop(turn);
         // After it: the first search of a day asks the site what it finds by.
-        let terms = indexer.search_terms(query).await;
+        let terms = tracker.search_terms(query).await;
         match searched {
             Ok(releases) => {
                 count_search(id);
                 let reason = format!("{} releases", releases.len());
                 let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
                 step.detail = Some(Box::new(StepDetail::Searched {
-                    indexer_ids: vec![id.clone()],
+                    tracker_ids: vec![id.clone()],
                     releases: releases.len(),
                     feed: false,
                     terms,
                     failed: None,
                 }));
                 steps.push(step);
-                self.indexer_worked(id, Worked::Read, now).await;
+                self.tracker_worked(id, Worked::Read, now).await;
                 Ok(releases)
             }
             Err(error) => {
-                let mut wait = held_back(indexer, &error).await;
+                let mut wait = held_back(tracker, &error).await;
                 let failed = Some(search_failure(&error, wait.as_ref()));
                 if wait.is_none() {
                     count_search(id);
-                    metrics::counter!("bowerbird_indexer_search_failures_total", "indexer" => id.to_string())
+                    metrics::counter!("bowerbird_tracker_search_failures_total", "tracker" => id.to_string())
                         .increment(1);
                 }
                 if let Some(cause) = failing_cause(&error) {
-                    self.indexer_failed(id, cause, error.message.clone()).await;
+                    self.tracker_failed(id, cause, error.message.clone()).await;
                 } else {
                     match &wait {
                         Some(wait) if wait.why == NotSearched::RateLimited => {
@@ -5425,7 +5425,7 @@ impl Engine {
                 }
                 let mut step = NewStepResult::failed(Stage::Search, step, error);
                 step.detail = Some(Box::new(StepDetail::Searched {
-                    indexer_ids: vec![id.clone()],
+                    tracker_ids: vec![id.clone()],
                     releases: 0,
                     feed: false,
                     terms,
@@ -5437,10 +5437,10 @@ impl Engine {
         }
     }
 
-    /// Whether the Indexer turned down a link within the last ten minutes: its Jobs wait
+    /// Whether the Tracker turned down a link within the last ten minutes: its Jobs wait
     /// rather than ask again every poll (BEHAVIORS.md 7.4). Store errors are logged.
-    pub(crate) async fn turning_down_links(&self, indexer_id: &IndexerId) -> bool {
-        let id = indexer_id.clone();
+    pub(crate) async fn turning_down_links(&self, tracker_id: &TrackerId) -> bool {
+        let id = tracker_id.clone();
         match self.inner.store.call(move |c| feed::get(c, &id)).await {
             Ok(stored) => {
                 stored.turning_down_links()
@@ -5449,21 +5449,21 @@ impl Engine {
                     })
             }
             Err(error) => {
-                tracing::error!(%indexer_id, %error, "reading the indexer's link failure");
+                tracing::error!(%tracker_id, %error, "reading the tracker's link failure");
                 false
             }
         }
     }
 
-    /// Marks the Indexer failing for `cause`: its `indexer_failing` Warning raised or
+    /// Marks the Tracker failing for `cause`: its `tracker_failing` Warning raised or
     /// reworded. The site answered, so its `tracker_unavailable` closes.
-    pub(crate) async fn indexer_failed(
+    pub(crate) async fn tracker_failed(
         &self,
-        indexer_id: &IndexerId,
+        tracker_id: &TrackerId,
         cause: FailingCause,
         reason: String,
     ) {
-        let id = indexer_id.clone();
+        let id = tracker_id.clone();
         let now = bowerbird_core::date::now_seconds();
         let logged = self
             .inner
@@ -5471,7 +5471,7 @@ impl Engine {
             .call(move |c| {
                 let transaction = c.transaction()?;
                 feed::failed(&transaction, &id, cause, &reason, now)?;
-                let mut logged = Vec::from_iter(warning::indexer_failing(
+                let mut logged = Vec::from_iter(warning::tracker_failing(
                     &transaction,
                     &id,
                     cause.words(),
@@ -5480,7 +5480,7 @@ impl Engine {
                 if feed::answered(&transaction, &id)? {
                     logged.extend(warning::close_all(
                         &transaction,
-                        &Subject::Indexer(id.clone()),
+                        &Subject::Tracker(id.clone()),
                         WarningKind::TrackerUnavailable,
                     )?);
                 }
@@ -5494,18 +5494,18 @@ impl Engine {
                     self.inner.bus.publish(logged);
                 }
                 self.inner.bus.nudge(Nudge::Feed {
-                    indexer_id: indexer_id.clone(),
+                    tracker_id: tracker_id.clone(),
                 });
             }
-            Err(error) => tracing::error!(%indexer_id, %error, "marking the indexer failing"),
+            Err(error) => tracing::error!(%tracker_id, %error, "marking the tracker failing"),
         }
     }
 
-    /// Records the Indexer worked at `now`. Clears its failing, and closes its Warning, if
+    /// Records the Tracker worked at `now`. Clears its failing, and closes its Warning, if
     /// what `worked` disproves the cause. The site answered, so its `tracker_unavailable`
     /// closes.
-    pub(crate) async fn indexer_worked(&self, indexer_id: &IndexerId, worked: Worked, now: i64) {
-        let id = indexer_id.clone();
+    pub(crate) async fn tracker_worked(&self, tracker_id: &TrackerId, worked: Worked, now: i64) {
+        let id = tracker_id.clone();
         let recorded = self
             .inner
             .store
@@ -5520,14 +5520,14 @@ impl Engine {
                 if failing {
                     closed.extend(warning::close_all(
                         &transaction,
-                        &Subject::Indexer(id.clone()),
-                        WarningKind::IndexerFailing,
+                        &Subject::Tracker(id.clone()),
+                        WarningKind::TrackerFailing,
                     )?);
                 }
                 if unanswered {
                     closed.extend(warning::close_all(
                         &transaction,
-                        &Subject::Indexer(id.clone()),
+                        &Subject::Tracker(id.clone()),
                         WarningKind::TrackerUnavailable,
                     )?);
                 }
@@ -5541,35 +5541,35 @@ impl Engine {
                     self.inner.bus.publish(logged);
                 }
                 self.inner.bus.nudge(Nudge::Feed {
-                    indexer_id: indexer_id.clone(),
+                    tracker_id: tracker_id.clone(),
                 });
             }
             Ok(None) => {}
             Err(error) => {
-                tracing::error!(%indexer_id, %error, "recording the indexer answered");
+                tracing::error!(%tracker_id, %error, "recording the tracker answered");
             }
         }
     }
 
-    /// [`Engine::indexer_worked`] for an `indexer_test` of the saved Tracker, which the
-    /// indexers area registers.
+    /// [`Engine::tracker_worked`] for a `tracker_test` of the saved Tracker, which the
+    /// trackers area registers.
     pub fn tracker_worked_of(
         &self,
-    ) -> Arc<dyn Fn(IndexerId) -> futures::future::BoxFuture<'static, ()> + Send + Sync> {
+    ) -> Arc<dyn Fn(TrackerId) -> futures::future::BoxFuture<'static, ()> + Send + Sync> {
         let engine = self.clone();
         Arc::new(move |id| {
             let engine = engine.clone();
             Box::pin(async move {
-                (engine.indexer_worked(&id, Worked::Read, date::now_seconds())).await;
+                (engine.tracker_worked(&id, Worked::Read, date::now_seconds())).await;
             })
         })
     }
 
     /// A Feed poll or search at `now` went unanswered with `error`: raises the Tracker's
     /// `tracker_unavailable` once none has answered for [`UNANSWERED_FOR`].
-    pub(crate) async fn tracker_unanswered(&self, indexer_id: &IndexerId, error: &str, now: i64) {
+    pub(crate) async fn tracker_unanswered(&self, tracker_id: &TrackerId, error: &str, now: i64) {
         let at = self.now();
-        self.tracker_silent(indexer_id, error, move |c, id| {
+        self.tracker_silent(tracker_id, error, move |c, id| {
             let since = feed::unanswered(c, id, now, at)?;
             Ok((now.saturating_sub(since) >= UNANSWERED_FOR).then_some(since))
         })
@@ -5579,8 +5579,8 @@ impl Engine {
     /// The Tracker asked a Feed poll or search at `now` to wait, with `error`: raises its
     /// `tracker_unavailable` once it has asked every call to for [`REFUSED_FOR`]. A spent
     /// daily quota is not this.
-    pub(crate) async fn tracker_refused(&self, indexer_id: &IndexerId, error: &str, now: i64) {
-        self.tracker_silent(indexer_id, error, move |c, id| {
+    pub(crate) async fn tracker_refused(&self, tracker_id: &TrackerId, error: &str, now: i64) {
+        self.tracker_silent(tracker_id, error, move |c, id| {
             feed::refused(c, id, now, REFUSED_FOR)
         })
         .await;
@@ -5589,13 +5589,13 @@ impl Engine {
     /// Raises the Tracker's `tracker_unavailable` when `record` says since when it is due.
     async fn tracker_silent(
         &self,
-        indexer_id: &IndexerId,
+        tracker_id: &TrackerId,
         error: &str,
-        record: impl FnOnce(&rusqlite::Connection, &IndexerId) -> Result<Option<i64>, StoreError>
+        record: impl FnOnce(&rusqlite::Connection, &TrackerId) -> Result<Option<i64>, StoreError>
         + Send
         + 'static,
     ) {
-        let (id, error) = (indexer_id.clone(), error.to_owned());
+        let (id, error) = (tracker_id.clone(), error.to_owned());
         let raised = self
             .inner
             .store
@@ -5615,22 +5615,22 @@ impl Engine {
                     self.inner.bus.publish(logged);
                 }
                 self.inner.bus.nudge(Nudge::Feed {
-                    indexer_id: indexer_id.clone(),
+                    tracker_id: tracker_id.clone(),
                 });
             }
-            Err(error) => tracing::error!(%indexer_id, %error, "recording the tracker unanswered"),
+            Err(error) => tracing::error!(%tracker_id, %error, "recording the tracker unanswered"),
         }
     }
 
-    /// Closes the `indexer_failing` and `tracker_unavailable` of each Indexer no longer
+    /// Closes the `tracker_failing` and `tracker_unavailable` of each Tracker no longer
     /// configured or off, and clears its failing, `unanswered_since` and `worked_at`: no poll
     /// or search runs for it again to do so.
-    async fn forget_removed_indexers(&self) {
+    async fn forget_removed_trackers(&self) {
         let failing = match self
             .inner
             .store
             .call(|c| {
-                let mut warned = warning::failing_indexers(c)?;
+                let mut warned = warning::failing_trackers(c)?;
                 warned.extend(warning::unavailable_trackers(c)?);
                 // Under an hour unanswered there is no Warning yet, only the Feed's field.
                 warned.extend(
@@ -5641,7 +5641,7 @@ impl Engine {
                                 || stored.refused_since.is_some()
                                 || stored.worked_at.is_some()
                         })
-                        .map(|stored| stored.indexer_id),
+                        .map(|stored| stored.tracker_id),
                 );
                 Ok(warned)
             })
@@ -5650,12 +5650,12 @@ impl Engine {
             Ok(failing) if failing.is_empty() => return,
             Ok(failing) => failing,
             Err(error) => {
-                tracing::error!(%error, "reading failing indexers");
+                tracing::error!(%error, "reading failing trackers");
                 return;
             }
         };
-        let configured = (self.inner.plugins.indexers)();
-        let removed: BTreeSet<IndexerId> = failing
+        let configured = (self.inner.plugins.trackers)();
+        let removed: BTreeSet<TrackerId> = failing
             .into_iter()
             .filter(|id| !configured.contains_key(id))
             .collect();
@@ -5668,14 +5668,14 @@ impl Engine {
     /// The Trackers call their sites with other values than before: a new key or address. What
     /// their calls came to says nothing of those, so their Warnings close and nothing reads
     /// failing.
-    pub async fn trackers_changed(&self, changed: BTreeSet<IndexerId>) {
+    pub async fn trackers_changed(&self, changed: BTreeSet<TrackerId>) {
         self.forget_calls(changed.clone()).await;
-        for indexer_id in changed {
-            self.inner.bus.nudge(Nudge::Feed { indexer_id });
+        for tracker_id in changed {
+            self.inner.bus.nudge(Nudge::Feed { tracker_id });
         }
     }
 
-    async fn forget_calls(&self, trackers: BTreeSet<IndexerId>) {
+    async fn forget_calls(&self, trackers: BTreeSet<TrackerId>) {
         let closed = self
             .inner
             .store
@@ -5686,12 +5686,12 @@ impl Engine {
                     feed::forget_calls(&transaction, id)?;
                     closed.extend(warning::close_all(
                         &transaction,
-                        &Subject::Indexer(id.clone()),
-                        WarningKind::IndexerFailing,
+                        &Subject::Tracker(id.clone()),
+                        WarningKind::TrackerFailing,
                     )?);
                     closed.extend(warning::close_all(
                         &transaction,
-                        &Subject::Indexer(id.clone()),
+                        &Subject::Tracker(id.clone()),
                         WarningKind::TrackerUnavailable,
                     )?);
                 }
@@ -6035,7 +6035,7 @@ impl Engine {
             .find_map(|candidate| {
                 let fit = candidate.fit?;
                 let covers = (chosen.held.iter()).all(|part| candidate.held.contains(part));
-                let (held, offered) = (&chosen.release.indexer_id, &candidate.release.indexer_id);
+                let (held, offered) = (&chosen.release.tracker_id, &candidate.release.tracker_id);
                 let upgrade = profile.outranks(
                     (&chosen.quality, chosen.measured, chosen.spoken),
                     (&candidate.quality, &fit, candidate.spoken),
@@ -6153,7 +6153,7 @@ impl Engine {
         if job.no_room.is_some() {
             return None;
         }
-        // The add would fail too: the torrent file would cost a call to the Indexer for
+        // The add would fail too: the torrent file would cost a call to the Tracker for
         // nothing.
         if self.client_refusing_adds(now).await {
             return None;
@@ -6182,18 +6182,17 @@ impl Engine {
         if let Some(waits) = self.waits_for_room(job, title, release, (bytes, 0)).await {
             return Some(waits);
         }
-        let indexer_id = &release.indexer_id;
+        let tracker_id = &release.tracker_id;
         let tries = running.link_tries_of(release);
         if tries.is_some_and(|tries| tries.next_at > now)
             || (!self.inner.links.has(&job.id, &release.id)
-                && self.turning_down_links(indexer_id).await)
+                && self.turning_down_links(tracker_id).await)
         {
             return None;
         }
-        // Without the Indexer's Config the link's Secret markers cannot be filled. Its
-        // Tracker was switched off while the add was held back; no Refusal, so it is taken
-        // once on again.
-        let Some(indexer) = (self.inner.plugins.indexers)().remove(indexer_id) else {
+        // Without the Tracker's Config the link's Secret markers cannot be filled. It was
+        // switched off while the add was held back; no Refusal, so it is taken once on again.
+        let Some(tracker) = (self.inner.plugins.trackers)().remove(tracker_id) else {
             let mut step = NewStepResult::new(
                 Stage::Fetch,
                 JobStep::Tracker,
@@ -6213,12 +6212,12 @@ impl Engine {
             hashes,
             files: read_now,
         } = self
-            .link_beside((&job.id, &title.id), &indexer, release, in_line)
+            .link_beside((&job.id, &title.id), &tracker, release, in_line)
             .await?;
         if let (Some(listed), Some(hashes)) = (&release.info_hash, &hashes)
             && !hashes.matches(listed)
         {
-            self.indexer_worked(indexer_id, Worked::Link, now).await;
+            self.tracker_worked(tracker_id, Worked::Link, now).await;
             let reason = "the file is not the torrent that was listed";
             let refused = (RefusalCause::WrongTorrent, reason.to_owned());
             return self.refuse_link(job, title, held, release, refused).await;
@@ -6228,7 +6227,7 @@ impl Engine {
             && !job.picked
             && under_another_order(title, release, held)
         {
-            self.indexer_worked(indexer_id, Worked::Link, now).await;
+            self.tracker_worked(tracker_id, Worked::Link, now).await;
             let reason = "unsure: a magnet, its files unlisted";
             let refusing = refusing(
                 Stage::Fetch,
@@ -6248,7 +6247,7 @@ impl Engine {
                 .await
             {
                 Some(ByList::NotTaken(transition)) => {
-                    self.indexer_worked(indexer_id, Worked::Link, now).await;
+                    self.tracker_worked(tracker_id, Worked::Link, now).await;
                     return Some(*transition);
                 }
                 Some(ByList::Takes(takes, step)) => narrower = Some((takes, step)),
@@ -6268,7 +6267,7 @@ impl Engine {
         if let Some(files) = &listed
             && let Some(refusing) = self.not_as_listed(job, held, release, files)
         {
-            self.indexer_worked(indexer_id, Worked::Link, now).await;
+            self.tracker_worked(tracker_id, Worked::Link, now).await;
             return self.refuse(job, title, held, release, refusing).await;
         }
         let holds_others = match listed {
@@ -6279,7 +6278,7 @@ impl Engine {
                 FileList::Holds => narrower,
                 FileList::HoldsOthers(parts, step) => Some((parts, step)),
                 FileList::Refused(refusing) => {
-                    self.indexer_worked(indexer_id, Worked::Link, now).await;
+                    self.tracker_worked(tracker_id, Worked::Link, now).await;
                     return self.refuse(job, title, held, release, *refusing).await;
                 }
             },
@@ -6288,7 +6287,7 @@ impl Engine {
         if own_bytes.is_some()
             && let Some(waits) = (self.waits_for_room(job, title, release, (own_bytes, 0))).await
         {
-            self.indexer_worked(indexer_id, Worked::Link, now).await;
+            self.tracker_worked(tracker_id, Worked::Link, now).await;
             return Some(waits);
         }
         let (held, mut steps, parts) = match &holds_others {
@@ -6335,7 +6334,7 @@ impl Engine {
         match added {
             Ok(id) => {
                 self.inner.links.stop(&job.id);
-                self.indexer_worked(indexer_id, Worked::Link, now).await;
+                self.tracker_worked(tracker_id, Worked::Link, now).await;
                 match self.held_for_another(&id, &title.id).await {
                     Ok(None) => {}
                     Ok(Some((other, OtherTitleHolds::Placed))) => {
@@ -6449,11 +6448,11 @@ impl Engine {
         error: OperationError,
         now: i64,
     ) -> Option<Transition> {
-        let (job, indexer_id) = (&running.job, &release.indexer_id);
+        let (job, tracker_id) = (&running.job, &release.tracker_id);
         match error.kind {
-            // A wrong or expired key would refuse every Release from the Indexer in turn.
+            // A wrong or expired key would refuse every Release from the Tracker in turn.
             ErrorKind::Forbidden => {
-                tracing::warn!(%indexer_id, %error, "the indexer turned down a link; waiting");
+                tracing::warn!(%tracker_id, %error, "the tracker turned down a link; waiting");
                 return None;
             }
             ErrorKind::Unavailable => {}
@@ -6463,10 +6462,10 @@ impl Engine {
             }
         }
         let of_the_tracker = !error.unanswered()
-            || error.indexer_failing.is_some()
-            || self.has_tracker_failure(indexer_id).await;
+            || error.tracker_failing.is_some()
+            || self.has_tracker_failure(tracker_id).await;
         if of_the_tracker {
-            tracing::warn!(%indexer_id, %error, "the tracker is unavailable; retrying");
+            tracing::warn!(%tracker_id, %error, "the tracker is unavailable; retrying");
             return None;
         }
         let (failed, tries) = failed_again(running.link_tries_of(release), release, now);
@@ -6495,12 +6494,12 @@ impl Engine {
 
     /// Whether the Tracker as a whole is failing, unanswered or asking for a pause, as its last
     /// calls left it. Store errors are logged.
-    async fn has_tracker_failure(&self, indexer_id: &IndexerId) -> bool {
-        let id = indexer_id.clone();
+    async fn has_tracker_failure(&self, tracker_id: &TrackerId) -> bool {
+        let id = tracker_id.clone();
         match self.inner.store.call(move |c| feed::get(c, &id)).await {
             Ok(stored) => stored.has_failure(),
             Err(error) => {
-                tracing::error!(%indexer_id, %error, "reading the tracker's failure");
+                tracing::error!(%tracker_id, %error, "reading the tracker's failure");
                 true
             }
         }
@@ -6925,7 +6924,7 @@ impl Engine {
 
     /// The share its Tracker makes the Download of `release` finish from, once past it.
     fn must_finish(&self, release: &Release, figures: &DownloadFigures) -> Option<Percent> {
-        let must_finish = (self.inner.plugins.hit_and_run_threshold)(&release.indexer_id)?;
+        let must_finish = (self.inner.plugins.hit_and_run_threshold)(&release.tracker_id)?;
         figures.is_past(must_finish.at).then_some(must_finish.at)
     }
 
@@ -7502,7 +7501,7 @@ impl Engine {
         if wanted.is_empty() {
             return Ok(false);
         }
-        let used = decide::used(self.inner.plugins.indexers.as_ref(), title);
+        let used = decide::used(self.inner.plugins.trackers.as_ref(), title);
         let releases = vec![release.clone()];
         let (judged, ..) = self
             .judge_under((profile, used), title, parts, &wanted, None, releases)
@@ -7547,7 +7546,7 @@ impl Engine {
         let profile = (self.inner.plugins.profiles)
             .compiled(profile_id)
             .map_err(|error| error.message)?;
-        let used = decide::used(self.inner.plugins.indexers.as_ref(), title);
+        let used = decide::used(self.inner.plugins.trackers.as_ref(), title);
         self.judge_under(
             (profile, used),
             title,
@@ -7562,7 +7561,7 @@ impl Engine {
     /// [`Engine::judge_kept`] under `profile`, which need not be saved, of the Trackers in `used`.
     async fn judge_under(
         &self,
-        (profile, used): (CompiledProfile, HashSet<IndexerId>),
+        (profile, used): (CompiledProfile, HashSet<TrackerId>),
         title: &Title,
         parts: &[Part],
         job_parts: &[PartId],
@@ -7808,7 +7807,7 @@ impl Engine {
                 .then(|| OWN.to_owned()),
             unsure: cause == RefusalCause::Unsure,
             compared: compared.map(|compared| *compared),
-            link_of: link.then(|| release.indexer_id.clone()),
+            link_of: link.then(|| release.tracker_id.clone()),
         });
         if let Some(mut placed) = placed {
             placed.steps.extend(steps);
@@ -10249,17 +10248,17 @@ pub(crate) fn unanswered(error: &OperationError) -> bool {
 }
 
 /// A search `id` answered or failed; one its limits held back was not made.
-fn count_search(id: &IndexerId) {
-    metrics::counter!("bowerbird_indexer_searches_total", "indexer" => id.to_string()).increment(1);
+fn count_search(id: &TrackerId) {
+    metrics::counter!("bowerbird_tracker_searches_total", "tracker" => id.to_string()).increment(1);
 }
 
 /// The wait a search that failed with `error` meets at the Tracker: its limits refused the
 /// call, or the site asked it to slow down.
-async fn held_back(indexer: &dyn IndexerProtocol, error: &OperationError) -> Option<SearchWait> {
+async fn held_back(tracker: &dyn TrackerProtocol, error: &OperationError) -> Option<SearchWait> {
     if error.kind != ErrorKind::Unavailable || failing_cause(error).is_some() {
         return None;
     }
-    if let Some(wait) = indexer.search_wait().await {
+    if let Some(wait) = tracker.search_wait().await {
         return Some(wait);
     }
     // A pause shorter than the other Trackers' answers.
@@ -10303,13 +10302,13 @@ pub(crate) fn asked_to_wait(error: &OperationError) -> Option<i64> {
     Some(i64::try_from(left).unwrap_or(i64::MAX))
 }
 
-/// What a failed Feed poll or search makes its Indexer failing for; none when the site is
+/// What a failed Feed poll or search makes its Tracker failing for; none when the site is
 /// merely down.
 pub(crate) fn failing_cause(error: &OperationError) -> Option<FailingCause> {
     if error.kind == ErrorKind::Forbidden {
         return Some(FailingCause::Refused);
     }
-    error.indexer_failing
+    error.tracker_failing
 }
 
 /// Why a search failed, as a page says it; `wait` when a limit held it back.
@@ -10353,16 +10352,16 @@ fn let_go_starts(job_parts: &[PartId], chosen: &Judged, judged: &[Judged]) -> Op
 pub(crate) fn asked_terms(steps: &[NewStepResult]) -> Vec<SearchTerms> {
     (steps.iter())
         // Not the Releases another Job found: no Tracker was asked for them.
-        .filter(|step| step.step.starts_with(INDEXER_STEP))
+        .filter(|step| step.step.starts_with(TRACKER_STEP))
         .filter_map(|step| match step.detail.as_deref() {
             Some(StepDetail::Searched {
-                indexer_ids,
+                tracker_ids,
                 terms,
                 releases,
                 feed: false,
                 failed,
             }) => Some(SearchTerms {
-                indexer_id: indexer_ids.first()?.clone(),
+                tracker_id: tracker_ids.first()?.clone(),
                 terms: terms.clone(),
                 releases: *releases,
                 failed: *failed,
@@ -10375,9 +10374,9 @@ pub(crate) fn asked_terms(steps: &[NewStepResult]) -> Vec<SearchTerms> {
 /// The Search step for Releases a Job judges without asking for them: a Feed's, or those
 /// the Job `found_by` names found.
 fn offered_step(offered: &[Release], found_by: Option<&JobId>) -> NewStepResult {
-    let mut from: Vec<IndexerId> = offered
+    let mut from: Vec<TrackerId> = offered
         .iter()
-        .map(|release| release.indexer_id.clone())
+        .map(|release| release.tracker_id.clone())
         .collect();
     from.dedup();
     let (step, reason) = match found_by {
@@ -10392,7 +10391,7 @@ fn offered_step(offered: &[Release], found_by: Option<&JobId>) -> NewStepResult 
     };
     let mut step = NewStepResult::new(Stage::Search, step, StepOutcome::Ok, reason);
     step.detail = Some(Box::new(StepDetail::Searched {
-        indexer_ids: from,
+        tracker_ids: from,
         releases: offered.len(),
         feed: found_by.is_none(),
         terms: None,
@@ -10593,8 +10592,8 @@ enum Untracked {
 
 /// While every one of `trackers` waits, the wait that ends first.
 fn first_wait<'a>(
-    waits: &BTreeMap<IndexerId, SearchWait>,
-    trackers: impl IntoIterator<Item = &'a IndexerId>,
+    waits: &BTreeMap<TrackerId, SearchWait>,
+    trackers: impl IntoIterator<Item = &'a TrackerId>,
 ) -> Option<SearchWait> {
     let all: Option<Vec<SearchWait>> = (trackers.into_iter())
         .map(|id| waits.get(id).copied())
@@ -10609,37 +10608,37 @@ pub(crate) enum Asker<'a> {
     /// A Job that asks no Tracker whose Feed is off (`JobRecord::followed_only`).
     FollowedJob,
     /// The search a Job owes these Trackers, whose limits held it back.
-    Owed(&'a [IndexerId]),
+    Owed(&'a [TrackerId]),
     /// Choose, which tells the open list it names of each Tracker's answer; of these Trackers
     /// alone, when given.
-    PickRelease(Option<u64>, Option<&'a BTreeSet<IndexerId>>),
+    PickRelease(Option<u64>, Option<&'a BTreeSet<TrackerId>>),
     /// The search of the Library after a tuning save, of these Trackers (library_search.rs).
-    Preview(&'a [IndexerId]),
+    Preview(&'a [TrackerId]),
 }
 
 /// What [`Engine::ask_owed`] found, and what is owed still.
 #[derive(Default)]
 struct FoundOwed {
     releases: Vec<Release>,
-    answered: BTreeSet<IndexerId>,
+    answered: BTreeSet<TrackerId>,
     again: Option<Owed>,
 }
 
 /// What an [`Engine::gather`] found.
 pub(crate) struct Gathered {
-    /// `Err` names an Indexer that could not be searched.
-    pub found: Vec<Result<Release, IndexerId>>,
-    /// The Indexers that answered.
-    pub answered: BTreeSet<IndexerId>,
+    /// `Err` names a Tracker that could not be searched.
+    pub found: Vec<Result<Release, TrackerId>>,
+    /// The Trackers that answered.
+    pub answered: BTreeSet<TrackerId>,
     /// Those whose limits held back a search.
-    pub held: BTreeMap<IndexerId, SearchWait>,
+    pub held: BTreeMap<TrackerId, SearchWait>,
     /// Those that gave their search no answer.
-    pub unanswered: BTreeMap<IndexerId, SearchWait>,
+    pub unanswered: BTreeMap<TrackerId, SearchWait>,
 }
 
 impl Gathered {
     /// Those to ask again, and the first of their waits to end.
-    fn to_ask_again(&self) -> Option<(Vec<IndexerId>, SearchWait)> {
+    fn to_ask_again(&self) -> Option<(Vec<TrackerId>, SearchWait)> {
         let waits = || self.held.iter().chain(&self.unanswered);
         let first = waits()
             .map(|(_, wait)| *wait)
@@ -10668,17 +10667,17 @@ impl Asking<'_> {
     async fn ask(
         &self,
         engine: &Engine,
-        id: &IndexerId,
-        indexer: &dyn IndexerProtocol,
+        id: &TrackerId,
+        tracker: &dyn TrackerProtocol,
         season_asked: bool,
     ) -> (Vec<NewStepResult>, Option<Vec<Release>>, Option<SearchWait>) {
         let mut steps = Vec::new();
         let first = engine
             .search_on(
                 id,
-                indexer,
+                tracker,
                 self.query,
-                (StepName::Indexer(id.clone(), None), self.line),
+                (StepName::Tracker(id.clone(), None), self.line),
                 &mut steps,
                 self.now,
             )
@@ -10688,7 +10687,7 @@ impl Asking<'_> {
             Err(wait) => return (steps, None, wait),
         };
         let mut held_back = None;
-        let terms = indexer.search_terms(self.query).await;
+        let terms = tracker.search_terms(self.query).await;
         // Each later query only while nothing found yet holds the Parts. A failed query
         // leaves the Tracker counted as searched: it answered. An episode it answered
         // with no Release is asked as its season last, unless it answered that season
@@ -10697,7 +10696,7 @@ impl Asking<'_> {
         if let Some((label, _)) = season.filter(|_| season_asked) {
             steps.push(NewStepResult::new(
                 Stage::Search,
-                StepName::Indexer(id.clone(), Some(label.to_string())),
+                StepName::Tracker(id.clone(), Some(label.to_string())),
                 StepOutcome::Ok,
                 job::SEASON_ASKED,
             ));
@@ -10712,12 +10711,12 @@ impl Asking<'_> {
             // Only where the Adapter names other words: one that ignores ids would send
             // the same request again.
             let by_name = asked.ids.is_empty() && !self.query.ids.is_empty();
-            if by_name && indexer.search_terms(asked).await == terms {
+            if by_name && tracker.search_terms(asked).await == terms {
                 continue;
             }
-            let step = StepName::Indexer(id.clone(), Some(label.to_string()));
+            let step = StepName::Tracker(id.clone(), Some(label.to_string()));
             let more = engine
-                .search_on(id, indexer, asked, (step, self.line), &mut steps, self.now)
+                .search_on(id, tracker, asked, (step, self.line), &mut steps, self.now)
                 .await;
             let mut more = more.unwrap_or_else(|wait| {
                 held_back = held_back.or(wait.filter(|w| w.why != NotSearched::Unanswered));
@@ -10792,8 +10791,8 @@ async fn any_held(
 }
 
 /// Whether a search that `asks` these Trackers reaches this one.
-fn reached(indexer: &dyn IndexerProtocol, asks: Asks) -> bool {
-    asks == Asks::Every || indexer.has_feed()
+fn reached(tracker: &dyn TrackerProtocol, asks: Asks) -> bool {
+    asks == Asks::Every || tracker.has_feed()
 }
 
 /// Due Parts as Jobs to start, in queue order, each Title's grouped by
@@ -10982,7 +10981,7 @@ fn falls_short(
     inputs: &DecideInputs,
     parts: &[PartId],
     (claimed, claimed_measured): (Quality, Measured),
-    (languages, release_in, indexer_id, order): (&Languages, Spoken, &IndexerId, &TrackerOrder),
+    (languages, release_in, tracker_id, order): (&Languages, Spoken, &TrackerId, &TrackerOrder),
     (quality, measured): (&Quality, Measured),
     kind: Kind,
 ) -> Option<Short> {
@@ -11004,7 +11003,7 @@ fn falls_short(
             quality,
             fit: &fit,
             spoken: release_in,
-            tracker: Some(indexer_id),
+            tracker: Some(tracker_id),
             order,
             kind,
         };
@@ -11181,7 +11180,7 @@ fn held_file(
         picked: false,
         stated,
         several_tracks,
-        indexer_id: file.from_tracker().cloned(),
+        tracker_id: file.from_tracker().cloned(),
         placed_from: PlacedFrom::of(file),
         recognized_as: PlacedFrom::recognized(file),
         bytes: file.bytes,
@@ -11762,11 +11761,11 @@ fn search_choices(
 /// starts a Job, and these have theirs.
 fn owed_choices(
     choices: Vec<Vec<PartId>>,
-    indexers: &BTreeMap<IndexerId, Arc<dyn IndexerProtocol>>,
+    trackers: &BTreeMap<TrackerId, Arc<dyn TrackerProtocol>>,
     title: &Title,
 ) -> Vec<OwedSearch> {
-    let used = (indexers.iter()).filter(|(_, indexer)| indexer.searched_for(title));
-    let trackers: Vec<IndexerId> = used.map(|(id, _)| id.clone()).collect();
+    let used = (trackers.iter()).filter(|(_, tracker)| tracker.searched_for(title));
+    let trackers: Vec<TrackerId> = used.map(|(id, _)| id.clone()).collect();
     if trackers.is_empty() {
         return Vec::new();
     }
@@ -11929,8 +11928,8 @@ pub fn held_facts(
     let held = held_on_disk(connection, &part, file, title.kind, &running)?;
     let spoken = held.spoken(&Languages::new(listed, &title));
     let provenance = Provenance {
-        held_tracker: order_of(&title).points(held.indexer_id.as_ref()),
-        held: held.indexer_id,
+        held_tracker: order_of(&title).points(held.tracker_id.as_ref()),
+        held: held.tracker_id,
         ..Provenance::default()
     };
     let mut side = profile.facts((&held.quality, held.measured, spoken), &provenance);
@@ -12091,7 +12090,7 @@ pub(crate) fn judged_step(judged: &Judged, profile: &CompiledProfile) -> NewStep
     );
     step.release_name = Some(judged.release.name.clone());
     step.detail = Some(Box::new(StepDetail::Judged {
-        indexer_id: judged.release.indexer_id.clone(),
+        tracker_id: judged.release.tracker_id.clone(),
         level: judged.fit.map(|fit| fit.level + 1),
         level_name: judged.fit.map(|fit| profile.level_name(fit.level)),
         on_target: judged.fit.is_some_and(|fit| fit.on_target),
@@ -12372,7 +12371,7 @@ fn left_in_client(stage: Stage, job: &Job, release: &Release, error: &OperationE
         )),
         seed_out: job.client_download_id.as_ref().map(|id| NewSeedingOut {
             client_download_id: id.clone(),
-            indexer_id: release.indexer_id.clone(),
+            tracker_id: release.tracker_id.clone(),
             release_name: release.name.clone(),
             removal_unanswered: true,
             unplaced: false,
@@ -12468,7 +12467,7 @@ fn shadowed(
         parts: held.to_vec(),
         release_id: release.id.clone(),
         release_name: release.name.clone(),
-        indexer_id: release.indexer_id.clone(),
+        tracker_id: release.tracker_id.clone(),
         level_name,
         quality,
         size: release.bytes,
@@ -12529,7 +12528,7 @@ fn as_listed(save_path: &Path, files: &[DownloadFile]) -> Vec<DownloadFile> {
         .collect()
 }
 
-/// Why a finished Download is not what its Release said: far smaller. Indexers round and
+/// Why a finished Download is not what its Release said: far smaller. Trackers round and
 /// some count extras, so only a quarter or less counts.
 fn short_of(release: &Release, files: &[DownloadFile]) -> Option<String> {
     let said = release.bytes?;
@@ -12655,17 +12654,17 @@ mod tests {
         for (error, wait, reason) in [
             (error(ErrorKind::Forbidden), None, SearchFailure::Refused),
             (
-                down().indexer_failing(FailingCause::Refused),
+                down().tracker_failing(FailingCause::Refused),
                 None,
                 SearchFailure::Refused,
             ),
             (
-                down().indexer_failing(FailingCause::Changed),
+                down().tracker_failing(FailingCause::Changed),
                 None,
                 SearchFailure::Unreadable,
             ),
             (
-                down().indexer_failing(FailingCause::MostlyDropped),
+                down().tracker_failing(FailingCause::MostlyDropped),
                 None,
                 SearchFailure::Unreadable,
             ),

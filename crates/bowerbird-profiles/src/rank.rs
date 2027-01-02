@@ -6,7 +6,7 @@ use std::cmp::{Ordering, Reverse};
 use std::collections::HashMap;
 
 use bowerbird_core::DecidedBy;
-use bowerbird_core::id::{IndexerId, ReleaseId};
+use bowerbird_core::id::{ReleaseId, TrackerId};
 use bowerbird_core::{Kind, Language, Languages, Quality, Score, Source, Spoken};
 
 use crate::compiled_profile::{CompiledProfile, Fit};
@@ -15,12 +15,12 @@ use crate::compiled_profile::{CompiledProfile, Fit};
 #[derive(Debug, Clone, Default)]
 pub struct TrackerOrder {
     /// Where a Tracker's number for the Title's Kind is not 0.
-    pub points: HashMap<IndexerId, i64>,
+    pub points: HashMap<TrackerId, i64>,
 }
 
 impl TrackerOrder {
     /// 0 for a Tracker with no number, and for none.
-    pub fn points(&self, id: Option<&IndexerId>) -> i64 {
+    pub fn points(&self, id: Option<&TrackerId>) -> i64 {
         id.and_then(|id| self.points.get(id)).copied().unwrap_or(0)
     }
 }
@@ -48,7 +48,7 @@ pub struct Rank {
     pub bytes_per_hour: Option<u64>,
     /// Higher for a PROPER or REPACK.
     pub revision: u8,
-    /// `None` when the Indexer did not say.
+    /// `None` when the Tracker did not say.
     pub seeders: Option<u32>,
     /// The last tie-break, so the same Releases always give the same pick.
     pub release_id: ReleaseId,
@@ -88,7 +88,7 @@ impl Rank {
         added_dub: Option<Language>,
         fit: Fit,
         seeders: Option<u32>,
-        indexer_id: &IndexerId,
+        tracker_id: &TrackerId,
         order: &TrackerOrder,
         release_id: ReleaseId,
     ) -> Rank {
@@ -100,7 +100,7 @@ impl Rank {
             fit: &fit,
             spoken: languages.spoken_of(&parsed.languages, parsed.several_tracks),
             full_season: parsed.is_season_pack(),
-            tracker: order.points(Some(indexer_id)),
+            tracker: order.points(Some(tracker_id)),
         };
         let listed = Listed {
             revision: parsed.revision.version,
@@ -166,7 +166,7 @@ pub fn capture(source: Option<Source>) -> bool {
 }
 
 /// Seeders by order of magnitude, so near-equal counts decide nothing: none, unknown, 1 to
-/// 9, 10 to 99, 100 to 999, 1000 and up. Unknown sits above none: the Indexer may simply
+/// 9, 10 to 99, 100 to 999, 1000 and up. Unknown sits above none: the Tracker may simply
 /// not report them (Usenet never does), while none is a dead torrent.
 fn seeders(seeders: Option<u32>) -> u8 {
     match seeders {
@@ -181,7 +181,7 @@ fn seeders(seeders: Option<u32>) -> u8 {
 
 #[cfg(test)]
 mod tests {
-    use bowerbird_core::id::IndexerId;
+    use bowerbird_core::id::TrackerId;
     use bowerbird_core::{LanguagePoints, Point, ScorePart, Scoring};
 
     use super::*;
@@ -195,7 +195,7 @@ mod tests {
             bytes_per_hour: Some(15 * GB),
             revision: 1,
             seeders: Some(50),
-            release_id: ReleaseId::of(&IndexerId::new("a"), name),
+            release_id: ReleaseId::of(&TrackerId::new("a"), name),
         }
     }
 
@@ -304,7 +304,7 @@ mod tests {
     #[test]
     fn a_full_tie_across_trackers_goes_by_release_id() {
         let from = |tracker: &str| Rank {
-            release_id: ReleaseId::of(&IndexerId::new(tracker), "Dune.2021.1080p"),
+            release_id: ReleaseId::of(&TrackerId::new(tracker), "Dune.2021.1080p"),
             ..rank("x")
         };
         let (a, b) = (from("first"), from("second"));
@@ -342,8 +342,8 @@ mod tests {
             };
             let fit = profile.fit(&quality, measured).unwrap();
             let order = TrackerOrder::default();
-            let release_id = ReleaseId::of(&IndexerId::new("a"), name);
-            let indexer = IndexerId::new("a");
+            let release_id = ReleaseId::of(&TrackerId::new("a"), name);
+            let tracker = TrackerId::new("a");
             Rank::collected(
                 &profile,
                 Kind::Show,
@@ -353,7 +353,7 @@ mod tests {
                 None,
                 fit,
                 Some(50),
-                &indexer,
+                &tracker,
                 &order,
                 release_id,
             )
@@ -410,7 +410,7 @@ mod tests {
             hdr_unread: false,
         };
         let fit = profile.fit(&quality, measured).unwrap();
-        let indexer = IndexerId::new("a");
+        let tracker = TrackerId::new("a");
         Rank::collected(
             &profile,
             Kind::Film,
@@ -420,9 +420,9 @@ mod tests {
             None,
             fit,
             Some(50),
-            &indexer,
+            &tracker,
             &TrackerOrder::default(),
-            ReleaseId::of(&indexer, name),
+            ReleaseId::of(&tracker, name),
         )
     }
 

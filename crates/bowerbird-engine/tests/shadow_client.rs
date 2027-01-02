@@ -67,7 +67,7 @@ impl Harness {
         let feed = FakeFeed::finding(releases(found));
         let profiles = json!({ "up": levels(&["1080p", "720p"]) });
         let rig = Rig::with(world, profiles, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", feed.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", feed.clone())]);
             plugins.seeding_rules = rules;
         });
         let world = &rig.world;
@@ -373,7 +373,7 @@ async fn a_season_pack_is_picked_over_a_shadow_choice_for_each_episode() {
     let feed = FakeFeed::finding(releases(&episodes));
     let profiles = json!({ "up": levels(&["1080p", "720p"]) });
     let rig = Rig::with(world, profiles, |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", feed.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", feed.clone())]);
     });
     let aired = [(1, 1, "2020-01-01"), (1, 2, "2020-01-08")];
     let show = common::show("Marrow", 870_001, ShowStatus::Ended, &aired);

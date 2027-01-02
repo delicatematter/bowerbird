@@ -1971,7 +1971,7 @@ export const WARNING_KIND_LABEL: Record<WarningKind, string> = {
   scan_refused: "Scan refused",
   metadata_unavailable: "Not answering",
   parts_unlisted: "Not in the episode list",
-  indexer_failing: "Failing",
+  tracker_failing: "Failing",
   read_only: "Read-only",
   client_unavailable: "Not answering",
   no_media_path: "No media path",
@@ -2043,7 +2043,7 @@ export const WARNING_CLOSED_LABEL: Record<WarningKind, string> = {
   scan_refused: "no longer refused",
   metadata_unavailable: "answering again",
   parts_unlisted: "closed",
-  indexer_failing: "no longer failing",
+  tracker_failing: "no longer failing",
   read_only: "no longer read-only",
   // Not "again": a client never set up was never answering.
   client_unavailable: "answering",
@@ -2127,9 +2127,9 @@ export const runErrors = (run: LastRun | null | undefined): string[] => [run?.er
 const withoutLead = (text: string, lead: string) => (text.startsWith(lead) ? text.slice(lead.length) : text);
 
 /** A Warning's reason, without the "webhook" its pill says; a failing Tracker's goes on with the Adapter's own words, such as how to sign in again. */
-export function warningReason(warning: Pick<Warning, "kind" | "indexer_id" | "item" | "reason" | "message">): string {
-  const lead = `${warning.indexer_id}: `;
-  const whole = warning.kind === "indexer_failing" && warning.message.startsWith(`${lead}${warning.reason}: `);
+export function warningReason(warning: Pick<Warning, "kind" | "tracker_id" | "item" | "reason" | "message">): string {
+  const lead = `${warning.tracker_id}: `;
+  const whole = warning.kind === "tracker_failing" && warning.message.startsWith(`${lead}${warning.reason}: `);
   if (isAutomations(warning.kind)) return runError(withoutLead(warning.message, `${automationOf(warning)}: `)).replace(/^webhook: /i, "");
   return shownError(whole ? warning.message.slice(lead.length) : (warning.reason ?? ""));
 }
@@ -2734,7 +2734,6 @@ export function stepWords(step: string, stage: Stage): string {
 
 const STEP_WORDS: Record<string, string> = {
   processor: "Unpacked",
-  indexers: "Searching",
   profile: "Choosing",
   "media file": "Choosing",
   choose: "Choosing",

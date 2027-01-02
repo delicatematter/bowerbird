@@ -203,9 +203,9 @@ function LastPoll({ last }: { last: ScheduleRun | undefined }) {
     <div className="cell-lines">
       <LastRun last={last} outcome={last?.idle === "no_feed" ? "" : undefined} />
       {unread.map((feed) => (
-        <span key={feed.indexer_id} className="cell-note">
-          <Link to={trackerPage(feed.indexer_id)}>
-            <TrackerName id={feed.indexer_id} />
+        <span key={feed.tracker_id} className="cell-note">
+          <Link to={trackerPage(feed.tracker_id)}>
+            <TrackerName id={feed.tracker_id} />
           </Link>{" "}
           ·{" "}
           {feed.quota_resets_at ? (

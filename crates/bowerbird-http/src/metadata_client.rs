@@ -692,7 +692,7 @@ mod tests {
                 &caches,
                 &url,
                 1,
-                RateLimit::INDEXER,
+                RateLimit::TRACKER,
             )
             .unwrap()
         };
@@ -736,7 +736,7 @@ mod tests {
             &Caches::new(dir.clone()),
             &url,
             1,
-            RateLimit::INDEXER,
+            RateLimit::TRACKER,
         )
         .unwrap();
 
@@ -773,7 +773,7 @@ mod tests {
             &Caches::new(dir.clone()),
             &url,
             1,
-            RateLimit::INDEXER,
+            RateLimit::TRACKER,
         )
         .unwrap();
 
@@ -813,7 +813,7 @@ mod tests {
             &caches,
             &url,
             1,
-            RateLimit::INDEXER,
+            RateLimit::TRACKER,
         )
         .unwrap();
 

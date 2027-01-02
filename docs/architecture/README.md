@@ -16,7 +16,7 @@ These notes keep the reasons behind Bowerbird's design. Agents write them for th
 - [choosing.md](choosing.md): how levels and scores pick one release
 - [rules.md](rules.md): what refuses a release whatever its profile
 - [parser.md](parser.md): how a release name is read
-- [indexers.md](indexers.md): adapters, and how a site's pages become releases
+- [adapters.md](adapters.md): adapters, and how a site's pages become releases
 - [trackers.md](trackers.md): calls to a tracker: sign-ins, limits and failures
 
 **Downloading and filing**

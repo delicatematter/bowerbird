@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 500" width="880" height="500" role="img" aria-label="The engine calls each outside part through a trait in core, and config and settings pick what stands behind it at run time. Adapters, behind IndexerProtocol, run as Rhai scripts: the script host calls one function with one input, under limits. It gives back a typed value, a typed failure the script threw, or a script error for a limit hit or a fault.">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 880 500" width="880" height="500" role="img" aria-label="The engine calls each outside part through a trait in core, and config and settings pick what stands behind it at run time. Adapters, behind TrackerProtocol, run as Rhai scripts: the script host calls one function with one input, under limits. It gives back a typed value, a typed failure the script threw, or a script error for a limit hit or a fault.">
 <style>
 .b{fill:none;stroke:#e6edf3;stroke-width:1}
 .z{fill:none;stroke:#8b949e;stroke-width:1}
@@ -27,7 +27,7 @@ text{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 <text x="449" y="80.5" class="n" text-anchor="middle">MetadataSource</text>
 <text x="449" y="96.5" class="t" text-anchor="middle">titles</text>
 <rect x="534" y="60" width="150" height="50" rx="2" class="b"/>
-<text x="609" y="80.5" class="n" text-anchor="middle">IndexerProtocol</text>
+<text x="609" y="80.5" class="n" text-anchor="middle">TrackerProtocol</text>
 <text x="609" y="96.5" class="t" text-anchor="middle">sites</text>
 <rect x="694" y="60" width="150" height="50" rx="2" class="b"/>
 <text x="769" y="80.5" class="n" text-anchor="middle">DownloadClient</text>

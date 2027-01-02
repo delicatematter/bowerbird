@@ -1,7 +1,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::id::{IndexerId, MediaPathId, ReleaseId, WantId, WarningId};
+use crate::id::{MediaPathId, ReleaseId, TrackerId, WantId, WarningId};
 use crate::part::Part;
 use crate::plugin::{ClientState, MetadataSourceName};
 use crate::text_enum;
@@ -14,8 +14,8 @@ use crate::want::Want;
 pub struct Warning {
     pub id: WarningId,
     pub kind: WarningKind,
-    /// The title it asks about; absent for a warning about a media path, a metadata source, an
-    /// indexer or the download client.
+    /// The title it asks about; absent for a warning about a media path, a metadata source, a
+    /// tracker or the download client.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub title: Option<Title>,
     /// The media path a `scan_refused`, `read_only`, `save_path_overlap` or `media_path_full` is about.
@@ -24,9 +24,9 @@ pub struct Warning {
     /// The metadata source a `metadata_unavailable` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata_source: Option<MetadataSourceName>,
-    /// The tracker an `indexer_failing` or `tracker_unavailable` is about.
+    /// The tracker a `tracker_failing` or `tracker_unavailable` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     /// The config item an `update_conflict` or `item_off` is about.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item: Option<WarningItem>,
@@ -41,7 +41,7 @@ pub struct Warning {
     /// `file_incomplete`'s file, in its download when `release_name` is set, a `file_longer`'s file, a `not_imported`'s films and shows, a
     /// `parts_unlisted`'s files on disk now.
     pub paths: Vec<String>,
-    /// Why, for a `scan_refused`, `metadata_unavailable`, `indexer_failing`,
+    /// Why, for a `scan_refused`, `metadata_unavailable`, `tracker_failing`,
     /// `tracker_unavailable`, `client_unavailable` or `not_merged`; a `file_incomplete`'s
     /// or `file_longer`'s expected and found; a `no_match`'s ids tried; a `media_path_full`'s file;
     /// an `update_conflict`'s release and its note; what an `item_off` fails.
@@ -185,10 +185,10 @@ text_enum! {
         /// as after switching sources. Their files stay with them. `keep` stops refreshes
         /// asking about them again. The source listing them all closes it.
         PartsUnlisted = "parts_unlisted",
-        /// An Indexer refused a Feed poll or search, turned down a link, or its Adapter is
-        /// out of step with its site: one per Indexer, since it first failed. It takes no
+        /// A Tracker refused a Feed poll or search, turned down a link, or its Adapter is
+        /// out of step with its site: one per Tracker, since it first failed. It takes no
         /// answer: what clears the cause closes it (trackers.md).
-        IndexerFailing = "indexer_failing",
+        TrackerFailing = "tracker_failing",
         /// The probe found a Media path read-only, so no Job starts for a Title placed there: one
         /// per Media path, raised when a probe first finds it so. `keep` closes it; a probe that
         /// can write there closes it too.
@@ -326,7 +326,7 @@ impl WarningKind {
             Self::UpdateConflict => &[WarningAnswer::Yours, WarningAnswer::Ours],
             Self::ScanRefused
             | Self::MetadataUnavailable
-            | Self::IndexerFailing
+            | Self::TrackerFailing
             | Self::ClientUnavailable
             | Self::NoMediaPath
             | Self::NotMerged

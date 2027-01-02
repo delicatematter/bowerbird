@@ -10,7 +10,7 @@ use std::sync::Arc;
 use bowerbird_automations::{Run, Trigger, too_long};
 use bowerbird_core::condition::{Known, SeasonYear};
 use bowerbird_core::id::{
-    IndexerId, JobId, ListId, MediaFileId, MediaPathId, PartId, ProfileId, TitleId, WantId,
+    JobId, ListId, MediaFileId, MediaPathId, PartId, ProfileId, TitleId, TrackerId, WantId,
 };
 use bowerbird_core::part;
 use bowerbird_core::plugin::{
@@ -234,7 +234,7 @@ pub type TrackerOrderOf = Arc<dyn Fn(&Title) -> TrackerOrder + Send + Sync>;
 
 /// Whether some Tracker in Config now serves the Title, as [`Served`] says. The engine
 /// area gives it.
-pub type HasIndexer = Arc<dyn Fn(&Title) -> bool + Send + Sync>;
+pub type HasTracker = Arc<dyn Fn(&Title) -> bool + Send + Sync>;
 
 /// Every Want's Title, its Media paths and Parts, and its held ones as [`Served::judged_of`] judges them.
 #[derive(Debug, Default)]
@@ -311,15 +311,15 @@ pub type JudgedOf = Arc<
         + Sync,
 >;
 
-/// What a page's Want reads know beyond the store: its Media path, the Indexers and its
+/// What a page's Want reads know beyond the store: its Media path, the Trackers and its
 /// files judged.
 #[derive(Clone)]
 pub struct Served {
     pub unplaceable_of: UnplaceableOf,
     /// Used for it, a Tracker with a Feed alone too.
-    pub has_indexer: HasIndexer,
+    pub has_tracker: HasTracker,
     /// A search asks some Tracker: not one with a Feed alone.
-    pub is_searched: HasIndexer,
+    pub is_searched: HasTracker,
     pub judged_of: JudgedOf,
 }
 
@@ -1339,10 +1339,10 @@ pub fn with_best_seen(connection: &Connection, wants: &mut [WantDetail]) -> Resu
          WHERE title_id = ?1 AND json_extract(body, '$.state') != ?2",
     )?;
     let mut offered = connection.prepare(
-        "SELECT DISTINCT json_extract(body, '$.detail.indexer_id') FROM step_result
+        "SELECT DISTINCT json_extract(body, '$.detail.tracker_id') FROM step_result
          WHERE job_id = ?1 AND json_extract(body, '$.step') = ?3
              AND lower(json_extract(body, '$.release_name')) = lower(?2)
-             AND json_extract(body, '$.detail.indexer_id') IS NOT NULL
+             AND json_extract(body, '$.detail.tracker_id') IS NOT NULL
          ORDER BY 1",
     )?;
     for want in wants {
@@ -1375,21 +1375,21 @@ pub fn with_best_seen(connection: &Connection, wants: &mut [WantDetail]) -> Resu
             if held.contains(&season) || want.best_seen.iter().any(|seen| seen.season == season) {
                 continue;
             }
-            let indexers = offered
+            let trackers = offered
                 .query_map(
                     (
                         &missed.job_id,
                         &best.release_name,
                         JobStep::RuleChain.as_str(),
                     ),
-                    |row| Ok(IndexerId::new(row.get::<_, String>(0)?)),
+                    |row| Ok(TrackerId::new(row.get::<_, String>(0)?)),
                 )?
                 .collect::<Result<Vec<_>, _>>()?;
             want.best_seen.push(BestSeen {
                 season,
                 job_id: missed.job_id.clone(),
                 best: best.clone(),
-                indexers,
+                trackers,
                 why: best.ruled_out.short(best.rule.as_deref()).to_owned(),
             });
         }
@@ -1632,12 +1632,12 @@ pub fn with_choosing(
              AND json_extract(body, '$.choose_at') IS NOT NULL
          ORDER BY id DESC",
     )?;
-    // One row per Release, (Indexer, name), ranked as the Job ranks it; then one per name,
-    // its best row's: two Indexers offering the same file are one Release to a person.
+    // One row per Release, (Tracker, name), ranked as the Job ranks it; then one per name,
+    // its best row's: two Trackers offering the same file are one Release to a person.
     // A release_id's rows are one Release kept per Part, so they share what its Tracker says of its languages.
     let mut kept = connection.prepare(
         "SELECT json_extract(body, '$.release.name'),
-             json_extract(body, '$.release.indexer_id'),
+             json_extract(body, '$.release.tracker_id'),
              min(json_extract(body, '$.published_at')),
              min(json_extract(body, '$.level')), max(json_extract(body, '$.on_target')),
              max(json_extract(body, '$.quality')), max(json_extract(body, '$.bytes_per_hour')),
@@ -1668,7 +1668,7 @@ pub fn with_choosing(
         for (job_id, choose_at) in found {
             let mut ranked = kept
                 .query_map([&job_id], |row| {
-                    let indexer = IndexerId::new(row.get::<_, String>(1)?);
+                    let tracker = TrackerId::new(row.get::<_, String>(1)?);
                     let quality: Option<String> = row.get(5)?;
                     let bytes_per_hour: Option<i64> = row.get(6)?;
                     let info_hash: Option<String> = row.get(7)?;
@@ -1693,13 +1693,13 @@ pub fn with_choosing(
                         added_dub.and_then(|dub| dub.parse().ok()),
                         fit,
                         seeders.and_then(|s| u32::try_from(s).ok()),
-                        &indexer,
+                        &tracker,
                         &order,
                         row.get(9)?,
                     );
                     let release = CollectedRelease {
                         name,
-                        indexers: vec![indexer],
+                        trackers: vec![tracker],
                         published_at: row.get(2)?,
                         level: level_number(level),
                         on_target,
@@ -1721,7 +1721,7 @@ pub fn with_choosing(
                     collected.push(row);
                     continue;
                 };
-                named.indexers.extend(row.indexers);
+                named.trackers.extend(row.trackers);
                 named.published_at = named.published_at.clone().min(row.published_at);
                 named.info_hashes.extend(row.info_hashes);
                 named.info_hashes.sort();
@@ -2119,7 +2119,7 @@ fn with_state_of_page(
         let unplaceable = unplaceable_by_title.remove(&want.title.id);
         let read_only = unplaceable.as_ref().and_then(Unplaceable::read_only);
         let facts = WantFacts {
-            no_tracker: !(served.has_indexer)(&want.title),
+            no_tracker: !(served.has_tracker)(&want.title),
             not_loaded: matches!(unplaceable, Some(Unplaceable::NotLoaded(_))),
             read_only: read_only.is_some(),
             no_place: matches!(unplaceable, Some(Unplaceable::NoMediaPath(_))),

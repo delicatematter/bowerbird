@@ -199,10 +199,10 @@ pub struct OperationError {
     pub message: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub hint: Option<String>,
-    /// Set by an indexer for a fault that marks it failing besides `forbidden`, which
+    /// Set by a tracker for a fault that marks it failing besides `forbidden`, which
     /// always does. Never shown: the message says it.
     #[serde(skip)]
-    pub indexer_failing: Option<FailingCause>,
+    pub tracker_failing: Option<FailingCause>,
     /// Set when a pause or the rate limit kept the call from an answer: asking again
     /// sooner is refused too. Never shown: the message says it.
     #[serde(skip)]
@@ -231,7 +231,7 @@ impl OperationError {
             kind,
             message: message.into(),
             hint: None,
-            indexer_failing: None,
+            tracker_failing: None,
             retry_after: None,
             held_back: false,
             client_state: None,
@@ -278,8 +278,8 @@ impl OperationError {
         self
     }
 
-    pub fn indexer_failing(mut self, cause: FailingCause) -> Self {
-        self.indexer_failing = Some(cause);
+    pub fn tracker_failing(mut self, cause: FailingCause) -> Self {
+        self.tracker_failing = Some(cause);
         self
     }
 

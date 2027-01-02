@@ -6,17 +6,17 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::access::{Access, is_magnet};
-use crate::id::{IndexerId, ReleaseId};
+use crate::id::{ReleaseId, TrackerId};
 use crate::language::Language;
 use crate::plugin::ClientDownloadId;
 use crate::title::ExternalIds;
 
-/// One offering as an indexer found it.
+/// One offering as a tracker found it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct Release {
-    /// The same for every sighting: a hash of the indexer and the name.
+    /// The same for every sighting: a hash of the tracker and the name.
     pub id: ReleaseId,
-    pub indexer_id: IndexerId,
+    pub tracker_id: TrackerId,
     pub name: String,
     pub link: DownloadLink,
     pub bytes: Option<u64>,
@@ -25,11 +25,11 @@ pub struct Release {
     pub peers: Option<u32>,
     /// RFC 3339, UTC.
     pub published_at: Option<String>,
-    /// What the indexer says the release is; often empty.
+    /// What the tracker says the release is; often empty.
     pub ids: ExternalIds,
-    /// The indexer's page for it, for a person to look at.
+    /// The tracker's page for it, for a person to look at.
     pub info_url: Option<String>,
-    /// Lowercase, when the indexer gives it.
+    /// Lowercase, when the tracker gives it.
     #[serde(default)]
     pub info_hash: Option<InfoHash>,
     /// The audio language its category states, as one ending in `_hun` may. Held beside
@@ -111,14 +111,14 @@ impl From<InfoHash> for ClientDownloadId {
 }
 
 /// Where a release is fetched from: a magnet or a torrent URL, as stored and shown.
-/// Each of its indexer's secret values stands as a secret marker; only [`Access::fill`]
-/// puts them back, in the indexer's fetch.
+/// Each of its tracker's secret values stands as a secret marker; only [`Access::fill`]
+/// puts them back, in the tracker's fetch.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(transparent)]
 pub struct DownloadLink(String);
 
 impl DownloadLink {
-    /// `raw` as the Indexer answered it, with each of `access`'s values marked.
+    /// `raw` as the Tracker answered it, with each of `access`'s values marked.
     pub fn marked(raw: &str, access: &Access) -> Self {
         Self(access.mark(raw))
     }

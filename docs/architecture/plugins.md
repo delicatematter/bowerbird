@@ -4,10 +4,10 @@ This doc says how Bowerbird calls the parts behind a trait (a metadata source, a
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../diagrams/plugins-dark.svg">
-  <img src="../diagrams/plugins-light.svg" alt="The engine calls each outside part through a trait in core, and config and settings pick what stands behind it at run time. Adapters, behind IndexerProtocol, run as Rhai scripts. The script host calls one function with one input, under limits. It gives back a typed value, a typed failure the script threw, or a script error for a limit hit or a fault.">
+  <img src="../diagrams/plugins-light.svg" alt="The engine calls each outside part through a trait in core, and config and settings pick what stands behind it at run time. Adapters, behind TrackerProtocol, run as Rhai scripts. The script host calls one function with one input, under limits. It gives back a typed value, a typed failure the script threw, or a script error for a limit hit or a fault.">
 </picture>
 
-The engine knows only the traits. Config and settings pick what stands behind each one while Bowerbird runs. Placing, unpacking and reading a video file are traits too. One of them, `IndexerProtocol`, is filled by adapters, and an adapter's logic is a script. What an adapter must do is in [indexers.md](indexers.md). An automation's code is a script too, with functions of its own ([automations.md](automations.md)).
+The engine knows only the traits. Config and settings pick what stands behind each one while Bowerbird runs. Placing, unpacking and reading a video file are traits too. One of them, `TrackerProtocol`, is filled by adapters, and an adapter's logic is a script. What an adapter must do is in [adapters.md](adapters.md). An automation's code is a script too, with functions of its own ([automations.md](automations.md)).
 
 ## Plugin traits
 
@@ -66,7 +66,7 @@ The engine knows only the traits. Config and settings pick what stands behind ea
 **Revisit if:** a zone's rules change before a jiff-tzdb release has them, or a crate turns on jiff's `tzdb-zoneinfo`. Cargo would then turn it on for all, and the host's zoneinfo would be read first.
 
 ### A thrown value reaches the host
-**Chose:** `ScriptError::thrown` keeps what an adapter threw. `signed_out(msg)`, `challenge(msg)`, `site_said(msg)`, `call_limit(msg)` and `changed(msg)` build values that the indexer reads back as typed failures.
+**Chose:** `ScriptError::thrown` keeps what an adapter threw. `signed_out(msg)`, `challenge(msg)`, `site_said(msg)`, `call_limit(msg)` and `changed(msg)` build values that the tracker reads back as typed failures.
 **Over:** matching on the error's message.
 **Because:** Rhai wraps a thrown value once per call frame and adds a position to its text. The value itself does not change.
 **Revisit if:** another caller of scripts needs typed failures with other words. Give it its own functions, not new meanings for these.

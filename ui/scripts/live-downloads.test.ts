@@ -37,7 +37,7 @@ const batch = (downloads: DownloadProgress[]): LiveMessage => ({ kind: "nudge", 
 test("the Downloads page re-reads the client on an event, a job moving or a save, never on progress", () => {
   assert.equal(rereadsDownloadList(batch([progress()])), false);
   assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "download", download: progress() } }), false);
-  assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "feed", indexer_id: "indexer_x" } }), false);
+  assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "feed", tracker_id: "tracker_x" } }), false);
   assert.equal(rereadsDownloadList({ kind: "nudge", nudge: { name: "job", job_id: "job_x" } }), true);
   // A page's save, so a saved client address is tested at once.
   assert.equal(rereadsDownloadList({ kind: "reload" }), true);

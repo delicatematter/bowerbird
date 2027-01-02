@@ -318,7 +318,7 @@ fn message<T: serde::Serialize>(value: &T, name: &str) -> Option<SseEvent> {
 mod tests {
     use axum::body::{Body, BodyDataStream};
     use axum::http::{Request, StatusCode};
-    use bowerbird_core::id::IndexerId;
+    use bowerbird_core::id::TrackerId;
     use bowerbird_core::{Event, Nudge};
     use futures::StreamExt as _;
     use tower::ServiceExt as _;
@@ -599,7 +599,7 @@ mod tests {
 
     fn feed_nudge() -> Nudge {
         Nudge::Feed {
-            indexer_id: IndexerId::new("tracker"),
+            tracker_id: TrackerId::new("tracker"),
         }
     }
 
@@ -650,7 +650,7 @@ mod tests {
         assert_eq!(stream.next().await.unwrap().name, "reload");
         // The task subscribes before its first read, so once reload arrived it hears this.
         fixture.bus.nudge(Nudge::Feed {
-            indexer_id: IndexerId::new("tracker"),
+            tracker_id: TrackerId::new("tracker"),
         });
         let nudge = stream.next().await.unwrap();
         assert_eq!(nudge.name, "nudge");

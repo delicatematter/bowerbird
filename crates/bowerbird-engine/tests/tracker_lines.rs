@@ -14,7 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::fake::FakeFeed;
-use bowerbird_core::id::{IndexerId, WantId};
+use bowerbird_core::id::{TrackerId, WantId};
 use bowerbird_core::{ErrorKind, OperationError, PartState};
 use bowerbird_engine::Engine;
 use bowerbird_http::{HttpClient, RateLimit, RateLimitKey};
@@ -32,14 +32,14 @@ type Calls = Arc<Mutex<Vec<(Instant, String)>>>;
 /// A Tracker that finds [`FILM`] for "Birch Lane" and nothing else. Paced, each call first
 /// takes its turn at the real limiter, one a minute with no burst past the first.
 struct StandIn {
-    indexer: Arc<Answering>,
+    tracker: Arc<Answering>,
     calls: Calls,
     refused: Arc<Mutex<Vec<String>>>,
 }
 
 impl StandIn {
     fn new(id: &'static str, paced: bool, has_feed: bool) -> Self {
-        let key = RateLimitKey::Indexer(IndexerId::new(id));
+        let key = RateLimitKey::Tracker(TrackerId::new(id));
         let paced = paced.then(|| {
             let http = HttpClient::new().unwrap();
             http.set_rate_limit(&key, Some(RateLimit::per_minute(1, 1)));
@@ -47,7 +47,7 @@ impl StandIn {
         });
         let (calls, refused) = (Calls::default(), Arc::<Mutex<Vec<String>>>::default());
         let (called, turned_away) = (Arc::clone(&calls), Arc::clone(&refused));
-        let indexer = Answering::over(FakeFeed::new(has_feed), move |query| {
+        let tracker = Answering::over(FakeFeed::new(has_feed), move |query| {
             let (http, key, name) = (paced.clone(), key.clone(), query.name.clone());
             let (called, turned_away) = (Arc::clone(&called), Arc::clone(&turned_away));
             async move {
@@ -65,7 +65,7 @@ impl StandIn {
             .boxed()
         });
         Self {
-            indexer,
+            tracker,
             calls,
             refused,
         }
@@ -103,10 +103,10 @@ impl Lib {
             StandIn::new("quick-feed", false, true),
         ];
         let rig = Rig::with(World::new(), json!({ "hd": levels(&["any"]) }), |plugins| {
-            plugins.indexers = common::indexers(vec![
-                ("paced", paced.indexer.clone()),
-                ("quick", quick[0].indexer.clone()),
-                ("quick-feed", quick[1].indexer.clone()),
+            plugins.trackers = common::trackers(vec![
+                ("paced", paced.tracker.clone()),
+                ("quick", quick[0].tracker.clone()),
+                ("quick-feed", quick[1].tracker.clone()),
             ]);
         });
         Self { rig, paced, quick }
@@ -263,7 +263,7 @@ async fn a_feed_poll_is_chosen_while_a_search_waits_at_a_paced_tracker() {
     assert_eq!(lib.paced.calls_for("Tinker Comet"), 1, "the second waits");
 
     lib.quick[1]
-        .indexer
+        .tracker
         .feed
         .publish([common::release_from("quick-feed", FILM)]);
     let polls = lib.engine.follow(common::now()).await;

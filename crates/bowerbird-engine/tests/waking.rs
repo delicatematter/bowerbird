@@ -255,7 +255,7 @@ async fn a_canceled_wants_download_leaves_the_client_at_once() {
     let world = World::new();
     let settings = hourly(&world);
     let rig = Rig::with_settings(world, settings, hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("fake", FakeFeed::finding(vec![release]))]);
+        plugins.trackers = common::trackers(vec![("fake", FakeFeed::finding(vec![release]))]);
     });
     let (want, _) = rig
         .matched_film("Heron", 2020, "hd", PartState::Missing, None)

@@ -7,7 +7,7 @@ use std::time::Duration;
 use bowerbird_config::{Live, SaveError, SavedSettings, SettingsSection as _};
 use bowerbird_core::Span;
 use bowerbird_core::config::ChangedValue;
-use bowerbird_core::id::{IndexerId, ScheduleId, ScheduleRunId};
+use bowerbird_core::id::{ScheduleId, ScheduleRunId, TrackerId};
 use bowerbird_core::schedule::{self, RunCause, ScheduleName};
 use bowerbird_core::store::{Store, StoreError, event_log, record};
 use bowerbird_core::{ErrorKind, Event, EventBus, Nudge, OperationError, date, text_enum};
@@ -259,7 +259,7 @@ struct Inner {
 }
 
 /// The Trackers on now, each with whether it has a Feed.
-pub type TrackersOn = Arc<dyn Fn() -> BTreeMap<IndexerId, bool> + Send + Sync>;
+pub type TrackersOn = Arc<dyn Fn() -> BTreeMap<TrackerId, bool> + Send + Sync>;
 /// Whether the feature a Schedule follows ([`ScheduleDefault::follows`]) is set up now; `None` for a
 /// Schedule that follows none.
 pub type Follows = Arc<dyn Fn(ScheduleName) -> Option<bool> + Send + Sync>;
@@ -269,7 +269,7 @@ pub type Follows = Arc<dyn Fn(ScheduleName) -> Option<bool> + Send + Sync>;
 /// `seen` starts empty, so a start reads every Feed.
 #[derive(Default)]
 struct NewFeeds {
-    seen: BTreeSet<IndexerId>,
+    seen: BTreeSet<TrackerId>,
     due: bool,
 }
 
@@ -409,8 +409,8 @@ impl Schedules {
 
     /// Whether `new_releases` is owed a run for a Feed on since the last look. Every Feed gone
     /// again before it starts owes none.
-    fn new_feed_due(&self, trackers: &BTreeMap<IndexerId, bool>) -> bool {
-        let feeds: BTreeSet<IndexerId> = (trackers.iter())
+    fn new_feed_due(&self, trackers: &BTreeMap<TrackerId, bool>) -> bool {
+        let feeds: BTreeSet<TrackerId> = (trackers.iter())
             .filter(|(_, feed)| **feed)
             .map(|(id, _)| id.clone())
             .collect();
@@ -430,13 +430,13 @@ impl Schedules {
     }
 
     /// Counts these Trackers' Feeds as new at the next look, so `new_releases` reads them at once.
-    pub fn feeds_changed(&self, trackers: &BTreeSet<IndexerId>) {
+    pub fn feeds_changed(&self, trackers: &BTreeSet<TrackerId>) {
         if let Ok(mut new) = self.inner.new_feeds.lock() {
             new.seen.retain(|id| !trackers.contains(id));
         }
     }
 
-    /// Looks again now. A saved Tracker counts once the Indexers rebuild, so the run may
+    /// Looks again now. A saved Tracker counts once the Trackers rebuild, so the run may
     /// wait for the next look.
     pub fn wake(&self) {
         self.inner.wake.notify_one();

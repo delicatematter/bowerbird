@@ -86,7 +86,7 @@ fn films_and_more() -> World {
 /// `world` with a Tracker that finds nothing.
 fn with_tracker(world: World) -> Rig {
     Rig::with(world, hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::new(false))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::new(false))]);
     })
 }
 
@@ -543,7 +543,7 @@ async fn a_failed_placement_makes_its_media_path_read_only_when_the_probe_cannot
         let found = release_from("tracker", "Dune.2021.1080p.WEB-DL-GROUP");
         let tracker = FakeFeed::finding(vec![found]);
         let rig = Rig::with(World::new(), hd(), |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker)]);
             let placer = Arc::new(TurnsReadOnly {
                 refuses,
                 folder,
@@ -692,7 +692,7 @@ async fn a_full_media_path_has_one_warning_until_the_file_has_room() {
         ..Filling::default()
     });
     let rig = Rig::with(World::new(), hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(found))]);
         plugins.placer = placer.clone();
     });
     let fills = async |n: usize, bytes: usize| {
@@ -759,7 +759,7 @@ async fn a_release_with_no_room_waits_until_there_is() {
         placer.free.store(short, Ordering::SeqCst);
         let mut rig = Rig::with(World::new(), hd(), |plugins| {
             let tracker = FakeFeed::finding(vec![release.clone()]);
-            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker)]);
             plugins.placer = placer.clone();
         });
         if checked {
@@ -827,7 +827,7 @@ async fn a_hung_media_path_holds_back_no_other() {
         ..Filling::default()
     });
     let rig = Rig::with(own_folders(), hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(found))]);
         plugins.placer = placer.clone();
     });
     let state = PartState::Missing;
@@ -910,7 +910,7 @@ async fn a_torrent_needs_room_for_its_own_size_once_that_is_known() {
                 ..Filling::default()
             });
             let mut rig = Rig::with(World::new(), hd(), |plugins| {
-                plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+                plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
                 plugins.placer = placer.clone();
             });
             std::fs::create_dir_all(rig.path("films")).unwrap();
@@ -983,7 +983,7 @@ async fn a_running_magnet_needs_room_for_what_is_left_of_it() {
         });
         let rig = Rig::with(World::new(), hd(), |plugins| {
             let tracker = FakeFeed::finding(vec![release]);
-            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker)]);
             plugins.placer = placer.clone();
         });
         std::fs::create_dir_all(rig.path("films")).unwrap();
@@ -1031,7 +1031,7 @@ async fn two_downloads_never_count_the_same_room() {
         });
         let rig = Rig::with(World::new(), hd(), |plugins| {
             let tracker = FakeFeed::finding(found.to_vec());
-            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker)]);
             plugins.placer = placer.clone();
         });
         if checked {
@@ -1105,7 +1105,7 @@ async fn a_kept_download_is_placed_once_its_file_has_room() {
         });
         let profile = json!({"hd": levels(&["1080p", "720p"])});
         let mut rig = Rig::with(World::new(), profile, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
             plugins.placer = placer.clone();
             plugins.processor = Some(Arc::new(Archives(placer.clone())));
         });

@@ -61,7 +61,7 @@ impl Twice {
         let tracker = FakeFeed::new(true);
         let profiles = json!({ "uhd": levels(&["2160p", "1080p", "720p"]) });
         let rig = Rig::with(World::new(), profiles, |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
             plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
             plugins.placer = Arc::new(FilePlacer);
             plugins.hit_and_run_threshold = Arc::new(|_| {

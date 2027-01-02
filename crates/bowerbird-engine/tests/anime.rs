@@ -12,8 +12,8 @@ use std::sync::Arc;
 use bowerbird_core::fake::{FakeFeed, FakeMetadataSource};
 use bowerbird_core::id::ProfileId;
 use bowerbird_core::plugin::{
-    ClientDownloadId, DownloadFile, IndexerProtocol, PartMetadata, ReleaseDates, SearchQuery,
-    TitleMetadata,
+    ClientDownloadId, DownloadFile, PartMetadata, ReleaseDates, SearchQuery, TitleMetadata,
+    TrackerProtocol,
 };
 use bowerbird_core::{ExternalIds, Kind, PartState, Scope, Tag, TagOrigin, Want, WantState};
 use bowerbird_titles::want::{self, NewWant};
@@ -45,13 +45,13 @@ fn metadata() -> TitleMetadata {
     }
 }
 
-fn rig(metadata: TitleMetadata, tracker: Arc<dyn IndexerProtocol>) -> Rig {
+fn rig(metadata: TitleMetadata, tracker: Arc<dyn TrackerProtocol>) -> Rig {
     let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
     Rig::with(world, hd(), |plugins| {
         plugins.metadata_source = Arc::new(FakeMetadataSource {
             titles: vec![metadata],
         });
-        plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+        plugins.trackers = common::trackers(vec![("tracker", tracker)]);
     })
 }
 

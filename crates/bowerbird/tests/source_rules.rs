@@ -127,11 +127,11 @@ const OWN_PROGRAM: &[(&str, &str)] = &[
         "run by hand",
     ),
     (
-        "crates/bowerbird-indexers/tests/example_key.rs",
+        "crates/bowerbird-trackers/tests/example_key.rs",
         "sets the process's log subscriber",
     ),
     (
-        "crates/bowerbird-indexers/tests/example_token.rs",
+        "crates/bowerbird-trackers/tests/example_token.rs",
         "sets the process's log subscriber",
     ),
     (
@@ -899,12 +899,12 @@ const SECRETS_EXPOSED: &[(&str, usize, &str)] = &[
         "requests to Deluge, a magnet link's hash",
     ),
     (
-        "crates/bowerbird-indexers/src/prowlarr.rs",
+        "crates/bowerbird-trackers/src/prowlarr.rs",
         1,
         "Prowlarr's header",
     ),
     (
-        "crates/bowerbird-indexers/src/same_site.rs",
+        "crates/bowerbird-trackers/src/same_site.rs",
         2,
         "a feed's address held against another's",
     ),
@@ -919,7 +919,7 @@ const SECRETS_EXPOSED: &[(&str, usize, &str)] = &[
         "requests to rTorrent, a magnet link's hash",
     ),
     (
-        "crates/bowerbird-indexers/src/script_protocol.rs",
+        "crates/bowerbird-trackers/src/script_protocol.rs",
         3,
         "an Adapter's Access, a link's host and hashes",
     ),
@@ -997,7 +997,7 @@ const NOT_SECRET: &[(&str, &str, &str)] = &[
         "what a Token is called",
     ),
     (
-        "crates/bowerbird-indexers/src/adapter_config.rs",
+        "crates/bowerbird-trackers/src/adapter_config.rs",
         "session_cookie: Option<String>",
         "a cookie's name",
     ),
@@ -1265,7 +1265,7 @@ fn every_sync_goes_through_disk() {
     );
 }
 
-/// Lines that can reach an Indexer's host outside its Rate limit. `self.send(` is
+/// Lines that can reach a Tracker's host outside its Rate limit. `self.send(` is
 /// `ScriptProtocol::send`, which takes the turn; `Client::new(` is refused unless it is
 /// `HttpClient::new(`.
 fn unlimited_sends(code: &str) -> Vec<String> {
@@ -1299,14 +1299,14 @@ fn unlimited_sends(code: &str) -> Vec<String> {
     found
 }
 
-/// Invariant 4: every request to an Indexer's host waits its turn. `HttpClient::send`
+/// Invariant 4: every request to a Tracker's host waits its turn. `HttpClient::send`
 /// stays public for the download clients and Jellyfin, so this keeps it, and
-/// every other unlimited way out, out of `bowerbird-indexers`.
+/// every other unlimited way out, out of `bowerbird-trackers`.
 #[test]
-fn indexer_requests_go_through_the_rate_limit() {
+fn tracker_requests_go_through_the_rate_limit() {
     let mut stray = Vec::new();
     for (relative, text) in sources(&["src"]) {
-        if !relative.starts_with("crates/bowerbird-indexers/") {
+        if !relative.starts_with("crates/bowerbird-trackers/") {
             continue;
         }
         let product = tests_start(&text).map_or(text.as_str(), |start| &text[..start]);
@@ -1348,7 +1348,7 @@ fn every_download_client_is_a_torrent_client() {
         ]
     );
     let protocol = fs::read_to_string(
-        workspace().join("crates/bowerbird-core/src/plugin/indexer_protocol.rs"),
+        workspace().join("crates/bowerbird-core/src/plugin/tracker_protocol.rs"),
     )
     .unwrap();
     let (_, body) = protocol.split_once("pub enum FetchedLink {").unwrap();

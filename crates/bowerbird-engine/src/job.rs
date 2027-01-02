@@ -6,14 +6,14 @@ use std::time::Duration;
 
 pub(crate) use bowerbird_core::RuledOut;
 use bowerbird_core::id::{
-    IndexerId, JobId, MediaFileId, PartId, ProfileId, ReleaseId, StepResultId, TitleId, WantId,
+    JobId, MediaFileId, PartId, ProfileId, ReleaseId, StepResultId, TitleId, TrackerId, WantId,
 };
 use bowerbird_core::plugin::{ClientDownloadId, DownloadClientKind, DownloadProgress, Verdict};
 use bowerbird_core::store::{StoreError, Tables, event_log, record};
 use bowerbird_core::{
-    Comparison, ErrorKind, Event, Facts, FileFault, INDEXER_STEP, JobStep, Kind, Languages,
-    LoggedEvent, Missed, OperationError, PartState, Quality, Release, ReplacedFile, Score,
-    SearchFailure, StepName, Title, TitleFlag, date, text_enum,
+    Comparison, ErrorKind, Event, Facts, FileFault, JobStep, Kind, Languages, LoggedEvent, Missed,
+    OperationError, PartState, Quality, Release, ReplacedFile, Score, SearchFailure, StepName,
+    TRACKER_STEP, Title, TitleFlag, date, text_enum,
 };
 use bowerbird_core::{DecidedBy, FileComparison, Library};
 pub use bowerbird_core::{JobState, Stage};
@@ -120,7 +120,7 @@ pub(crate) struct JobRecord {
     /// The chosen Release. Its link holds Secret markers, never a key.
     pub release: Option<Release>,
     /// Releases a Feed or another Job found: Search judges these instead of asking the
-    /// Indexers. Emptied once a Release is chosen, so a Refusal searches for real, and moved
+    /// Trackers. Emptied once a Release is chosen, so a Refusal searches for real, and moved
     /// to `from_feed` when a person asks for a search.
     pub offered: Vec<Release>,
     /// The Job whose search found `offered`; none when a Feed did.
@@ -484,8 +484,8 @@ fn still_downloading(
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub(crate) struct SeedingOut {
     pub client_download_id: ClientDownloadId,
-    /// Its Release's: whose rule it follows, and the upload figures by Indexer.
-    pub indexer_id: IndexerId,
+    /// Its Release's: whose rule it follows, and the upload figures by Tracker.
+    pub tracker_id: TrackerId,
     /// Its Release's, which names it on Downloads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub release_name: Option<String>,
@@ -515,7 +515,7 @@ impl SeedingOut {
     /// went on from keeps too little to tell it by.
     fn is_of(&self, release: &Release) -> bool {
         !self.removal_unanswered
-            && self.indexer_id == release.indexer_id
+            && self.tracker_id == release.tracker_id
             && self.release_name.as_ref() == Some(&release.name)
     }
 }
@@ -571,7 +571,7 @@ impl JobRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct StepResult {
     pub stage: Stage,
-    /// Which plugin ran, e.g. `indexer alpha`, `rule chain`, `placer`.
+    /// Which plugin ran, e.g. `tracker alpha`, `rule chain`, `placer`.
     pub step: String,
     pub outcome: StepOutcome,
     /// For a person: never prefixed with an error kind, which is `error_kind`.
@@ -612,9 +612,9 @@ pub(crate) struct StepRecord {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "name", rename_all = "snake_case")]
 pub enum StepDetail {
-    /// What one indexer's search returned, or what feeds offered.
+    /// What one tracker's search returned, or what feeds offered.
     Searched {
-        indexer_ids: Vec<IndexerId>,
+        tracker_ids: Vec<TrackerId>,
         releases: usize,
         feed: bool,
         /// The search terms the search sent.
@@ -626,7 +626,7 @@ pub enum StepDetail {
     },
     /// One release `decide` judged.
     Judged {
-        indexer_id: IndexerId,
+        tracker_id: TrackerId,
         /// The level it meets, 1 being best; absent when it meets none.
         level: Option<usize>,
         /// `Level 1, 2160p`.
@@ -643,9 +643,9 @@ pub enum StepDetail {
         parts: usize,
         /// 2 and up for a PROPER or REPACK.
         revision: u8,
-        /// Absent when the indexer did not say.
+        /// Absent when the tracker did not say.
         seeders: Option<u32>,
-        /// Bytes per part; absent when the indexer did not say.
+        /// Bytes per part; absent when the tracker did not say.
         size: Option<u64>,
         /// Absent when accepted.
         ruled_out: Option<RuledOut>,
@@ -674,9 +674,9 @@ pub enum StepDetail {
     },
     /// The release `decide` chose, and what set it above the next best.
     Chosen {
-        /// Every release judged, each indexer's sighting counted.
+        /// Every release judged, each tracker's sighting counted.
         found: usize,
-        /// Distinct names among `found`: a release two indexers offered counts once.
+        /// Distinct names among `found`: a release two trackers offered counts once.
         distinct: usize,
         /// Distinct names among the accepted, the chosen included.
         acceptable: usize,
@@ -722,7 +722,7 @@ pub enum StepDetail {
     /// On a `placer` or `processor` step the disk failed: the system's own words, behind the reason.
     NotPlaced { error: String },
     /// On a [`JobStep::CrossSeed`]: the other tracker.
-    CrossSeeded { indexer_id: IndexerId },
+    CrossSeeded { tracker_id: TrackerId },
     /// On a [`JobStep::Quota`]: when the first of its trackers' spent quotas resets, RFC 3339, UTC.
     QuotaSpent { resets_at: String },
     /// On a [`JobStep::RateLimit`]: when the first of its trackers takes a search again, RFC 3339, UTC.
@@ -809,7 +809,7 @@ pub(crate) struct JobRow {
     /// The client its Download is in, and that one's address.
     pub client: DownloadClientKind,
     pub client_address: Option<String>,
-    /// What a Feed or `found_by` offered it; Search asks the Indexers when empty.
+    /// What a Feed or `found_by` offered it; Search asks the Trackers when empty.
     pub offered: Vec<Release>,
     pub found_by: Option<JobId>,
     pub followed_only: bool,
@@ -898,7 +898,7 @@ impl Ranking {
             release.added_dub,
             fit,
             release.seeders,
-            &release.indexer_id,
+            &release.tracker_id,
             &self.order,
             release.id.clone(),
         )
@@ -988,7 +988,7 @@ pub(crate) struct Transition {
 #[derive(Debug, Clone)]
 pub(crate) struct NewSeedingOut {
     pub client_download_id: ClientDownloadId,
-    pub indexer_id: IndexerId,
+    pub tracker_id: TrackerId,
     pub release_name: String,
     pub removal_unanswered: bool,
     pub unplaced: bool,
@@ -1572,7 +1572,7 @@ fn apply_transition(
     if let Some(out) = &transition.seed_out {
         record.seeding_out.push(SeedingOut {
             client_download_id: out.client_download_id.clone(),
-            indexer_id: out.indexer_id.clone(),
+            tracker_id: out.tracker_id.clone(),
             release_name: Some(out.release_name.clone()),
             since: now,
             removal_unanswered: out.removal_unanswered,
@@ -2096,7 +2096,7 @@ fn fold(connection: &Connection, job: &Job) -> Result<Option<JobId>, StoreError>
 pub(crate) fn answered_later(
     connection: &Connection,
     job_id: &JobId,
-    trackers: &BTreeSet<IndexerId>,
+    trackers: &BTreeSet<TrackerId>,
 ) -> Result<(), StoreError> {
     let stored: Option<(String, String)> = connection
         .query_row(
@@ -2114,7 +2114,7 @@ pub(crate) fn answered_later(
         let named = missed.unsearched.len();
         missed.unsearched.retain(|id| !trackers.contains(id));
         missed.asked += named - missed.unsearched.len();
-        (missed.terms).retain(|one| one.failed.is_none() || !trackers.contains(&one.indexer_id));
+        (missed.terms).retain(|one| one.failed.is_none() || !trackers.contains(&one.tracker_id));
         missed.write_words();
     }
     connection.execute(
@@ -2233,7 +2233,7 @@ pub(crate) struct Seeding {
     /// From `since`.
     pub seeded: Duration,
     /// Its Release's: whose Tracker's rule it follows.
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     /// Its Release's, which names it on Downloads.
     pub release_name: Option<String>,
     pub hold: Hold,
@@ -2284,7 +2284,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 client_download_id,
                 since,
                 seeded: seeded(since),
-                indexer_id: job.release.as_ref().map(|r| r.indexer_id.clone()),
+                tracker_id: job.release.as_ref().map(|r| r.tracker_id.clone()),
                 release_name: job.release.as_ref().map(|r| r.name.clone()),
                 hold: Hold::Own,
                 placeable: false,
@@ -2301,7 +2301,7 @@ pub(crate) fn seeding(connection: &Connection, now: i64) -> Result<Vec<Seeding>,
                 client_download_id: out.client_download_id,
                 since: out.since,
                 seeded: seeded(out.since),
-                indexer_id: Some(out.indexer_id),
+                tracker_id: Some(out.tracker_id),
                 release_name: out.release_name,
                 hold: Hold::SeedingOut(out.since),
                 placeable: out.unplaced
@@ -2593,39 +2593,39 @@ pub(crate) fn seeding_out(
     Ok(ids)
 }
 
-/// The Indexer of the Release behind each Download a Job holds: a running Job's, or a
+/// The Tracker of the Release behind each Download a Job holds: a running Job's, or a
 /// placed one's while it seeds.
-pub(crate) fn held_download_indexers(
+pub(crate) fn held_download_trackers(
     connection: &Connection,
-) -> Result<HashMap<ClientDownloadId, IndexerId>, StoreError> {
+) -> Result<HashMap<ClientDownloadId, TrackerId>, StoreError> {
     let mut statement = connection.prepare(
         "SELECT json_extract(body, '$.client_download_id'),
-             json_extract(body, '$.release.indexer_id')
+             json_extract(body, '$.release.tracker_id')
          FROM job WHERE json_extract(body, '$.client_download_id') IS NOT NULL
-             AND json_extract(body, '$.release.indexer_id') IS NOT NULL
+             AND json_extract(body, '$.release.tracker_id') IS NOT NULL
              AND (json_extract(body, '$.state') = ?1
                  OR json_extract(body, '$.seeding_since') IS NOT NULL)",
     )?;
     let rows = statement.query_map([JobState::Running.as_str()], |row| {
         let id: String = row.get(0)?;
-        let indexer: String = row.get(1)?;
-        Ok((ClientDownloadId::new(id), IndexerId::new(indexer)))
+        let tracker: String = row.get(1)?;
+        Ok((ClientDownloadId::new(id), TrackerId::new(tracker)))
     })?;
-    let mut held: HashMap<ClientDownloadId, IndexerId> =
+    let mut held: HashMap<ClientDownloadId, TrackerId> =
         rows.collect::<Result<_, rusqlite::Error>>()?;
     let mut statement = connection.prepare(
         "SELECT json_extract(out.value, '$.client_download_id'),
-             json_extract(out.value, '$.indexer_id')
+             json_extract(out.value, '$.tracker_id')
          FROM job, json_each(job.body, '$.seeding_out') AS out",
     )?;
     let rows = statement.query_map([], |row| {
         let id: String = row.get(0)?;
-        let indexer: String = row.get(1)?;
-        Ok((ClientDownloadId::new(id), IndexerId::new(indexer)))
+        let tracker: String = row.get(1)?;
+        Ok((ClientDownloadId::new(id), TrackerId::new(tracker)))
     })?;
     for row in rows {
-        let (id, indexer) = row?;
-        held.insert(id, indexer);
+        let (id, tracker) = row?;
+        held.insert(id, tracker);
     }
     Ok(held)
 }
@@ -2711,7 +2711,7 @@ impl DownloadHolder {
 
 /// Every Job's hold on the Download: running with it, succeeded with it, placed from it,
 /// or each entry seeding it out. A torrent client keeps one Download per info hash, so
-/// Jobs that took the same torrent from different Indexers share it, each under
+/// Jobs that took the same torrent from different Trackers share it, each under
 /// its own Tracker's rule. A placed hold counts until retention prunes its record.
 pub(crate) fn download_holders(
     connection: &Connection,
@@ -3100,9 +3100,9 @@ pub(crate) fn season_asked(
     title_id: &TitleId,
     season: u32,
     since: i64,
-) -> Result<HashSet<IndexerId>, StoreError> {
+) -> Result<HashSet<TrackerId>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT DISTINCT json_extract(step_result.body, '$.detail.indexer_ids[0]') AS indexer
+        "SELECT DISTINCT json_extract(step_result.body, '$.detail.tracker_ids[0]') AS tracker
          FROM job JOIN step_result ON step_result.job_id = job.id
          WHERE job.title_id = ?1
              AND unixepoch(json_extract(job.body, '$.updated_at')) > ?3
@@ -3111,16 +3111,16 @@ pub(crate) fn season_asked(
              AND json_extract(step_result.body, '$.detail.feed') = 0
              AND EXISTS (SELECT 1 FROM job_part JOIN part ON part.id = job_part.part_id
                  WHERE job_part.job_id = job.id AND json_extract(part.body, '$.season') = ?2)
-             AND (json_extract(step_result.body, '$.step') = ?5 || indexer || ' (' || ?4 || ')'
-                 OR (json_extract(step_result.body, '$.step') = ?5 || indexer
+             AND (json_extract(step_result.body, '$.step') = ?5 || tracker || ' (' || ?4 || ')'
+                 OR (json_extract(step_result.body, '$.step') = ?5 || tracker
                      AND (SELECT count(*) FROM job_part WHERE job_part.job_id = job.id) > 1))",
     )?;
     let asked = statement
         .query_map(
-            (title_id, season, since, SEASON_LABEL, INDEXER_STEP),
+            (title_id, season, since, SEASON_LABEL, TRACKER_STEP),
             |row| row.get::<_, String>(0),
         )?
-        .map(|id| id.map(IndexerId::new))
+        .map(|id| id.map(TrackerId::new))
         .collect::<Result<_, _>>()?;
     Ok(asked)
 }
@@ -3130,9 +3130,9 @@ pub(crate) fn answered_since(
     connection: &Connection,
     part_id: &PartId,
     since: i64,
-) -> Result<HashSet<IndexerId>, StoreError> {
+) -> Result<HashSet<TrackerId>, StoreError> {
     let mut statement = connection.prepare(
-        "SELECT DISTINCT json_extract(step_result.body, '$.detail.indexer_ids[0]')
+        "SELECT DISTINCT json_extract(step_result.body, '$.detail.tracker_ids[0]')
          FROM job_part JOIN step_result ON step_result.job_id = job_part.job_id
          WHERE job_part.part_id = ?1
              AND unixepoch(json_extract(step_result.body, '$.happened_at')) > ?2
@@ -3142,7 +3142,7 @@ pub(crate) fn answered_since(
     )?;
     let answered = statement
         .query_map((part_id, since), |row| row.get::<_, String>(0))?
-        .map(|id| id.map(IndexerId::new))
+        .map(|id| id.map(TrackerId::new))
         .collect::<Result<_, _>>()?;
     Ok(answered)
 }
@@ -3655,10 +3655,10 @@ mod tests {
     use super::*;
 
     fn release(name: &str) -> Release {
-        let indexer = IndexerId::new("tracker");
+        let tracker = TrackerId::new("tracker");
         Release {
-            id: ReleaseId::of(&indexer, name),
-            indexer_id: indexer,
+            id: ReleaseId::of(&tracker, name),
+            tracker_id: tracker,
             name: name.into(),
             link: DownloadLink::marked("magnet:?", &bowerbird_core::Access::default()),
             bytes: Some(8_000_000_000),
@@ -3871,7 +3871,7 @@ mod tests {
             file.release_name.as_deref(),
             Some("Dune.2021.1080p.WEB-DL-GRP")
         );
-        assert_eq!(file.indexer_id, Some(IndexerId::new("tracker")));
+        assert_eq!(file.tracker_id, Some(TrackerId::new("tracker")));
         assert_eq!(
             file.info_hash.as_ref().map(InfoHash::as_str),
             Some("0123456789abcdef0123456789abcdef01234567"),
@@ -4024,7 +4024,7 @@ mod tests {
                 c.execute(
                     r#"UPDATE job SET body = json_set(body,
                          '$.seeding_out', json('[{
-                         "client_download_id": "abc", "indexer_id": "tracker",
+                         "client_download_id": "abc", "tracker_id": "tracker",
                          "since": "2026-01-01T00:00:00Z"}]')) WHERE id = ?1"#,
                     [&id],
                 )?;
@@ -4036,7 +4036,7 @@ mod tests {
             record.seeding_out,
             [SeedingOut {
                 client_download_id: ClientDownloadId::new("abc"),
-                indexer_id: IndexerId::new("tracker"),
+                tracker_id: TrackerId::new("tracker"),
                 release_name: None,
                 since: date::seconds("2026-01-01T00:00:00Z").unwrap(),
                 removal_unanswered: false,
@@ -4062,9 +4062,9 @@ mod tests {
                 c.execute(
                     r#"UPDATE job SET body = json_set(body, '$.state', 'failed',
                          '$.seeding_out', json('[
-                         {"client_download_id": "abc", "indexer_id": "one",
+                         {"client_download_id": "abc", "tracker_id": "one",
                           "since": "2026-01-01T00:00:00Z"},
-                         {"client_download_id": "abc", "indexer_id": "two",
+                         {"client_download_id": "abc", "tracker_id": "two",
                           "since": "2026-01-02T00:00:00Z"}]')) WHERE id = ?1"#,
                     [&id],
                 )?;
@@ -4087,7 +4087,7 @@ mod tests {
             "each entry holds it"
         );
         assert_eq!(left.len(), 1, "{left:?}");
-        assert_eq!(left[0].indexer_id, IndexerId::new("two"));
+        assert_eq!(left[0].tracker_id, TrackerId::new("two"));
         assert_eq!(last, [Hold::SeedingOut(second)], "the last entry holds it");
     }
 
@@ -4099,7 +4099,7 @@ mod tests {
         let own = |since: &str| format!(r#"{{"client_download_id": "{hash}"{since}}}"#);
         let out = |name: &str, more: &str| {
             format!(
-                r#"{{"seeding_out": [{{"client_download_id": "{hash}", "indexer_id": "tracker",
+                r#"{{"seeding_out": [{{"client_download_id": "{hash}", "tracker_id": "tracker",
                      "release_name": "{name}", "since": "2026-01-01T00:00:00Z"{more}}}]}}"#
             )
         };
@@ -4130,7 +4130,7 @@ mod tests {
                     let (id, _) = started(c)?;
                     let mut record = read(c, &id)?;
                     record.release = Some(Release {
-                        indexer_id: IndexerId::new("tracker"),
+                        tracker_id: TrackerId::new("tracker"),
                         info_hash: None,
                         ..release("Dune.Taken")
                     });
@@ -4166,12 +4166,12 @@ mod tests {
                 let job = get(c, &id)?.job;
                 let mut search = NewStepResult::new(
                     Stage::Search,
-                    StepName::Indexer(IndexerId::new("tracker"), None),
+                    StepName::Tracker(TrackerId::new("tracker"), None),
                     StepOutcome::Ok,
                     "1",
                 );
                 search.detail = Some(Box::new(StepDetail::Searched {
-                    indexer_ids: vec![IndexerId::new("tracker")],
+                    tracker_ids: vec![TrackerId::new("tracker")],
                     releases: 1,
                     feed: false,
                     terms: None,
@@ -4214,7 +4214,7 @@ mod tests {
         assert_eq!(after.updated_at, "2026-06-12T09:55:15Z");
         assert_eq!(steps_after, steps_written);
         let names: Vec<&str> = steps_after.iter().map(|step| step.step.as_str()).collect();
-        assert_eq!(names, ["indexer tracker", "choose", "download client"]);
+        assert_eq!(names, ["tracker tracker", "choose", "download client"]);
         assert_eq!(steps_after[2].error_kind, Some(ErrorKind::Unavailable));
     }
 
@@ -4229,7 +4229,7 @@ mod tests {
                 let job = get(c, &id)?.job;
                 let search = NewStepResult::new(
                     Stage::Search,
-                    StepName::Indexer(IndexerId::new("tracker"), None),
+                    StepName::Tracker(TrackerId::new("tracker"), None),
                     StepOutcome::Ok,
                     "2",
                 );
@@ -4308,7 +4308,7 @@ mod tests {
             .unwrap();
         assert_eq!(job.state, JobState::Succeeded);
         let names: Vec<&str> = steps.iter().map(|step| step.step.as_str()).collect();
-        assert_eq!(names, ["indexer tracker", "choose", "placer"]);
+        assert_eq!(names, ["tracker tracker", "choose", "placer"]);
         assert_eq!(steps[1].release_name.as_deref(), Some("Dune.Chosen"));
     }
 

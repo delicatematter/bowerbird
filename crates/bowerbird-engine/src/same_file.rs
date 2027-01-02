@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use bowerbird_core::id::{IndexerId, PartId, ReleaseId, TitleId};
-use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, FetchedLink, IndexerProtocol};
+use bowerbird_core::id::{PartId, ReleaseId, TitleId, TrackerId};
+use bowerbird_core::plugin::{ClientDownloadId, DownloadFile, FetchedLink, TrackerProtocol};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     HdrFrom, InfoHash, Languages, ParsedRelease, Part, PartState, Quality, Release, Title,
@@ -21,7 +21,7 @@ use crate::job::{Alternatives, Job, JobState, NewStepResult, Stage, StepOutcome,
 #[derive(Debug, Clone)]
 pub(crate) struct PlacedFrom {
     pub name: String,
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     pub site_id: Option<String>,
     pub info_hash: Option<InfoHash>,
     /// `None` for an adopted file, and one placed before it was kept.
@@ -32,7 +32,7 @@ impl PlacedFrom {
     pub fn of(file: &MediaFile) -> Option<Self> {
         Some(Self {
             name: file.release_name.clone()?,
-            indexer_id: file.indexer_id.clone(),
+            tracker_id: file.tracker_id.clone(),
             site_id: file.site_id.clone(),
             info_hash: file.info_hash.clone(),
             bytes: file.release_bytes,
@@ -44,7 +44,7 @@ impl PlacedFrom {
         let known = file.recognized.as_ref()?;
         Some(Self {
             name: known.release_name.clone(),
-            indexer_id: known.indexer_id.clone(),
+            tracker_id: known.tracker_id.clone(),
             site_id: known.site_id.clone(),
             info_hash: known.info_hash.clone(),
             bytes: None,
@@ -57,7 +57,7 @@ impl PlacedFrom {
             let before = file.placed_before.clone()?;
             Some(Self {
                 name: before.release_name,
-                indexer_id: before.indexer_id,
+                tracker_id: before.tracker_id,
                 site_id: before.site_id,
                 info_hash: before.info_hash,
                 bytes: before.release_bytes,
@@ -70,7 +70,7 @@ impl PlacedFrom {
         Self {
             info_hash: (release.info_hash).or_else(|| id.as_str().parse().ok()),
             name: release.name,
-            indexer_id: Some(release.indexer_id),
+            tracker_id: Some(release.tracker_id),
             site_id: release.site_id,
             bytes: release.bytes,
         }
@@ -81,7 +81,7 @@ impl PlacedFrom {
     pub(crate) fn is(&self, release: &Release) -> bool {
         let hashed = self.info_hash.is_some() && self.info_hash == release.info_hash;
         hashed
-            || (self.indexer_id.as_ref() == Some(&release.indexer_id)
+            || (self.tracker_id.as_ref() == Some(&release.tracker_id)
                 && match (&self.site_id, &release.site_id) {
                     (Some(kept), Some(listed)) => kept == listed,
                     _ => {
@@ -166,7 +166,7 @@ pub(crate) fn parts(
     let same_name = |from: &PlacedFrom| {
         let bytes = from.bytes.or(on_disk_bytes);
         // A second upload of one name on one Tracker may be a new encode.
-        let elsewhere = (from.indexer_id.as_ref()).is_some_and(|id| *id != release.indexer_id);
+        let elsewhere = (from.tracker_id.as_ref()).is_some_and(|id| *id != release.tracker_id);
         (near(bytes, ROUNDED_PER_MILLE) && same_release(&parse(&from.name), &parse(&release.name)))
             || (elsewhere
                 && near(bytes, REPACKED_PER_MILLE)
@@ -222,7 +222,7 @@ fn damaged(wanted: &Wanted<'_>, part_id: &PartId, release: &Release) -> bool {
 
 /// Whether another Tracker lists `kept` as `listed`: the very same name at about its size.
 pub(crate) fn same_elsewhere(kept: &Release, listed: &Release) -> bool {
-    kept.indexer_id != listed.indexer_id
+    kept.tracker_id != listed.tracker_id
         && near(kept.bytes, listed.bytes, REPACKED_PER_MILLE)
         && plain(&kept.name) == plain(&listed.name)
 }
@@ -366,18 +366,18 @@ impl Engine {
                 return;
             }
         };
-        let mut indexers = (self.inner.plugins.indexers)();
-        indexers.retain(|_, indexer| indexer.used_for(title));
-        let mut by_tracker: HashMap<&IndexerId, Vec<&Release>> = HashMap::new();
+        let mut trackers = (self.inner.plugins.trackers)();
+        trackers.retain(|_, tracker| tracker.used_for(title));
+        let mut by_tracker: HashMap<&TrackerId, Vec<&Release>> = HashMap::new();
         for one in judged.iter().filter(|one| one.maybe_held()) {
-            let of_one = by_tracker.entry(&one.release.indexer_id).or_default();
+            let of_one = by_tracker.entry(&one.release.tracker_id).or_default();
             of_one.push(&one.release);
         }
         let reading = (by_tracker.into_iter())
-            .filter_map(|(id, releases)| Some((indexers.get(id)?, releases)))
-            .map(|(indexer, releases)| async move {
+            .filter_map(|(id, releases)| Some((trackers.get(id)?, releases)))
+            .map(|(tracker, releases)| async move {
                 for release in releases {
-                    self.fetch_file_list(title, release, indexer.as_ref(), line)
+                    self.fetch_file_list(title, release, tracker.as_ref(), line)
                         .await;
                 }
             });
@@ -390,10 +390,10 @@ impl Engine {
         &self,
         title: &Title,
         release: &Release,
-        indexer: &dyn IndexerProtocol,
+        tracker: &dyn TrackerProtocol,
         line: Option<&TitleId>,
     ) -> bool {
-        let Some(fetched) = self.ask_link(line, indexer, release).await else {
+        let Some(fetched) = self.ask_link(line, tracker, release).await else {
             return false;
         };
         let files = match fetched {
@@ -406,7 +406,7 @@ impl Engine {
         let files = match files {
             Ok(files) => files,
             Err(error) => {
-                tracing::warn!(indexer_id = %release.indexer_id, %error, "reading a torrent's file list");
+                tracing::warn!(tracker_id = %release.tracker_id, %error, "reading a torrent's file list");
                 return false;
             }
         };
@@ -420,10 +420,10 @@ impl Engine {
         let known = (self.inner.store)
             .call(move |c| Ok(file_lists(c, &title_id)?.contains_key(&release_id)))
             .await;
-        let indexer = (self.inner.plugins.indexers)().remove(&release.indexer_id);
-        match (known, indexer) {
-            (Ok(false), Some(indexer)) => {
-                self.fetch_file_list(title, release, indexer.as_ref(), Some(&title.id))
+        let tracker = (self.inner.plugins.trackers)().remove(&release.tracker_id);
+        match (known, tracker) {
+            (Ok(false), Some(tracker)) => {
+                self.fetch_file_list(title, release, tracker.as_ref(), Some(&title.id))
                     .await
             }
             _ => false,

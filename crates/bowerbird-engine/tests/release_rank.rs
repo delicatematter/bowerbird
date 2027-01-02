@@ -86,7 +86,7 @@ impl Harness {
         let gated = {
             let (feed, gate) = (tracker.clone(), gate.clone());
             Answering::over(tracker.clone(), move |query| {
-                use bowerbird_core::plugin::IndexerProtocol as _;
+                use bowerbird_core::plugin::TrackerProtocol as _;
                 let (feed, gate, query) = (feed.clone(), gate.clone(), query.clone());
                 async move {
                     if gate.held.load(Ordering::SeqCst) {
@@ -103,10 +103,10 @@ impl Harness {
         let (engine, saving) = world.saving_engine_with(|settings| {
             let profiles = Profiles::new(config).with_scoring(scoring_of(settings.clone()));
             kept = Some(profiles.clone());
-            let mut indexers = vec![("t", gated as _)];
-            indexers.extend(more.into_iter().map(|(id, feed)| (id, feed as _)));
+            let mut trackers = vec![("t", gated as _)];
+            trackers.extend(more.into_iter().map(|(id, feed)| (id, feed as _)));
             Plugins {
-                indexers: common::indexers(indexers),
+                trackers: common::trackers(trackers),
                 profiles,
                 ..world.plugins()
             }
@@ -315,7 +315,7 @@ async fn a_pick_moved_to_the_same_name_on_another_tracker_differs() {
     let pick = |answer: &Value| {
         let rows = answer["releases"].as_array().unwrap();
         let best = rows.iter().find(|row| row["best"] == true).unwrap();
-        (best["name"].clone(), best["indexer_id"].clone())
+        (best["name"].clone(), best["tracker_id"].clone())
     };
 
     let now = h.rank(json!({})).await;
@@ -348,7 +348,7 @@ async fn a_tried_upgrade_threshold_decides_which_rows_replace_the_held_file() {
     // row has no Tracker.
     let verdicts = |answer: &Value| -> Vec<Value> {
         (answer["releases"].as_array().unwrap().iter())
-            .filter(|row| !row["indexer_id"].is_null())
+            .filter(|row| !row["tracker_id"].is_null())
             .map(|row| json!([row["name"], row["best"] == true, row["ruled_out"]]))
             .collect()
     };
@@ -482,7 +482,7 @@ async fn a_failed_search_is_not_kept() {
     *h.tracker.down.lock().unwrap() = true;
     let failed = h.rank_searched().await;
     assert_eq!(failed["searching"], false);
-    assert_eq!(failed["search_failed"]["indexer_ids"], json!(["t"]));
+    assert_eq!(failed["search_failed"]["tracker_ids"], json!(["t"]));
     assert_eq!(failed["search_failed"]["terms"][0]["failed"], "unanswered");
     let message = &failed["search_failed"]["error"]["message"];
     assert_eq!(message, "not searched: t");

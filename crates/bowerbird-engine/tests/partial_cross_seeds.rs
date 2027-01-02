@@ -13,7 +13,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 
 use bowerbird_core::fake::{FakeDownloadClient, FakeFeed, FakePlacer, torrent_of_files};
-use bowerbird_core::id::{IndexerId, JobId};
+use bowerbird_core::id::{JobId, TrackerId};
 use bowerbird_core::plugin::{
     ClientDownloadId, DestinationPath, DownloadClient as _, DownloadClientKind, DownloadFigures,
     DownloadFile, DownloadState, Placed, PlacedAs, PlacementMethod, Placer, SourcePath,
@@ -175,7 +175,7 @@ impl Partials {
         });
         let profile = json!({ "up": levels(&["1080p"]) });
         let mut rig = Rig::with(World::new(), profile, |plugins| {
-            plugins.indexers = common::indexers(vec![("home", home), ("away", away.clone())]);
+            plugins.trackers = common::trackers(vec![("home", home), ("away", away.clone())]);
             plugins.seeding_rules = Arc::new(move |tracker| {
                 let (ratio, days) = match tracker.as_str() {
                     "away" => (Some(1.0), 2),
@@ -184,7 +184,7 @@ impl Partials {
                 managed(ratio, Some(days), RemoveWhen::Any)
             });
             let to = Arc::clone(&to);
-            plugins.cross_seeding = Arc::new(move |tracker: &IndexerId| {
+            plugins.cross_seeding = Arc::new(move |tracker: &TrackerId| {
                 (*to.lock().unwrap()).filter(|_| tracker.as_str() == "away")
             });
             plugins.placer = placer.clone();
@@ -935,7 +935,7 @@ async fn a_folder_something_else_uses_stays() {
     let partials = Partials::fetching().await;
     let hold = "UPDATE job SET body = json_insert(body, '$.seeding_out[#]', json(?1))";
     let since = date::timestamp(partials.start + DAY);
-    let out = json!({ "client_download_id": "fake-2", "indexer_id": "home", "since": since });
+    let out = json!({ "client_download_id": "fake-2", "tracker_id": "home", "since": since });
     partials.change(hold, out.to_string()).await;
     partials.lacks(DownloadState::Error, 500);
     partials.at(2 * HOUR).await;

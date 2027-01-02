@@ -98,7 +98,7 @@ impl Deref for Library {
 fn rig(releases: Vec<Release>) -> Rig {
     let uhd = json!({ "uhd": levels(&["2160p"]) });
     Rig::with(World::new(), uhd, |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(releases))]);
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
     })
 }

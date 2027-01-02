@@ -144,7 +144,7 @@ async fn offered_with(of: Of, world: World, found: Vec<Release>) -> Offered {
     }));
     let mut rig = Rig::with(world, json!({}), |plugins| {
         plugins.metadata_source = ferrowind(of);
-        plugins.indexers = common::indexers(vec![("fake", feed.clone())]);
+        plugins.trackers = common::trackers(vec![("fake", feed.clone())]);
         plugins.profiles = profiles.clone();
     });
     rig.profiles = profiles;
@@ -957,7 +957,7 @@ async fn a_release_given_up_on_is_not_taken_from_a_feed() {
 
         let feed = FakeFeed::new(true);
         let plugins = Plugins {
-            indexers: common::indexers(vec![("fake", feed.clone())]),
+            trackers: common::trackers(vec![("fake", feed.clone())]),
             ..offered.plugins.clone()
         };
         let engine = offered.world.engine(offered.world.settings(), plugins);
@@ -1521,7 +1521,7 @@ async fn a_ruled_out_pack_is_replaced_once_singles_cover_every_episode() {
                 "SELECT json_extract(body, '$.step'), json_extract(body, '$.reason'),
                      json_extract(body, '$.detail.feed') FROM step_result
                  WHERE json_extract(body, '$.detail.name') = 'searched'
-                     AND json_extract(body, '$.step') NOT LIKE 'indexer %'",
+                     AND json_extract(body, '$.step') NOT LIKE 'tracker %'",
             )?;
             let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)));
             Ok(rows?.collect::<Result<_, _>>()?)
@@ -1543,7 +1543,7 @@ impl Offered {
             .complete(&id(n), vec![DownloadFile { path, bytes }]);
     }
 
-    /// Each Release whose link the Indexer was asked for, in order.
+    /// Each Release whose link the Tracker was asked for, in order.
     fn fetched(&self) -> Vec<String> {
         self.feed.fetched.lock().unwrap().clone()
     }
@@ -1641,7 +1641,7 @@ fn adds_turned_down() -> OperationError {
 
 /// A client that will not add is at fault, not the Release: nothing is refused, and one
 /// Warning stays open while it lasts, never closed in between. The Job asks the client,
-/// and the Indexer for the file, every ten minutes and not every round. A restart
+/// and the Tracker for the file, every ten minutes and not every round. A restart
 /// forgets the turned-down add: it tries once at once, and the ten minutes count from there.
 /// The add that works closes the Warning once.
 #[tokio::test]

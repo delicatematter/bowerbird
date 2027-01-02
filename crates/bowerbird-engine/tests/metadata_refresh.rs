@@ -801,7 +801,7 @@ async fn a_season_a_background_task_finds_is_searched_by_an_ordinary_job() {
         .await;
     let rig = Rig::with(world, json!({"hd": levels(&["any"])}), |plugins| {
         plugins.metadata_source = source.clone();
-        plugins.indexers = common::indexers(vec![("tracker-0", tracker.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker-0", tracker.clone())]);
     });
     source.set(aired(&[(1, 1, "2099-03-01"), (2, 1, "2025-03-01")]));
     let run = rig.engine.refresh_titles_since(start).await;

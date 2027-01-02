@@ -82,7 +82,7 @@ impl Harness {
         });
         let rig = Rig::with(World::new(), common::hd(), |plugins| {
             plugins.metadata_source = Arc::new(FakeMetadataSource { titles: vec![show] });
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         });
         Self { rig, tracker }
     }
@@ -142,7 +142,7 @@ async fn each_search_says_what_it_asked_and_a_list_asks_for_what_it_is_for() {
     let h = Harness::new();
     let got = h.wanted().await;
     let terms =
-        |found| json!({"indexer_id": "tracker", "terms": "Fernhollow S02E01", "releases": found});
+        |found| json!({"tracker_id": "tracker", "terms": "Fernhollow S02E01", "releases": found});
     let missed = got["want"]["missed"].as_array().unwrap();
     assert!(!missed.is_empty(), "the want: {got}");
     for one in missed {

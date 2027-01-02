@@ -4,7 +4,7 @@ import { test } from "node:test";
 import { searchesOf, trackerAnswers, trackerLine } from "../src/tracker-answers.ts";
 import type { SearchTerms, StepResult } from "../src/types.ts";
 
-const search = (indexer_id: string, releases: number, failed: SearchTerms["failed"] = null): SearchTerms => ({ indexer_id, terms: "tt0000042", releases, failed });
+const search = (tracker_id: string, releases: number, failed: SearchTerms["failed"] = null): SearchTerms => ({ tracker_id, terms: "tt0000042", releases, failed });
 const read = (terms: SearchTerms[], unsearched?: string[]) => trackerAnswers(terms, unsearched).map(({ tracker, releases, failed, searches }) => [tracker, releases, failed, searches.length]);
 
 test("a tracker's searches add up to one answer, in the order asked", () => {
@@ -35,17 +35,17 @@ test("Choose's line keeps each tracker's place as they answer", () => {
 });
 
 test("a job's searches are its trackers', never a feed's releases or another job's", () => {
-  const step = (name: string, outcome: string, detail: object) => ({ step: name, outcome, detail: { name: "searched", indexer_ids: ["bay"], releases: 0, feed: false, ...detail } }) as unknown as StepResult;
+  const step = (name: string, outcome: string, detail: object) => ({ step: name, outcome, detail: { name: "searched", tracker_ids: ["bay"], releases: 0, feed: false, ...detail } }) as unknown as StepResult;
   const steps = [
     step("feed bay", "ok", { releases: 4, feed: true }),
     step("job job_1", "ok", { releases: 4 }),
-    step("indexer bay", "ok", { terms: "tt0000042", releases: 1 }),
-    step("indexer bay (name)", "failed", { failed: "unanswered" }),
-    step("indexer bay", "failed", {}),
+    step("tracker bay", "ok", { terms: "tt0000042", releases: 1 }),
+    step("tracker bay (name)", "failed", { failed: "unanswered" }),
+    step("tracker bay", "failed", {}),
   ];
   assert.deepEqual(searchesOf(steps), [
-    { indexer_id: "bay", terms: "tt0000042", releases: 1, failed: null },
-    { indexer_id: "bay", terms: null, releases: 0, failed: "unanswered" },
-    { indexer_id: "bay", terms: null, releases: 0, failed: "failed" },
+    { tracker_id: "bay", terms: "tt0000042", releases: 1, failed: null },
+    { tracker_id: "bay", terms: null, releases: 0, failed: "unanswered" },
+    { tracker_id: "bay", terms: null, releases: 0, failed: "failed" },
   ]);
 });

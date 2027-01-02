@@ -38,7 +38,7 @@ impl Harness {
     async fn new() -> (Self, Want) {
         let trackers = vec![FakeFeed::new(false), FakeFeed::new(false)];
         let rig = Rig::with(World::new(), json!({ "hd": levels(&["any"]) }), |plugins| {
-            plugins.indexers = common::indexers(vec![
+            plugins.trackers = common::trackers(vec![
                 ("tracker-0", trackers[0].clone()),
                 ("tracker-1", trackers[1].clone()),
             ]);
@@ -193,7 +193,7 @@ async fn one_spent_tracker_beside_one_that_answers_is_the_usual_search() {
 async fn a_feed_with_its_quota_spent_waits_and_one_that_is_down_failed() {
     let feeds = [FakeFeed::new(true), FakeFeed::new(true)];
     let rig = Rig::with(World::new(), json!({}), |plugins| {
-        plugins.indexers = common::indexers(vec![
+        plugins.trackers = common::trackers(vec![
             ("down", feeds[0].clone()),
             ("spent", feeds[1].clone()),
         ]);

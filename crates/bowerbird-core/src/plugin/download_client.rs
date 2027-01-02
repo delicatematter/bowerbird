@@ -58,7 +58,7 @@ pub trait DownloadClient: Send + Sync {
     /// Where it is: at another address stands another client, with none of its Downloads.
     fn address(&self) -> String;
 
-    /// Adds what the Release's Indexer fetched; the client never reaches an Indexer.
+    /// Adds what the Release's Tracker fetched; the client never reaches a Tracker.
     /// `invalid_input` refuses the Release; `unavailable` retries: a fault on the client's
     /// side, such as an add it would not take, is `unavailable` with Client state `error`.
     /// The message becomes the Refusal's reason, which a person reads beside the Release's

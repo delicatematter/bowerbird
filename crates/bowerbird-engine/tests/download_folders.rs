@@ -27,7 +27,7 @@ fn rig() -> Rig {
         .collect();
     let tracker = FakeFeed::finding(releases);
     Rig::with(own_folders(), hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+        plugins.trackers = common::trackers(vec![("tracker", tracker)]);
     })
 }
 
@@ -135,7 +135,7 @@ async fn tags_given_on_asking_pick_the_media_path_and_its_download_folder() {
         plugins.metadata_source = Arc::new(FakeMetadataSource {
             titles: vec![film(0, "Drama"), film(1, "Kids"), film(2, "Drama")],
         });
-        plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
     });
     let mut registry = rig.registry();
     bowerbird_metadata::register(
@@ -211,7 +211,7 @@ async fn a_title_with_no_folder_to_download_into_waits_and_the_others_go_on() {
         let saved = tokio::sync::watch::Sender::new(Arc::new(broken));
         world.live_library = LiveLibrary::new(saved.subscribe());
         let rig = Rig::with(world, hd(), |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         });
         if !no_folder {
             rig.client.unmap(Some(rig.path("on-kids")));

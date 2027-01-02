@@ -173,7 +173,7 @@ async fn a_feed_choice_is_recorded_once_and_added_only_after_a_restart_in_active
             panic!("client {client}: chosen: {shadowed:?}");
         };
         assert_eq!(choice["release_name"], CHOSEN, "chosen");
-        assert_eq!(choice["indexer_id"], "tracker", "chosen");
+        assert_eq!(choice["tracker_id"], "tracker", "chosen");
         assert_eq!(choice["level_name"], "Level 1, any", "chosen");
         assert_eq!(choice["quality"]["resolution"], "2160p", "chosen");
         assert_eq!(choice["replaces"], Value::Null, "chosen");

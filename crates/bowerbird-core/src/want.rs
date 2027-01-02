@@ -4,7 +4,7 @@ use schemars::JsonSchema;
 use serde::de::Error as _;
 use serde::{Deserialize, Deserializer, Serialize};
 
-use crate::id::{IndexerId, JobId, MediaPathId, PartId, WantId};
+use crate::id::{JobId, MediaPathId, PartId, TrackerId, WantId};
 use crate::missed::{BestMissed, Missed};
 use crate::parsed_release::Quality;
 use crate::part::{Part, PartState};
@@ -131,7 +131,7 @@ pub struct BestSeen {
     #[serde(flatten)]
     pub best: BestMissed,
     /// The trackers that offered it. Empty once retention pruned its job's judgments.
-    pub indexers: Vec<IndexerId>,
+    pub trackers: Vec<TrackerId>,
     /// Why it was not taken, in a word or two.
     pub why: String,
 }
@@ -247,7 +247,7 @@ pub struct Choosing {
     /// RFC 3339, UTC.
     pub choose_at: String,
     /// Releases kept so far, each better than what is held; one name offered by several
-    /// indexers counts once.
+    /// trackers counts once.
     pub releases: u32,
     /// The best of them now.
     pub best: String,
@@ -258,12 +258,12 @@ pub struct Choosing {
     pub collected: Vec<CollectedRelease>,
 }
 
-/// One release a choosing job has kept: one row per name, however many indexers offer it.
+/// One release a choosing job has kept: one row per name, however many trackers offer it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CollectedRelease {
     pub name: String,
-    /// Every indexer that offered it.
-    pub indexers: Vec<IndexerId>,
+    /// Every tracker that offered it.
+    pub trackers: Vec<TrackerId>,
     /// RFC 3339, UTC: its publish time, else when it was first seen.
     pub published_at: String,
     /// The level it meets, 1 best.

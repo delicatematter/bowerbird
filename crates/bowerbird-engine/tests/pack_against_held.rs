@@ -178,7 +178,7 @@ impl Harness {
         tracker.find(vec![release_gb(pack, 54)]);
         // Rig's own Profiles are fixed; these follow `save`.
         let mut rig = Rig::with(world, json!({}), |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker)]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker)]);
             plugins.profiles = profiles.clone();
             plugins.container_reader = Arc::new(SdrHour);
             // Shadow runs with no download client.

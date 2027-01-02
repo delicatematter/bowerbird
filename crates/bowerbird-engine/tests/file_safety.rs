@@ -105,7 +105,7 @@ fn lib_reading(
     let placer = placer(world.dir.path());
     let up = json!({ "up": levels(&["1080p", "720p"]) });
     let rig = Rig::with(world, up, |plugins| {
-        plugins.indexers = common::indexers(vec![("fake", feed.clone())]);
+        plugins.trackers = common::trackers(vec![("fake", feed.clone())]);
         plugins.placer = placer;
         plugins.processor = Some(Arc::new(Unpack));
         plugins.container_reader = reader;
@@ -560,7 +560,7 @@ async fn a_file_put_back_where_an_upgrade_deleted_one_is_new() {
             let feed = FakeFeed::new(true);
             feed.publish([release_from("fake", "Dune.2021.2160p.WEB-DL-GROUP")]);
             let plugins = Plugins {
-                indexers: common::indexers(vec![("fake", feed)]),
+                trackers: common::trackers(vec![("fake", feed)]),
                 profiles: common::profiles(json!({ "up": levels(&["2160p", "1080p"]) })),
                 ..lib.world.plugins()
             };

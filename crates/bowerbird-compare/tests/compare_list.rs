@@ -6,7 +6,7 @@ use bowerbird_compare::{
     CompareRecord, CompareSettings, ComparedPart, Connection, LinkHash, RecordKind,
 };
 use bowerbird_core::id::{
-    EventId, IndexerId, JobId, MediaPathId, ProfileId, ReleaseId, StepResultId, TitleId,
+    EventId, JobId, MediaPathId, ProfileId, ReleaseId, StepResultId, TitleId, TrackerId,
 };
 use bowerbird_core::plugin::{MetadataSourceName, PartMetadata};
 use bowerbird_core::store::Store;
@@ -205,15 +205,15 @@ impl World {
         size: Option<u64>,
     ) -> JobId {
         let job_id = JobId::generate();
-        let indexer_id = IndexerId::new("tracker");
+        let tracker_id = TrackerId::new("tracker");
         let event = Event::TitleShadowMatched {
             job_id: job_id.clone(),
             title: title.clone(),
             want_id: None,
             parts: parts.to_vec(),
-            release_id: ReleaseId::of(&indexer_id, release),
+            release_id: ReleaseId::of(&tracker_id, release),
             release_name: release.to_owned(),
-            indexer_id,
+            tracker_id,
             level_name: Some("Level 1, 1080p".into()),
             quality: Quality::default(),
             size,
@@ -305,10 +305,10 @@ impl World {
         kept: fn(&TitleId, &Release, i64) -> FeedReject,
         (category_language, ids): (Option<bowerbird_core::Language>, ExternalIds),
     ) {
-        let indexer_id = IndexerId::new("tracker");
+        let tracker_id = TrackerId::new("tracker");
         let found = Release {
-            id: ReleaseId::of(&indexer_id, release),
-            indexer_id,
+            id: ReleaseId::of(&tracker_id, release),
+            tracker_id,
             name: release.to_owned(),
             link: DownloadLink::marked("https://tracker.example/dl/1", &Access::default()),
             bytes: Some(4_000_000_000),
@@ -458,7 +458,7 @@ impl World {
             their_ruled_out: None,
             their_facts: None,
             terms: vec![SearchTerms {
-                indexer_id: IndexerId::new("tin-harbour"),
+                tracker_id: TrackerId::new("tin-harbour"),
                 terms: None,
                 releases: 0,
                 failed: Some(SearchFailure::Unanswered),
@@ -981,14 +981,14 @@ async fn a_grab_a_feed_turned_down_reads_ruled_out_with_release_explains_answer(
     assert_eq!(
         missed[1],
         &json!({"cause": "ruled_out",
-            "by": {"kind": "feed", "indexer_id": "tracker", "seen_at": seen_at(20.0)},
+            "by": {"kind": "feed", "tracker_id": "tracker", "seen_at": seen_at(20.0)},
             "judged_at": missed[1]["judged_at"], "reason": "meets no level: 2160p, 4GB, no level for 2160p",
             "beaten_by": null}),
     );
     assert_eq!(
         missed[2],
         &json!({"cause": "ruled_out",
-            "by": {"kind": "feed", "indexer_id": "tracker", "seen_at": seen_at(30.0)},
+            "by": {"kind": "feed", "tracker_id": "tracker", "seen_at": seen_at(30.0)},
             "judged_at": missed[2]["judged_at"],
             "reason": "turned down: year 1999, not 2024",
             "beaten_by": null}),
@@ -1020,7 +1020,7 @@ async fn a_grab_from_a_tracker_not_used_for_the_title_reads_ruled_out() {
     assert_eq!(
         list["items"][0]["bowerbird"]["nothing"],
         json!({"cause": "ruled_out",
-            "by": {"kind": "feed", "indexer_id": "tracker", "seen_at": seen_at},
+            "by": {"kind": "feed", "tracker_id": "tracker", "seen_at": seen_at},
             "judged_at": seen_at, "reason": "Tracker not used for it", "beaten_by": null}),
     );
 }
@@ -1052,7 +1052,7 @@ async fn a_grab_a_feed_kept_as_not_listed_reads_ruled_out_for_that_reason() {
     assert_eq!(
         list["items"][0]["bowerbird"]["nothing"],
         json!({"cause": "ruled_out",
-            "by": {"kind": "feed", "indexer_id": "tracker", "seen_at": seen_at},
+            "by": {"kind": "feed", "tracker_id": "tracker", "seen_at": seen_at},
             "judged_at": seen_at, "reason": "Source did not list it", "beaten_by": null}),
     );
 }
@@ -1797,9 +1797,9 @@ async fn a_grab_not_seen_names_the_trackers_that_failed_in_the_last_search() {
         .grab(1.0, film(1), "Amber.Coast.2024.1080p.WEB-DL-GRP")
         .await;
     let searched = |tracker: &str, outcome: &str, failed: Option<&str>| {
-        json!({"stage": "search", "step": format!("indexer {tracker}"), "outcome": outcome,
+        json!({"stage": "search", "step": format!("tracker {tracker}"), "outcome": outcome,
             "reason": "", "happened_at": "2026-12-10T08:00:00Z",
-            "detail": {"name": "searched", "indexer_ids": [tracker], "releases": 0,
+            "detail": {"name": "searched", "tracker_ids": [tracker], "releases": 0,
                 "feed": false, "failed": failed}})
     };
     let jobs = [
@@ -1817,9 +1817,9 @@ async fn a_grab_not_seen_names_the_trackers_that_failed_in_the_last_search() {
         let list = world.list(json!({})).await;
         list["items"][0]["bowerbird"]["nothing"]["failed"].clone()
     };
-    let refused = json!([{"indexer_id": "moth-lane", "failed": "refused"}]);
+    let refused = json!([{"tracker_id": "moth-lane", "failed": "refused"}]);
     let wants = [
-        json!([{"indexer_id": "fern", "failed": "failed"}]),
+        json!([{"tracker_id": "fern", "failed": "failed"}]),
         refused.clone(),
     ];
     for ((case, steps), want) in jobs.into_iter().zip(wants) {
@@ -1833,7 +1833,7 @@ async fn a_grab_not_seen_names_the_trackers_that_failed_in_the_last_search() {
     world.judged(&part, other, "rejected", Judged::ENDED).await;
     assert_eq!(failed().await, refused, "a feed's job after it");
     world.all_searched().await;
-    let own = json!([{"indexer_id": "tin-harbour", "failed": "unanswered"}]);
+    let own = json!([{"tracker_id": "tin-harbour", "failed": "unanswered"}]);
     assert_eq!(failed().await, own, "compare's own search");
 }
 

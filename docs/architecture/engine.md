@@ -65,10 +65,10 @@ A restart runs again the unit it stopped in. A unit's step results are written i
 **Over:** refusing to start `serve` until both exist; starting jobs that fail at once.
 **Because:** trackers come from config, which can be empty at start, and `serve` must be up for a person to add them. Pacing reads job history, where a job that failed at once looks like a search. Wants asked for before the first tracker would then never get their first search.
 
-### Tests fake indexers, so only indexers are a plugin
-**Chose:** `Plugins.indexers` is a closure over `bowerbird_indexers::Indexers::indexers`, set in `main.rs`, and `Plugins.tracker_order` is one over `Indexers::points`. Profiles, media files, the matcher and the parsers are concrete crates the engine depends on. `bowerbird_profiles::parser::for_kind` is the one place a kind picks its parser, shared with `release_parse` and `release_explain`.
+### Tests fake trackers, so only trackers are a plugin
+**Chose:** `Plugins.trackers` is a closure over `bowerbird_trackers::Trackers::trackers`, set in `main.rs`, and `Plugins.tracker_order` is one over `Trackers::points`. Profiles, media files, the matcher and the parsers are concrete crates the engine depends on. `bowerbird_profiles::parser::for_kind` is the one place a kind picks its parser, shared with `release_parse` and `release_explain`.
 **Over:** one pattern for all: every piece a plugin, or every piece a direct dependency.
-**Because:** the closure keeps the engine off `bowerbird_indexers` and its protocols, and tests hand it fake indexers. The others have one implementation each and no test fakes them, so a trait would only hide it. A new piece per kind follows the same test: a plugin if tests fake it, else a `for_kind` function.
+**Because:** the closure keeps the engine off `bowerbird_trackers` and its protocols, and tests hand it fake trackers. The others have one implementation each and no test fakes them, so a trait would only hide it. A new piece per kind follows the same test: a plugin if tests fake it, else a `for_kind` function.
 **Revisit if:** a kind needs a parser or matcher that tests must fake.
 
 ## Choosing

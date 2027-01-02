@@ -8,7 +8,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use bowerbird_core::id::{IndexerId, JobId, ReleaseId, TitleId};
+use bowerbird_core::id::{JobId, ReleaseId, TitleId, TrackerId};
 use bowerbird_core::plugin::{
     ClientDownload, ClientDownloadId, ClientState, DownloadClient, DownloadFile, DownloadFiles,
     DownloadState, FetchedLink, RemoveFiles, TorrentFile,
@@ -138,7 +138,7 @@ impl Comparing {
     fn seeding_out(&self, id: ClientDownloadId, now: i64) -> SeedingOut {
         SeedingOut {
             client_download_id: id,
-            indexer_id: self.release.indexer_id.clone(),
+            tracker_id: self.release.tracker_id.clone(),
             release_name: Some(self.release.name.clone()),
             since: now,
             removal_unanswered: false,
@@ -164,10 +164,10 @@ impl Comparing {
     }
 }
 
-/// What the Job says of its cross-seed on `indexer_id`.
+/// What the Job says of its cross-seed on `tracker_id`.
 fn said(
     stage: Stage,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
     release_name: Option<String>,
     outcome: StepOutcome,
     reason: impl Into<String>,
@@ -175,7 +175,7 @@ fn said(
     let mut step = NewStepResult::new(stage, JobStep::CrossSeed, outcome, reason);
     step.release_name = release_name;
     step.detail = Some(Box::new(StepDetail::CrossSeeded {
-        indexer_id: indexer_id.clone(),
+        tracker_id: tracker_id.clone(),
     }));
     step
 }
@@ -245,22 +245,22 @@ impl Next {
 
     fn refused(&self, reason: String) -> NewStepResult {
         let Release {
-            indexer_id, name, ..
+            tracker_id, name, ..
         } = &self.candidate.release;
         let rejected = StepOutcome::Rejected;
         let reason = format!("not added: {reason}");
-        said(self.stage, indexer_id, Some(name.clone()), rejected, reason)
+        said(self.stage, tracker_id, Some(name.clone()), rejected, reason)
     }
 
     /// Said once, not at each try.
     fn waiting(&self, reason: &str) -> Option<NewStepResult> {
         let Release {
-            indexer_id, name, ..
+            tracker_id, name, ..
         } = &self.candidate.release;
         let reason = format!("waiting: {reason}");
         let name = Some(name.clone());
         (self.candidate.waits == 0)
-            .then(|| said(self.stage, indexer_id, name, StepOutcome::Ok, reason))
+            .then(|| said(self.stage, tracker_id, name, StepOutcome::Ok, reason))
     }
 }
 
@@ -420,11 +420,11 @@ pub(crate) fn fetching_from(
     connection: &Connection,
     job_id: &JobId,
     id: &ClientDownloadId,
-) -> Result<Option<IndexerId>, StoreError> {
+) -> Result<Option<TrackerId>, StoreError> {
     let seeding_out = job::read(connection, job_id)?.seeding_out;
     Ok((seeding_out.into_iter())
         .find(|out| out.client_download_id == *id && out.cross_seed == Some(CrossSeed::Fetching))
-        .map(|out| out.indexer_id))
+        .map(|out| out.tracker_id))
 }
 
 /// The `listed` files of a torrent where `own` has them, in the torrent's order. `None` unless
@@ -524,7 +524,7 @@ impl Engine {
         now: i64,
     ) -> Result<(), StoreError> {
         let wanted: Vec<Release> = (releases.iter())
-            .filter(|release| (self.inner.plugins.cross_seeding)(&release.indexer_id).is_some())
+            .filter(|release| (self.inner.plugins.cross_seeding)(&release.tracker_id).is_some())
             .cloned()
             .collect();
         if wanted.is_empty() {
@@ -605,8 +605,8 @@ impl Engine {
         let (job_id, id) = (&seeding.job_id, &seeding.client_download_id);
         let step = |outcome, reason: String| {
             let name = seeding.release_name.clone();
-            let indexer_id = seeding.indexer_id.as_ref();
-            indexer_id.map(|indexer_id| said(seeding.stage, indexer_id, name, outcome, reason))
+            let tracker_id = seeding.tracker_id.as_ref();
+            tracker_id.map(|tracker_id| said(seeding.stage, tracker_id, name, outcome, reason))
         };
         let canceled = seeding.cross_seed == Some(CrossSeed::Canceled);
         let by_hand = canceled
@@ -766,7 +766,7 @@ impl Engine {
         let mut went_on = Vec::new();
         for comparing in std::mem::take(&mut *held) {
             // Its Job let go of the files meanwhile, or its Tracker was switched off.
-            let to = (self.inner.plugins.cross_seeding)(&comparing.release.indexer_id);
+            let to = (self.inner.plugins.cross_seeding)(&comparing.release.tracker_id);
             let on = comparing.is_taken(to, &limits);
             let Some(next) = (waiting.iter()).find(|next| on && next.is(&comparing)) else {
                 comparing.stop.store(true, Ordering::Relaxed);
@@ -796,7 +796,7 @@ impl Engine {
             if refused || next.candidate.not_before > now || went_on.contains(&id) {
                 continue;
             }
-            let tracker = &next.candidate.release.indexer_id;
+            let tracker = &next.candidate.release.tracker_id;
             if silent.contains(tracker) {
                 let behind = Settled::Behind(now);
                 self.settle_cross_seed(next, behind, None).await?;
@@ -858,15 +858,15 @@ impl Engine {
         in_line: bool,
     ) -> Look {
         let release = &next.candidate.release;
-        let indexer_id = &release.indexer_id;
-        let indexer = (self.inner.plugins.indexers)().remove(indexer_id);
-        let to = (self.inner.plugins.cross_seeding)(indexer_id);
-        let Some((indexer, to)) = indexer.zip(to) else {
+        let tracker_id = &release.tracker_id;
+        let tracker = (self.inner.plugins.trackers)().remove(tracker_id);
+        let to = (self.inner.plugins.cross_seeding)(tracker_id);
+        let Some((tracker, to)) = tracker.zip(to) else {
             return Look::No(None);
         };
         let key = (next.job_id.clone(), release.id.clone());
         let links = &self.inner.cross_seed_links;
-        if !links.has(&key, &()) && self.turning_down_links(indexer_id).await {
+        if !links.has(&key, &()) && self.turning_down_links(tracker_id).await {
             return Look::Skipped;
         }
         // Before the torrent file, which counts toward the Tracker's quota.
@@ -882,8 +882,8 @@ impl Engine {
         let asking = {
             let (engine, title_id, asked) = (self.clone(), next.title_id.clone(), release.clone());
             async move {
-                let turn = engine.link_turn(Some(&title_id), &asked.indexer_id).await?;
-                let fetched = indexer.fetch_link(&asked).await;
+                let turn = engine.link_turn(Some(&title_id), &asked.tracker_id).await?;
+                let fetched = tracker.fetch_link(&asked).await;
                 drop(turn);
                 engine.inner.wake.notify_one();
                 Some(fetched)
@@ -893,7 +893,7 @@ impl Engine {
             None => return Look::Asking,
             Some(None) => return Look::Skipped,
             Some(Some(Ok(fetched))) => {
-                self.indexer_worked(indexer_id, Worked::Link, now).await;
+                self.tracker_worked(tracker_id, Worked::Link, now).await;
                 match fetched {
                     FetchedLink::Torrent(torrent) => torrent,
                     FetchedLink::Magnet(_) => {

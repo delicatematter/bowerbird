@@ -19,7 +19,6 @@ bowerbird-core = { workspace = true, features = ["sqlite"] }
 bowerbird-download-clients.workspace = true
 bowerbird-engine.workspace = true
 bowerbird-http.workspace = true
-bowerbird-indexers.workspace = true
 bowerbird-library.workspace = true
 bowerbird-lists.workspace = true
 bowerbird-metadata.workspace = true
@@ -27,6 +26,7 @@ bowerbird-profiles.workspace = true
 bowerbird-script.workspace = true
 bowerbird-secrets.workspace = true
 bowerbird-titles.workspace = true
+bowerbird-trackers.workspace = true
 bowerbird-ui.workspace = true
 http.workspace = true
 hyper.workspace = true
@@ -55,12 +55,12 @@ rmcp.workspace = true
 bowerbird-library = { workspace = true, features = ["testing"] }
 base64.workspace = true
 bowerbird-http = { workspace = true, features = ["testing"] }
-bowerbird-indexers = { workspace = true, features = ["testing"] }
 # Never a dependency of the binary.
 bowerbird-config = { workspace = true, features = ["testing"] }
 bowerbird-relay.workspace = true
 bowerbird-secrets = { workspace = true, features = ["testing"] }
 bowerbird-titles = { workspace = true, features = ["testing"] }
+bowerbird-trackers = { workspace = true, features = ["testing"] }
 rcgen.workspace = true
 serde-saphyr.workspace = true
 sha2.workspace = true

@@ -89,7 +89,7 @@ impl Harness {
             want_id: None,
             parts: Vec::new(),
             release_id: bowerbird_core::id::ReleaseId::of(
-                &bowerbird_core::id::IndexerId::new("test"),
+                &bowerbird_core::id::TrackerId::new("test"),
                 "Dune.2021",
             ),
             release_name: "Dune.2021".into(),

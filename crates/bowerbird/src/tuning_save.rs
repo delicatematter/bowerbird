@@ -11,18 +11,18 @@ use bowerbird_config::config::{
     ItemNote, Joint, JointCheck, JointSave, LikelyReplacement, ReplacementFile, SaveFieldError,
     SaveNote,
 };
-use bowerbird_core::id::{IndexerId, ProfileId};
+use bowerbird_core::id::{ProfileId, TrackerId};
 use bowerbird_core::title::name_and_year;
 use bowerbird_core::{Caller, ConfigKind, Kind, OperationError, Profile, Scoring, Title, date};
 use bowerbird_engine::{
     Engine, EngineSettings, RankedRelease, ScoringSettings, SearchedFor, Tuning,
 };
-use bowerbird_indexers::{Adapter, Indexers, Tracker};
+use bowerbird_trackers::{Adapter, Tracker, Trackers};
 use serde_json::{Map, Value};
 
-pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck {
+pub(crate) fn joint_check(engine: Engine, trackers: Arc<Trackers>) -> JointCheck {
     Arc::new(move |save: JointSave| {
-        let (engine, indexers) = (engine.clone(), Arc::clone(&indexers));
+        let (engine, trackers) = (engine.clone(), Arc::clone(&trackers));
         Box::pin(async move {
             let mut joint = Joint::default();
             let mut tuning = Tuning {
@@ -33,18 +33,18 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
             let mut changed = numbers_changed(&save.before, &save.after);
             tuning.numbers = !changed.is_empty();
             let mut rule_out = BTreeSet::new();
-            let missing = (engine.first_read_searches(feeds_on(&save, &indexers))).await?;
+            let missing = (engine.first_read_searches(feeds_on(&save, &trackers))).await?;
             joint.missing_searches = u32::try_from(missing).unwrap_or(u32::MAX);
             for change in &save.changes {
                 if change.kind == Tracker::KEY {
-                    let id = IndexerId::from(change.id.clone());
+                    let id = TrackerId::from(change.id.clone());
                     let after =
                         (change.item.clone()).and_then(|item| serde_json::from_value(item).ok());
                     let points = |tracker: Option<&Tracker>| {
                         tracker.map_or((0, 0), |t| (t.points(Kind::Film), t.points(Kind::Show)))
                     };
                     let edited = points(after.as_ref());
-                    if points(indexers.get(&id).as_ref()) != edited {
+                    if points(trackers.get(&id).as_ref()) != edited {
                         tuning.numbers = true;
                         changed.insert(format!("{}.{id}", Tracker::KEY));
                         tuning.trackers.insert(id, edited);
@@ -125,8 +125,8 @@ pub(crate) fn joint_check(engine: Engine, indexers: Arc<Indexers>) -> JointCheck
 }
 
 /// The Trackers the save leaves on with their Feed, each with the Titles it is searched for.
-fn feeds_on(save: &JointSave, indexers: &Indexers) -> Vec<(IndexerId, SearchedFor)> {
-    let mut on: Vec<(IndexerId, SearchedFor)> = Vec::new();
+fn feeds_on(save: &JointSave, trackers: &Trackers) -> Vec<(TrackerId, SearchedFor)> {
+    let mut on: Vec<(TrackerId, SearchedFor)> = Vec::new();
     for change in save.changes.iter().filter(|c| c.kind == Tracker::KEY) {
         let item = change.item.clone();
         let Some(Ok(tracker)) = item.map(serde_json::from_value::<Tracker>) else {
@@ -135,12 +135,12 @@ fn feeds_on(save: &JointSave, indexers: &Indexers) -> Vec<(IndexerId, SearchedFo
         let brought = (save.changes.iter())
             .filter(|c| c.kind == Adapter::KEY && c.id.as_str() == tracker.adapter.as_str())
             .find_map(|c| serde_json::from_value::<Adapter>(c.item.clone()?).ok());
-        let Some(adapter) = brought.or_else(|| indexers.adapters().get(&tracker.adapter)) else {
+        let Some(adapter) = brought.or_else(|| trackers.adapters().get(&tracker.adapter)) else {
             continue;
         };
         if tracker.enabled && tracker.check_new_releases {
             let searched = move |title: &Title| tracker.searched_for(title, &adapter.search);
-            on.push((IndexerId::from(change.id.clone()), Box::new(searched)));
+            on.push((TrackerId::from(change.id.clone()), Box::new(searched)));
         }
     }
     on
@@ -178,7 +178,7 @@ fn numbers_changed(before: &Map<String, Value>, after: &Map<String, Value>) -> B
 #[cfg(test)]
 mod tests {
     use bowerbird_core::id::{
-        IndexerId, MediaPathId, PartId, ProfileId, ReleaseId, TitleId, TokenId, UserId,
+        MediaPathId, PartId, ProfileId, ReleaseId, TitleId, TokenId, TrackerId, UserId,
     };
     use bowerbird_core::{
         Access, CallContext, Caller, DownloadLink, EventBus, ExternalIds, FileNumbering, Kind,
@@ -355,10 +355,10 @@ mod tests {
     }
 
     fn release(tracker: &str, name: &str, gb: u64) -> Release {
-        let indexer_id = IndexerId::new(tracker);
+        let tracker_id = TrackerId::new(tracker);
         Release {
-            id: ReleaseId::of(&indexer_id, name),
-            indexer_id,
+            id: ReleaseId::of(&tracker_id, name),
+            tracker_id,
             name: name.to_owned(),
             link: DownloadLink::marked("", &Access::default()),
             bytes: Some(gb * 1_000_000_000),
@@ -603,7 +603,7 @@ mod tests {
                 let part_id = want::film_part(c, &title_id)?;
                 // A Tracker's points count only against a file whose own Tracker is known.
                 c.execute(
-                    r#"UPDATE media_file SET body = json_set(body, '$.indexer_id', 'other',
+                    r#"UPDATE media_file SET body = json_set(body, '$.tracker_id', 'other',
                          '$.release_name', 'Dun.Hill.2019.1080p.English.HDTV.x264-B')
                        WHERE part_id = ?1"#,
                     [&part_id],

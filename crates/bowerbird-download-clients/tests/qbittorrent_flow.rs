@@ -15,7 +15,7 @@ use axum::extract::{Query, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use bowerbird_core::id::{IndexerId, ReleaseId};
+use bowerbird_core::id::{ReleaseId, TrackerId};
 use bowerbird_core::plugin::{
     ClientDownloadId, ClientState, DownloadClient, DownloadState, FetchedLink, RemoveFiles,
     TorrentFile,
@@ -416,10 +416,10 @@ fn fetched(magnet: &str) -> FetchedLink {
 fn release(link: String) -> Release {
     Release {
         id: ReleaseId::of(
-            &IndexerId::new("test"),
+            &TrackerId::new("test"),
             "Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP",
         ),
-        indexer_id: IndexerId::new("test"),
+        tracker_id: TrackerId::new("test"),
         name: "Big.Buck.Bunny.2008.1080p.BluRay.x264-GRP".into(),
         link: DownloadLink::marked(&link, &bowerbird_core::Access::default()),
         bytes: Some(1_500_000_000),
@@ -546,7 +546,7 @@ async fn a_torrent_file_is_hashed_and_uploaded() {
     torrent.extend_from_slice(&info);
     torrent.push(b'e');
 
-    let link = "http://indexer/film.torrent".to_owned();
+    let link = "http://tracker/film.torrent".to_owned();
     let fetched = FetchedLink::Torrent(TorrentFile(torrent));
     let id = client
         .add(&release(link), fetched, Path::new(DOWNLOADS))
@@ -569,7 +569,7 @@ async fn an_unreadable_torrent_file_is_refused_not_retried() {
         let fetched = FetchedLink::Torrent(TorrentFile(torrent));
         let error = client
             .add(
-                &release("http://indexer/a.torrent".into()),
+                &release("http://tracker/a.torrent".into()),
                 fetched,
                 Path::new(DOWNLOADS),
             )
@@ -1030,7 +1030,7 @@ async fn a_torrent_goes_over_files_stopped_and_checked() {
     torrent.extend_from_slice(&[0; 20]);
     torrent.extend_from_slice(b"ee");
     let torrent = TorrentFile(torrent);
-    let release = release("http://indexer/a.torrent".into());
+    let release = release("http://tracker/a.torrent".into());
     let folder = Path::new(DOWNLOADS);
     for (answers, starts) in [(Answers::Json, "start"), (Answers::Text, "resume")] {
         let (fake, client, _secrets) = start(answers).await;

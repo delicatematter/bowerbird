@@ -84,7 +84,7 @@ async fn what_waits_to_be_imported_is_used_once_asked_for() {
     });
     let rig = Rig::with(World::new(), hd(), |plugins| {
         plugins.metadata_source = Arc::new(FakeMetadataSource { titles });
-        plugins.indexers = common::indexers(vec![("tracker", feed.clone())]);
+        plugins.trackers = common::trackers(vec![("tracker", feed.clone())]);
     });
     for file in FILES {
         let path = rig.path("films").join(file);
@@ -160,7 +160,7 @@ async fn a_folder_left_on_import_is_not_downloaded_again() {
         });
         let rig = Rig::with(World::new(), hd(), |plugins| {
             plugins.metadata_source = Arc::new(FakeMetadataSource { titles });
-            plugins.indexers = common::indexers(vec![("tracker", feed.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", feed.clone())]);
         });
         for file in FILES {
             let path = rig.path("films").join(file);

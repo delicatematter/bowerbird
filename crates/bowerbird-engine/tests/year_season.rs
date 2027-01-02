@@ -54,7 +54,7 @@ async fn a_year_season_is_asked_as_the_season_only_and_an_ordinary_ones_single_e
         let world = World::with_media_paths(|dir| vec![("shows", dir.join("shows"))]);
         let tracker = FakeFeed::finding(found.iter().map(|name| unsized_release(name)).collect());
         let rig = Rig::with(world, hd(), |plugins| {
-            plugins.indexers = common::indexers(vec![("tracker", tracker.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", tracker.clone())]);
         });
         rig.matched_show("Paper Parade", 1931, "hd", missing, Some(7))
             .await;

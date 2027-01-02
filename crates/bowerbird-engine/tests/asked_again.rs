@@ -426,11 +426,11 @@ async fn title_update_refuses_a_profile_for_a_title_with_no_want_and_no_file() {
     );
 }
 
-/// Harbour Lights with two episodes in each of two seasons, searched by an Indexer that
+/// Harbour Lights with two episodes in each of two seasons, searched by a Tracker that
 /// finds nothing, so each search Job ends with nothing taken.
 struct Searching {
     rig: Rig,
-    indexer: Arc<FakeFeed>,
+    tracker: Arc<FakeFeed>,
     want_id: Value,
     title_id: Value,
 }
@@ -445,15 +445,15 @@ impl Deref for Searching {
 
 impl Searching {
     async fn new() -> Self {
-        let indexer = FakeFeed::new(false);
-        let rig = Rig::new(profiles(), &indexer);
+        let tracker = FakeFeed::new(false);
+        let rig = Rig::new(profiles(), &tracker);
         let episodes = [(1, 1), (1, 2), (2, 1), (2, 2)];
         let want = rig
             .matched_show(HARBOUR_LIGHTS, 2023, "hd", &episodes, Some(45))
             .await;
         Self {
             rig,
-            indexer,
+            tracker,
             want_id: json!(want.id),
             title_id: json!(want.title.id),
         }
@@ -479,12 +479,12 @@ async fn a_season_asked_for_is_searched_at_once_and_the_rest_waits() {
     let first = json!({"title_id": s.title_id, "seasons_unwanted": [2], "new_episodes": false});
     s.call("title_update", first).await;
     s.run(start).await;
-    assert_eq!(s.indexer.searches(), 1, "season 1");
+    assert_eq!(s.tracker.searches(), 1, "season 1");
 
     s.call("title_create", harbour_lights(seasons(&[2]), "hd"))
         .await;
     s.run(start + HOUR).await;
-    let queries = s.indexer.queries();
+    let queries = s.tracker.queries();
     assert_eq!(queries.len(), 2, "season 2 alone: {queries:#?}");
     assert_eq!(queries[1].season, Some(2), "{queries:#?}");
 
@@ -497,16 +497,16 @@ async fn a_season_asked_for_is_searched_at_once_and_the_rest_waits() {
         assert_eq!(answer["jobs"], json!([]), "canceled");
     }
     s.run(start + 2 * HOUR).await;
-    assert_eq!(s.indexer.searches(), 2, "nothing for a canceled want");
+    assert_eq!(s.tracker.searches(), 2, "nothing for a canceled want");
     let got = s.call("title_read", json!({"want_id": s.want_id})).await;
     assert!(got["want"]["searched_at"].is_string(), "canceled: {got}");
 
     s.call("title_create", harbour_lights(seasons(&[1]), "hd"))
         .await;
     s.run(start + 2 * HOUR + 61).await;
-    assert_eq!(s.indexer.searches(), 3, "asked after a cancel: season 1");
+    assert_eq!(s.tracker.searches(), 3, "asked after a cancel: season 1");
     s.run(start + 3 * HOUR).await;
-    assert_eq!(s.indexer.searches(), 3, "asked after a cancel: once");
+    assert_eq!(s.tracker.searches(), 3, "asked after a cancel: once");
 
     s.call(
         "title_delete",
@@ -516,7 +516,7 @@ async fn a_season_asked_for_is_searched_at_once_and_the_rest_waits() {
     s.call("title_create", harbour_lights(seasons(&[1, 2]), "hd"))
         .await;
     s.run(start + 4 * HOUR).await;
-    assert_eq!(s.indexer.searches(), 5, "asked after a removal: both");
+    assert_eq!(s.tracker.searches(), 5, "asked after a removal: both");
 }
 
 /// A canceled Want offers the Scope it had, and `title_create` with it asks for that again.

@@ -25,7 +25,7 @@ pub const DEFAULT_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 /// fails instead.
 const RATE_LIMIT_MAX_WAIT: Duration = Duration::from_secs(5 * 60);
 
-/// Messages never carry the URL: Indexer URLs hold API keys.
+/// Messages never carry the URL: Tracker URLs hold API keys.
 #[derive(Debug, thiserror::Error)]
 pub enum HttpError {
     #[error("building the HTTP client: {0}")]
@@ -443,7 +443,7 @@ fn clients(
     let builder = || -> Result<reqwest::ClientBuilder, HttpError> {
         let mut builder = client_builder()?
             .connect_timeout(CONNECT_TIMEOUT)
-            // A Referer repeats the previous address, query and all: an Indexer's key
+            // A Referer repeats the previous address, query and all: a Tracker's key
             // would reach whatever host it redirects to.
             .referer(false);
         if matches!(connections, Connections::OneUse) {
@@ -513,7 +513,7 @@ impl HttpClient {
         Self { timeout, ..self }
     }
 
-    /// [`HttpClient::new`] whose links off their Indexer's hosts find only `names`, each
+    /// [`HttpClient::new`] whose links off their Tracker's hosts find only `names`, each
     /// filtered as the addresses given and reached on loopback.
     #[cfg(any(test, feature = "testing"))]
     pub fn with_names(names: &[(&str, &[std::net::IpAddr])]) -> Result<Self, HttpError> {
@@ -527,7 +527,7 @@ impl HttpClient {
         let clients = clients(None, Connections::Pooled, names)?;
         Ok(Self {
             clients,
-            rate_limiter: Arc::new(RateLimiter::new(RateLimit::INDEXER, RATE_LIMIT_MAX_WAIT)),
+            rate_limiter: Arc::new(RateLimiter::new(RateLimit::TRACKER, RATE_LIMIT_MAX_WAIT)),
             timeout: RequestTimeout::default(),
             proxy: None,
         })
@@ -538,7 +538,7 @@ impl HttpClient {
     pub fn at_clock(clock: crate::Clock) -> Result<Self, HttpError> {
         Ok(Self {
             rate_limiter: Arc::new(RateLimiter::with_clock(
-                RateLimit::INDEXER,
+                RateLimit::TRACKER,
                 RATE_LIMIT_MAX_WAIT,
                 clock,
             )),
@@ -572,7 +572,7 @@ impl HttpClient {
         })
     }
 
-    /// `None` is [`RateLimit::INDEXER`]. A key never set gets that too.
+    /// `None` is [`RateLimit::TRACKER`]. A key never set gets that too.
     pub fn set_rate_limit(&self, key: &RateLimitKey, limit: Option<RateLimit>) {
         self.rate_limiter.set_limit(key, limit);
     }
@@ -582,19 +582,19 @@ impl HttpClient {
         self.rate_limiter.limit(key)
     }
 
-    /// From now on each Indexer's Rate limit is read from and written ahead to `store`.
+    /// From now on each Tracker's Rate limit is read from and written ahead to `store`.
     /// Only the first call counts.
     pub fn keep_rate_limits(&self, store: Arc<dyn RateLimitStore>) {
         self.rate_limiter.keep_in(store);
     }
 
-    /// From now on searches leave each Indexer's Feed the calls `paces` say it needs. Only
+    /// From now on searches leave each Tracker's Feed the calls `paces` say it needs. Only
     /// the first call counts.
     pub fn follow_feed_paces(&self, paces: Arc<dyn FeedPaces>) {
         self.rate_limiter.follow_feed_paces(paces);
     }
 
-    /// Stores every Indexer's Rate limit exactly, and gives no turn after: the last thing
+    /// Stores every Tracker's Rate limit exactly, and gives no turn after: the last thing
     /// before the process ends.
     pub async fn settle_rate_limits(&self) {
         self.rate_limiter.settle().await;
@@ -643,7 +643,7 @@ impl HttpClient {
     }
 
     /// [`HttpClient::request`] that follows no redirect: the caller sees the 3xx. For a
-    /// request whose every hop must be checked against an Indexer's hosts.
+    /// request whose every hop must be checked against a Tracker's hosts.
     pub fn request_unfollowed(&self, method: Method, url: &str) -> RequestBuilder {
         self.clients.link.request(method, url)
     }
@@ -665,7 +665,7 @@ impl HttpClient {
 
     /// [`HttpClient::send`] after `key`'s turn. A 429 or a 503 with Retry-After pauses `key` and
     /// comes back as [`HttpError::RateLimited`]. Any other 5xx for a [`RateLimitKey::Metadata`]
-    /// pauses it too, as [`HttpError::Failed`]. An Indexer's 503 with none pauses it and comes back as it
+    /// pauses it too, as [`HttpError::Failed`]. A Tracker's 503 with none pauses it and comes back as it
     /// is, as does a relay's 5xx, which pauses nothing.
     pub async fn send_limited(
         &self,
@@ -743,7 +743,7 @@ impl HttpClient {
         key.count_sent(purpose, outcome);
         let pause = match (status, wait) {
             // A zero wait pauses nothing but a Tracker; the caller sees the status like any other.
-            (_, Some(Duration::ZERO)) if !matches!(key, RateLimitKey::Indexer(_)) => {
+            (_, Some(Duration::ZERO)) if !matches!(key, RateLimitKey::Tracker(_)) => {
                 return Ok(response);
             }
             (StatusCode::TOO_MANY_REQUESTS, wait) => wait,
@@ -756,7 +756,7 @@ impl HttpClient {
             // Too busy or down, the site does not say which: left alone as after a 429, but the
             // caller reads the page, as only its Adapter knows what it answers.
             (StatusCode::SERVICE_UNAVAILABLE, None)
-                if matches!(key, RateLimitKey::Indexer(_)) && !challenged(&response) =>
+                if matches!(key, RateLimitKey::Tracker(_)) && !challenged(&response) =>
             {
                 self.pause(key, None).await;
                 return Ok(response);
@@ -775,23 +775,23 @@ impl HttpClient {
     pub async fn pause(&self, key: &RateLimitKey, wait: Option<Duration>) -> RateLimitError {
         let paused = self.rate_limiter.pause(key, wait).await;
         // `paused` says "The site" of any tracker.
-        let indexer_id = match key {
-            RateLimitKey::Indexer(id) => Some(id.as_str()),
+        let tracker_id = match key {
+            RateLimitKey::Tracker(id) => Some(id.as_str()),
             _ => None,
         };
-        tracing::warn!(indexer_id, %paused, "a service asked Bowerbird to slow down");
+        tracing::warn!(tracker_id, %paused, "a service asked Bowerbird to slow down");
         paused
     }
 
-    /// A Release's link fetched for its Indexer, as [`IndexerProtocol::fetch_link`] says:
+    /// A Release's link fetched for its Tracker, as [`TrackerProtocol::fetch_link`] says:
     /// markers filled from `access`, every hop under `key`'s Rate limit. Redirects are
-    /// followed by hand so `headers` (the Indexer's sign-in) go to the link's own origin
+    /// followed by hand so `headers` (the Tracker's sign-in) go to the link's own origin
     /// alone; a redirect to a magnet ends there. Errors name hosts only, with `access`'s
-    /// values marked. A hop whose URL `hosts` turns down leaves the Indexer's hosts: it goes to
+    /// values marked. A hop whose URL `hosts` turns down leaves the Tracker's hosts: it goes to
     /// a public address alone, with no header, and not if it holds a key. A redirect holds one
     /// when it has one of `access`'s values: the site that wrote it knows any other already.
     ///
-    /// [`IndexerProtocol::fetch_link`]: bowerbird_core::plugin::IndexerProtocol::fetch_link
+    /// [`TrackerProtocol::fetch_link`]: bowerbird_core::plugin::TrackerProtocol::fetch_link
     pub async fn fetch_link(
         &self,
         key: &RateLimitKey,
@@ -904,7 +904,7 @@ fn link_went(url: &reqwest::Url, access: &Access, what: &str) -> OperationError 
 }
 
 /// The body as a torrent file, refused past [`MAX_TORRENT_BYTES`] so a misbehaving
-/// Indexer cannot fill memory.
+/// Tracker cannot fill memory.
 async fn read_torrent(response: Response) -> Result<FetchedLink, OperationError> {
     match read_body(response, MAX_TORRENT_BYTES).await {
         Ok(bytes) => Ok(FetchedLink::Torrent(TorrentFile(bytes))),
@@ -950,10 +950,10 @@ pub fn refused_for_good(status: StatusCode) -> bool {
         && status != StatusCode::TOO_MANY_REQUESTS
 }
 
-/// A wrong or expired key is the Indexer's fault, not the Release's: `forbidden`. Any
+/// A wrong or expired key is the Tracker's fault, not the Release's: `forbidden`. Any
 /// other 4xx `refused_for_good` means the link expired or was removed, and retrying it
 /// every poll would never end. The messages name no Release: the Engine says so once per
-/// reason. A challenge is the site down to Bowerbird: retried. Off the Indexer's hosts no key
+/// reason. A challenge is the site down to Bowerbird: retried. Off the Tracker's hosts no key
 /// was sent, so there a 401 or 403 is the link's fault too.
 fn link_refused(response: &Response, on_hosts: bool) -> OperationError {
     let error = HttpError::answered(response);
@@ -1020,7 +1020,7 @@ mod tests {
         }
     }
 
-    /// The live `indexer_test` once said only "error sending request".
+    /// The live `tracker_test` once said only "error sending request".
     #[tokio::test]
     async fn a_refused_connection_names_its_cause_but_not_the_key() {
         let address = crate::testing::REFUSING;
@@ -1110,7 +1110,7 @@ mod tests {
     }
 
     fn key() -> RateLimitKey {
-        RateLimitKey::Indexer(bowerbird_core::id::IndexerId::new("test"))
+        RateLimitKey::Tracker(bowerbird_core::id::TrackerId::new("test"))
     }
 
     /// Set in the child [`no_client_reads_the_proxy_environment`] starts.
@@ -1287,7 +1287,7 @@ mod tests {
         assert!(!shown.contains("s3cr3t"), "{error:?}");
     }
 
-    /// The Indexer's sign-in goes to its own origin alone, and no hop names the one before.
+    /// The Tracker's sign-in goes to its own origin alone, and no hop names the one before.
     #[tokio::test]
     async fn a_redirect_to_another_host_carries_no_header_and_no_referer() {
         let seen: Arc<std::sync::Mutex<Vec<(String, axum::http::HeaderMap)>>> = Arc::default();
@@ -1309,10 +1309,10 @@ mod tests {
         ))
         .await;
         let target = format!("{elsewhere}/file.torrent");
-        let indexer = serve(Router::new().route(
+        let tracker = serve(Router::new().route(
             "/dl",
             get({
-                let record = record("indexer", Arc::clone(&seen));
+                let record = record("tracker", Arc::clone(&seen));
                 move |headers| async move {
                     record(headers).await;
                     (
@@ -1324,7 +1324,7 @@ mod tests {
         ))
         .await;
         let access = Access::default().with("api_key", "s3cr3t");
-        let link = DownloadLink::marked(&format!("{indexer}/dl?apikey=s3cr3t"), &access);
+        let link = DownloadLink::marked(&format!("{tracker}/dl?apikey=s3cr3t"), &access);
         let mut headers = HeaderMap::new();
         headers.insert("x-api-key", "s3cr3t".parse().unwrap());
         let fetched = link_client()
@@ -1334,7 +1334,7 @@ mod tests {
         assert!(matches!(fetched, FetchedLink::Torrent(_)), "{fetched:?}");
         let seen = seen.lock().unwrap();
         let names: Vec<&str> = seen.iter().map(|(name, _)| name.as_str()).collect();
-        assert_eq!(names, ["indexer", "elsewhere"]);
+        assert_eq!(names, ["tracker", "elsewhere"]);
         assert!(seen[0].1.contains_key("x-api-key"), "its own origin");
         let other = format!("{:?}", seen[1].1);
         assert!(!other.contains("s3cr3t"), "{other}");
@@ -1399,7 +1399,7 @@ mod tests {
     }
 
     /// A 4xx is the Release's fault and refuses it, but 401 and 403 are the
-    /// Indexer's; anything else is retried. No message holds the key.
+    /// Tracker's; anything else is retried. No message holds the key.
     #[tokio::test]
     async fn a_link_that_answers_4xx_refuses_the_release() {
         let base = serve(Router::new().route(

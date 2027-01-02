@@ -1,10 +1,10 @@
-//! Where each Indexer's Feed was left off, and the Releases it has shown.
+//! Where each Tracker's Feed was left off, and the Releases it has shown.
 
 use std::collections::HashSet;
 
 use bowerbird_core::Release;
 use bowerbird_core::date;
-use bowerbird_core::id::{IndexerId, ReleaseId};
+use bowerbird_core::id::{ReleaseId, TrackerId};
 use bowerbird_core::plugin::{Dropped, FailingCause};
 use bowerbird_core::store::{StoreError, record};
 use rusqlite::Connection;
@@ -20,7 +20,7 @@ pub(crate) struct Cursor {
     pub published_at: Option<String>,
 }
 
-/// One Indexer's Feed as the worker left it; Unix seconds.
+/// One Tracker's Feed as the worker left it; Unix seconds.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct FeedRow {
     pub cursor: Option<Cursor>,
@@ -49,12 +49,12 @@ pub(crate) struct FeedRow {
     pub pages: u32,
 }
 
-/// A Feed as stored; [`Feed`] adds what Config says of its Indexer.
+/// A Feed as stored; [`Feed`] adds what Config says of its Tracker.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct FeedRecord {
-    pub indexer_id: IndexerId,
+    pub tracker_id: TrackerId,
     pub row: FeedRow,
-    /// Why the Indexer is failing, the last time it failed, and what made it: kept by
+    /// Why the Tracker is failing, the last time it failed, and what made it: kept by
     /// [`failed`] and [`worked`], never by [`put`].
     pub failing: Option<String>,
     #[serde(with = "date::stored_option")]
@@ -92,7 +92,7 @@ impl FeedRecord {
     }
 }
 
-/// What went right for an Indexer, which clears the causes it disproves.
+/// What went right for a Tracker, which clears the causes it disproves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Worked {
     /// It handed over a Release link: the key works.
@@ -111,12 +111,12 @@ impl Worked {
     }
 }
 
-/// An indexer's feed in `feed_list`.
+/// A tracker's feed in `feed_list`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct Feed {
-    pub indexer_id: IndexerId,
+    pub tracker_id: TrackerId,
     /// Whether the `new_releases` schedule follows it: without one, only an ask or a first search asks the
-    /// indexer.
+    /// tracker.
     pub has_feed: bool,
     /// RFC 3339, UTC.
     pub polled_at: Option<String>,
@@ -128,7 +128,7 @@ pub struct Feed {
     /// RFC 3339, UTC: when the pause or pace that held back the last poll ends; null when none
     /// did. The feed waits for it, which is no failure.
     pub waits_until: Option<String>,
-    /// Why the indexer is failing, for any cause.
+    /// Why the tracker is failing, for any cause.
     pub failing: Option<String>,
     /// RFC 3339, UTC: since when its feed polls and searches have gone unanswered; null
     /// once one answers.
@@ -163,7 +163,7 @@ pub(crate) struct Read {
 
 impl Read {
     /// Takes one page: stops at the Cursor or at a Release published before it, so a
-    /// Cursor the Indexer has since dropped still ends the poll. One of `ahead`, dated ahead
+    /// Cursor the Tracker has since dropped still ends the poll. One of `ahead`, dated ahead
     /// of now, may stand above newer ones for days, so it stops nothing. `end_seen`: an
     /// earlier poll read the page's last Release, so with that one ahead too the rest is
     /// known. Returns whether to read the next page.
@@ -231,19 +231,19 @@ fn write(connection: &Connection, feed: &FeedRecord) -> Result<(), StoreError> {
     record::put(
         connection,
         "feed",
-        "indexer_id",
-        feed.indexer_id.as_str(),
+        "tracker_id",
+        feed.tracker_id.as_str(),
         feed,
     )
 }
 
 pub(crate) fn get(
     connection: &Connection,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
 ) -> Result<FeedRecord, StoreError> {
-    let stored = record::get(connection, "feed", "indexer_id", indexer_id.as_str())?;
+    let stored = record::get(connection, "feed", "tracker_id", tracker_id.as_str())?;
     Ok(stored.unwrap_or_else(|| FeedRecord {
-        indexer_id: indexer_id.clone(),
+        tracker_id: tracker_id.clone(),
         row: FeedRow::default(),
         failing: None,
         failed_at: None,
@@ -259,11 +259,11 @@ pub(crate) fn get(
 /// Returns since when none has answered.
 pub(crate) fn unanswered(
     connection: &Connection,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
     now: i64,
     at: i64,
 ) -> Result<i64, StoreError> {
-    let mut stored = get(connection, indexer_id)?;
+    let mut stored = get(connection, tracker_id)?;
     let since = *stored.unanswered_since.get_or_insert(now);
     stored.unanswered_at = Some(at);
     write(connection, &stored)?;
@@ -274,11 +274,11 @@ pub(crate) fn unanswered(
 /// the Tracker is unanswered since the first, which is returned.
 pub(crate) fn refused(
     connection: &Connection,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
     now: i64,
     lasting: i64,
 ) -> Result<Option<i64>, StoreError> {
-    let mut stored = get(connection, indexer_id)?;
+    let mut stored = get(connection, tracker_id)?;
     let since = *stored.refused_since.get_or_insert(now);
     let due = now.saturating_sub(since) >= lasting;
     if due {
@@ -291,9 +291,9 @@ pub(crate) fn refused(
 /// Records an answer. Returns whether calls had gone unanswered before it.
 pub(crate) fn answered(
     connection: &Connection,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
 ) -> Result<bool, StoreError> {
-    let mut stored = get(connection, indexer_id)?;
+    let mut stored = get(connection, tracker_id)?;
     let unanswered = stored.unanswered_since.take().is_some();
     stored.unanswered_at = None;
     if stored.refused_since.take().is_some() || unanswered {
@@ -302,15 +302,15 @@ pub(crate) fn answered(
     Ok(unanswered)
 }
 
-/// Records that the Indexer is failing for `cause` at `now`.
+/// Records that the Tracker is failing for `cause` at `now`.
 pub(crate) fn failed(
     connection: &Connection,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
     cause: FailingCause,
     reason: &str,
     now: i64,
 ) -> Result<(), StoreError> {
-    let mut stored = get(connection, indexer_id)?;
+    let mut stored = get(connection, tracker_id)?;
     stored.failing = Some(reason.to_owned());
     stored.failed_at = Some(now);
     stored.failing_cause = Some(cause);
@@ -323,11 +323,11 @@ pub(crate) fn failed(
 /// error.
 pub(crate) fn worked(
     connection: &Connection,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
     worked: Worked,
     now: i64,
 ) -> Result<(bool, bool), StoreError> {
-    let mut stored = get(connection, indexer_id)?;
+    let mut stored = get(connection, tracker_id)?;
     let first = stored.worked_at.replace(now).is_none();
     let clears = stored
         .failing_cause
@@ -342,13 +342,13 @@ pub(crate) fn worked(
     Ok((clears, first || read_again))
 }
 
-/// Clears what its calls came to: the Indexer left Config, so one added again under its name
+/// Clears what its calls came to: the Tracker left Config, so one added again under its name
 /// starts clean, or it calls its site with other values, of which they say nothing.
 pub(crate) fn forget_calls(
     connection: &Connection,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
 ) -> Result<(), StoreError> {
-    let mut stored = get(connection, indexer_id)?;
+    let mut stored = get(connection, tracker_id)?;
     stored.unanswered_since = None;
     stored.unanswered_at = None;
     stored.refused_since = None;
@@ -360,8 +360,8 @@ pub(crate) fn forget_calls(
 
 /// Deletes the feed's row, so a Tracker added again under its name is a new one: the first read
 /// of its feed starts the search of everything missing (BEHAVIORS.md 3.2).
-pub fn forget_feed(connection: &Connection, indexer_id: &IndexerId) -> Result<(), StoreError> {
-    record::delete(connection, "feed", "indexer_id", indexer_id.as_str())?;
+pub fn forget_feed(connection: &Connection, tracker_id: &TrackerId) -> Result<(), StoreError> {
+    record::delete(connection, "feed", "tracker_id", tracker_id.as_str())?;
     Ok(())
 }
 
@@ -373,18 +373,18 @@ fn clear_failing(stored: &mut FeedRecord) {
 
 pub(crate) fn put(
     connection: &Connection,
-    indexer_id: &IndexerId,
+    tracker_id: &TrackerId,
     feed: &FeedRow,
 ) -> Result<(), StoreError> {
-    let mut stored = get(connection, indexer_id)?;
+    let mut stored = get(connection, tracker_id)?;
     stored.row = feed.clone();
     write(connection, &stored)
 }
 
-/// Every Feed the worker has polled, by Indexer.
+/// Every Feed the worker has polled, by Tracker.
 pub(crate) fn all(connection: &Connection) -> Result<Vec<FeedRecord>, StoreError> {
     let mut statement =
-        connection.prepare("SELECT indexer_id, body FROM feed ORDER BY indexer_id")?;
+        connection.prepare("SELECT tracker_id, body FROM feed ORDER BY tracker_id")?;
     let found = statement
         .query_map([], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
@@ -483,10 +483,10 @@ mod tests {
     use super::*;
 
     fn release(name: &str, published_at: &str) -> Release {
-        let indexer = IndexerId::new("feed");
+        let tracker = TrackerId::new("feed");
         Release {
-            id: ReleaseId::of(&indexer, name),
-            indexer_id: indexer,
+            id: ReleaseId::of(&tracker, name),
+            tracker_id: tracker,
             name: name.into(),
             link: DownloadLink::marked("magnet:?", &bowerbird_core::Access::default()),
             bytes: None,
@@ -539,7 +539,7 @@ mod tests {
     }
 
     #[test]
-    fn a_cursor_the_indexer_dropped_ends_at_an_older_release() {
+    fn a_cursor_the_tracker_dropped_ends_at_an_older_release() {
         let gone = release("gone", "2026-12-11T10:00:00Z");
         let mut read = Read::default();
         let page = vec![

@@ -57,7 +57,7 @@ fn hunt_placing(release: &'static str, placer: impl FnOnce(&World) -> Arc<dyn Pl
     let profile = json!({ "hd": levels(&["1080p", "720p"]) });
     let rig = Rig::with(world, profile, |plugins| {
         let found = FakeFeed::finding(vec![release_from("fake", release)]);
-        plugins.indexers = common::indexers(vec![("fake", found)]);
+        plugins.trackers = common::trackers(vec![("fake", found)]);
         plugins.processor = Some(Arc::new(bowerbird_library::Unpack));
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         plugins.placer = placer;

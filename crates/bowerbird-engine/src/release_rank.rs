@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::PoisonError;
 
-use bowerbird_core::id::{IndexerId, PartId, ProfileId, TitleId};
+use bowerbird_core::id::{PartId, ProfileId, TitleId, TrackerId};
 use bowerbird_core::store::StoreError;
 use bowerbird_core::{
     Caller, ErrorKind, Languages, Nudge, OperationError, Profile, Quality, RuledOut, Score,
@@ -44,7 +44,7 @@ pub struct ReleaseRankInput {
     pub scoring: Map<String, Value>,
     /// Points to try, by tracker.
     #[serde(default)]
-    pub trackers: BTreeMap<IndexerId, TrackerPoints>,
+    pub trackers: BTreeMap<TrackerId, TrackerPoints>,
     /// Whole, as config_schema describes them.
     #[serde(default)]
     pub profiles: BTreeMap<ProfileId, Value>,
@@ -90,7 +90,7 @@ pub struct ReleaseRankOutput {
 #[derive(Debug, Clone, Serialize, JsonSchema)]
 pub struct SearchFailed {
     /// The trackers that failed; empty when the search could not run.
-    pub indexer_ids: Vec<IndexerId>,
+    pub tracker_ids: Vec<TrackerId>,
     /// What each search asked, and how many releases it brought or why it failed.
     pub terms: Vec<SearchTerms>,
     pub error: Box<OperationError>,
@@ -107,7 +107,7 @@ pub struct RankedRelease {
     /// A held file with no known release is named by its file, or by the folder of several.
     pub name: String,
     /// Null for a held file with no known release.
-    pub indexer_id: Option<IndexerId>,
+    pub tracker_id: Option<TrackerId>,
     /// Size per part included.
     pub quality: Quality,
     /// The whole size; null when its tracker gave none.
@@ -142,7 +142,7 @@ pub struct RankedRelease {
 pub(crate) struct Tried {
     pub engine: Map<String, Value>,
     pub scoring: Map<String, Value>,
-    pub trackers: BTreeMap<IndexerId, TrackerPoints>,
+    pub trackers: BTreeMap<TrackerId, TrackerPoints>,
     pub profiles: BTreeMap<ProfileId, Value>,
 }
 
@@ -159,7 +159,7 @@ pub(crate) fn ranked_row(
         .or_else(|| profile.fit(&one.quality, one.measured).ok());
     RankedRelease {
         name: one.release.name.clone(),
-        indexer_id: Some(one.release.indexer_id.clone()),
+        tracker_id: Some(one.release.tracker_id.clone()),
         quality: one.quality,
         bytes: one.release.bytes,
         per_hour: one.measured.bytes_per_hour(),
@@ -363,7 +363,7 @@ impl Engine {
                 .await
                 .unwrap_or_else(|panicked| {
                     Err(SearchFailed {
-                        indexer_ids: Vec::new(),
+                        tracker_ids: Vec::new(),
                         terms: Vec::new(),
                         error: OperationError::new(ErrorKind::Internal, panicked.to_string())
                             .into(),
@@ -386,28 +386,28 @@ impl Engine {
     async fn tuner_search(&self, title_id: &TitleId) -> Result<(), SearchFailed> {
         let (unsearched, terms) =
             (self.tuner_answers(title_id.clone()).await).map_err(|error| SearchFailed {
-                indexer_ids: Vec::new(),
+                tracker_ids: Vec::new(),
                 terms: Vec::new(),
                 error: error.into(),
             })?;
         if unsearched.is_empty() {
             return Ok(());
         }
-        let names: Vec<&str> = unsearched.iter().map(IndexerId::as_str).collect();
+        let names: Vec<&str> = unsearched.iter().map(TrackerId::as_str).collect();
         let error = OperationError::new(
             ErrorKind::Unavailable,
             format!("not searched: {}", names.join(", ")),
         );
         Err(SearchFailed {
-            indexer_ids: unsearched,
+            tracker_ids: unsearched,
             terms,
             error: error.into(),
         })
     }
 
     /// The Trackers a search for the Title asks.
-    pub(crate) fn searched_trackers(&self, title: &bowerbird_core::Title) -> BTreeSet<IndexerId> {
-        crate::plugins::searched_trackers(self.inner.plugins.indexers.as_ref(), title)
+    pub(crate) fn searched_trackers(&self, title: &bowerbird_core::Title) -> BTreeSet<TrackerId> {
+        crate::plugins::searched_trackers(self.inner.plugins.trackers.as_ref(), title)
     }
 
     /// The Title's Profile and what Decide ranks by, under what the input tries.
@@ -498,7 +498,7 @@ pub(crate) fn held_row(
         fit: &scored_fit,
         spoken,
         full_season: false,
-        tracker: by.order.points(held.indexer_id.as_ref()),
+        tracker: by.order.points(held.tracker_id.as_ref()),
     });
     let one_release = (files.iter()).all(|(file, _)| file.from_release() == first.from_release());
     let name = match first.from_release() {
@@ -507,7 +507,7 @@ pub(crate) fn held_row(
     };
     Ok(Some(RankedRelease {
         name,
-        indexer_id: held.indexer_id.clone(),
+        tracker_id: held.tracker_id.clone(),
         quality: held.quality,
         bytes: Some(files.iter().map(|(file, _)| file.bytes).sum()),
         per_hour: held.measured.bytes_per_hour(),

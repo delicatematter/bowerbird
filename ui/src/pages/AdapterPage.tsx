@@ -29,7 +29,7 @@ import type {
   AdapterProblem,
   ConfigSchemaOutput,
   Field,
-  IndexerResponseOutput,
+  TrackerResponseOutput,
 } from "../types";
 import { ADAPTER_CHECK_FAILS, ADAPTER_CHECK_PASSES, HOSTS_ADDED, NOT_READ_LABEL, adapterCheckWords, fixtureExpectWords, pillClass, shownError } from "../words";
 import { ItemErrors, RemovePageItem, useItemAccess } from "./SettingsBlocks";
@@ -316,7 +316,7 @@ function RecentAnswers(props: { adapter: AdapterId; trackers: string[]; fixtures
 }
 
 function TrackerAnswers(props: { adapter: AdapterId; tracker: string; taken: string[]; claim: (name: string) => void }) {
-  const answers = useLoad(`indexer_response:${props.tracker}`, () => call<IndexerResponseOutput>("indexer_response", { indexer_id: props.tracker }));
+  const answers = useLoad(`tracker_response:${props.tracker}`, () => call<TrackerResponseOutput>("tracker_response", { tracker_id: props.tracker }));
   if (answers.status !== "ready") return null;
   return (
     <tbody data-tracker={props.tracker}>
@@ -352,7 +352,7 @@ function KeepAnswer(props: { adapter: AdapterId; tracker: string; index: number;
   const action = useAction();
   const keep = () => {
     props.claim(props.name);
-    return action.run(() => call("adapter_fixture_keep", { adapter: props.adapter, name: props.name, from: { recent: { indexer_id: props.tracker, index: props.index } } }));
+    return action.run(() => call("adapter_fixture_keep", { adapter: props.adapter, name: props.name, from: { recent: { tracker_id: props.tracker, index: props.index } } }));
   };
   return (
     <>

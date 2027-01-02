@@ -127,7 +127,7 @@ impl Life {
         });
         let rig = Rig::with(world, profiles, |plugins| {
             plugins.metadata_source = source.clone();
-            plugins.indexers = common::indexers(vec![("tracker", feed.clone())]);
+            plugins.trackers = common::trackers(vec![("tracker", feed.clone())]);
             plugins.placer = Arc::new(FilePlacer);
             plugins.seeding_rules = common::fixed(rule);
         });

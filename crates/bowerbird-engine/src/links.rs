@@ -4,8 +4,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use bowerbird_core::id::{IndexerId, JobId, TitleId};
-use bowerbird_core::plugin::{DownloadFile, FailingCause, FetchedLink, IndexerProtocol};
+use bowerbird_core::id::{JobId, TitleId, TrackerId};
+use bowerbird_core::plugin::{DownloadFile, FailingCause, FetchedLink, TrackerProtocol};
 use bowerbird_core::{ErrorKind, OperationError, Release, TorrentHashes, torrent_files};
 
 use crate::engine::Engine;
@@ -26,17 +26,17 @@ impl Engine {
     pub(crate) async fn link_beside(
         &self,
         (job_id, title_id): (&JobId, &TitleId),
-        indexer: &Arc<dyn IndexerProtocol>,
+        tracker: &Arc<dyn TrackerProtocol>,
         release: &Release,
         in_line: bool,
     ) -> Option<Linked> {
         let links = &self.inner.links;
         loop {
             let (engine, title_id) = (self.clone(), title_id.clone());
-            let (indexer, asked) = (Arc::clone(indexer), release.clone());
+            let (tracker, asked) = (Arc::clone(tracker), release.clone());
             let asking = async move {
                 let fetched = engine
-                    .ask_link(Some(&title_id), indexer.as_ref(), &asked)
+                    .ask_link(Some(&title_id), tracker.as_ref(), &asked)
                     .await?;
                 let linked = read(fetched).await;
                 engine.inner.wake.notify_one();
@@ -56,7 +56,7 @@ impl Engine {
                     }
                     return Some(linked);
                 }
-                None if in_line || self.turning_down_links(&release.indexer_id).await => {
+                None if in_line || self.turning_down_links(&release.tracker_id).await => {
                     return None;
                 }
                 // Rested.
@@ -70,17 +70,17 @@ impl Engine {
     pub(crate) async fn ask_link(
         &self,
         line: Option<&TitleId>,
-        indexer: &dyn IndexerProtocol,
+        tracker: &dyn TrackerProtocol,
         release: &Release,
     ) -> Option<Result<FetchedLink, OperationError>> {
-        let id = &release.indexer_id;
+        let id = &release.tracker_id;
         // Held until the refusal is kept: the next in line reads it.
         let _turn = self.link_turn(line, id).await?;
-        let fetched = indexer.fetch_link(release).await;
+        let fetched = tracker.fetch_link(release).await;
         if let Err(error) = &fetched
             && error.kind == ErrorKind::Forbidden
         {
-            self.indexer_failed(id, FailingCause::LinkRefused, error.message.clone())
+            self.tracker_failed(id, FailingCause::LinkRefused, error.message.clone())
                 .await;
         }
         Some(fetched)
@@ -91,7 +91,7 @@ impl Engine {
     pub(crate) async fn link_turn(
         &self,
         line: Option<&TitleId>,
-        id: &IndexerId,
+        id: &TrackerId,
     ) -> Option<Option<Turn<'_>>> {
         let turn = match line {
             Some(title_id) => Some(self.inner.link_lines.turn(id, title_id).await),

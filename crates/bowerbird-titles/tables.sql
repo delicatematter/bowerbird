@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS want (
 ) STRICT;
 
 -- Open Warnings only: answering one deletes it, and the event log keeps it. `body` is its
--- `WarningRecord`; `title_id` is null for a Warning about a Media path, Metadata source or Indexer.
+-- `WarningRecord`; `title_id` is null for a Warning about a Media path, Metadata source or Tracker.
 CREATE TABLE IF NOT EXISTS warning (
     id TEXT PRIMARY KEY,
     title_id TEXT REFERENCES title (id),

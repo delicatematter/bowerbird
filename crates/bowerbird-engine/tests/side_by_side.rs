@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use bowerbird_core::fake::{FakeFeed, torrent_of};
-use bowerbird_core::id::{IndexerId, TitleId};
+use bowerbird_core::id::{TitleId, TrackerId};
 use bowerbird_core::plugin::{ClientDownloadId, DownloadFile};
 use bowerbird_core::{ErrorKind, Mode, OperationError, PartState, Release};
 use bowerbird_engine::CrossSeedTo;
@@ -64,8 +64,8 @@ impl Lib {
             "target": { "levels": [{ "resolution": "1080p", "target": "8GB/h" }] },
         });
         let rig = Rig::with(world, profiles, |plugins| {
-            plugins.indexers =
-                common::indexers(vec![("slow", slow.clone()), ("quick", quick.clone())]);
+            plugins.trackers =
+                common::trackers(vec![("slow", slow.clone()), ("quick", quick.clone())]);
         });
         Self { rig, slow, quick }
     }
@@ -182,7 +182,7 @@ async fn a_link_that_never_comes_holds_back_only_its_own_tracker() {
 #[tokio::test(start_paused = true)]
 async fn links_keep_the_rate_limit_of_their_tracker() {
     let lib = Lib::new(Mode::Active);
-    let key = RateLimitKey::Indexer(IndexerId::new("slow"));
+    let key = RateLimitKey::Tracker(TrackerId::new("slow"));
     let http = HttpClient::new().unwrap();
     http.set_rate_limit(&key, Some(RateLimit::per_minute(1, 1)));
     let went = Arc::<Mutex<Vec<Instant>>>::default();
@@ -325,11 +325,11 @@ async fn cross_seeds_but_to(hanging: &str) {
         (torrents.lock().unwrap()).insert(BIRCH.into(), torrent_of(FILE, &film));
         (id, tracker)
     });
-    let on: HashSet<IndexerId> = ["first", "second"].map(IndexerId::new).into();
+    let on: HashSet<TrackerId> = ["first", "second"].map(TrackerId::new).into();
     let mut world = World::new();
     world.storage.allow_unchecked_files = true;
     let rig = Rig::with(world, json!({ "hd": levels(&["1080p"]) }), |plugins| {
-        plugins.indexers = common::indexers(
+        plugins.trackers = common::trackers(
             (trackers.iter())
                 .map(|(id, tracker)| (*id, tracker.clone() as _))
                 .collect(),

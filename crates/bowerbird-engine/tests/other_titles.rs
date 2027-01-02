@@ -33,7 +33,7 @@ async fn another_shows_releases_are_never_the_closest() {
             titles: vec![lantern],
         });
         let found = FakeFeed::finding(vec![release(OTHER), release(OTHER_UHD)]);
-        plugins.indexers = common::indexers(vec![("tracker", found)]);
+        plugins.trackers = common::trackers(vec![("tracker", found)]);
     });
     let input = json!({
         "kind": "show", "name": "Lantern", "year": 2021, "ids": {"tmdb_id": SHOW},

@@ -62,7 +62,7 @@ fn reading(mode: Mode, profile: Value, found: Vec<Release>) -> Rig {
     let mut world = World::new();
     world.mode = mode;
     Rig::with(world, profile, |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(found))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(found))]);
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         plugins.placer = Arc::new(FilePlacer);
     })
@@ -144,7 +144,7 @@ async fn run(running: Option<u32>, videos: &[Vec<u8>], unpacked: bool) -> Ran {
         .map(|n| release_gb(&format!("Paper.Lantern.2011.1080p.WEB-DL-{n}"), 4))
         .collect();
     let rig = Rig::with(World::new(), hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(releases))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(releases))]);
         plugins.container_reader = Arc::new(bowerbird_media_reader::HeaderReader);
         if unpacked {
             plugins.processor = Some(Arc::new(FakeProcessor::default()));
@@ -539,7 +539,7 @@ impl ContainerReader for Unopened {
 async fn a_held_file_that_will_not_open_warns_and_starts_no_search() {
     let found = release_gb("Arrow.Lake.2019.1080p.WEB-DL-GROUP", 4);
     let rig = Rig::with(World::new(), hd(), |plugins| {
-        plugins.indexers = common::indexers(vec![("tracker", FakeFeed::finding(vec![found]))]);
+        plugins.trackers = common::trackers(vec![("tracker", FakeFeed::finding(vec![found]))]);
         plugins.container_reader = Arc::new(Unopened);
     });
     let (want, part_id) = rig
